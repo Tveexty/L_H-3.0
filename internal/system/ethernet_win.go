@@ -30,20 +30,35 @@ type psEthernetRow struct {
 }
 
 func isLikelyWiredAdapterName(name, desc string) bool {
-	combined := strings.ToLower(name + " " + desc)
+	combined := strings.ToLower(strings.TrimSpace(name + " " + desc))
+	if combined == "" {
+		return false
+	}
 	exclude := []string{
-		"wi-fi", "wifi", "wireless", "802.11", "wlan",
-		"bluetooth", "loopback", "isatap", "teredo",
-		"hyper-v", "vethernet", "wsl", "vmware", "virtualbox",
+		"wi-fi", "wifi", "wireless", "802.11", "wlan", "wwan", "cellular", "mobile broadband",
+		"беспроводн", "вай-фай", "вайфай", "сотов", "мобильн", "модем",
+		"ax200", "ax201", "ax210", "ax211", "be200", "be202", "ac-726", "ac-826", "ac-926", "ac-956",
+		"rtl88", "rtl87", "mt79", "mt76", "qca6", "qca9", "ath10", "ath11", "bcm43", "rz616", "killer wi",
+		"bluetooth", "loopback", "isatap", "teredo", "6to4",
+		"hyper-v", "vethernet", "wsl", "vmware", "virtualbox", "vbox",
 		"docker", "tailscale", "wireguard", "zerotier", "radmin", "hamachi",
-		"tap-windows", "wintun", "wan miniport", "npcap", "nordlynx",
+		"tap-windows", "tap-", "wintun", "wan miniport", "npcap", "nordlynx", "openvpn", "outline", "v2ray", "sing-box",
 	}
 	for _, bad := range exclude {
 		if strings.Contains(combined, bad) {
 			return false
 		}
 	}
-	return true
+	// Positive confirmation: in fallback mode only accept names clearly identifying wired Ethernet/LAN
+	positive := []string{
+		"ethernet", "локальная сеть", "локальной сети", "подключение по локальной", "lan", "gbe", "gigabit", "pcie", "nic", "eth", "enp", "eno", "usb lan",
+	}
+	for _, good := range positive {
+		if strings.Contains(combined, good) {
+			return true
+		}
+	}
+	return false
 }
 
 func getEthernetStatusNative() EthernetStatusSnapshot {
@@ -58,16 +73,24 @@ func getEthernetStatusNative() EthernetStatusSnapshot {
 $OutputEncoding = [System.Text.Encoding]::UTF8
 $all = Get-NetAdapter -ErrorAction SilentlyContinue
 if (-not $all) { '[]'; exit }
+$badRe = 'Wi-Fi|WiFi|Wireless|802\.11|WLAN|WWAN|Cellular|Беспроводн|Вай-фай|Вайфай|Сотов|Мобильн|AX200|AX201|AX210|AX211|BE200|AC-726|AC-826|AC-926|AC-956|RTL88|RTL87|MT79|MT76|QCA6|QCA9|RZ616|Bluetooth|Hyper-V|vEthernet|WSL|VMware|VirtualBox|WireGuard|Wintun|TAP-|Radmin|Hamachi|Tailscale|ZeroTier|OpenVPN|WAN Miniport|Loopback'
 $wired = @($all | Where-Object {
-  $d = "$($_.Name) $($_.InterfaceDescription)"
-  $_.HardwareInterface -eq $true -and
-  $d -notmatch 'Wi-Fi|WiFi|Wireless|802\.11|WLAN|Bluetooth|Hyper-V|vEthernet|WSL|VMware|VirtualBox|WireGuard|Wintun|TAP-|Radmin|Hamachi|Tailscale|ZeroTier'
+  $d = "$($_.Name) $($_.InterfaceDescription) $($_.PhysicalMediaType) $($_.MediaType)"
+  $ifType = [int]$_.InterfaceType
+  $physMed = [int]$_.NdisPhysicalMedium
+  $isWifi = ($ifType -eq 71) -or ($physMed -eq 9) -or ($physMed -eq 1) -or ("$($_.PhysicalMediaType)" -match '802\.11|Wireless|WWAN|Bluetooth')
+  $isWiredMedia = ($physMed -eq 14) -or ("$($_.PhysicalMediaType)" -match '^802\.3$') -or ($ifType -eq 6 -and $physMed -eq 0)
+  $_.HardwareInterface -eq $true -and (-not $isWifi) -and $isWiredMedia -and ($d -notmatch $badRe)
 })
 if ($wired.Count -eq 0) {
   $wired = @($all | Where-Object {
-    $d = "$($_.Name) $($_.InterfaceDescription)"
-    ($_.Name -match 'Ethernet|Локальная|Подключение по локальной|LAN' -or $_.InterfaceDescription -match 'Ethernet|GbE|Gigabit|Realtek PCIe|Intel\(R\) Ethernet|LAN|USB.*Ethernet') -and
-    $d -notmatch 'Wi-Fi|WiFi|Wireless|802\.11|WLAN|Bluetooth|vEthernet|WSL'
+    $d = "$($_.Name) $($_.InterfaceDescription) $($_.PhysicalMediaType) $($_.MediaType)"
+    $ifType = [int]$_.InterfaceType
+    $physMed = [int]$_.NdisPhysicalMedium
+    $isWifi = ($ifType -eq 71) -or ($physMed -eq 9) -or ($physMed -eq 1) -or ("$($_.PhysicalMediaType)" -match '802\.11|Wireless|WWAN|Bluetooth')
+    (-not $isWifi) -and
+    ($_.Name -match 'Ethernet|Локальная|Подключение по локальной|LAN' -or $_.InterfaceDescription -match 'Ethernet|GbE|Gigabit|Realtek PCIe|Intel\(R\) Ethernet|Intel\(R\) I2|Killer E2|Killer E3|USB.*Ethernet|USB.*GbE') -and
+    ($d -notmatch $badRe)
   })
 }
 $rows = @()
@@ -140,6 +163,13 @@ if ($rows.Count -eq 0) { '[]' } else { ConvertTo-Json -InputObject @($rows) -Com
 			if strings.TrimSpace(r.Name) == "" {
 				continue
 			}
+			// Double-check in Go as an extra safety barrier against Wi-Fi adapters
+			lowPair := strings.ToLower(r.Name + " " + r.Description)
+			if strings.Contains(lowPair, "wi-fi") || strings.Contains(lowPair, "wifi") ||
+				strings.Contains(lowPair, "wireless") || strings.Contains(lowPair, "802.11") ||
+				strings.Contains(lowPair, "wlan") || strings.Contains(lowPair, "беспроводн") {
+				continue
+			}
 			stLow := strings.ToLower(strings.TrimSpace(r.Status))
 			admLow := strings.ToLower(strings.TrimSpace(r.AdminStatus))
 			disabled := stLow == "disabled" || admLow == "down" || strings.Contains(stLow, "disabl")
@@ -177,8 +207,9 @@ if ($rows.Count -eq 0) { '[]' } else { ConvertTo-Json -InputObject @($rows) -Com
 		}
 	}
 
-	// Fallback via Go stdlib net.Interfaces() if PowerShell returned empty
-	if len(snap.Adapters) == 0 {
+	// Fallback via Go stdlib net.Interfaces() ONLY if PowerShell itself failed (err != nil),
+	// never when PowerShell succeeded and legitimately found zero wired Ethernet adapters!
+	if err != nil && len(snap.Adapters) == 0 {
 		if ifaces, err2 := net.Interfaces(); err2 == nil {
 			for _, iface := range ifaces {
 				if iface.Flags&net.FlagLoopback != 0 || !isLikelyWiredAdapterName(iface.Name, "") {
@@ -280,8 +311,27 @@ func setEthernetEnabledNative(adapterName string, enabled bool) EthernetActionRe
 
 	var cmds []string
 	for _, t := range targets {
+		// Safety guard in Go: refuse any wireless name
+		lowT := strings.ToLower(t)
+		if strings.Contains(lowT, "wi-fi") || strings.Contains(lowT, "wifi") ||
+			strings.Contains(lowT, "wireless") || strings.Contains(lowT, "wlan") ||
+			strings.Contains(lowT, "беспроводн") || strings.Contains(lowT, "вай-фай") {
+			continue
+		}
 		esc := escapePSQuote(t)
-		cmds = append(cmds, fmt.Sprintf(`%s -Name '%s' -Confirm:$false -ErrorAction SilentlyContinue; netsh interface set interface name='%s' admin=%s 2>&1 | Out-Null`, psVerb, esc, esc, netshAdmin))
+		// Hard safety guard in PowerShell: verify NdisPhysicalMedium & InterfaceType BEFORE touching the adapter!
+		cmds = append(cmds, fmt.Sprintf(
+			`$ad = Get-NetAdapter -Name '%s' -ErrorAction SilentlyContinue; if ($ad -and [int]$ad.InterfaceType -ne 71 -and [int]$ad.NdisPhysicalMedium -ne 9 -and [int]$ad.NdisPhysicalMedium -ne 1 -and "$($ad.PhysicalMediaType) $($ad.InterfaceDescription) $($ad.Name)" -notmatch '802\.11|Wireless|Wi-Fi|WiFi|WLAN|Беспроводн|Вай-фай') { %s -Name $ad.Name -Confirm:$false -ErrorAction SilentlyContinue; netsh interface set interface name="$($ad.Name)" admin=%s 2>&1 | Out-Null }`,
+			esc, psVerb, netshAdmin,
+		))
+	}
+	if len(cmds) == 0 {
+		return EthernetActionResult{
+			OK:      false,
+			Error:   "Безопасная блокировка: проводной Ethernet-адаптер не найден (Wi-Fi не затронут).",
+			Message: "Wi-Fi защищён — проводной адаптер Ethernet не обнаружен.",
+			Status:  before,
+		}
 	}
 	script := strings.Join(cmds, "; ")
 	_, _ = runHiddenPowerShell(script)

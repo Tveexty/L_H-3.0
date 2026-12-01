@@ -202,14 +202,15 @@ export const KernelUIPanel: React.FC<{
       : liveSystem.device_model
     : 'Luma PC Workstation x64';
 
-  const exeDownloadName = isPro ? 'LumaOS_1.9_Pro.exe' : 'LumaOS_1.9_Base.exe';
+  const exeDownloadName = isPro ? 'LumaOS_2.0_Pro.exe' : 'LumaOS_2.0_Base.exe';
+  const liveEngineVer = liveSystem?.kernel_engine_version || '3.0.0';
 
   return (
     <div className="space-y-4">
-      {/* Flagship Sculpted 2.5D Fluorine 1.8 Hero Artwork — Click for Easter Egg Mini-Games! */}
+      {/* Flagship Sculpted 2.5D Horizon 2.0 Hero Artwork — Click for Easter Egg Mini-Games! */}
       <LumaHeliumHeroCard
         onTriggerEasterEgg={() => onTriggerEasterEgg?.()}
-        kernelVersion={liveSystem?.kernel_engine_version || '2.0.0'}
+        kernelVersion={liveEngineVer}
         securityVersion="3.2"
       />
 
@@ -218,17 +219,17 @@ export const KernelUIPanel: React.FC<{
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3.5 min-w-0">
             <div className="w-12 h-12 rounded-2xl bg-[var(--luma-accent)] text-white flex items-center justify-center font-mono font-black text-xl shrink-0">
-              F
+              H
             </div>
             <div className="min-w-0">
               <div className="text-[10px] font-mono uppercase tracking-[0.18em] text-[var(--luma-accent)] font-bold">
-                ЯДРО UI · LUMA FLUORINE · СТИЛЬ ОС
+                ЯДРО UI · LUMA HORIZON 2.0 · LUMA GLASS UI
               </div>
               <div className="text-lg font-extrabold tracking-tight truncate">
-                Luma OS 1.9 (Fluorine · {isPro ? 'Pro' : 'Base'})
+                Luma OS 2.0 (Horizon · {isPro ? 'Pro' : 'Base'})
               </div>
               <div className={`text-xs font-mono truncate ${mutedCls}`}>
-                LumaCore {liveSystem?.kernel_engine_version || '2.0.0'} · SDK v4.0 · LumaShield 3.2 · {kernelConnected ? 'IPC ONLINE 127.0.0.1:49215' : 'STANDALONE'}
+                LumaCore {liveEngineVer} · SDK v4.0 · LumaShield 3.2 · {kernelConnected ? 'IPC ONLINE 127.0.0.1:49215' : 'STANDALONE'}
               </div>
             </div>
           </div>
@@ -240,11 +241,11 @@ export const KernelUIPanel: React.FC<{
                 try {
                   const r = await fetch('/api/kernel/v2/optimize', { method: 'POST' });
                   const d = await r.json();
-                  window.alert(d?.message || 'LumaCore 2.0: кэш и память оптимизированы');
+                  onPushToast?.('LumaCore 3.0', d?.message || 'Кэш и память оптимизированы', 'success');
                 } catch {}
               }}
               className={`px-3 py-2 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer ${btnCls}`}
-              title="Безопасно освободить неиспользуемую память ядра LumaCore 2.0"
+              title="Безопасно освободить неиспользуемую память ядра LumaCore 3.0"
             >
               <Zap className="w-3.5 h-3.5 text-emerald-400" />
               Ускорить ОЗУ
@@ -310,23 +311,23 @@ export const KernelUIPanel: React.FC<{
           {/* 3. Версия ПО */}
           <div className={`p-3.5 rounded-xl border space-y-1.5 ${isDark ? 'bg-black/25 border-white/[0.08]' : 'bg-black/[0.03] border-zinc-900/10'}`}>
             <div className={`text-[10px] font-mono uppercase tracking-wider ${mutedCls}`}>Версия ПО</div>
-            <div className="text-sm font-mono font-bold">1.8 (Fluorine · Стиль ОС)</div>
+            <div className="text-sm font-mono font-bold">2.0 (Horizon · Luma Glass UI)</div>
           </div>
 
-          {/* 4. Версия Ядра (2.0.0) */}
+          {/* 4. Версия Ядра (3.0.0) */}
           <div className={`p-3.5 rounded-xl border space-y-1.5 ${isDark ? 'bg-black/25 border-white/[0.08]' : 'bg-black/[0.03] border-zinc-900/10'}`}>
             <div className={`text-[10px] font-mono uppercase tracking-wider ${mutedCls}`}>Версия Ядра</div>
             <div className="flex items-center justify-between">
               <span className="text-sm font-mono font-bold text-[var(--luma-accent)]">
-                {liveSystem?.kernel_engine_version || '2.0.0'}
+                {liveEngineVer}
               </span>
-              <span className={`text-[10px] font-mono ${mutedCls}`}>LumaCore {liveSystem?.kernel_engine_version || '2.0.0'} · SDK v4.0</span>
+              <span className={`text-[10px] font-mono ${mutedCls}`}>LumaCore {liveEngineVer} · SDK v4.0</span>
             </div>
           </div>
         </div>
       </div>
 
-      {/* Developer Mode & Administrator (UAC) Elevation Controls — Luma OS 1.9 Fluorine */}
+      {/* Developer Mode & Administrator (UAC) Elevation Controls — Luma OS 2.0 Horizon */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
         <div className={`p-4 rounded-2xl border space-y-2.5 ${surfaceCls}`}>
           <div className="flex items-center justify-between gap-2">
@@ -373,7 +374,7 @@ export const KernelUIPanel: React.FC<{
             onClick={() => void handleElevateAdmin()}
             className={`w-full py-2 rounded-xl font-bold transition cursor-pointer disabled:opacity-55 ${
               adminInfo?.is_admin
-                ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/30'
+                ? 'bg-emerald-500/20 text-emerald-500 border border-emerald-400/30'
                 : 'bg-amber-500 hover:bg-amber-400 text-slate-950 shadow-md shadow-amber-500/20'
             }`}
           >
@@ -398,8 +399,8 @@ export const KernelUIPanel: React.FC<{
           ],
           ['Оперативная память', liveSystem ? `${liveSystem.ram_used_gb.toFixed(1)} / ${liveSystem.ram_total_gb.toFixed(1)} ГБ (${liveSystem.ram_percent}%)` : '—'],
           ['Платформа / Архитектура', `${liveSystem?.os_name || 'Luma OS'} · ${liveSystem?.arch || 'amd64'}`],
-          ['Ядро безопасности', 'LumaShield 3.2 · 340+ Rules + Anti-RAT + USB Shield'],
-          ['Шина ядра / ИИ', 'LumaCore 1.6.2 · TCP RPC :49215 · Luma Connect :49218 · Luma Screen Search'],
+          ['Ядро безопасности', 'LumaShield 3.2 · Face ID v2 DPAPI + Anti-RAT + USB Shield'],
+          ['Шина ядра / ИИ', `LumaCore ${liveEngineVer} · Luma AI 2.0 · TCP RPC :49215 · Luma Connect 2.0 :49218`],
         ].map(([k, v]) => (
           <div key={k} className={`p-3.5 rounded-xl border space-y-1 ${surfaceCls}`}>
             <div className={`text-[10px] font-mono uppercase tracking-wider ${mutedCls}`}>{k}</div>

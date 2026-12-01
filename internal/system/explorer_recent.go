@@ -152,7 +152,11 @@ func GetRecentFilesWithPreviews(limit int) []RecentFileItem {
 				continue
 			}
 			name := e.Name()
-			if strings.HasPrefix(name, ".") || strings.EqualFold(name, "desktop.ini") || strings.EqualFold(name, "thumbs.db") {
+			lowName := strings.ToLower(name)
+			if strings.HasPrefix(name, ".") || strings.EqualFold(name, "desktop.ini") || strings.EqualFold(name, "thumbs.db") ||
+				strings.HasSuffix(lowName, ".tdownload") || strings.HasSuffix(lowName, ".part") ||
+				strings.HasSuffix(lowName, ".tmp") || strings.HasSuffix(lowName, ".crdownload") ||
+				strings.HasSuffix(lowName, ".opdownload") || strings.HasSuffix(lowName, ".download") {
 				continue
 			}
 			full := filepath.Join(rt.dir, name)
@@ -185,10 +189,11 @@ func GetRecentFilesWithPreviews(limit int) []RecentFileItem {
 		collected = collected[:limit]
 	}
 
-	// Generate real thumbnails for top image files (up to 10 so response stays lightning fast)
+	// Generate real thumbnails for top image files (skip files modified in last 3s to avoid locking active Telegram/browser downloads!)
 	thumbs := 0
+	nowUnix := time.Now().Unix()
 	for i := range collected {
-		if collected[i].Kind == "image" && thumbs < 10 {
+		if collected[i].Kind == "image" && thumbs < 10 && nowUnix-collected[i].ModTimeUnix >= 3 {
 			ext := collected[i].Ext
 			if ext == ".jpg" || ext == ".jpeg" || ext == ".png" || ext == ".gif" {
 				if th := generateFastImageThumb(collected[i].Path); th != "" {

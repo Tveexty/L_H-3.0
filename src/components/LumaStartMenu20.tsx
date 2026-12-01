@@ -9,12 +9,12 @@ import {
   FolderOpen,
   Layers,
   Lock,
+  LogOut,
   Moon,
   Power,
   RotateCcw,
   Settings,
   ShieldCheck,
-  Sparkles,
   StickyNote,
   Globe,
   Smartphone,
@@ -52,7 +52,7 @@ export interface LumaStartMenu20Props {
   onOpenAllApps: () => void;
   onOpenSettings: () => void;
   onOpenWindow: (win: string) => void;
-  onPowerAction: (action: 'shutdown' | 'sleep' | 'restart') => void;
+  onPowerAction: (action: 'shutdown' | 'sleep' | 'restart' | 'lock' | 'signout') => void;
   recentAppsOverride?: StartRecentApp[];
 }
 
@@ -147,7 +147,7 @@ export const LumaStartMenu20: React.FC<LumaStartMenu20Props> = ({
     },
     {
       id: 'browser',
-      label: 'Веб',
+      label: 'Приложения',
       color: 'from-cyan-500 to-indigo-500',
       icon: <Globe className="w-6 h-6 text-white" />,
       onLaunch: () => onOpenWindow('apps'),
@@ -168,15 +168,29 @@ export const LumaStartMenu20: React.FC<LumaStartMenu20Props> = ({
     },
   ];
 
+  const handleRmbBack = (e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (powerMenuOpen) {
+      setPowerMenuOpen(false);
+    } else if (desktopMenuOpen) {
+      setDesktopMenuOpen(false);
+    } else {
+      onClose();
+    }
+  };
+
   return (
     <div
       style={{ backdropFilter: 'blur(34px) saturate(175%)' }}
-      className={`fixed left-3 bottom-16 z-[510] w-[540px] max-w-[calc(100vw-24px)] rounded-[28px] border shadow-[0_28px_90px_rgba(0,0,0,0.72)] overflow-visible luma-animate-in ${
+      className={`fixed left-3 bottom-16 z-[510] w-[540px] max-w-[calc(100vw-24px)] rounded-[28px] border shadow-[0_28px_90px_rgba(0,0,0,0.68)] overflow-visible luma-animate-in ${
         isDark
-          ? 'bg-[#17191f]/94 border-white/[0.12] text-zinc-100'
-          : 'bg-white/95 border-zinc-900/12 text-zinc-900'
+          ? 'bg-[#17191f]/95 border-white/[0.12] text-zinc-100'
+          : 'bg-white/96 border-zinc-900/12 text-zinc-900'
       }`}
       onMouseDown={(e) => e.stopPropagation()}
+      onClick={(e) => e.stopPropagation()}
+      onContextMenu={handleRmbBack}
     >
       <div className="p-5 pb-4 space-y-5">
         {/* Top Block: Недавние файлы */}
@@ -195,7 +209,6 @@ export const LumaStartMenu20: React.FC<LumaStartMenu20Props> = ({
             </button>
           </div>
 
-          {/* 3 Large Visual Preview Cards */}
           {topThree.length > 0 ? (
             <div className="grid grid-cols-3 gap-2.5">
               {topThree.map((f) => {
@@ -207,11 +220,15 @@ export const LumaStartMenu20: React.FC<LumaStartMenu20Props> = ({
                     onClick={() => openDiskFile(f.path, f.name)}
                     className={`group rounded-2xl overflow-hidden border text-left transition cursor-pointer ${
                       isDark
-                        ? 'bg-[#22252d] border-white/[0.08] hover:border-sky-400/50'
-                        : 'bg-zinc-100 border-zinc-200 hover:border-sky-400'
+                        ? 'bg-[#22252d] border-white/[0.08] hover:border-[var(--luma-accent)]'
+                        : 'bg-zinc-100 border-zinc-200 hover:border-[var(--luma-accent)]'
                     }`}
                   >
-                    <div className="h-[88px] w-full bg-black/40 flex items-center justify-center overflow-hidden">
+                    <div
+                      className={`h-[88px] w-full flex items-center justify-center overflow-hidden ${
+                        isDark ? 'bg-black/40' : 'bg-zinc-200/70'
+                      }`}
+                    >
                       {f.thumbnail ? (
                         <img src={f.thumbnail} alt="" className="w-full h-full object-cover group-hover:scale-105 transition" />
                       ) : (
@@ -220,21 +237,24 @@ export const LumaStartMenu20: React.FC<LumaStartMenu20Props> = ({
                         </div>
                       )}
                     </div>
-                    <div className={`px-2.5 py-2 ${isDark ? 'bg-[#e6e7eb] text-zinc-900' : 'bg-white text-zinc-900'}`}>
+                    <div className={`px-2.5 py-2 ${isDark ? 'bg-[#1f222a] text-zinc-100' : 'bg-white text-zinc-900'}`}>
                       <div className="text-[11.5px] font-semibold truncate">{f.name}</div>
-                      <div className="text-[10px] text-zinc-500">{f.time_label}</div>
+                      <div className={`text-[10px] ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>{f.time_label}</div>
                     </div>
                   </button>
                 );
               })}
             </div>
           ) : (
-            <div className="px-4 py-6 rounded-2xl bg-white/[0.04] text-center text-xs opacity-60">
+            <div
+              className={`px-4 py-6 rounded-2xl text-center text-xs opacity-65 ${
+                isDark ? 'bg-white/[0.04]' : 'bg-black/[0.04]'
+              }`}
+            >
               Открытые и недавние файлы появятся здесь автоматически
             </div>
           )}
 
-          {/* 2-Column Compact Recent Files List */}
           {listFiles.length > 0 && (
             <div className="grid grid-cols-2 gap-x-3 gap-y-1.5 pt-1">
               {listFiles.map((f) => {
@@ -262,7 +282,7 @@ export const LumaStartMenu20: React.FC<LumaStartMenu20Props> = ({
           )}
         </div>
 
-        {/* Middle Block: Недавние приложения (1 horizontal row of 6 large rounded icons) */}
+        {/* Middle Block: Недавние приложения */}
         <div className="space-y-2.5">
           <div className="flex items-center justify-between">
             <span className="text-[13px] font-semibold opacity-75">Недавние приложения</span>
@@ -287,7 +307,9 @@ export const LumaStartMenu20: React.FC<LumaStartMenu20Props> = ({
                   onClose();
                   app.onLaunch();
                 }}
-                className="flex flex-col items-center gap-1.5 p-1.5 rounded-2xl hover:bg-white/[0.07] transition cursor-pointer group"
+                className={`flex flex-col items-center gap-1.5 p-1.5 rounded-2xl transition cursor-pointer group ${
+                  isDark ? 'hover:bg-white/[0.07]' : 'hover:bg-black/[0.05]'
+                }`}
               >
                 <div
                   className={`w-12 h-12 rounded-[15px] bg-gradient-to-br ${app.color} flex items-center justify-center shadow-md group-hover:scale-105 transition`}
@@ -301,10 +323,10 @@ export const LumaStartMenu20: React.FC<LumaStartMenu20Props> = ({
         </div>
       </div>
 
-      {/* Bottom Bar: Profile on Left; Desktops/Private Desktop, Settings, Power Menu on Right */}
+      {/* Bottom Bar: Profile on Left; Desktops/Private Desktop, Settings, Full 5-Action Power Menu on Right */}
       <div
         className={`px-5 py-3 border-t flex items-center justify-between rounded-b-[28px] relative ${
-          isDark ? 'border-white/[0.08] bg-black/25' : 'border-zinc-900/[0.08] bg-black/[0.02]'
+          isDark ? 'border-white/[0.08] bg-black/25' : 'border-zinc-900/[0.08] bg-black/[0.03]'
         }`}
       >
         <button
@@ -315,7 +337,10 @@ export const LumaStartMenu20: React.FC<LumaStartMenu20Props> = ({
           }}
           className="flex items-center gap-2.5 hover:opacity-90 transition cursor-pointer"
         >
-          <div className="w-8 h-8 rounded-full bg-gradient-to-tr from-sky-500 to-indigo-500 text-white font-black text-xs flex items-center justify-center shadow-sm">
+          <div
+            style={{ backgroundColor: 'var(--luma-accent)' }}
+            className="w-8 h-8 rounded-full text-white font-black text-xs flex items-center justify-center shadow-sm"
+          >
             {(userName || 'L')[0].toUpperCase()}
           </div>
           <span className="text-[13px] font-semibold">{userName || 'Пользователь Luma'}</span>
@@ -326,14 +351,15 @@ export const LumaStartMenu20: React.FC<LumaStartMenu20Props> = ({
           <div className="relative">
             <button
               type="button"
-              onClick={() => {
+              onClick={(e) => {
+                e.stopPropagation();
                 setDesktopMenuOpen((v) => !v);
                 setPowerMenuOpen(false);
               }}
               title="Рабочие столы и Приватный рабочий стол"
               className={`p-2 rounded-xl transition cursor-pointer ${
                 privateDesktopActive
-                  ? 'bg-violet-500/25 text-violet-300'
+                  ? 'bg-violet-500/25 text-violet-400'
                   : isDark
                   ? 'hover:bg-white/10 text-zinc-300'
                   : 'hover:bg-black/5 text-zinc-700'
@@ -343,8 +369,10 @@ export const LumaStartMenu20: React.FC<LumaStartMenu20Props> = ({
             </button>
             {desktopMenuOpen && (
               <div
-                className={`absolute right-0 bottom-11 w-60 p-2 rounded-2xl border shadow-2xl space-y-1.5 z-40 ${
-                  isDark ? 'bg-[#1b1e27] border-white/15' : 'bg-white border-zinc-200'
+                onClick={(e) => e.stopPropagation()}
+                onMouseDown={(e) => e.stopPropagation()}
+                className={`absolute right-0 bottom-11 w-60 p-2 rounded-2xl border shadow-2xl space-y-1.5 z-50 ${
+                  isDark ? 'bg-[#1b1e27] border-white/15 text-zinc-100' : 'bg-white border-zinc-200 text-zinc-900'
                 }`}
               >
                 <div className="px-2 py-1 text-[10.5px] font-bold uppercase tracking-wider opacity-55">
@@ -361,7 +389,7 @@ export const LumaStartMenu20: React.FC<LumaStartMenu20Props> = ({
                       }}
                       className={`px-2.5 py-1.5 rounded-xl text-xs font-bold cursor-pointer ${
                         activeDesktop === n && !privateDesktopActive
-                          ? 'bg-sky-500 text-white'
+                          ? 'bg-[var(--luma-accent)] text-white'
                           : isDark
                           ? 'bg-white/[0.07] hover:bg-white/15'
                           : 'bg-zinc-100 hover:bg-zinc-200'
@@ -376,12 +404,14 @@ export const LumaStartMenu20: React.FC<LumaStartMenu20Props> = ({
                       onCreateDesktop();
                       onClose();
                     }}
-                    className="px-2.5 py-1.5 rounded-xl text-xs font-bold bg-white/10 hover:bg-white/20 cursor-pointer"
+                    className={`px-2.5 py-1.5 rounded-xl text-xs font-bold cursor-pointer ${
+                      isDark ? 'bg-white/10 hover:bg-white/20' : 'bg-zinc-100 hover:bg-zinc-200'
+                    }`}
                   >
                     + Новый
                   </button>
                 </div>
-                <div className="h-px bg-white/10 my-1" />
+                <div className={`h-px my-1 ${isDark ? 'bg-white/10' : 'bg-zinc-200'}`} />
                 <button
                   type="button"
                   onClick={() => {
@@ -391,7 +421,9 @@ export const LumaStartMenu20: React.FC<LumaStartMenu20Props> = ({
                   className={`w-full px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-2 cursor-pointer ${
                     privateDesktopActive
                       ? 'bg-violet-500 text-white'
-                      : 'bg-violet-500/15 hover:bg-violet-500/25 text-violet-300'
+                      : isDark
+                      ? 'bg-violet-500/15 hover:bg-violet-500/25 text-violet-300'
+                      : 'bg-violet-500/10 hover:bg-violet-500/20 text-violet-700'
                   }`}
                 >
                   <ShieldCheck className="w-4 h-4" />
@@ -416,18 +448,19 @@ export const LumaStartMenu20: React.FC<LumaStartMenu20Props> = ({
             <Settings className="w-4 h-4" />
           </button>
 
-          {/* Power Menu: Shutdown / Sleep / Restart */}
+          {/* Power Menu: ALL 5 Working Actions (Restart / Shutdown / Sleep / Lock / Sign out) */}
           <div className="relative">
             <button
               type="button"
-              onClick={() => {
+              onClick={(e) => {
+                e.stopPropagation();
                 setPowerMenuOpen((v) => !v);
                 setDesktopMenuOpen(false);
               }}
-              title="Питание (Выключение / Сон / Перезапуск)"
+              title="Питание (Перезапуск / Выключение / Сон / Блокировка / Выход)"
               className={`p-2 rounded-xl transition cursor-pointer ${
                 powerMenuOpen
-                  ? 'bg-rose-500/20 text-rose-400'
+                  ? 'bg-rose-500/20 text-rose-500'
                   : isDark
                   ? 'hover:bg-white/10 text-zinc-300'
                   : 'hover:bg-black/5 text-zinc-700'
@@ -437,46 +470,83 @@ export const LumaStartMenu20: React.FC<LumaStartMenu20Props> = ({
             </button>
             {powerMenuOpen && (
               <div
-                className={`absolute right-0 bottom-11 w-48 p-1.5 rounded-2xl border shadow-2xl space-y-1 z-40 ${
-                  isDark ? 'bg-[#1b1e27] border-white/15' : 'bg-white border-zinc-200'
+                onClick={(e) => e.stopPropagation()}
+                onMouseDown={(e) => e.stopPropagation()}
+                className={`absolute right-0 bottom-11 w-56 p-1.5 rounded-2xl border shadow-2xl space-y-0.5 z-50 ${
+                  isDark ? 'bg-[#1b1e27] border-white/15 text-zinc-100' : 'bg-white border-zinc-200 text-zinc-900'
                 }`}
               >
+                <div className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider opacity-55">
+                  Управление питанием
+                </div>
                 <button
                   type="button"
                   onClick={() => {
+                    setPowerMenuOpen(false);
+                    onClose();
+                    onPowerAction('lock');
+                  }}
+                  className={`w-full px-3 py-2 rounded-xl text-xs font-semibold flex items-center gap-2.5 cursor-pointer transition ${
+                    isDark ? 'hover:bg-white/10' : 'hover:bg-zinc-100'
+                  }`}
+                >
+                  <Lock className="w-3.5 h-3.5 text-indigo-400" />
+                  Заблокировать
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPowerMenuOpen(false);
+                    onClose();
+                    onPowerAction('signout');
+                  }}
+                  className={`w-full px-3 py-2 rounded-xl text-xs font-semibold flex items-center gap-2.5 cursor-pointer transition ${
+                    isDark ? 'hover:bg-white/10' : 'hover:bg-zinc-100'
+                  }`}
+                >
+                  <LogOut className="w-3.5 h-3.5 text-cyan-400" />
+                  Выйти из системы
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPowerMenuOpen(false);
                     onClose();
                     onPowerAction('sleep');
                   }}
-                  className={`w-full px-3 py-2 rounded-xl text-xs font-semibold flex items-center gap-2.5 cursor-pointer ${
+                  className={`w-full px-3 py-2 rounded-xl text-xs font-semibold flex items-center gap-2.5 cursor-pointer transition ${
                     isDark ? 'hover:bg-white/10' : 'hover:bg-zinc-100'
                   }`}
                 >
                   <Moon className="w-3.5 h-3.5 text-sky-400" />
                   Сон
                 </button>
+                <div className={`my-1 h-px ${isDark ? 'bg-white/10' : 'bg-zinc-200'}`} />
                 <button
                   type="button"
                   onClick={() => {
+                    setPowerMenuOpen(false);
                     onClose();
                     onPowerAction('restart');
                   }}
-                  className={`w-full px-3 py-2 rounded-xl text-xs font-semibold flex items-center gap-2.5 cursor-pointer ${
+                  className={`w-full px-3 py-2 rounded-xl text-xs font-semibold flex items-center gap-2.5 cursor-pointer transition ${
                     isDark ? 'hover:bg-white/10' : 'hover:bg-zinc-100'
                   }`}
                 >
                   <RotateCcw className="w-3.5 h-3.5 text-amber-400" />
-                  Перезапуск
+                  Перезапустить
                 </button>
                 <button
                   type="button"
                   onClick={() => {
+                    setPowerMenuOpen(false);
                     onClose();
                     onPowerAction('shutdown');
                   }}
-                  className="w-full px-3 py-2 rounded-xl text-xs font-semibold flex items-center gap-2.5 text-rose-400 hover:bg-rose-500/15 cursor-pointer"
+                  className="w-full px-3 py-2 rounded-xl text-xs font-semibold flex items-center gap-2.5 text-rose-500 hover:bg-rose-500/15 cursor-pointer transition"
                 >
                   <Power className="w-3.5 h-3.5" />
-                  Выключение
+                  Выключить
                 </button>
               </div>
             )}

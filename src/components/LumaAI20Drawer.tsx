@@ -133,16 +133,18 @@ export const LumaAI20Drawer: React.FC<LumaAI20DrawerProps> = ({
         body: JSON.stringify({
           message: userMsg.content,
           mode,
+          incognito,
           image_data: imgToSend,
           attachment: attToSend,
         }),
       });
       if (r.ok) {
         const d = await r.json();
+        const replyText = String(d.reply || 'Готово.');
         const replyMsg: ChatItem = {
           id: `a_${Date.now()}`,
           role: 'assistant',
-          content: String(d.reply || 'Готово.'),
+          content: d.thinking ? `> _${d.thinking}_\n\n${replyText}` : replyText,
           time: new Date().toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' }),
           actions: Array.isArray(d.actions_executed) ? d.actions_executed : undefined,
         };
@@ -215,22 +217,38 @@ export const LumaAI20Drawer: React.FC<LumaAI20DrawerProps> = ({
     }
   };
 
+  const [incognito, setIncognito] = useState(false);
+
   if (!open) return null;
 
   return (
     <div
       style={{ backdropFilter: 'blur(34px) saturate(180%)' }}
+      onMouseDown={(e) => e.stopPropagation()}
+      onClick={(e) => e.stopPropagation()}
+      onContextMenu={(e) => {
+        const tgt = e.target as HTMLElement | null;
+        if (tgt?.tagName === 'INPUT' || tgt?.tagName === 'TEXTAREA') return;
+        e.preventDefault();
+        e.stopPropagation();
+        if (modeMenuOpen) setModeMenuOpen(false);
+        else onClose();
+      }}
       className={`fixed right-3 top-11 bottom-16 ${
-        expanded ? 'left-3' : 'w-[385px] max-w-[calc(100vw-24px)]'
-      } ${pinned ? 'z-[560]' : 'z-[480]'} rounded-[28px] border shadow-[0_24px_80px_rgba(0,0,0,0.65)] flex flex-col overflow-hidden transition-all duration-300 ${
+        expanded ? 'left-3' : 'w-[395px] max-w-[calc(100vw-24px)]'
+      } ${pinned ? 'z-[560]' : 'z-[480]'} rounded-[28px] border shadow-[0_24px_80px_rgba(0,0,0,0.55)] flex flex-col overflow-hidden transition-all duration-300 ${
         isDark
-          ? 'bg-[#0e1015]/92 border-white/[0.12] text-zinc-100'
-          : 'bg-white/92 border-zinc-900/12 text-zinc-900'
+          ? 'bg-[#0e1015]/94 border-white/[0.12] text-zinc-100'
+          : 'bg-white/96 border-zinc-900/12 text-zinc-900'
       }`}
     >
-      {/* Top Header strictly matching reference */}
-      <div className="px-4 py-3.5 flex items-center justify-between border-b border-white/[0.06]">
-        <div className="flex items-center gap-2.5">
+      {/* Top Header */}
+      <div
+        className={`px-4 py-3.5 flex items-center justify-between border-b ${
+          isDark ? 'border-white/[0.06]' : 'border-zinc-200'
+        }`}
+      >
+        <div className="flex items-center gap-2">
           <button
             type="button"
             onClick={() => setExpanded((v) => !v)}
@@ -247,6 +265,20 @@ export const LumaAI20Drawer: React.FC<LumaAI20DrawerProps> = ({
             </span>
             Luma AI
           </span>
+          <button
+            type="button"
+            onClick={() => setIncognito((v) => !v)}
+            title="Режим инкогнито (не сохранять диалог в историю)"
+            className={`px-2 py-0.5 rounded-full text-[10px] font-bold transition cursor-pointer ${
+              incognito
+                ? 'bg-violet-500 text-white'
+                : isDark
+                ? 'bg-white/[0.07] text-zinc-400 hover:text-white'
+                : 'bg-zinc-100 text-zinc-600 hover:text-zinc-900'
+            }`}
+          >
+            {incognito ? 'Инкогнито' : mode.toUpperCase()}
+          </button>
         </div>
 
         <div className="flex items-center gap-1">

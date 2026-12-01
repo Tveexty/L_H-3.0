@@ -179,6 +179,9 @@ export const LumaControlCenter20: React.FC<LumaControlCenter20Props> = (props) =
   const [airplaneOn, setAirplaneOn] = useState(false);
   const [presetName, setPresetName] = useState('');
 
+  const [inlineWifiList, setInlineWifiList] = useState<{ ssid: string; signal: number; connected?: boolean }[]>([]);
+  const [inlineBtList, setInlineBtList] = useState<{ name: string; connected?: boolean }[]>([]);
+
   useEffect(() => {
     try {
       localStorage.setItem(CC20_STORAGE_KEY, JSON.stringify({ blocks, visual, presets }));
@@ -186,6 +189,40 @@ export const LumaControlCenter20: React.FC<LumaControlCenter20Props> = (props) =
       /* ignore */
     }
   }, [blocks, visual, presets]);
+
+  useEffect(() => {
+    if (!open || !inlinePanel) return;
+    if (inlinePanel === 'wifi') {
+      fetch('/api/kernel/wifi/status')
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => {
+          if (Array.isArray(d?.networks)) {
+            setInlineWifiList(
+              d.networks.slice(0, 6).map((n: any) => ({
+                ssid: String(n.ssid || 'Сеть'),
+                signal: Number(n.signal || 0),
+                connected: Boolean(n.connected || (d.active_ssid && n.ssid === d.active_ssid)),
+              }))
+            );
+          }
+        })
+        .catch(() => {});
+    } else if (inlinePanel === 'bluetooth') {
+      fetch('/api/kernel/bluetooth/devices')
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => {
+          if (Array.isArray(d?.devices)) {
+            setInlineBtList(
+              d.devices.slice(0, 6).map((b: any) => ({
+                name: String(b.name || 'Устройство'),
+                connected: Boolean(b.connected),
+              }))
+            );
+          }
+        })
+        .catch(() => {});
+    }
+  }, [open, inlinePanel]);
 
   if (!open) return null;
 
@@ -245,11 +282,43 @@ export const LumaControlCenter20: React.FC<LumaControlCenter20Props> = (props) =
       case 'dnd':
         return { active: props.dndEnabled, icon: <BellOff className="w-5 h-5" />, onClick: props.onToggleDnd };
       case 'location':
-        return { active: locationOn, icon: <MapPin className="w-5 h-5" />, onClick: () => setLocationOn((v) => !v) };
+        return {
+          active: locationOn,
+          icon: <MapPin className="w-5 h-5" />,
+          onClick: () => {
+            setLocationOn((v) => {
+              const next = !v;
+              props.onPushToast('Геолокация', next ? 'Определение местоположения включено' : 'Геолокация отключена', 'info');
+              return next;
+            });
+          },
+        };
       case 'airplane':
-        return { active: airplaneOn, icon: <Plane className="w-5 h-5" />, onClick: () => setAirplaneOn((v) => !v) };
+        return {
+          active: airplaneOn,
+          icon: <Plane className="w-5 h-5" />,
+          onClick: () => {
+            const next = !airplaneOn;
+            setAirplaneOn(next);
+            if (next) {
+              if (props.wifiEnabled) props.onToggleWifi();
+              if (props.bluetoothEnabled) props.onToggleBluetooth();
+              props.onPushToast('Режим полёта', 'Беспроводные модули Wi-Fi и Bluetooth отключены', 'info');
+            } else {
+              if (!props.wifiEnabled) props.onToggleWifi();
+              props.onPushToast('Режим полёта', 'Режим полёта выключен', 'success');
+            }
+          },
+        };
       case 'cast':
-        return { active: false, icon: <Cast className="w-5 h-5" />, onClick: props.onOpenCast };
+        return {
+          active: false,
+          icon: <Cast className="w-5 h-5" />,
+          onClick: () => {
+            onClose();
+            props.onOpenCast();
+          },
+        };
       case 'eco':
         return { active: props.ecoEnabled, icon: <BatteryCharging className="w-5 h-5" />, onClick: props.onToggleEco };
       case 'eye_care':
@@ -257,19 +326,54 @@ export const LumaControlCenter20: React.FC<LumaControlCenter20Props> = (props) =
       case 'dark_mode':
         return { active: isDark, icon: <Moon className="w-5 h-5" />, onClick: props.onToggleDark };
       case 'screenshot':
-        return { active: false, icon: <Camera className="w-5 h-5" />, onClick: props.onScreenshot };
+        return {
+          active: false,
+          icon: <Camera className="w-5 h-5" />,
+          onClick: () => {
+            onClose();
+            props.onScreenshot();
+          },
+        };
       case 'record':
         return { active: props.recordingActive, icon: <Video className="w-5 h-5" />, onClick: props.onToggleRecord };
       case 'screen_search':
-        return { active: false, icon: <Scan className="w-5 h-5" />, onClick: props.onOpenScreenSearch };
+        return {
+          active: false,
+          icon: <Scan className="w-5 h-5" />,
+          onClick: () => {
+            onClose();
+            props.onOpenScreenSearch();
+          },
+        };
       case 'lock':
-        return { active: false, icon: <Lock className="w-5 h-5" />, onClick: props.onLockPC };
+        return {
+          active: false,
+          icon: <Lock className="w-5 h-5" />,
+          onClick: () => {
+            onClose();
+            props.onLockPC();
+          },
+        };
       case 'vpn':
         return { active: props.vpnConnected, icon: <Shield className="w-5 h-5" />, onClick: props.onToggleVpn };
       default:
-        return { active: false, icon: <Zap className="w-5 h-5" />, onClick: props.onOpenScenarios };
+        return {
+          active: false,
+          icon: <Zap className="w-5 h-5" />,
+          onClick: () => {
+            onClose();
+            props.onOpenScenarios();
+          },
+        };
     }
   };
+
+  const subSurfaceCls = isDark
+    ? 'bg-black/45 border-white/10 text-zinc-100'
+    : 'bg-zinc-100/95 border-zinc-200 text-zinc-900';
+  const tileInactiveCls = isDark
+    ? 'bg-white/10 text-zinc-300 hover:bg-white/15'
+    : 'bg-zinc-200/90 text-zinc-700 hover:bg-zinc-300/80';
 
   return (
     <div
@@ -277,17 +381,31 @@ export const LumaControlCenter20: React.FC<LumaControlCenter20Props> = (props) =
         backdropFilter: `blur(${visual.blurPx}px) saturate(185%)`,
         borderRadius: `${visual.radiusPx}px`,
       }}
-      className={`fixed right-3 top-11 z-[515] w-[372px] max-w-[calc(100vw-24px)] max-h-[calc(100vh-110px)] overflow-y-auto border shadow-[0_26px_90px_rgba(0,0,0,0.72)] p-4 space-y-3.5 select-none luma-animate-in ${
+      className={`fixed right-3 top-11 z-[515] w-[372px] max-w-[calc(100vw-24px)] max-h-[calc(100vh-110px)] overflow-y-auto border shadow-[0_26px_90px_rgba(0,0,0,0.62)] p-4 space-y-3.5 select-none luma-animate-in ${
         isDark
-          ? 'bg-[#14161c]/92 border-white/[0.12] text-zinc-100'
-          : 'bg-white/94 border-zinc-900/12 text-zinc-900'
+          ? 'bg-[#14161c]/94 border-white/[0.12] text-zinc-100'
+          : 'bg-white/96 border-zinc-900/12 text-zinc-900'
       }`}
       onMouseDown={(e) => e.stopPropagation()}
+      onClick={(e) => e.stopPropagation()}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (catalogOpen) setCatalogOpen(false);
+        else if (inlinePanel) setInlinePanel(null);
+        else if (styleMode) setStyleMode(false);
+        else if (editMode) setEditMode(false);
+        else onClose();
+      }}
     >
-      {/* Top Active Process Pill (Recording / Mic / Luma VPN) matching image_3.png */}
+      {/* Top Active Process Pill (ONLY when genuinely recording, mic in real OS use, or VPN connected) */}
       {(props.recordingActive || props.micActive || props.vpnConnected) && (
         <div className="flex justify-center">
-          <div className="px-3.5 py-1 rounded-full bg-black/55 border border-white/10 text-[11.5px] font-semibold inline-flex items-center gap-2">
+          <div
+            className={`px-3.5 py-1 rounded-full border text-[11.5px] font-semibold inline-flex items-center gap-2 ${
+              isDark ? 'bg-black/55 border-white/10 text-white' : 'bg-zinc-100 border-zinc-300 text-zinc-900'
+            }`}
+          >
             <span className="w-5 h-5 rounded-full bg-amber-400 text-zinc-950 flex items-center justify-center">
               {props.recordingActive ? (
                 <Video className="w-3 h-3" />
@@ -302,14 +420,14 @@ export const LumaControlCenter20: React.FC<LumaControlCenter20Props> = (props) =
                 ? 'Запись с экрана'
                 : props.vpnConnected
                 ? 'Luma VPN активен'
-                : 'Микрофон активен'}
+                : 'Микрофон используется'}
             </span>
             <ChevronRight className="w-3.5 h-3.5 opacity-55" />
           </div>
         </div>
       )}
 
-      {/* Header: Панель управления + Pencil (Grid Editor) + Palette (Style Customizer) */}
+      {/* Header */}
       <div className="flex items-center justify-between px-0.5">
         <span className="text-[17px] font-bold tracking-tight">Панель управления</span>
         <div className="flex items-center gap-1">
@@ -321,7 +439,11 @@ export const LumaControlCenter20: React.FC<LumaControlCenter20Props> = (props) =
             }}
             title="Редактировать сетку (Drag-and-Drop и размеры)"
             className={`p-2 rounded-xl transition cursor-pointer ${
-              editMode ? 'bg-sky-500 text-white' : isDark ? 'hover:bg-white/10 text-zinc-300' : 'hover:bg-black/5'
+              editMode
+                ? 'bg-[var(--luma-accent)] text-white'
+                : isDark
+                ? 'hover:bg-white/10 text-zinc-300'
+                : 'hover:bg-black/5 text-zinc-700'
             }`}
           >
             {editMode ? <Check className="w-4 h-4" /> : <Pencil className="w-4 h-4" />}
@@ -334,7 +456,11 @@ export const LumaControlCenter20: React.FC<LumaControlCenter20Props> = (props) =
             }}
             title="Настройка стиля стекла, формы и цвета"
             className={`p-2 rounded-xl transition cursor-pointer ${
-              styleMode ? 'bg-sky-500 text-white' : isDark ? 'hover:bg-white/10 text-zinc-300' : 'hover:bg-black/5'
+              styleMode
+                ? 'bg-[var(--luma-accent)] text-white'
+                : isDark
+                ? 'hover:bg-white/10 text-zinc-300'
+                : 'hover:bg-black/5 text-zinc-700'
             }`}
           >
             <Palette className="w-4 h-4" />
@@ -351,9 +477,9 @@ export const LumaControlCenter20: React.FC<LumaControlCenter20Props> = (props) =
         </div>
       </div>
 
-      {/* Style Customizer Drawer (Palette button) */}
+      {/* Style Customizer Drawer */}
       {styleMode && (
-        <div className="p-3 rounded-2xl bg-black/35 border border-white/10 space-y-2.5 text-xs">
+        <div className={`p-3 rounded-2xl border space-y-2.5 text-xs ${subSurfaceCls}`}>
           <div className="flex items-center justify-between">
             <span className="font-bold">Стиль Luma Liquid Glass</span>
             <button
@@ -377,7 +503,11 @@ export const LumaControlCenter20: React.FC<LumaControlCenter20Props> = (props) =
                 type="button"
                 onClick={() => setVisual((v) => ({ ...v, shape: sh }))}
                 className={`py-1.5 rounded-xl font-semibold border cursor-pointer ${
-                  visual.shape === sh ? 'border-sky-400 bg-sky-500/20 text-sky-300' : 'border-white/10 bg-white/5'
+                  visual.shape === sh
+                    ? 'border-[var(--luma-accent)] bg-[var(--luma-accent)] text-white'
+                    : isDark
+                    ? 'border-white/10 bg-white/5'
+                    : 'border-zinc-300 bg-white'
                 }`}
               >
                 {lbl}
@@ -395,7 +525,7 @@ export const LumaControlCenter20: React.FC<LumaControlCenter20Props> = (props) =
               max={48}
               value={visual.blurPx}
               onChange={(e) => setVisual((v) => ({ ...v, blurPx: Number(e.target.value) }))}
-              className="w-full accent-sky-500"
+              className="w-full accent-[var(--luma-accent)]"
             />
           </div>
           <div className="space-y-1">
@@ -409,7 +539,7 @@ export const LumaControlCenter20: React.FC<LumaControlCenter20Props> = (props) =
               max={36}
               value={visual.radiusPx}
               onChange={(e) => setVisual((v) => ({ ...v, radiusPx: Number(e.target.value) }))}
-              className="w-full accent-sky-500"
+              className="w-full accent-[var(--luma-accent)]"
             />
           </div>
           <div className="flex items-center gap-2 pt-1">
@@ -420,7 +550,7 @@ export const LumaControlCenter20: React.FC<LumaControlCenter20Props> = (props) =
                 onClick={() => setVisual((v) => ({ ...v, accentHex: hex }))}
                 style={{ backgroundColor: hex }}
                 className={`w-6 h-6 rounded-full cursor-pointer transition ${
-                  visual.accentHex === hex ? 'ring-2 ring-white scale-110' : 'opacity-80 hover:opacity-100'
+                  visual.accentHex === hex ? 'ring-2 ring-offset-1 ring-sky-400 scale-110' : 'opacity-80 hover:opacity-100'
                 }`}
               />
             ))}
@@ -428,11 +558,13 @@ export const LumaControlCenter20: React.FC<LumaControlCenter20Props> = (props) =
         </div>
       )}
 
-      {/* Edit Mode Toolbar (Add Block + Presets + Reset) */}
+      {/* Edit Mode Toolbar */}
       {editMode && (
-        <div className="p-2.5 rounded-2xl bg-sky-500/12 border border-sky-400/30 space-y-2 text-xs">
+        <div className="p-2.5 rounded-2xl bg-sky-500/12 border border-sky-400/35 space-y-2 text-xs">
           <div className="flex items-center justify-between gap-2">
-            <span className="font-bold text-sky-300">Перетаскивайте блоки · Клик по размеру</span>
+            <span className={`font-bold ${isDark ? 'text-sky-300' : 'text-sky-700'}`}>
+              Перетаскивайте блоки · Клик по размеру
+            </span>
             <div className="flex items-center gap-1">
               <button
                 type="button"
@@ -444,7 +576,9 @@ export const LumaControlCenter20: React.FC<LumaControlCenter20Props> = (props) =
               <button
                 type="button"
                 onClick={() => setBlocks(DEFAULT_CC20_BLOCKS)}
-                className="px-2 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-[11px] font-bold cursor-pointer"
+                className={`px-2 py-1 rounded-lg text-[11px] font-bold cursor-pointer ${
+                  isDark ? 'bg-white/10 hover:bg-white/20' : 'bg-black/10 hover:bg-black/15'
+                }`}
               >
                 Сброс
               </button>
@@ -455,7 +589,9 @@ export const LumaControlCenter20: React.FC<LumaControlCenter20Props> = (props) =
               value={presetName}
               onChange={(e) => setPresetName(e.target.value)}
               placeholder="Имя пресета раскладки..."
-              className="flex-1 px-2.5 py-1 rounded-lg bg-black/35 border border-white/15 text-[11px] outline-none"
+              className={`flex-1 px-2.5 py-1 rounded-lg border text-[11px] outline-none ${
+                isDark ? 'bg-black/35 border-white/15 text-white' : 'bg-white border-zinc-300 text-zinc-900'
+              }`}
             />
             <button
               type="button"
@@ -476,7 +612,9 @@ export const LumaControlCenter20: React.FC<LumaControlCenter20Props> = (props) =
                     setVisual(p.visual);
                     props.onPushToast('Пресет загружен', p.name, 'info');
                   }}
-                  className="px-2 py-0.5 rounded-lg bg-white/10 hover:bg-white/20 text-[10.5px] font-semibold cursor-pointer"
+                  className={`px-2 py-0.5 rounded-lg text-[10.5px] font-semibold cursor-pointer ${
+                    isDark ? 'bg-white/10 hover:bg-white/20' : 'bg-black/10 hover:bg-black/15'
+                  }`}
                 >
                   {p.name}
                 </button>
@@ -486,7 +624,7 @@ export const LumaControlCenter20: React.FC<LumaControlCenter20Props> = (props) =
         </div>
       )}
 
-      {/* 2x2 Large Dual Capsules (Wi-Fi, Bluetooth, Luma Share, Суперустройство) matching image_3.png */}
+      {/* 2x2 Large Dual Capsules */}
       <div className="grid grid-cols-2 gap-2.5">
         {capsules.map((b) => {
           const isWifi = b.id === 'wifi';
@@ -531,7 +669,7 @@ export const LumaControlCenter20: React.FC<LumaControlCenter20Props> = (props) =
               onDrop={() => handleDropOn(b.id)}
               className={`relative rounded-[20px] p-2.5 flex items-center gap-2.5 border transition ${
                 isDark
-                  ? 'bg-black/55 border-white/[0.08] hover:border-white/20'
+                  ? 'bg-black/50 border-white/[0.08] hover:border-white/20'
                   : 'bg-zinc-100 border-zinc-200 hover:border-zinc-300'
               } ${editMode ? 'ring-1 ring-sky-400/50 cursor-grab' : ''}`}
             >
@@ -541,11 +679,14 @@ export const LumaControlCenter20: React.FC<LumaControlCenter20Props> = (props) =
                   if (isWifi) props.onToggleWifi();
                   else if (isBt) props.onToggleBluetooth();
                   else if (isShare) props.onToggleLumaShare();
-                  else props.onOpenSuperDevice();
+                  else {
+                    onClose();
+                    props.onOpenSuperDevice();
+                  }
                 }}
                 style={{ backgroundColor: active ? visual.accentHex : undefined }}
                 className={`w-10 h-10 ${shapeCls} flex items-center justify-center shrink-0 transition cursor-pointer ${
-                  active ? 'text-white shadow-md' : 'bg-white/10 text-zinc-400'
+                  active ? 'text-white shadow-md' : tileInactiveCls
                 }`}
               >
                 {isWifi ? (
@@ -564,7 +705,10 @@ export const LumaControlCenter20: React.FC<LumaControlCenter20Props> = (props) =
                   if (isWifi) setInlinePanel((p) => (p === 'wifi' ? null : 'wifi'));
                   else if (isBt) setInlinePanel((p) => (p === 'bluetooth' ? null : 'bluetooth'));
                   else if (isShare) props.onToggleLumaShare();
-                  else props.onOpenSuperDevice();
+                  else {
+                    onClose();
+                    props.onOpenSuperDevice();
+                  }
                 }}
                 className="min-w-0 flex-1 text-left cursor-pointer"
               >
@@ -596,25 +740,68 @@ export const LumaControlCenter20: React.FC<LumaControlCenter20Props> = (props) =
         })}
       </div>
 
-      {/* Inline Expandable Quick Picker (Wi-Fi / Bluetooth) */}
+      {/* Inline Expandable Live Quick Picker (Wi-Fi / Bluetooth) */}
       {inlinePanel && (
-        <div className="p-3 rounded-2xl bg-black/45 border border-white/10 flex items-center justify-between text-xs">
-          <span>
-            {inlinePanel === 'wifi'
-              ? `Wi-Fi: ${props.wifiName || 'Доступные сети'}`
-              : `Bluetooth: ${props.bluetoothLabel || 'Подключённые устройства'}`}
-          </span>
-          <button
-            type="button"
-            onClick={() => {
-              onClose();
-              if (inlinePanel === 'wifi') props.onOpenNetworkSettings();
-              else props.onOpenBluetoothSettings();
-            }}
-            className="text-sky-400 font-bold hover:underline cursor-pointer"
-          >
-            Все сети / устройства →
-          </button>
+        <div className={`p-3 rounded-2xl border space-y-2 text-xs ${subSurfaceCls}`}>
+          <div className="flex items-center justify-between">
+            <span className="font-bold">
+              {inlinePanel === 'wifi' ? 'Сети Wi-Fi рядом' : 'Устройства Bluetooth'}
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                if (inlinePanel === 'wifi') props.onOpenNetworkSettings();
+                else props.onOpenBluetoothSettings();
+              }}
+              className="text-sky-500 font-bold hover:underline cursor-pointer"
+            >
+              Все параметры →
+            </button>
+          </div>
+          {inlinePanel === 'wifi' && inlineWifiList.length > 0 && (
+            <div className="space-y-1 max-h-36 overflow-y-auto">
+              {inlineWifiList.map((n) => (
+                <button
+                  key={n.ssid}
+                  type="button"
+                  onClick={() => {
+                    void fetch('/api/kernel/wifi/connect', {
+                      method: 'POST',
+                      headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify({ ssid: n.ssid }),
+                    }).catch(() => {});
+                    props.onPushToast('Wi-Fi', `Подключение к ${n.ssid}…`, 'info');
+                  }}
+                  className={`w-full px-2.5 py-1.5 rounded-xl flex items-center justify-between text-left cursor-pointer ${
+                    n.connected
+                      ? 'bg-sky-500/20 text-sky-400 font-bold'
+                      : isDark
+                      ? 'hover:bg-white/10'
+                      : 'hover:bg-black/5'
+                  }`}
+                >
+                  <span className="truncate">{n.ssid}</span>
+                  <span className="text-[10.5px] opacity-70">{n.connected ? 'Подкл.' : `${n.signal}%`}</span>
+                </button>
+              ))}
+            </div>
+          )}
+          {inlinePanel === 'bluetooth' && inlineBtList.length > 0 && (
+            <div className="space-y-1 max-h-36 overflow-y-auto">
+              {inlineBtList.map((b) => (
+                <div
+                  key={b.name}
+                  className={`px-2.5 py-1.5 rounded-xl flex items-center justify-between ${
+                    b.connected ? 'bg-blue-500/18 text-blue-400 font-bold' : ''
+                  }`}
+                >
+                  <span className="truncate">{b.name}</span>
+                  <span className="text-[10.5px] opacity-70">{b.connected ? 'Подкл.' : 'Готово'}</span>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
 
@@ -646,21 +833,21 @@ export const LumaControlCenter20: React.FC<LumaControlCenter20Props> = (props) =
                   <button
                     type="button"
                     onClick={() => props.onMediaAction('prev')}
-                    className="p-1.5 rounded-full hover:bg-white/10 cursor-pointer"
+                    className={`p-1.5 rounded-full cursor-pointer ${isDark ? 'hover:bg-white/10' : 'hover:bg-black/10'}`}
                   >
                     <SkipBack className="w-4 h-4" />
                   </button>
                   <button
                     type="button"
                     onClick={() => props.onMediaAction('playpause')}
-                    className="p-2 rounded-full bg-white/12 hover:bg-white/20 cursor-pointer"
+                    className={`p-2 rounded-full cursor-pointer ${isDark ? 'bg-white/12 hover:bg-white/20' : 'bg-black/10 hover:bg-black/20'}`}
                   >
                     {props.mediaPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
                   </button>
                   <button
                     type="button"
                     onClick={() => props.onMediaAction('next')}
-                    className="p-1.5 rounded-full hover:bg-white/10 cursor-pointer"
+                    className={`p-1.5 rounded-full cursor-pointer ${isDark ? 'hover:bg-white/10' : 'hover:bg-black/10'}`}
                   >
                     <SkipForward className="w-4 h-4" />
                   </button>
@@ -670,9 +857,10 @@ export const LumaControlCenter20: React.FC<LumaControlCenter20Props> = (props) =
           }
 
           const isBright = b.id === 'brightness';
+          const minVal = isBright ? 10 : 0;
           const val = isBright ? props.brightness : props.muted ? 0 : props.volume;
           const setVal = (nv: number) => {
-            const clamped = Math.max(0, Math.min(100, Math.round(nv)));
+            const clamped = Math.max(minVal, Math.min(100, Math.round(nv)));
             if (isBright) props.onBrightnessChange(clamped);
             else props.onVolumeChange(clamped);
           };
@@ -684,16 +872,21 @@ export const LumaControlCenter20: React.FC<LumaControlCenter20Props> = (props) =
                 e.preventDefault();
                 setVal(val + (e.deltaY < 0 ? 5 : -5));
               }}
-              className="relative h-10 rounded-full bg-black/60 border border-white/[0.08] overflow-hidden flex items-center cursor-pointer"
+              className={`relative h-10 rounded-full border overflow-hidden flex items-center cursor-pointer ${
+                isDark ? 'bg-black/60 border-white/[0.08]' : 'bg-zinc-200/90 border-zinc-300'
+              }`}
             >
               <div
-                style={{ width: `${Math.max(12, val)}%` }}
-                className="absolute inset-y-0 left-0 bg-[#d4d6dc] transition-all duration-100 rounded-full"
+                style={{
+                  width: `${Math.max(12, val)}%`,
+                  backgroundColor: isDark ? '#d4d6dc' : visual.accentHex,
+                }}
+                className="absolute inset-y-0 left-0 transition-all duration-100 rounded-full"
               />
               <button
                 type="button"
                 onClick={() => !isBright && props.onToggleMute()}
-                className="relative z-10 pl-3.5 pr-2 text-zinc-900 cursor-pointer"
+                className={`relative z-10 pl-3.5 pr-2 cursor-pointer ${isDark ? 'text-zinc-900' : 'text-white'}`}
               >
                 {isBright ? (
                   <Sun className="w-4 h-4" />
@@ -705,13 +898,17 @@ export const LumaControlCenter20: React.FC<LumaControlCenter20Props> = (props) =
               </button>
               <input
                 type="range"
-                min={0}
+                min={minVal}
                 max={100}
                 value={val}
                 onChange={(e) => setVal(Number(e.target.value))}
                 className="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-20"
               />
-              <span className="relative z-10 ml-auto pr-3.5 text-[11px] font-mono font-bold mix-blend-difference text-white pointer-events-none">
+              <span
+                className={`relative z-10 ml-auto pr-3.5 text-[11px] font-mono font-bold pointer-events-none ${
+                  isDark ? 'mix-blend-difference text-white' : val > 85 ? 'text-white' : 'text-zinc-900'
+                }`}
+              >
                 {val}%
               </span>
             </div>
@@ -719,7 +916,7 @@ export const LumaControlCenter20: React.FC<LumaControlCenter20Props> = (props) =
         })}
       </div>
 
-      {/* 5-Column Grid of Circular Quick Toggles with Labels matching image_3.png */}
+      {/* 5-Column Grid of Circular Quick Toggles with Labels */}
       <div className="grid grid-cols-5 gap-x-2 gap-y-3 pt-1">
         {toggles.map((b) => {
           const st = getToggleState(b.id);
@@ -738,15 +935,15 @@ export const LumaControlCenter20: React.FC<LumaControlCenter20Props> = (props) =
                 style={{ backgroundColor: st.active ? visual.accentHex : undefined }}
                 className={`w-12 h-12 ${shapeCls} flex items-center justify-center transition cursor-pointer ${
                   st.active
-                    ? 'text-white shadow-[0_6px_20px_rgba(37,99,235,0.45)]'
+                    ? 'text-white shadow-[0_6px_20px_rgba(37,99,235,0.42)]'
                     : isDark
                     ? 'bg-black/60 hover:bg-white/12 text-zinc-200 border border-white/[0.07]'
-                    : 'bg-zinc-200 hover:bg-zinc-300 text-zinc-800'
+                    : 'bg-zinc-200 hover:bg-zinc-300 text-zinc-800 border border-zinc-300/60'
                 }`}
               >
                 {st.icon}
               </button>
-              <span className="text-[10px] text-center leading-tight opacity-75 line-clamp-2 max-w-[62px]">
+              <span className="text-[10px] text-center leading-tight opacity-80 line-clamp-2 max-w-[62px]">
                 {b.label}
               </span>
               {editMode && (
@@ -765,7 +962,7 @@ export const LumaControlCenter20: React.FC<LumaControlCenter20Props> = (props) =
 
       {/* Slide-out Catalog of Hidden Blocks (+ Добавить блок) */}
       {editMode && catalogOpen && (
-        <div className="p-3 rounded-2xl bg-black/50 border border-white/10 space-y-2">
+        <div className={`p-3 rounded-2xl border space-y-2 ${subSurfaceCls}`}>
           <div className="text-[11px] font-bold opacity-80">Доступные модули</div>
           {hiddenCatalog.length === 0 ? (
             <div className="text-[11px] opacity-55">Все модули уже размещены на панели</div>
@@ -776,7 +973,9 @@ export const LumaControlCenter20: React.FC<LumaControlCenter20Props> = (props) =
                   key={item.id}
                   type="button"
                   onClick={() => setBlocks((prev) => [...prev, item])}
-                  className="px-2.5 py-1 rounded-xl bg-white/10 hover:bg-sky-500 text-xs font-semibold inline-flex items-center gap-1 cursor-pointer transition"
+                  className={`px-2.5 py-1 rounded-xl hover:bg-sky-500 hover:text-white text-xs font-semibold inline-flex items-center gap-1 cursor-pointer transition ${
+                    isDark ? 'bg-white/10' : 'bg-zinc-200'
+                  }`}
                 >
                   <Plus className="w-3 h-3" /> {item.label}
                 </button>

@@ -93,6 +93,11 @@ func itoaQuick(n int) string {
 	return string(buf[i:])
 }
 
+// SetEthernetEnabledQuick lets Luma AI 2.0 safely toggle wired Ethernet adapters (Wi-Fi strictly excluded).
+func SetEthernetEnabledQuick(enabled bool) EthernetActionResult {
+	return setEthernetEnabledNative("", enabled)
+}
+
 func registerEthernet183Routes(mux *http.ServeMux) {
 	// 1. Live Wired Ethernet adapters & full IP/DNS settings
 	mux.HandleFunc("/api/kernel/ethernet/status", func(w http.ResponseWriter, r *http.Request) {

@@ -167,6 +167,7 @@ import { LumaBattery20Panel } from './components/LumaBattery20Panel';
 import { LumaSystem20Panel } from './components/LumaSystem20Panel';
 import { LumaVPNPanel } from './components/LumaVPNPanel';
 import { LumaFaceIDPanel } from './components/LumaFaceIDPanel';
+import { analyzeFaceFrame } from './utils/faceBiometrics';
 import { CustomHotkeyBinding, LumaHotkeysEditorPanel } from './components/LumaHotkeysEditorPanel';
 import { LumaAI20SettingsPanel } from './components/LumaAI20SettingsPanel';
 import { LumaBatteryPanel } from './components/LumaBatteryPanel';
@@ -1747,7 +1748,7 @@ export default function App() {
       : 'balanced'
   );
   const [screenBrightness, setScreenBrightness] = useState<number>(
-    typeof savedState?.screenBrightness === 'number' ? Math.max(55, Math.min(100, savedState.screenBrightness)) : 100
+    typeof savedState?.screenBrightness === 'number' ? Math.max(10, Math.min(100, savedState.screenBrightness)) : 100
   );
   const [autoSaverThreshold, setAutoSaverThreshold] = useState<number>(savedState?.autoSaverThreshold ?? 20);
   const [reduceEffectsOnSaver, setReduceEffectsOnSaver] = useState<boolean>(savedState?.reduceEffectsOnSaver ?? true);
@@ -1862,9 +1863,9 @@ export default function App() {
       id: 'notif_oxygen_welcome_175',
       source: 'system',
       appName: 'Luma OS 1.9',
-      sender: 'Luma OS 1.9 Fluorine',
-      title: 'Добро пожаловать в Luma OS 1.9 (Fluorine · Стиль ОС)!',
-      body: 'Вернули привычный дизайн Пуска, Поиска и элементов панели задач (оставив чистые иконки приложений) · Добавлен выбор положения кнопки «Пуск» — слева или по центру · Скрытие модульной панели и беспроводной 2-й экран Miracast.',
+      sender: 'Luma OS 2.0 Horizon',
+      title: 'Добро пожаловать в Luma OS 2.0 (Horizon · LumaCore 3.0)!',
+      body: 'Аппаратное управление экраном, защищённый Ethernet без влияния на Wi-Fi, обновлённый Luma Face ID v2, студия Luma AI 2.0 и мгновенная навигация ПКМ = Назад.',
       time: new Date().toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' }),
       dateLabel: 'Сегодня',
       timestamp: Date.now(),
@@ -1874,11 +1875,30 @@ export default function App() {
   const [nightLightLevel, setNightLightLevel] = useState<number>(() => {
     try {
       const n = Number(localStorage.getItem('luma_night_light_v151') || '0');
-      return Number.isFinite(n) ? Math.max(0, Math.min(75, n)) : 0;
+      return Number.isFinite(n) ? Math.max(0, Math.min(100, n)) : 0;
     } catch {
       return 0;
     }
   });
+  const [hwDisplayMethod, setHwDisplayMethod] = useState<string>('');
+  const [displayColorProfile, setDisplayColorProfile] = useState<'standard' | 'vivid' | 'srgb'>(() => {
+    try {
+      const v = localStorage.getItem('luma_color_profile_20');
+      if (v === 'vivid' || v === 'srgb' || v === 'standard') return v;
+    } catch { /* ignore */ }
+    return 'standard';
+  });
+  const [realOsMicInUse, setRealOsMicInUse] = useState<boolean>(false);
+  const [smartStayEnabled, setSmartStayEnabled] = useState<boolean>(() => {
+    try { return localStorage.getItem('luma_smart_stay_v2') === '1'; } catch { return false; }
+  });
+  const [smartStayLooking, setSmartStayLooking] = useState<boolean>(false);
+  const [smartStayStatusText, setSmartStayStatusText] = useState<string>('Выключено · Камера не используется');
+  const smartStayVideoRef = useRef<HTMLVideoElement | null>(null);
+  const smartStayCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const smartStayStreamRef = useRef<MediaStream | null>(null);
+  const brightnessDebounceRef = useRef<number | null>(null);
+  const gammaFirstRunRef = useRef<boolean>(true);
   const [gamingBoost, setGamingBoost] = useState<boolean>(false);
   const [micMuted, setMicMuted] = useState<boolean>(false);
   const ccHoverEnteredRef = useRef<boolean>(false);
@@ -1897,9 +1917,189 @@ export default function App() {
   } | null>(null);
   const cornerHoverTimerRef = useRef<number | null>(null);
 
+  // Sync universal RMB=Back setting to document dataset for DexWindow
   useEffect(() => {
-    try { localStorage.setItem('luma_night_light_v151', String(nightLightLevel)); } catch { /* ignore */ }
-  }, [nightLightLevel]);
+    document.documentElement.dataset.lumaRmbBack = rightClickBackEnabled ? '1' : '0';
+  }, [rightClickBackEnabled]);
+
+  // Read REAL hardware display brightness from Windows (DDC/CI / WMI / Gamma LUT) on startup
+  useEffect(() => {
+    fetch('/api/kernel/display/brightness')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        const b = typeof d?.display?.brightness === 'number' ? d.display.brightness : d?.brightness;
+        const m = typeof d?.display?.method === 'string' ? d.display.method : d?.method;
+        if (d?.ok && typeof b === 'number') {
+          setScreenBrightness(Math.max(10, Math.min(100, Math.round(b))));
+          if (typeof m === 'string') setHwDisplayMethod(m);
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  // Control REAL device monitor brightness (NOT fake CSS overlay!)
+  const handleHardwareBrightnessChange = (val: number) => {
+    const clamped = Math.max(10, Math.min(100, Math.round(val)));
+    setScreenBrightness(clamped);
+    if (brightnessDebounceRef.current !== null) {
+      window.clearTimeout(brightnessDebounceRef.current);
+    }
+    brightnessDebounceRef.current = window.setTimeout(() => {
+      fetch('/api/kernel/display/brightness', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ brightness: clamped }),
+      })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => {
+          const m = typeof d?.display?.method === 'string' ? d.display.method : d?.method;
+          if (d?.ok && typeof m === 'string') setHwDisplayMethod(m);
+        })
+        .catch(() => {});
+    }, 65);
+  };
+
+  // Persist Eye Care & Color Profile and apply OS-wide hardware GPU Gamma LUT across ALL Windows apps
+  useEffect(() => {
+    try {
+      localStorage.setItem('luma_night_light_v151', String(nightLightLevel));
+      localStorage.setItem('luma_color_profile_20', displayColorProfile);
+    } catch { /* ignore */ }
+    if (gammaFirstRunRef.current) {
+      gammaFirstRunRef.current = false;
+      if (nightLightLevel === 0 && displayColorProfile === 'standard' && !ebookMode) return;
+    }
+    fetch('/api/kernel/display/gamma', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        warmth: nightLightLevel,
+        color_profile: displayColorProfile,
+        ebook_mode: ebookMode,
+      }),
+    }).catch(() => {});
+  }, [nightLightLevel, displayColorProfile, ebookMode]);
+
+  // Poll REAL Windows OS microphone capture status (CapabilityAccessManager ConsentStore) — ZERO false positives!
+  useEffect(() => {
+    let alive = true;
+    const pollMic = async () => {
+      try {
+        const r = await fetch('/api/kernel/system/mic-status');
+        if (r.ok && alive) {
+          const d = await r.json();
+          setRealOsMicInUse(Boolean(d?.in_use));
+        }
+      } catch {
+        if (alive) setRealOsMicInUse(false);
+      }
+    };
+    void pollMic();
+    const id = window.setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      void pollMic();
+    }, 4000);
+    return () => {
+      alive = false;
+      window.clearInterval(id);
+    };
+  }, []);
+
+  // Continuous Smart Stay ("Экран работает, пока смотришь"): real webcam gaze detection + Win32 SetThreadExecutionState keep-awake
+  useEffect(() => {
+    try { localStorage.setItem('luma_smart_stay_v2', smartStayEnabled ? '1' : '0'); } catch { /* ignore */ }
+    if (!smartStayEnabled) {
+      if (smartStayStreamRef.current) {
+        smartStayStreamRef.current.getTracks().forEach((tr) => tr.stop());
+        smartStayStreamRef.current = null;
+      }
+      setSmartStayLooking(false);
+      setSmartStayStatusText('Выключено · Камера не используется');
+      fetch('/api/kernel/power/keep-awake', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ active: false, reason: 'smart_stay_off' }),
+      }).catch(() => {});
+      return;
+    }
+
+    let cancelled = false;
+    let pollTimer: number | null = null;
+    let awayStreak = 0;
+    let lastKeepAwakeSent: boolean | null = null;
+
+    const sendKeepAwake = (active: boolean) => {
+      if (lastKeepAwakeSent === active) return;
+      lastKeepAwakeSent = active;
+      fetch('/api/kernel/power/keep-awake', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ active, reason: active ? 'smart_stay_looking' : 'smart_stay_away' }),
+      }).catch(() => {});
+    };
+
+    setSmartStayStatusText('Запуск веб-камеры для отслеживания взгляда…');
+    (async () => {
+      try {
+        if (!navigator.mediaDevices?.getUserMedia) {
+          setSmartStayStatusText('Веб-камера недоступна в этом окружении');
+          return;
+        }
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: { width: { ideal: 320 }, height: { ideal: 240 }, facingMode: 'user' },
+          audio: false,
+        });
+        if (cancelled) {
+          stream.getTracks().forEach((tr) => tr.stop());
+          return;
+        }
+        smartStayStreamRef.current = stream;
+        const vid = smartStayVideoRef.current;
+        if (vid) {
+          vid.srcObject = stream;
+          await vid.play().catch(() => {});
+        }
+        setSmartStayStatusText('Камера активна · Поиск вашего взгляда…');
+
+        pollTimer = window.setInterval(() => {
+          if (cancelled) return;
+          const v = smartStayVideoRef.current;
+          const c = smartStayCanvasRef.current;
+          if (!v || !c || v.readyState < 2 || v.videoWidth === 0) return;
+          const analysis = analyzeFaceFrame(v, c);
+          if (analysis.lookingAtScreen) {
+            awayStreak = 0;
+            setSmartStayLooking(true);
+            setSmartStayStatusText('Камера активна · Вы смотрите на экран · Сон заблокирован');
+            sendKeepAwake(true);
+            setAodActive(false);
+          } else {
+            awayStreak += 1;
+            if (awayStreak >= 4) {
+              setSmartStayLooking(false);
+              setSmartStayStatusText('Камера активна · Взгляд отведён от экрана (разрешён обычный сон)');
+              sendKeepAwake(false);
+            }
+          }
+        }, 1400);
+      } catch {
+        if (!cancelled) {
+          setSmartStayLooking(false);
+          setSmartStayStatusText('Нет доступа к веб-камере (проверьте разрешение Windows)');
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+      if (pollTimer !== null) window.clearInterval(pollTimer);
+      if (smartStayStreamRef.current) {
+        smartStayStreamRef.current.getTracks().forEach((tr) => tr.stop());
+        smartStayStreamRef.current = null;
+      }
+      sendKeepAwake(false);
+    };
+  }, [smartStayEnabled]);
   useEffect(() => {
     try { localStorage.setItem('luma_win_controls_v15', windowControlsStyle); } catch { /* ignore */ }
   }, [windowControlsStyle]);
@@ -2269,7 +2469,7 @@ export default function App() {
       : [
           {
             id: 'clip_init_1',
-            text: 'Luma OS 1.9 (Fluorine · F-10) — Буфер обмена Luma Island готов к работе',
+            text: 'Luma OS 2.0 (Horizon · LumaCore 3.0) — Буфер обмена Luma Capsule готов к работе',
             pinned: false,
             time: 'сейчас',
           },
@@ -2296,13 +2496,34 @@ export default function App() {
 
   // --- Settings, Search, Kernel IPC, Event Log & Code Inspector ---
   const [settingsTab, setSettingsTab] = useState<SettingsTabId>('kernel_ui');
+  const [settingsTabHistory, setSettingsTabHistory] = useState<SettingsTabId[]>([]);
+  const prevSettingsTabRef = useRef<SettingsTabId>('kernel_ui');
+  const poppingSettingsTabRef = useRef<boolean>(false);
+  useEffect(() => {
+    const prev = prevSettingsTabRef.current;
+    if (prev !== settingsTab) {
+      if (!poppingSettingsTabRef.current) {
+        setSettingsTabHistory((h) => [...h.slice(-19), prev]);
+      }
+      poppingSettingsTabRef.current = false;
+      prevSettingsTabRef.current = settingsTab;
+    }
+  }, [settingsTab]);
+  const goBackSettingsTab = (): boolean => {
+    if (settingsTabHistory.length === 0) return false;
+    const prev = settingsTabHistory[settingsTabHistory.length - 1];
+    poppingSettingsTabRef.current = true;
+    setSettingsTabHistory((h) => h.slice(0, -1));
+    setSettingsTab(prev);
+    return true;
+  };
   const [settingsSearch, setSettingsSearch] = useState<string>('');
   const [changelogFilter, setChangelogFilter] = useState<string>('all');
   const [githubAutoUpdate, setGithubAutoUpdate] = useState<boolean>(savedState?.githubAutoUpdate ?? true);
   const [githubRepoUrl, setGithubRepoUrl] = useState<string>(
     savedState?.githubRepoUrl || 'https://github.com/Tveexty/L_H-3.0'
   );
-  const [githubUpdateStatus, setGithubUpdateStatus] = useState<string>('Установлена сборка Luma OS 1.9 (Fluorine · F-10)');
+  const [githubUpdateStatus, setGithubUpdateStatus] = useState<string>('Установлена сборка Luma OS 2.0 (Horizon · LumaCore 3.0)');
   const [checkingGithub, setCheckingGithub] = useState<boolean>(false);
   const [diagnosticsTime, setDiagnosticsTime] = useState<string>('Готово к проверке');
   const [cryptoKeyVersion, setCryptoKeyVersion] = useState<number>(1);
@@ -2317,8 +2538,8 @@ export default function App() {
     {
       id: 'ev_boot',
       time: new Date().toLocaleTimeString('ru-RU'),
-      source: 'LumaCore 2.1.0',
-      message: 'Инициализация оболочки Luma OS 1.9 (Fluorine · F-10), LumaCore 2.1.0, LumaShield 3.2 Zero-Freeze и AI 5.0',
+      source: 'LumaCore 3.0.0',
+      message: 'Инициализация оболочки Luma OS 2.0 (Horizon), LumaCore 3.0.0, LumaShield 3.2 Zero-Freeze и Luma AI 2.0',
       level: 'success',
     },
   ]);
@@ -2496,10 +2717,16 @@ export default function App() {
         if (Boolean(cmd.value) !== vpnConnected) void handleToggleVpnQuick();
         break;
       case 'set_brightness':
-        if (typeof cmd.value === 'number') setScreenBrightness(Math.max(10, Math.min(100, cmd.value)));
+        if (typeof cmd.value === 'number') handleHardwareBrightnessChange(Math.max(10, Math.min(100, cmd.value)));
         break;
       case 'set_volume':
         if (typeof cmd.value === 'number') handleVolumeChange(Math.max(0, Math.min(100, cmd.value)));
+        break;
+      case 'power_action':
+        if (typeof cmd.target === 'string') {
+          const act = cmd.target as 'lock' | 'sleep' | 'hibernate' | 'shutdown' | 'restart' | 'signout';
+          void handleExecutePowerAction(act);
+        }
         break;
       case 'toggle_private_desktop':
       case 'private_desktop':
@@ -4348,7 +4575,7 @@ export default function App() {
             setMicMuted(p !== 'off' && p !== 'false');
             break;
           case 'set_brightness':
-            setScreenBrightness(Math.max(30, Math.min(100, parseInt(p, 10) || 80)));
+            handleHardwareBrightnessChange(Math.max(10, Math.min(100, parseInt(p, 10) || 80)));
             break;
           case 'set_volume': {
             const vol = Math.max(0, Math.min(100, parseInt(p, 10) || 0));
@@ -5144,7 +5371,7 @@ export default function App() {
             }
             break;
           case 'set_brightness':
-            if (typeof act.value === 'number') setScreenBrightness(act.value);
+            if (typeof act.value === 'number') handleHardwareBrightnessChange(act.value);
             break;
           case 'toggle_dev_hud':
             setDevModeEnabled(Boolean(act.value));
@@ -6275,6 +6502,9 @@ export default function App() {
     if (action === 'lock') {
       setCarbonHubOpen(false);
       setStartMenuOpen(false);
+      setControlCenterOpen(false);
+      setFolderLauncherOpen(false);
+      setCalendarNotifOpen(false);
       setSystemLockOpen(true);
       return;
     }
@@ -6284,12 +6514,14 @@ export default function App() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action }),
       });
-      if (r.ok) {
-        const d = await r.json();
+      const d = await r.json().catch(() => ({}));
+      if (r.ok && d?.ok !== false) {
         pushToast('Питание', d?.detail || `Выполнено: ${action}`, 'info');
+      } else {
+        pushToast('Питание', d?.error || `Не удалось выполнить: ${action}`, 'warning');
       }
     } catch {
-      pushToast('Питание', 'Доступно при запуске LumaOS_1.9_Pro.exe', 'info');
+      pushToast('Питание', 'Доступно при запуске LumaOS_2.0_Pro.exe', 'info');
     }
   };
 
@@ -7954,7 +8186,7 @@ export default function App() {
           wifiEnabled={wifiStatus ? wifiStatus.enabled : true}
           bluetoothEnabled={btStatus ? btStatus.enabled : hubBluetoothEnabled}
           vpnConnected={vpnConnected}
-          micActive={!micMuted}
+          micActive={realOsMicInUse}
           recordingActive={recordingActive}
           recordingSeconds={recordingSeconds}
           monitorModeLabel={monitorModeLabel}
@@ -9864,6 +10096,8 @@ export default function App() {
           onFocus={() => focusWindow('settings')}
           onMinimize={() => minimizeWindow('settings')}
           onClose={() => closeWindow('settings')}
+          canGoBack={settingsTabHistory.length > 0}
+          onNavigateBack={goBackSettingsTab}
         >
           <div className="h-full flex min-h-0">
             {/* Settings 2.0 Clean Left Sidebar: Search + Profile Card + Current PC Card + 5 Grouped Sections */}
@@ -10035,7 +10269,8 @@ export default function App() {
                 <LumaDisplayBrightnessPanel
                   isDark={isDark}
                   brightness={screenBrightness}
-                  onBrightnessChange={setScreenBrightness}
+                  hardwareMethod={hwDisplayMethod}
+                  onBrightnessChange={handleHardwareBrightnessChange}
                   onToggleDark={() => setThemeKey(isDark ? 'nothing_paper' : 'nothing_mono')}
                   eyeCareEnabled={nightLightLevel > 0}
                   eyeCareWarmth={nightLightLevel || 40}
@@ -10043,6 +10278,21 @@ export default function App() {
                   onChangeEyeCareWarmth={setNightLightLevel}
                   ebookMode={ebookMode}
                   onToggleEbookMode={() => setEbookMode((v) => !v)}
+                  colorProfile={displayColorProfile}
+                  onChangeColorProfile={setDisplayColorProfile}
+                  smartStayEnabled={smartStayEnabled}
+                  smartStayLooking={smartStayLooking}
+                  smartStayStatusText={smartStayStatusText}
+                  onToggleSmartStay={() => setSmartStayEnabled((v) => !v)}
+                  onMonitorModeChanged={(m) =>
+                    setMonitorModeLabel(
+                      m === 'luma_all_screens'
+                        ? 'Luma OS · Все экраны'
+                        : m === 'luma_on_2_win_on_1'
+                        ? 'Гибрид · Luma (2) + Win (1)'
+                        : 'Экран 1 · Luma OS'
+                    )
+                  }
                   textSizePct={textSizePct}
                   textWeight={textWeight}
                   displayScalePct={uiScale}
@@ -10412,7 +10662,7 @@ export default function App() {
                     activePowerPlan={powerProfile}
                     onSelectPowerPlan={handleChangePowerProfile}
                     screenBrightness={screenBrightness}
-                    onChangeScreenBrightness={setScreenBrightness}
+                    onChangeScreenBrightness={handleHardwareBrightnessChange}
                     autoSaverThreshold={autoSaverThreshold}
                     onChangeAutoSaverThreshold={setAutoSaverThreshold}
                     reduceEffectsOnSaver={reduceEffectsOnSaver}
@@ -16494,13 +16744,13 @@ export default function App() {
                   setCarbonHubOpen(false);
                   setNotifShadeOpen(false);
                 }}
-                title="Пуск · Приложения и Обзор окон (Luma OS 1.7.2 Oxygen)"
+                title="Пуск · Приложения, столы и питание (Luma OS 2.0)"
                 className={`h-8 px-2.5 rounded-xl flex items-center gap-1.5 text-xs font-bold cursor-pointer transition ${
                   startMenuOpen ? 'bg-[var(--luma-accent)] text-white' : btnCls + ' border'
                 }`}
               >
                 <span className="w-2 h-2 rounded-full bg-current" />
-                <span>Luma 1.8</span>
+                <span>Luma 2.0</span>
               </button>
             )}
             <button
@@ -17880,8 +18130,16 @@ export default function App() {
         onOpenWindow={(win) => openWindow(win as DexWinId)}
         onPowerAction={(act) => {
           setStartMenuOpen(false);
-          if (act === 'sleep') {
+          if (act === 'lock') {
+            void handleExecutePowerAction('lock');
+          } else if (act === 'sleep') {
             void handleExecutePowerAction('sleep');
+          } else if (act === 'signout') {
+            setPowerConfirm({
+              action: 'signout',
+              title: 'Выйти из системы',
+              desc: 'Текущая сессия Windows будет завершена, все открытые программы закроются.',
+            });
           } else if (act === 'shutdown') {
             setPowerConfirm({
               action: 'shutdown',
@@ -17947,7 +18205,7 @@ export default function App() {
         phoneBattery={phoneSync.battery}
         vpnConnected={vpnConnected}
         recordingActive={recordingActive}
-        micActive={!micMuted}
+        micActive={realOsMicInUse}
         mediaTitle={displayTrackTitle || 'Нет воспроизведения'}
         mediaArtist={displayTrackArtist || 'Luma Media'}
         mediaPlaying={displayMediaPlaying}
@@ -17974,7 +18232,7 @@ export default function App() {
           else if (act === 'next') handleNextTrack();
           else handleToggleMediaPlay();
         }}
-        onBrightnessChange={setScreenBrightness}
+        onBrightnessChange={handleHardwareBrightnessChange}
         onVolumeChange={handleVolumeChange}
         onToggleMute={handleToggleMute}
         onToggleDnd={() => setDndEnabled((v) => !v)}
@@ -17991,7 +18249,7 @@ export default function App() {
           });
         }}
         onOpenScreenSearch={() => setLensSearchOpen(true)}
-        onLockPC={() => setSystemLockOpen(true)}
+        onLockPC={() => void handleExecutePowerAction('lock')}
         onOpenScenarios={() => openWindow('scenarios')}
         onOpenCast={() => openWindow('settings', 'graphics')}
         onPushToast={pushToast}
@@ -18432,7 +18690,7 @@ export default function App() {
         }}
         onToggleMute={handleToggleMute}
         brightness={screenBrightness}
-        onBrightnessChange={setScreenBrightness}
+        onBrightnessChange={handleHardwareBrightnessChange}
         onToggleTheme={() => setThemeKey(isDark ? 'nothing_paper' : 'nothing_mono')}
         dynamicIslandEnabled={dynamicIslandEnabled}
         onToggleIsland={handleToggleDynamicIsland}
@@ -18755,17 +19013,7 @@ export default function App() {
         </div>
       )}
 
-      {/* Warm Night Light Eye-Protection Filter Overlay */}
-      {nightLightLevel > 0 && (
-        <div
-          aria-hidden="true"
-          className="pointer-events-none fixed inset-0 z-[99990] transition-opacity duration-300"
-          style={{
-            backgroundColor: `rgba(255, 146, 43, ${(nightLightLevel / 100) * 0.42})`,
-            mixBlendMode: 'multiply',
-          }}
-        />
-      )}
+      {/* Hardware Eye Care warmth / color profile is now applied OS-wide via Win32 SetDeviceGammaRamp */}
 
       {/* ==================== SUPER-CONFIDENTIALITY AES-256-GCM ISOLATED PRIVATE DESKTOP ==================== */}
       <LumaPrivateVaultOverlay
@@ -18926,7 +19174,7 @@ export default function App() {
           }}
           onChangeVolume={handleVolumeChange}
           onToggleMute={handleToggleMute}
-          onChangeBrightness={setScreenBrightness}
+          onChangeBrightness={handleHardwareBrightnessChange}
           onToggleDnd={() => setDndEnabled((v) => !v)}
           onToggleNightLight={() => setNightLightLevel((v) => (v > 0 ? 0 : 45))}
           onOpenSettings={() => {
@@ -19481,7 +19729,7 @@ export default function App() {
         desktopCount={virtualDesktops.length}
         onSwitchDesktop={(n) => setActiveDesktop(n)}
         brightness={screenBrightness}
-        onBrightnessChange={setScreenBrightness}
+        onBrightnessChange={handleHardwareBrightnessChange}
         volume={volume}
         muted={isMuted}
         onVolumeChange={(v) => {
@@ -19521,11 +19769,16 @@ export default function App() {
         }}
       />
 
-      {/* ==================== PC POWER CONFIRMATION MODAL (SHUTDOWN / RESTART / EXIT LUMA) ==================== */}
+      {/* ==================== PC POWER CONFIRMATION MODAL (SHUTDOWN / RESTART / SIGN OUT / EXIT LUMA) ==================== */}
       {powerConfirm && (
         <div
           onClick={() => setPowerConfirm(null)}
-          className="fixed inset-0 z-[110] bg-black/60 backdrop-blur-sm flex items-center justify-center p-4"
+          onContextMenu={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            setPowerConfirm(null);
+          }}
+          className="fixed inset-0 z-[9950] bg-black/60 backdrop-blur-sm flex items-center justify-center p-4"
         >
           <div
             onClick={(e) => e.stopPropagation()}
@@ -19734,13 +19987,13 @@ export default function App() {
               />
               <div className="w-20 h-20 rounded-full bg-white/[0.06] border border-white/15 flex flex-col items-center justify-center shadow-2xl">
                 <span className="text-xl font-mono font-black tabular-nums">{updateProgress.percent}%</span>
-                <span className="text-[9px] font-mono uppercase tracking-widest text-zinc-400">LITHIUM</span>
+                <span className="text-[9px] font-mono uppercase tracking-widest text-zinc-400">HORIZON</span>
               </div>
             </div>
 
             <div className="space-y-1">
               <div className="text-lg font-extrabold tracking-tight">
-                Установка Luma OS {updateProgress.target_version || '1.3'}
+                Установка Luma OS {updateProgress.target_version || '2.0'}
               </div>
               <div className="text-xs font-mono text-zinc-300">
                 {updateProgress.message || 'Подготовка обновления...'}
@@ -19795,13 +20048,9 @@ export default function App() {
         </div>
       )}
 
-      {/* ==================== COMFORT SCREEN BRIGHTNESS DIMMER OVERLAY (POWER SAVER) ==================== */}
-      {screenBrightness < 100 && (
-        <div
-          className="pointer-events-none fixed inset-0 z-[95] bg-black transition-opacity duration-200"
-          style={{ opacity: Math.min(0.45, (100 - screenBrightness) / 100) }}
-        />
-      )}
+      {/* Hidden camera elements for continuous Smart Stay ("Экран работает, пока смотришь") gaze tracking */}
+      <video ref={smartStayVideoRef} muted playsInline className="hidden" aria-hidden="true" />
+      <canvas ref={smartStayCanvasRef} className="hidden" aria-hidden="true" />
     </div>
   );
 }

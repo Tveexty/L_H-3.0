@@ -198,45 +198,45 @@ export const LumaVPNPanel: React.FC<LumaVPNPanelProps> = ({ isDark, onStatusChan
       </div>
 
       {/* Security Toggles: Auto-Connect, Kill Switch, Split Tunneling */}
-      <div className={`rounded-2xl border divide-y divide-white/[0.07] ${cardCls}`}>
+      <div className={`rounded-2xl border divide-y ${isDark ? 'divide-white/[0.07]' : 'divide-zinc-200'} ${cardCls}`}>
         <div className="px-4 py-3.5 flex items-center justify-between">
           <div>
             <div className="font-bold">Автоподключение при старте Luma OS</div>
-            <div className="text-[11px] opacity-60">Мгновенно поднимает туннель после запуска системы</div>
+            <div className="text-[11px] opacity-65">Мгновенно поднимает туннель после запуска системы</div>
           </div>
           <button
             type="button"
             onClick={() => void updateConfig({ auto_connect: !vpn?.auto_connect })}
             className={`w-11 h-6 rounded-full p-0.5 transition cursor-pointer ${
-              vpn?.auto_connect ? 'bg-blue-600' : 'bg-zinc-600'
+              vpn?.auto_connect ? 'bg-[var(--luma-accent)]' : isDark ? 'bg-zinc-600' : 'bg-zinc-300'
             }`}
           >
-            <div className={`w-5 h-5 rounded-full bg-white transition-transform ${vpn?.auto_connect ? 'translate-x-5' : ''}`} />
+            <div className={`w-5 h-5 rounded-full bg-white transition-transform shadow-sm ${vpn?.auto_connect ? 'translate-x-5' : ''}`} />
           </button>
         </div>
 
         <div className="px-4 py-3.5 flex items-center justify-between">
           <div>
             <div className="font-bold inline-flex items-center gap-1.5">
-              <ShieldAlert className="w-4 h-4 text-amber-400" /> Kill Switch (Блокировка утечек)
+              <ShieldAlert className="w-4 h-4 text-amber-500" /> Kill Switch (Блокировка утечек)
             </div>
-            <div className="text-[11px] opacity-60">Останавливает незащищённый трафик при обрыве туннеля</div>
+            <div className="text-[11px] opacity-65">Останавливает незащищённый трафик при обрыве туннеля</div>
           </div>
           <button
             type="button"
             onClick={() => void updateConfig({ kill_switch: !vpn?.kill_switch })}
             className={`w-11 h-6 rounded-full p-0.5 transition cursor-pointer ${
-              vpn?.kill_switch ? 'bg-emerald-500' : 'bg-zinc-600'
+              vpn?.kill_switch ? 'bg-emerald-500' : isDark ? 'bg-zinc-600' : 'bg-zinc-300'
             }`}
           >
-            <div className={`w-5 h-5 rounded-full bg-white transition-transform ${vpn?.kill_switch ? 'translate-x-5' : ''}`} />
+            <div className={`w-5 h-5 rounded-full bg-white transition-transform shadow-sm ${vpn?.kill_switch ? 'translate-x-5' : ''}`} />
           </button>
         </div>
 
         <div className="p-4 space-y-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="font-bold inline-flex items-center gap-1.5">
-              <Split className="w-4 h-4 text-sky-400" /> Разделение трафика по приложениям (Split Tunneling)
+              <Split className="w-4 h-4 text-sky-500" /> Разделение трафика по приложениям (Split Tunneling)
             </div>
             <div className="flex gap-1">
               {(
@@ -251,7 +251,11 @@ export const LumaVPNPanel: React.FC<LumaVPNPanelProps> = ({ isDark, onStatusChan
                   type="button"
                   onClick={() => void updateConfig({ split_tunnel_mode: m })}
                   className={`px-2.5 py-1 rounded-lg font-semibold cursor-pointer ${
-                    vpn?.split_tunnel_mode === m ? 'bg-blue-600 text-white' : 'bg-white/10'
+                    vpn?.split_tunnel_mode === m
+                      ? 'bg-[var(--luma-accent)] text-white'
+                      : isDark
+                      ? 'bg-white/10 text-zinc-200'
+                      : 'bg-zinc-100 text-zinc-800 hover:bg-zinc-200'
                   }`}
                 >
                   {lbl}

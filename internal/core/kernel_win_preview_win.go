@@ -29,6 +29,7 @@ var (
 	procPrevGetDC          = prevUser32.NewProc("GetDC")
 	procPrevReleaseDC      = prevUser32.NewProc("ReleaseDC")
 	procPrevPrintWindow    = prevUser32.NewProc("PrintWindow")
+	procPrevIsHungAppWin   = prevUser32.NewProc("IsHungAppWindow")
 	procPrevCreateCompDC   = prevGdi32.NewProc("CreateCompatibleDC")
 	procPrevCreateCompBmp  = prevGdi32.NewProc("CreateCompatibleBitmap")
 	procPrevSelectObject   = prevGdi32.NewProc("SelectObject")
@@ -37,6 +38,7 @@ var (
 	procPrevSetStretchMode = prevGdi32.NewProc("SetStretchBltMode")
 	procPrevStretchBlt     = prevGdi32.NewProc("StretchBlt")
 	procPrevGetDIBits      = prevGdi32.NewProc("GetDIBits")
+	winPreviewCaptureMu    sync.Mutex
 )
 
 type prevBitmapInfoHeader struct {
@@ -188,11 +190,15 @@ func captureHostWindowPreview(pid int) (res string) {
 		return ""
 	}
 	winPreviewMu.Lock()
-	if c, ok := winThumbCache[pid]; ok && time.Since(c.at) < 1400*time.Millisecond {
+	if c, ok := winThumbCache[pid]; ok && time.Since(c.at) < 2500*time.Millisecond {
 		winPreviewMu.Unlock()
 		return c.dataURI
 	}
 	winPreviewMu.Unlock()
+
+	// Serialize PrintWindow so Qt/ANGLE/GPU windows (e.g., Telegram Desktop) are never probed concurrently
+	winPreviewCaptureMu.Lock()
+	defer winPreviewCaptureMu.Unlock()
 
 	hwnd, srcW, srcH := findMainHWNDForPID(pid)
 	if hwnd == 0 || srcW <= 0 || srcH <= 0 {
@@ -204,9 +210,11 @@ func captureHostWindowPreview(pid int) (res string) {
 	if srcH > 2160 {
 		srcH = 2160
 	}
+	vis, _, _ := procPrevIsVis.Call(hwnd)
 	iconic, _, _ := procPrevIsIconic.Call(hwnd)
-	if iconic != 0 {
-		// Return last known cached preview if minimized!
+	hung, _, _ := procPrevIsHungAppWin.Call(hwnd)
+	if vis == 0 || iconic != 0 || hung != 0 {
+		// Return last known cached preview if hidden, minimized, or busy!
 		winPreviewMu.Lock()
 		c := winThumbCache[pid].dataURI
 		winPreviewMu.Unlock()
@@ -244,13 +252,10 @@ func captureHostWindowPreview(pid int) (res string) {
 	oldSrc, _, _ := procPrevSelectObject.Call(srcDC, srcBmp)
 	defer procPrevSelectObject.Call(srcDC, oldSrc)
 
-	// PW_RENDERFULLCONTENT captures DirectComposition / Chrome / Electron / Telegram cleanly!
+	// PW_RENDERFULLCONTENT captures DirectComposition safely without forcing legacy WM_PRINT re-entry into Qt/ANGLE!
 	ok, _, _ := procPrevPrintWindow.Call(hwnd, srcDC, pwRenderFullContent)
 	if ok == 0 {
-		ok, _, _ = procPrevPrintWindow.Call(hwnd, srcDC, 0)
-		if ok == 0 {
-			return ""
-		}
+		return ""
 	}
 
 	dstDC, _, _ := procPrevCreateCompDC.Call(screenDC)

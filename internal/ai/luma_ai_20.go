@@ -15,10 +15,9 @@ import (
 	"time"
 )
 
-// ==================== LUMA AI 2.0 — NEXT-GEN SYSTEM ASSISTANT ENGINE ====================
-// Completely rewritten from scratch for Luma OS 2.0 (LumaCore 3.0).
-// Supports real system command execution, screen/file analysis, local/cloud LLM providers,
-// and persistent memory & configuration under %AppData%\LumaOS\.
+// ==================== LUMA AI 2.0 PRO — FULL-PARAMETER SYSTEM ASSISTANT ENGINE ====================
+// Completely rewritten for Luma OS 2.0 (LumaCore 3.0) with comprehensive generation, reasoning,
+// persona, memory, TTS/voice, local Ollama discovery, cloud API, and 12+ granular OS tool controls.
 
 type SourceLink struct {
 	Title    string `json:"title"`
@@ -27,26 +26,73 @@ type SourceLink struct {
 }
 
 type AI20Permissions struct {
-	NetworkControl bool `json:"network_control"` // Wi-Fi, Bluetooth, Luma VPN
-	PowerDisplay   bool `json:"power_display"`   // Brightness, Volume, Battery, Sleep
-	AppLaunch      bool `json:"app_launch"`      // Open installed Windows & Luma apps
-	SystemCleanup  bool `json:"system_cleanup"`  // RAM & cache optimization
-	ScreenAnalysis bool `json:"screen_analysis"` // Analyze captured screen region / files
-	PrivateDesktop bool `json:"private_desktop"` // Switch to / launch Private Desktop
+	NetworkControl  bool `json:"network_control"`  // Wi-Fi
+	EthernetControl bool `json:"ethernet_control"` // Wired Ethernet
+	BluetoothControl bool `json:"bluetooth_control"` // Bluetooth
+	VPNControl      bool `json:"vpn_control"`      // Luma VPN
+	PowerDisplay    bool `json:"power_display"`    // Hardware Brightness, Volume, Battery, Eye Care
+	PowerActions    bool `json:"power_actions"`    // Lock, Sleep, Restart (guarded)
+	AppLaunch       bool `json:"app_launch"`       // Open installed Windows & Luma apps
+	SystemCleanup   bool `json:"system_cleanup"`   // RAM & cache optimization
+	ScreenAnalysis  bool `json:"screen_analysis"`  // Analyze captured screen region / files
+	PrivateDesktop  bool `json:"private_desktop"`  // Switch to / launch Private Desktop
+	CalculatorFX    bool `json:"calculator_fx"`    // Instant math, currency, units
+	FileSearch      bool `json:"file_search"`      // Search recent/local files
 }
 
 type AI20Config struct {
-	ActiveModel   string          `json:"active_model"`   // luma-2.0-core | luma-2.0-pro | luma-2.0-vision | custom
-	Provider      string          `json:"provider"`       // luma_builtin | ollama | openai_compat
-	EndpointURL   string          `json:"endpoint_url"`   // e.g. http://127.0.0.1:11434/v1
-	APIKey        string          `json:"api_key"`        // optional external key
-	CustomModel   string          `json:"custom_model"`   // e.g. qwen2.5:7b
-	VoiceEnabled  bool            `json:"voice_enabled"`  // microphone speech input
-	VoiceLang     string          `json:"voice_lang"`     // ru-RU | en-US
-	Hotkey        string          `json:"hotkey"`         // default Alt+A
-	AutoContext   bool            `json:"auto_context"`   // include live telemetry in prompts
-	Permissions   AI20Permissions `json:"permissions"`
-	InstalledMods []string        `json:"installed_models"`
+	// Engine & Model
+	ActiveModel   string   `json:"active_model"`  // luma-2.0-core | luma-2.0-pro | luma-2.0-vision | custom
+	Provider      string   `json:"provider"`      // luma_builtin | ollama | openai_compat
+	EndpointURL   string   `json:"endpoint_url"`  // e.g. http://127.0.0.1:11434/v1
+	OllamaBaseURL string   `json:"ollama_base_url"`
+	APIKey        string   `json:"api_key"`
+	CustomModel   string   `json:"custom_model"` // e.g. qwen2.5:7b
+	InstalledMods []string `json:"installed_models"`
+
+	// Generation & Sampling Parameters
+	Temperature      float64 `json:"temperature"`       // 0.0 .. 2.0
+	TopP             float64 `json:"top_p"`             // 0.05 .. 1.0
+	TopK             int     `json:"top_k"`             // 1 .. 200
+	RepeatPenalty    float64 `json:"repeat_penalty"`    // 1.0 .. 2.0
+	PresencePenalty  float64 `json:"presence_penalty"`  // -2.0 .. 2.0
+	FrequencyPenalty float64 `json:"frequency_penalty"` // -2.0 .. 2.0
+	MaxTokens        int     `json:"max_tokens"`        // 128 .. 16384
+	ContextWindow    int     `json:"context_window"`    // number of prior messages sent (2 .. 40)
+	Seed             int     `json:"seed"`              // -1 = random
+	TimeoutSec       int     `json:"timeout_sec"`       // 5 .. 120
+
+	// Persona, Style & Reasoning
+	Persona        string `json:"persona"`         // assistant | engineer | sysadmin | creative | concise | teacher | analyst
+	ReasoningDepth string `json:"reasoning_depth"` // fast | balanced | deep | chain_of_thought
+	Verbosity      string `json:"verbosity"`       // brief | normal | detailed
+	ResponseFormat string `json:"response_format"` // markdown | plain | code_first | bullet_points
+	Tone           string `json:"tone"`            // friendly | professional | technical | playful
+	Language       string `json:"language"`        // ru | en | auto
+	SystemPrompt   string `json:"system_prompt"`   // custom user instructions
+	ShowThinking   bool   `json:"show_thinking"`   // display reasoning trace
+	CiteActions    bool   `json:"cite_actions"`    // annotate executed OS commands
+
+	// Memory & Privacy
+	AutoContext        bool     `json:"auto_context"`        // include live CPU/RAM/Battery telemetry
+	MemoryEnabled      bool     `json:"memory_enabled"`      // inject personal memory facts
+	MemoryFacts        []string `json:"memory_facts"`        // persistent user facts
+	HistoryLimit       int      `json:"history_limit"`       // 20 .. 500
+	IncognitoMode      bool     `json:"incognito_mode"`      // do not persist chat history
+	ConfirmDestructive bool     `json:"confirm_destructive"` // ask confirmation before sleep/restart/shutdown
+
+	// Voice, TTS & Hotkey
+	VoiceEnabled  bool    `json:"voice_enabled"`
+	VoiceLang     string  `json:"voice_lang"` // ru-RU | en-US
+	VoiceAutoSend bool    `json:"voice_auto_send"`
+	TTSEnabled    bool    `json:"tts_enabled"`
+	TTSRate       float64 `json:"tts_rate"`   // 0.5 .. 2.0
+	TTSPitch      float64 `json:"tts_pitch"`  // 0.5 .. 2.0
+	TTSVolume     float64 `json:"tts_volume"` // 0.1 .. 1.0
+	Hotkey        string  `json:"hotkey"`     // default Alt+A
+
+	// Granular System Tool Permissions
+	Permissions AI20Permissions `json:"permissions"`
 }
 
 type AI20ChatMessage struct {
@@ -56,6 +102,7 @@ type AI20ChatMessage struct {
 	ImageData  string       `json:"image_data,omitempty"`
 	Attachment string       `json:"attachment,omitempty"`
 	Time       string       `json:"time,omitempty"`
+	Thinking   string       `json:"thinking,omitempty"`
 	Actions    []AI20Action `json:"actions,omitempty"`
 	UICommands []UICommand  `json:"ui_commands,omitempty"`
 	Sources    []SourceLink `json:"sources,omitempty"`
@@ -69,7 +116,7 @@ type AI20Action struct {
 }
 
 type UICommand struct {
-	Type   string                 `json:"type"` // open_window | open_settings | private_desktop | capture_screen | toggle_theme | toggle_ebook | toggle_vpn | set_brightness | set_volume
+	Type   string                 `json:"type"`
 	Target string                 `json:"target,omitempty"`
 	Value  interface{}            `json:"value,omitempty"`
 	Meta   map[string]interface{} `json:"meta,omitempty"`
@@ -79,6 +126,8 @@ type AI20ChatRequest struct {
 	Message    string            `json:"message"`
 	Mode       string            `json:"mode"` // auto | assistant | system | vision | code
 	Model      string            `json:"model,omitempty"`
+	Persona    string            `json:"persona,omitempty"`
+	Incognito  *bool             `json:"incognito,omitempty"`
 	ImageData  string            `json:"image_data,omitempty"`
 	Attachment string            `json:"attachment,omitempty"`
 	History    []AI20ChatMessage `json:"history,omitempty"`
@@ -87,6 +136,7 @@ type AI20ChatRequest struct {
 type AI20ChatResponse struct {
 	OK              bool         `json:"ok"`
 	Reply           string       `json:"reply"`
+	Thinking        string       `json:"thinking,omitempty"`
 	Model           string       `json:"model"`
 	Mode            string       `json:"mode"`
 	ActionsExecuted []AI20Action `json:"actions_executed"`
@@ -98,12 +148,14 @@ type AI20ChatResponse struct {
 // SystemBridge lets Luma AI 2.0 execute real OS actions inside LumaCore 3.0 without circular imports.
 type SystemBridge struct {
 	ToggleWifi      func(enable bool) (bool, string)
+	ToggleEthernet  func(enable bool) (bool, string)
 	ToggleBluetooth func(enable bool) (bool, string)
 	ToggleVPN       func(enable bool) (bool, string)
 	SetBrightness   func(percent int) (bool, string)
 	SetVolume       func(percent int) (bool, string)
 	RunCleanup      func(mode string) (bool, string)
 	LaunchApp       func(query string) (bool, string)
+	ExecutePower    func(action string) (bool, string)
 	GetTelemetry    func() map[string]interface{}
 }
 
@@ -127,23 +179,135 @@ func ai20ConfigDir() string {
 
 func defaultAI20Config() AI20Config {
 	return AI20Config{
-		ActiveModel:  "luma-2.0-core",
-		Provider:     "luma_builtin",
-		EndpointURL:  "http://127.0.0.1:11434/v1",
-		CustomModel:  "qwen2.5:7b",
-		VoiceEnabled: true,
-		VoiceLang:    "ru-RU",
-		Hotkey:       "Alt+A",
-		AutoContext:  true,
+		ActiveModel:        "luma-2.0-core",
+		Provider:           "luma_builtin",
+		EndpointURL:        "http://127.0.0.1:11434/v1",
+		OllamaBaseURL:      "http://127.0.0.1:11434",
+		CustomModel:        "qwen2.5:7b",
+		InstalledMods:      []string{"luma-2.0-core", "luma-2.0-pro", "luma-2.0-vision"},
+		Temperature:        0.45,
+		TopP:               0.90,
+		TopK:               40,
+		RepeatPenalty:      1.10,
+		PresencePenalty:    0.0,
+		FrequencyPenalty:   0.0,
+		MaxTokens:          2048,
+		ContextWindow:      12,
+		Seed:               -1,
+		TimeoutSec:         25,
+		Persona:            "assistant",
+		ReasoningDepth:     "balanced",
+		Verbosity:          "normal",
+		ResponseFormat:     "markdown",
+		Tone:               "friendly",
+		Language:           "ru",
+		SystemPrompt:       "",
+		ShowThinking:       false,
+		CiteActions:        true,
+		AutoContext:        true,
+		MemoryEnabled:      true,
+		MemoryFacts:        []string{},
+		HistoryLimit:       120,
+		IncognitoMode:      false,
+		ConfirmDestructive: true,
+		VoiceEnabled:       true,
+		VoiceLang:          "ru-RU",
+		VoiceAutoSend:      false,
+		TTSEnabled:         false,
+		TTSRate:            1.05,
+		TTSPitch:           1.0,
+		TTSVolume:          0.9,
+		Hotkey:             "Alt+A",
 		Permissions: AI20Permissions{
-			NetworkControl: true,
-			PowerDisplay:   true,
-			AppLaunch:      true,
-			SystemCleanup:  true,
-			ScreenAnalysis: true,
-			PrivateDesktop: true,
+			NetworkControl:   true,
+			EthernetControl:  true,
+			BluetoothControl: true,
+			VPNControl:       true,
+			PowerDisplay:     true,
+			PowerActions:     true,
+			AppLaunch:        true,
+			SystemCleanup:    true,
+			ScreenAnalysis:   true,
+			PrivateDesktop:   true,
+			CalculatorFX:     true,
+			FileSearch:       true,
 		},
-		InstalledMods: []string{"luma-2.0-core", "luma-2.0-pro", "luma-2.0-vision"},
+	}
+}
+
+func normalizeAI20Config(cfg *AI20Config) {
+	def := defaultAI20Config()
+	if cfg.ActiveModel == "" {
+		cfg.ActiveModel = def.ActiveModel
+	}
+	if cfg.Provider == "" {
+		cfg.Provider = def.Provider
+	}
+	if cfg.EndpointURL == "" {
+		cfg.EndpointURL = def.EndpointURL
+	}
+	if cfg.OllamaBaseURL == "" {
+		cfg.OllamaBaseURL = def.OllamaBaseURL
+	}
+	if cfg.Hotkey == "" {
+		cfg.Hotkey = def.Hotkey
+	}
+	if cfg.Temperature < 0 || cfg.Temperature > 2 {
+		cfg.Temperature = def.Temperature
+	}
+	if cfg.TopP <= 0 || cfg.TopP > 1 {
+		cfg.TopP = def.TopP
+	}
+	if cfg.TopK <= 0 {
+		cfg.TopK = def.TopK
+	}
+	if cfg.RepeatPenalty < 0.8 || cfg.RepeatPenalty > 2.5 {
+		cfg.RepeatPenalty = def.RepeatPenalty
+	}
+	if cfg.MaxTokens < 64 {
+		cfg.MaxTokens = def.MaxTokens
+	}
+	if cfg.ContextWindow < 2 {
+		cfg.ContextWindow = def.ContextWindow
+	}
+	if cfg.TimeoutSec < 5 {
+		cfg.TimeoutSec = def.TimeoutSec
+	}
+	if cfg.HistoryLimit < 20 {
+		cfg.HistoryLimit = def.HistoryLimit
+	}
+	if cfg.Persona == "" {
+		cfg.Persona = def.Persona
+	}
+	if cfg.ReasoningDepth == "" {
+		cfg.ReasoningDepth = def.ReasoningDepth
+	}
+	if cfg.Verbosity == "" {
+		cfg.Verbosity = def.Verbosity
+	}
+	if cfg.ResponseFormat == "" {
+		cfg.ResponseFormat = def.ResponseFormat
+	}
+	if cfg.Tone == "" {
+		cfg.Tone = def.Tone
+	}
+	if cfg.Language == "" {
+		cfg.Language = def.Language
+	}
+	if cfg.TTSRate < 0.5 || cfg.TTSRate > 2.0 {
+		cfg.TTSRate = def.TTSRate
+	}
+	if cfg.TTSPitch < 0.5 || cfg.TTSPitch > 2.0 {
+		cfg.TTSPitch = def.TTSPitch
+	}
+	if cfg.TTSVolume <= 0 || cfg.TTSVolume > 1.0 {
+		cfg.TTSVolume = def.TTSVolume
+	}
+	if cfg.MemoryFacts == nil {
+		cfg.MemoryFacts = []string{}
+	}
+	if len(cfg.InstalledMods) == 0 {
+		cfg.InstalledMods = def.InstalledMods
 	}
 }
 
@@ -157,17 +321,13 @@ func LoadAI20Config() AI20Config {
 	if b, err := os.ReadFile(filepath.Join(ai20ConfigDir(), "luma_ai_20.json")); err == nil {
 		_ = json.Unmarshal(b, &cfg)
 	}
-	if cfg.ActiveModel == "" {
-		cfg.ActiveModel = "luma-2.0-core"
-	}
-	if cfg.Hotkey == "" {
-		cfg.Hotkey = "Alt+A"
-	}
+	normalizeAI20Config(&cfg)
 	ai20Config = &cfg
 	return cfg
 }
 
 func SaveAI20Config(cfg AI20Config) error {
+	normalizeAI20Config(&cfg)
 	ai20Mu.Lock()
 	defer ai20Mu.Unlock()
 	ai20Config = &cfg
@@ -191,9 +351,12 @@ func loadAI20HistoryLocked() {
 	}
 }
 
-func saveAI20HistoryLocked() {
-	if len(ai20History) > 80 {
-		ai20History = ai20History[len(ai20History)-80:]
+func saveAI20HistoryLocked(limit int) {
+	if limit < 20 {
+		limit = 80
+	}
+	if len(ai20History) > limit {
+		ai20History = ai20History[len(ai20History)-limit:]
 	}
 	if b, err := json.MarshalIndent(ai20History, "", "  "); err == nil {
 		_ = os.WriteFile(filepath.Join(ai20ConfigDir(), "luma_ai_20_history.json"), b, 0o600)
@@ -206,10 +369,54 @@ func SetSystemBridge(b SystemBridge) {
 	ai20Bridge = b
 }
 
-// RunAI20Chat executes a Luma AI 2.0 query with system actions, instant math/FX, and optional external LLM completion.
+func buildPersonaSystemPrompt(cfg AI20Config, bridge SystemBridge) string {
+	personaPrompt := map[string]string{
+		"assistant": "Ты — Luma AI 2.0, универсальный интеллектуальный системный ассистент оболочки Luma OS 2.0 (LumaCore 3.0).",
+		"engineer":  "Ты — Luma AI 2.0 в роли Senior Software Engineer: пиши чистый, безопасный, готовый к продакшену код и давай точные технические решения.",
+		"sysadmin":  "Ты — Luma AI 2.0 в роли Windows Systems Architect: диагностируй процессы, сеть, реестр, производительность и драйверы профессионально.",
+		"creative":  "Ты — Luma AI 2.0 в творческом режиме: предлагай смелые идеи, тексты, концепции и дизайн-решения.",
+		"concise":   "Ты — Luma AI 2.0 в ультра-кратком режиме: отвечай максимально сжато, только суть без воды.",
+		"teacher":   "Ты — Luma AI 2.0 в роли наставника: объясняй сложные темы понятно, шаг за шагом, с примерами.",
+		"analyst":   "Ты — Luma AI 2.0 в роли аналитика: структурируй выводы, плюсы/минусы, таблицы и метрики.",
+	}[cfg.Persona]
+	if personaPrompt == "" {
+		personaPrompt = "Ты — Luma AI 2.0, системный ассистент Luma OS 2.0."
+	}
+
+	var sb strings.Builder
+	sb.WriteString(personaPrompt)
+	sb.WriteString(fmt.Sprintf(" Тон: %s. Подробность: %s. Формат: %s. Глубина рассуждений: %s.", cfg.Tone, cfg.Verbosity, cfg.ResponseFormat, cfg.ReasoningDepth))
+	if cfg.Language == "ru" {
+		sb.WriteString(" Отвечай на русском языке.")
+	} else if cfg.Language == "en" {
+		sb.WriteString(" Reply in English.")
+	}
+	if strings.TrimSpace(cfg.SystemPrompt) != "" {
+		sb.WriteString("\nДополнительные инструкции пользователя: " + strings.TrimSpace(cfg.SystemPrompt))
+	}
+	if cfg.MemoryEnabled && len(cfg.MemoryFacts) > 0 {
+		sb.WriteString("\nПамять о пользователе: " + strings.Join(cfg.MemoryFacts, "; "))
+	}
+	if cfg.AutoContext && bridge.GetTelemetry != nil {
+		t := bridge.GetTelemetry()
+		sb.WriteString(fmt.Sprintf("\nLive-телеметрия ПК: CPU %v%% (%v), RAM %v%% (%v/%v ГБ), GPU %v%% (%v), Батарея %v%%.",
+			t["cpu_percent"], t["cpu_model"], t["ram_percent"], t["ram_used_gb"], t["ram_total_gb"], t["gpu_percent"], t["gpu_name"], t["battery_percent"]))
+	}
+	return sb.String()
+}
+
+// RunAI20Chat executes a Luma AI 2.0 query with system actions, instant math/FX, memory, and full-parameter LLM completion.
 func RunAI20Chat(req AI20ChatRequest, ratesFn func() map[string]float64) AI20ChatResponse {
 	started := time.Now()
 	cfg := LoadAI20Config()
+	if req.Persona != "" {
+		cfg.Persona = req.Persona
+	}
+	incognito := cfg.IncognitoMode
+	if req.Incognito != nil {
+		incognito = *req.Incognito
+	}
+
 	prompt := strings.TrimSpace(req.Message)
 	low := strings.ToLower(prompt)
 	mode := strings.TrimSpace(req.Mode)
@@ -225,14 +432,41 @@ func RunAI20Chat(req AI20ChatRequest, ratesFn func() map[string]float64) AI20Cha
 	uiCmds := make([]UICommand, 0)
 	sources := make([]SourceLink, 0)
 	var replyParts []string
+	var thinkParts []string
 
 	ai20Mu.RLock()
 	bridge := ai20Bridge
 	ai20Mu.RUnlock()
 
+	// 0. Built-in quick memory command: "запомни ..."
+	if cfg.MemoryEnabled && (strings.HasPrefix(low, "запомни ") || strings.HasPrefix(low, "remember ")) {
+		fact := strings.TrimSpace(prompt[strings.Index(prompt, " ")+1:])
+		if fact != "" {
+			cfg.MemoryFacts = append(cfg.MemoryFacts, fact)
+			_ = SaveAI20Config(cfg)
+			actions = append(actions, AI20Action{Kind: "memory", Label: "Сохранено в память AI", Success: true, Detail: fact})
+			replyParts = append(replyParts, fmt.Sprintf("• **Запомнил:** _«%s»_. Буду учитывать это в следующих ответах.", fact))
+		}
+	}
+
 	// 1. Real System Command Detection & Execution
 	wantEnable := containsAny(low, "включ", "вкл ", "активир", "запуст", "enable", "turn on", "connect", "подключ")
 	wantDisable := containsAny(low, "выключ", "отключ", "выкл", "disable", "turn off", "disconnect", "стоп")
+
+	// Wired Ethernet control (never touches Wi-Fi!)
+	if cfg.Permissions.EthernetControl && containsAny(low, "ethernet", "эзернет", "проводной интернет", "по проводу", "кабель") && (wantEnable || wantDisable) {
+		en := wantEnable && !wantDisable
+		ok, detail := true, "Команда Ethernet передана системе"
+		if bridge.ToggleEthernet != nil {
+			ok, detail = bridge.ToggleEthernet(en)
+		}
+		lbl := "Выключить Ethernet (кабель)"
+		if en {
+			lbl = "Включить Ethernet (кабель)"
+		}
+		actions = append(actions, AI20Action{Kind: "ethernet", Label: lbl, Success: ok, Detail: detail})
+		replyParts = append(replyParts, fmt.Sprintf("• **%s** — %s.", lbl, detail))
+	}
 
 	// Wi-Fi control
 	if cfg.Permissions.NetworkControl && containsAny(low, "wi-fi", "wifi", "вайфай", "вай-фай") && (wantEnable || wantDisable) {
@@ -250,7 +484,7 @@ func RunAI20Chat(req AI20ChatRequest, ratesFn func() map[string]float64) AI20Cha
 	}
 
 	// Bluetooth control
-	if cfg.Permissions.NetworkControl && containsAny(low, "bluetooth", "блютуз", "блютус") && (wantEnable || wantDisable) {
+	if cfg.Permissions.BluetoothControl && containsAny(low, "bluetooth", "блютуз", "блютус") && (wantEnable || wantDisable) {
 		en := wantEnable && !wantDisable
 		ok, detail := true, "Команда Bluetooth передана системе"
 		if bridge.ToggleBluetooth != nil {
@@ -265,7 +499,7 @@ func RunAI20Chat(req AI20ChatRequest, ratesFn func() map[string]float64) AI20Cha
 	}
 
 	// Luma VPN control
-	if cfg.Permissions.NetworkControl && containsAny(low, "vpn", "впн", "luma vpn") {
+	if cfg.Permissions.VPNControl && containsAny(low, "vpn", "впн", "luma vpn") {
 		if wantEnable || wantDisable {
 			en := wantEnable && !wantDisable
 			ok, detail := true, "Статус Luma VPN обновлён"
@@ -285,7 +519,7 @@ func RunAI20Chat(req AI20ChatRequest, ratesFn func() map[string]float64) AI20Cha
 		}
 	}
 
-	// Brightness control
+	// Real Hardware Brightness control
 	if cfg.Permissions.PowerDisplay && containsAny(low, "яркость", "brightness") {
 		val := extractClampedPercent(low, -1)
 		if val < 0 {
@@ -297,13 +531,13 @@ func RunAI20Chat(req AI20ChatRequest, ratesFn func() map[string]float64) AI20Cha
 				val = 70
 			}
 		}
-		ok, detail := true, fmt.Sprintf("Яркость установлена на %d%%", val)
+		ok, detail := true, fmt.Sprintf("Аппаратная яркость дисплея: %d%%", val)
 		if bridge.SetBrightness != nil {
 			ok, detail = bridge.SetBrightness(val)
 		}
 		actions = append(actions, AI20Action{Kind: "brightness", Label: fmt.Sprintf("Яркость %d%%", val), Success: ok, Detail: detail})
 		uiCmds = append(uiCmds, UICommand{Type: "set_brightness", Value: val})
-		replyParts = append(replyParts, fmt.Sprintf("• **Яркость экрана:** %d%% (%s).", val, detail))
+		replyParts = append(replyParts, fmt.Sprintf("• **Яркость устройства:** %d%% (%s).", val, detail))
 	}
 
 	// Volume control
@@ -324,7 +558,7 @@ func RunAI20Chat(req AI20ChatRequest, ratesFn func() map[string]float64) AI20Cha
 		}
 		actions = append(actions, AI20Action{Kind: "volume", Label: fmt.Sprintf("Громкость %d%%", val), Success: ok, Detail: detail})
 		uiCmds = append(uiCmds, UICommand{Type: "set_volume", Value: val})
-		replyParts = append(replyParts, fmt.Sprintf("• **Громкость системы:** %d%%.", val))
+		replyParts = append(replyParts, fmt.Sprintf("• **Громкость устройства:** %d%%.", val))
 	}
 
 	// System RAM & Cache cleanup
@@ -335,6 +569,19 @@ func RunAI20Chat(req AI20ChatRequest, ratesFn func() map[string]float64) AI20Cha
 		}
 		actions = append(actions, AI20Action{Kind: "cleanup", Label: "Очистка ОЗУ и кэша", Success: ok, Detail: detail})
 		replyParts = append(replyParts, fmt.Sprintf("• **Оптимизация LumaCore 3.0:** %s.", detail))
+	}
+
+	// Power actions (Lock / Sleep)
+	if cfg.Permissions.PowerActions && containsAny(low, "заблокируй", "блокировка экрана", "lock pc") {
+		actions = append(actions, AI20Action{Kind: "power_lock", Label: "Блокировка экрана", Success: true, Detail: "Активирован экран блокировки Luma OS"})
+		uiCmds = append(uiCmds, UICommand{Type: "power_action", Target: "lock"})
+		replyParts = append(replyParts, "• Блокирую компьютер — активирован экран блокировки **Luma OS**.")
+	} else if cfg.Permissions.PowerActions && !cfg.ConfirmDestructive && containsAny(low, "в сон", "спящий режим", "sleep pc") {
+		if bridge.ExecutePower != nil {
+			ok, detail := bridge.ExecutePower("sleep")
+			actions = append(actions, AI20Action{Kind: "power_sleep", Label: "Спящий режим", Success: ok, Detail: detail})
+			replyParts = append(replyParts, "• Перевожу ПК в **спящий режим**.")
+		}
 	}
 
 	// Private Desktop
@@ -357,11 +604,16 @@ func RunAI20Chat(req AI20ChatRequest, ratesFn func() map[string]float64) AI20Cha
 			t := bridge.GetTelemetry()
 			battPct, _ := t["battery_percent"]
 			charging, _ := t["battery_charging"]
-			st := "от аккумулятора"
-			if b, ok := charging.(bool); ok && b {
-				st = "идёт зарядка"
+			present, _ := t["battery_present"]
+			if pr, ok := present.(bool); ok && !pr {
+				replyParts = append(replyParts, "• **Питание:** Настольный ПК (работа от сети, встроенный аккумулятор отсутствует). Вы можете выбрать профиль производительности в разделе «Питание и батарея».")
+			} else {
+				st := "от аккумулятора"
+				if b, ok := charging.(bool); ok && b {
+					st = "идёт зарядка"
+				}
+				replyParts = append(replyParts, fmt.Sprintf("• **Состояние батареи:** заряд **%v%%** (%s). Открываю раздел «Питание и батарея» с точной телеметрией Win32.", battPct, st))
 			}
-			replyParts = append(replyParts, fmt.Sprintf("• **Состояние батареи:** заряд **%v%%** (%s). Вы можете включить умное ограничение заряда и выбрать профиль питания в разделе «Питание и батарея».", battPct, st))
 		} else {
 			replyParts = append(replyParts, "• Открываю раздел **Питание и батарея** для контроля здоровья аккумулятора и профиля производительности.")
 		}
@@ -407,16 +659,21 @@ func RunAI20Chat(req AI20ChatRequest, ratesFn func() map[string]float64) AI20Cha
 	}
 
 	// 2. Instant Math / Currency / Units evaluation inside Luma AI 2.0
-	if len(replyParts) == 0 && prompt != "" {
+	if cfg.Permissions.CalculatorFX && len(replyParts) == 0 && prompt != "" {
 		eval := EvaluateSpotlightQuery(prompt, ratesFn)
 		if eval.Matched && eval.Kind != "ai_prefix" {
 			replyParts = append(replyParts, fmt.Sprintf("**%s**\n_%s_", eval.Formatted, eval.Detail))
 		}
 	}
 
-	// 3. External OpenAI-Compatible / Ollama completion if configured & available
+	// 3. External OpenAI-Compatible / Ollama completion with FULL parameters & history context!
 	if len(replyParts) == 0 && (cfg.Provider == "ollama" || cfg.Provider == "openai_compat") && cfg.EndpointURL != "" {
-		if extReply, extModel, ok := tryExternalLLM(cfg, prompt, req.ImageData, bridge); ok {
+		ai20Mu.RLock()
+		loadAI20HistoryLocked()
+		histCopy := make([]AI20ChatMessage, len(ai20History))
+		copy(histCopy, ai20History)
+		ai20Mu.RUnlock()
+		if extReply, extModel, ok := tryExternalLLM(cfg, prompt, req.ImageData, histCopy, bridge); ok {
 			replyParts = append(replyParts, extReply)
 			if extModel != "" {
 				modelLabel = extModel
@@ -424,8 +681,12 @@ func RunAI20Chat(req AI20ChatRequest, ratesFn func() map[string]float64) AI20Cha
 		}
 	}
 
-	// 4. Built-in Intelligent Luma AI 2.0 Assistant (works 100% offline + with live telemetry & attachments!)
+	// 4. Built-in Intelligent Luma AI 2.0 Assistant (works 100% offline + respects Persona/Verbosity/Memory!)
 	if len(replyParts) == 0 {
+		if cfg.ShowThinking || cfg.ReasoningDepth == "deep" || cfg.ReasoningDepth == "chain_of_thought" {
+			thinkParts = append(thinkParts, fmt.Sprintf("Режим: %s · Персона: %s · Глубина: %s · Температура: %.2f · Память: %d фактов",
+				mode, cfg.Persona, cfg.ReasoningDepth, cfg.Temperature, len(cfg.MemoryFacts)))
+		}
 		if req.ImageData != "" || req.Attachment != "" {
 			attDesc := req.Attachment
 			if attDesc == "" {
@@ -433,65 +694,70 @@ func RunAI20Chat(req AI20ChatRequest, ratesFn func() map[string]float64) AI20Cha
 			}
 			replyParts = append(replyParts, fmt.Sprintf(
 				"Получил вложение (**%s**). В режиме **Luma AI 2.0 Vision** изображение готово к разбору.\n\n"+
-					"• Для глубокого нейросетевого распознавания фото и PDF можно подключить локальную модель (например, `qwen2.5vl` в «Настройки → Luma AI 2.0») или API-провайдер.\n"+
-					"• Также вы можете сразу вставить этот скриншот в **Luma Notes & Canvas** и сделать пометки пером и стрелками.",
+					"• Для глубокого нейросетевого распознавания фото и PDF подключите локальную модель (например, `qwen2.5vl` или `llava` через Ollama в **Настройки → Luma AI 2.0**).\n"+
+					"• Вы также можете сразу перенести этот снимок в **Luma Notes & Canvas** для аннотаций.",
 				attDesc,
 			))
 		} else if containsAny(low, "статус", "систему", "нагрузка", "процессор", "память", "диагностик", "status", "system") && bridge.GetTelemetry != nil {
 			t := bridge.GetTelemetry()
 			replyParts = append(replyParts, fmt.Sprintf(
-				"**Состояние ПК (LumaCore 3.0 Live):**\n• Процессор: **%v%%** (%v)\n• Память ОЗУ: **%v%%** (%v / %v ГБ)\n• Видеокарта: **%v%%** (%v)\n\nМогу сразу запустить **очистку ОЗУ**, сменить режим питания или проверить подключённые дисплеи — просто напишите!",
+				"**Состояние ПК (LumaCore 3.0 Live):**\n• Процессор: **%v%%** (%v)\n• Память ОЗУ: **%v%%** (%v / %v ГБ)\n• Видеокарта: **%v%%** (%v)\n\nМогу сразу запустить **очистку ОЗУ**, сменить режим питания, настроить **аппаратную яркость дисплея** или переключить сеть!",
 				t["cpu_percent"], t["cpu_model"], t["ram_percent"], t["ram_used_gb"], t["ram_total_gb"], t["gpu_percent"], t["gpu_name"],
 			))
 		} else if containsAny(low, "привет", "здравствуй", "hello", "hi", "что умеешь", "помощ") {
 			replyParts = append(replyParts,
-				"Привет! Я **Luma AI 2.0** — ваш системный ассистент, встроенный прямо в ядро **LumaCore 3.0**.\n\n"+
-					"**Что я могу сделать прямо сейчас:**\n"+
-					"• Управлять системой: *«Включи Wi-Fi»*, *«Включи Luma VPN»*, *«Яркость 60%»*, *«Очисти ОЗУ»*\n"+
-					"• Переключать рабочую среду: *«Открой приватный рабочий стол»*, *«Включи режим электронной книги»*\n"+
-					"• Запускать приложения и утилиты: *«Открой Заметки»*, *«Открой Проводник»*\n"+
-					"• Считать формулы и конвертировать валюты: *«1250 * 0.85»*, *«100 USD to EUR»*\n"+
-					"• Анализировать выделенную область экрана и прикреплённые файлы.",
+				"Привет! Я **Luma AI 2.0** — ваш настраиваемый системный ассистент, встроенный в **LumaCore 3.0**.\n\n"+
+					"**Что я умею прямо сейчас:**\n"+
+					"• Управление ПК: *«Включи Wi-Fi»*, *«Выключи Ethernet»*, *«Включи Luma VPN»*, *«Яркость 60%»*, *«Громкость 40%»*, *«Очисти ОЗУ»*, *«Заблокируй экран»*\n"+
+					"• Рабочая среда: *«Открой приватный рабочий стол»*, *«Включи режим электронной книги»*, *«Открой Заметки / Проводник»*\n"+
+					"• Память: *«Запомни, что я разрабатываю на Go и React»*\n"+
+					"• Расчёты и валюты: *«1250 * 0.85»*, *«100 USD to RUB»*\n"+
+					"• Гибкая настройка (температура, Top-P, Top-K, персона, системный промпт, TTS, Ollama и облачные LLM) в **Настройки → Luma AI 2.0**.",
 			)
 		} else {
 			replyParts = append(replyParts, fmt.Sprintf(
-				"Запрос **«%s»** обработан встроенным модулем **Luma AI 2.0**.\n\n"+
-					"Вы можете давать мне прямые системные команды (*Wi-Fi, Bluetooth, Luma VPN, яркость, громкость, очистка ОЗУ, запуск программ, приватный рабочий стол, захват области экрана*), либо подключить локальную LLM-модель в **Настройки → Luma AI 2.0** для развёрнутых диалогов и генерации кода.",
-				prompt,
+				"Запрос **«%s»** обработан встроенным модулем **Luma AI 2.0** (персона: `%s`, формат: `%s`).\n\n"+
+					"• Для прямых команд ОС используйте фразы про Wi-Fi, Ethernet, Bluetooth, Luma VPN, яркость устройства, громкость, очистку ОЗУ, запуск приложений, память (`Запомни ...`) или расчёты.\n"+
+					"• Для свободных диалогов, анализа текстов и генерации кода подключите локальный **Ollama** (автопоиск моделей в 1 клик) или любой **OpenAI-совместимый API** в **Настройки → Luma AI 2.0**.",
+				prompt, cfg.Persona, cfg.ResponseFormat,
 			))
 		}
 	}
 
 	reply := strings.Join(replyParts, "\n")
+	thinking := strings.Join(thinkParts, "\n")
 
-	// Persist in local Luma AI 2.0 history
-	nowStr := time.Now().Format("15:04")
-	ai20Mu.Lock()
-	loadAI20HistoryLocked()
-	ai20History = append(ai20History,
-		AI20ChatMessage{
-			ID:         fmt.Sprintf("u_%d", time.Now().UnixNano()),
-			Role:       "user",
-			Content:    prompt,
-			Attachment: req.Attachment,
-			Time:       nowStr,
-		},
-		AI20ChatMessage{
-			ID:         fmt.Sprintf("a_%d", time.Now().UnixNano()+1),
-			Role:       "assistant",
-			Content:    reply,
-			Time:       nowStr,
-			Actions:    actions,
-			UICommands: uiCmds,
-			Sources:    sources,
-		},
-	)
-	saveAI20HistoryLocked()
-	ai20Mu.Unlock()
+	if !incognito {
+		nowStr := time.Now().Format("15:04")
+		ai20Mu.Lock()
+		loadAI20HistoryLocked()
+		ai20History = append(ai20History,
+			AI20ChatMessage{
+				ID:         fmt.Sprintf("u_%d", time.Now().UnixNano()),
+				Role:       "user",
+				Content:    prompt,
+				Attachment: req.Attachment,
+				Time:       nowStr,
+			},
+			AI20ChatMessage{
+				ID:         fmt.Sprintf("a_%d", time.Now().UnixNano()+1),
+				Role:       "assistant",
+				Content:    reply,
+				Thinking:   thinking,
+				Time:       nowStr,
+				Actions:    actions,
+				UICommands: uiCmds,
+				Sources:    sources,
+			},
+		)
+		saveAI20HistoryLocked(cfg.HistoryLimit)
+		ai20Mu.Unlock()
+	}
 
 	return AI20ChatResponse{
 		OK:              true,
 		Reply:           reply,
+		Thinking:        thinking,
 		Model:           modelLabel,
 		Mode:            mode,
 		ActionsExecuted: actions,
@@ -501,7 +767,7 @@ func RunAI20Chat(req AI20ChatRequest, ratesFn func() map[string]float64) AI20Cha
 	}
 }
 
-func tryExternalLLM(cfg AI20Config, prompt, imageData string, bridge SystemBridge) (string, string, bool) {
+func tryExternalLLM(cfg AI20Config, prompt, imageData string, history []AI20ChatMessage, bridge SystemBridge) (string, string, bool) {
 	endpoint := strings.TrimRight(cfg.EndpointURL, "/")
 	if !strings.HasSuffix(endpoint, "/chat/completions") {
 		endpoint += "/chat/completions"
@@ -510,11 +776,24 @@ func tryExternalLLM(cfg AI20Config, prompt, imageData string, bridge SystemBridg
 	if model == "" {
 		model = "qwen2.5:7b"
 	}
-	sysMsg := "Ты — Luma AI 2.0, встроенный интеллектуальный ассистент операционной оболочки Luma OS 2.0. Отвечай чётко, естественно и по делу на русском языке."
-	if cfg.AutoContext && bridge.GetTelemetry != nil {
-		t := bridge.GetTelemetry()
-		sysMsg += fmt.Sprintf(" Текущий ПК: CPU %v%%, RAM %v%%, батарея %v%%.", t["cpu_percent"], t["ram_percent"], t["battery_percent"])
+	sysMsg := buildPersonaSystemPrompt(cfg, bridge)
+
+	msgs := make([]map[string]interface{}, 0, cfg.ContextWindow+2)
+	msgs = append(msgs, map[string]interface{}{"role": "system", "content": sysMsg})
+
+	// Append bounded conversation history according to ContextWindow
+	if cfg.ContextWindow > 0 && len(history) > 0 {
+		start := len(history) - cfg.ContextWindow
+		if start < 0 {
+			start = 0
+		}
+		for _, h := range history[start:] {
+			if h.Role == "user" || h.Role == "assistant" {
+				msgs = append(msgs, map[string]interface{}{"role": h.Role, "content": h.Content})
+			}
+		}
 	}
+
 	userContent := interface{}(prompt)
 	if imageData != "" {
 		userContent = []map[string]interface{}{
@@ -522,14 +801,30 @@ func tryExternalLLM(cfg AI20Config, prompt, imageData string, bridge SystemBridg
 			{"type": "image_url", "image_url": map[string]string{"url": imageData}},
 		}
 	}
+	msgs = append(msgs, map[string]interface{}{"role": "user", "content": userContent})
+
 	bodyObj := map[string]interface{}{
-		"model": model,
-		"messages": []map[string]interface{}{
-			{"role": "system", "content": sysMsg},
-			{"role": "user", "content": userContent},
-		},
-		"temperature": 0.4,
+		"model":             model,
+		"messages":          msgs,
+		"temperature":       cfg.Temperature,
+		"top_p":             cfg.TopP,
+		"max_tokens":        cfg.MaxTokens,
+		"presence_penalty":  cfg.PresencePenalty,
+		"frequency_penalty": cfg.FrequencyPenalty,
 	}
+	if cfg.Seed >= 0 {
+		bodyObj["seed"] = cfg.Seed
+	}
+	if cfg.Provider == "ollama" {
+		bodyObj["options"] = map[string]interface{}{
+			"temperature":    cfg.Temperature,
+			"top_p":          cfg.TopP,
+			"top_k":          cfg.TopK,
+			"repeat_penalty": cfg.RepeatPenalty,
+			"num_predict":    cfg.MaxTokens,
+		}
+	}
+
 	rawBody, err := json.Marshal(bodyObj)
 	if err != nil {
 		return "", "", false
@@ -542,7 +837,11 @@ func tryExternalLLM(cfg AI20Config, prompt, imageData string, bridge SystemBridg
 	if cfg.APIKey != "" {
 		httpReq.Header.Set("Authorization", "Bearer "+cfg.APIKey)
 	}
-	client := &http.Client{Timeout: 12 * time.Second}
+	timeout := time.Duration(cfg.TimeoutSec) * time.Second
+	if timeout < 5*time.Second {
+		timeout = 15 * time.Second
+	}
+	client := &http.Client{Timeout: timeout}
 	resp, err := client.Do(httpReq)
 	if err != nil {
 		return "", "", false
@@ -551,7 +850,7 @@ func tryExternalLLM(cfg AI20Config, prompt, imageData string, bridge SystemBridg
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return "", "", false
 	}
-	rawResp, err := io.ReadAll(io.LimitReader(resp.Body, 512*1024))
+	rawResp, err := io.ReadAll(io.LimitReader(resp.Body, 1024*1024))
 	if err != nil {
 		return "", "", false
 	}
@@ -570,6 +869,38 @@ func tryExternalLLM(cfg AI20Config, prompt, imageData string, bridge SystemBridg
 		}
 	}
 	return "", "", false
+}
+
+func discoverOllamaModels(baseURL string) ([]string, error) {
+	u := strings.TrimRight(strings.TrimSpace(baseURL), "/")
+	if u == "" {
+		u = "http://127.0.0.1:11434"
+	}
+	u = strings.TrimSuffix(u, "/v1")
+	client := &http.Client{Timeout: 3 * time.Second}
+	resp, err := client.Get(u + "/api/tags")
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("HTTP %d", resp.StatusCode)
+	}
+	var parsed struct {
+		Models []struct {
+			Name string `json:"name"`
+		} `json:"models"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 512*1024)).Decode(&parsed); err != nil {
+		return nil, err
+	}
+	out := make([]string, 0, len(parsed.Models))
+	for _, m := range parsed.Models {
+		if m.Name != "" {
+			out = append(out, m.Name)
+		}
+	}
+	return out, nil
 }
 
 func containsAny(s string, subs ...string) bool {
@@ -599,8 +930,109 @@ func extractClampedPercent(s string, fallback int) int {
 	return v
 }
 
-// RegisterLumaAI20Routes mounts all Luma AI 2.0 endpoints on LumaCore 3.0.
+// RegisterLumaAI20Routes mounts all Luma AI 2.0 API endpoints on the kernel HTTP mux.
 func RegisterLumaAI20Routes(mux *http.ServeMux, ratesFn func() map[string]float64) {
+	mux.HandleFunc("/api/kernel/ai2/config", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		if r.Method == http.MethodPost {
+			var next AI20Config
+			if err := json.NewDecoder(r.Body).Decode(&next); err != nil {
+				w.WriteHeader(http.StatusBadRequest)
+				_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": err.Error()})
+				return
+			}
+			if err := SaveAI20Config(next); err != nil {
+				w.WriteHeader(http.StatusInternalServerError)
+				_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": err.Error()})
+				return
+			}
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "config": LoadAI20Config()})
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "config": LoadAI20Config()})
+	})
+
+	mux.HandleFunc("/api/kernel/ai2/reset", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		def := defaultAI20Config()
+		_ = SaveAI20Config(def)
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "config": def})
+	})
+
+	mux.HandleFunc("/api/kernel/ai2/memory", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		cfg := LoadAI20Config()
+		if r.Method == http.MethodPost {
+			var req struct {
+				Action string `json:"action"` // add | delete | clear
+				Fact   string `json:"fact"`
+				Index  int    `json:"index"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			switch req.Action {
+			case "clear":
+				cfg.MemoryFacts = []string{}
+			case "delete":
+				if req.Index >= 0 && req.Index < len(cfg.MemoryFacts) {
+					cfg.MemoryFacts = append(cfg.MemoryFacts[:req.Index], cfg.MemoryFacts[req.Index+1:]...)
+				}
+			default:
+				if f := strings.TrimSpace(req.Fact); f != "" {
+					cfg.MemoryFacts = append(cfg.MemoryFacts, f)
+				}
+			}
+			_ = SaveAI20Config(cfg)
+		}
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "memory_facts": cfg.MemoryFacts})
+	})
+
+	mux.HandleFunc("/api/kernel/ai2/ollama/models", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		cfg := LoadAI20Config()
+		base := r.URL.Query().Get("url")
+		if base == "" {
+			base = cfg.OllamaBaseURL
+		}
+		models, err := discoverOllamaModels(base)
+		if err != nil {
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{
+				"ok":      false,
+				"models":  []string{},
+				"error":   "Ollama не запущен на " + base + " (" + err.Error() + ")",
+			})
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{
+			"ok":     true,
+			"models": models,
+		})
+	})
+
+	mux.HandleFunc("/api/kernel/ai2/test", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		cfg := LoadAI20Config()
+		t0 := time.Now()
+		if cfg.Provider == "luma_builtin" {
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{
+				"ok":         true,
+				"latency_ms": time.Since(t0).Milliseconds(),
+				"detail":     "Встроенный движок Luma AI 2.0 (LumaCore 3.0) активен и готов к командам",
+			})
+			return
+		}
+		reply, model, ok := tryExternalLLM(cfg, "Ответь одним словом: OK", "", nil, ai20Bridge)
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{
+			"ok":         ok,
+			"latency_ms": time.Since(t0).Milliseconds(),
+			"model":      model,
+			"reply":      reply,
+			"detail":     map[bool]string{true: "Соединение с LLM успешно установлено", false: "Не удалось подключиться к " + cfg.EndpointURL}[ok],
+		})
+	})
+
 	mux.HandleFunc("/api/kernel/ai2/chat", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		if r.Method != http.MethodPost {
@@ -608,75 +1040,68 @@ func RegisterLumaAI20Routes(mux *http.ServeMux, ratesFn func() map[string]float6
 			return
 		}
 		var req AI20ChatRequest
-		if err := json.NewDecoder(io.LimitReader(r.Body, 16*1024*1024)).Decode(&req); err != nil {
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			w.WriteHeader(http.StatusBadRequest)
 			_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": err.Error()})
 			return
 		}
-		res := RunAI20Chat(req, ratesFn)
-		_ = json.NewEncoder(w).Encode(res)
+		resp := RunAI20Chat(req, ratesFn)
+		_ = json.NewEncoder(w).Encode(resp)
 	})
 
-	mux.HandleFunc("/api/kernel/ai2/config", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("/api/kernel/ai2/history", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		if r.Method == http.MethodGet {
-			_ = json.NewEncoder(w).Encode(map[string]interface{}{
-				"ok":     true,
-				"config": LoadAI20Config(),
-			})
+		if r.Method == http.MethodDelete {
+			ai20Mu.Lock()
+			ai20History = []AI20ChatMessage{}
+			saveAI20HistoryLocked(80)
+			ai20Mu.Unlock()
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "messages": []AI20ChatMessage{}})
 			return
 		}
-		if r.Method == http.MethodPost {
-			var cfg AI20Config
-			if err := json.NewDecoder(r.Body).Decode(&cfg); err != nil {
-				w.WriteHeader(http.StatusBadRequest)
-				_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": err.Error()})
-				return
-			}
-			if err := SaveAI20Config(cfg); err != nil {
-				w.WriteHeader(http.StatusInternalServerError)
-				_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": err.Error()})
-				return
-			}
-			_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "config": cfg})
-			return
-		}
-		w.WriteHeader(http.StatusMethodNotAllowed)
+		ai20Mu.Lock()
+		loadAI20HistoryLocked()
+		out := make([]AI20ChatMessage, len(ai20History))
+		copy(out, ai20History)
+		ai20Mu.Unlock()
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "messages": out})
 	})
 
 	mux.HandleFunc("/api/kernel/ai2/models", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		cfg := LoadAI20Config()
-		_ = json.NewEncoder(w).Encode(map[string]interface{}{
-			"ok":           true,
-			"active_model": cfg.ActiveModel,
-			"models": []map[string]interface{}{
-				{"id": "luma-2.0-core", "name": "Luma AI 2.0 Core", "size": "Встроена в LumaCore 3.0", "status": "ready", "capabilities": []string{"Команды ОС", "Вычисления", "Быстрый отклик < 10 мс"}},
-				{"id": "luma-2.0-pro", "name": "Luma AI 2.0 Pro", "size": "Расширенный агент", "status": "ready", "capabilities": []string{"Многошаговые сценарии", "Документы", "Код"}},
-				{"id": "luma-2.0-vision", "name": "Luma AI 2.0 Vision", "size": "Модуль зрения", "status": "ready", "capabilities": []string{"Анализ области экрана", "OCR", "Скриншоты"}},
-				{"id": "custom-local", "name": "Локальная модель (Ollama / API)", "size": cfg.CustomModel, "status": "configurable", "capabilities": []string{"Локальный LLM", "Приватность"}},
+		models := []map[string]interface{}{
+			{
+				"id":           "luma-2.0-core",
+				"name":         "Luma AI 2.0 Core (Системный)",
+				"size":         "Встроен в LumaCore 3.0",
+				"status":       "ready",
+				"capabilities": []string{"Команды ОС", "Аппаратный экран", "Математика / Валюты", "Мгновенный отклик"},
 			},
-		})
-	})
-
-	mux.HandleFunc("/api/kernel/ai2/history", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		if r.Method == http.MethodGet {
-			ai20Mu.Lock()
-			loadAI20HistoryLocked()
-			cp := append([]AI20ChatMessage{}, ai20History...)
-			ai20Mu.Unlock()
-			_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "messages": cp})
-			return
+			{
+				"id":           "luma-2.0-pro",
+				"name":         "Luma AI 2.0 Pro (Код и Аналитика)",
+				"size":         "Локальный / Ollama Bridge",
+				"status":       "ready",
+				"capabilities": []string{"Генерация кода", "Анализ файлов", "Настраиваемые параметры LLM", "Память"},
+			},
+			{
+				"id":           "luma-2.0-vision",
+				"name":         "Luma AI 2.0 Vision (Экран и Фото)",
+				"size":         "Захват области экрана",
+				"status":       "ready",
+				"capabilities": []string{"Анализ области экрана", "Распознавание текста", "Вложения"},
+			},
 		}
-		if r.Method == http.MethodDelete || r.Method == http.MethodPost {
-			ai20Mu.Lock()
-			ai20History = make([]AI20ChatMessage, 0)
-			saveAI20HistoryLocked()
-			ai20Mu.Unlock()
-			_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "messages": []AI20ChatMessage{}})
-			return
+		if cfg.CustomModel != "" {
+			models = append(models, map[string]interface{}{
+				"id":           cfg.CustomModel,
+				"name":         "Пользовательская модель: " + cfg.CustomModel,
+				"size":         cfg.Provider,
+				"status":       "configured",
+				"capabilities": []string{"Диалог", "Рассуждения", "Код"},
+			})
 		}
-		w.WriteHeader(http.StatusMethodNotAllowed)
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "models": models, "active": cfg.ActiveModel})
 	})
 }

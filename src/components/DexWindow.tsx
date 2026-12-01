@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Columns2, LayoutGrid, Maximize2, Minimize2, Minus, MoreHorizontal, Pin, X } from 'lucide-react';
+import { ArrowLeft, Columns2, LayoutGrid, Maximize2, Minimize2, Minus, MoreHorizontal, Pin, X } from 'lucide-react';
 
 export type TaskbarPosition = 'bottom' | 'left' | 'right' | 'top';
 export type DesignStyle = 'matrix' | 'glass' | 'nova';
@@ -53,6 +53,9 @@ export interface DexWindowProps {
   onFocus: () => void;
   onMinimize: () => void;
   onClose: () => void;
+  /** Called on Right-Click (RMB = Назад) or Mouse Back side button anywhere inside the window (unless consumed by a child menu/input). Return true if handled! */
+  onNavigateBack?: () => boolean | void;
+  canGoBack?: boolean;
   children: React.ReactNode;
 }
 
@@ -88,6 +91,8 @@ export const DexWindow: React.FC<DexWindowProps> = React.memo(({
   onFocus,
   onMinimize,
   onClose,
+  onNavigateBack,
+  canGoBack = false,
   children,
 }) => {
   const storageKey = `luma_win_rect_${id}`;
@@ -568,7 +573,63 @@ export const DexWindow: React.FC<DexWindowProps> = React.memo(({
       <div
         style={style}
         onPointerDown={onFocus}
-        onContextMenu={(e) => e.stopPropagation()}
+        onMouseUp={(e) => {
+          // Mouse side "Back" button (button === 3) triggers universal back navigation
+          if (e.button === 3) {
+            e.preventDefault();
+            e.stopPropagation();
+            const ev = new CustomEvent('luma-window-rmb-back', { detail: { id }, cancelable: true });
+            window.dispatchEvent(ev);
+            if (ev.defaultPrevented) return;
+            if (onNavigateBack) {
+              const handled = onNavigateBack();
+              if (handled !== false) return;
+            }
+            onClose();
+          }
+        }}
+        onContextMenu={(e) => {
+          e.stopPropagation();
+          if (typeof document !== 'undefined' && document.documentElement.dataset.lumaRmbBack === '0') {
+            return;
+          }
+          // Preserve child-specific context menus (Explorer file RMB, Notes, etc.)
+          if (e.defaultPrevented) return;
+          // Preserve native Copy/Paste context menu inside text inputs, textareas, contenteditable, or when text is selected!
+          const tgt = e.target as HTMLElement | null;
+          const tag = tgt?.tagName;
+          if (
+            tag === 'INPUT' ||
+            tag === 'TEXTAREA' ||
+            tag === 'SELECT' ||
+            Boolean(tgt?.isContentEditable) ||
+            Boolean(tgt?.closest?.('[data-luma-no-rmb-back="1"]'))
+          ) {
+            return;
+          }
+          const selText = typeof window !== 'undefined' ? window.getSelection?.()?.toString().trim() : '';
+          if (selText) return;
+
+          e.preventDefault();
+          if (snapMenuOpen) {
+            setSnapMenuOpen(false);
+            return;
+          }
+          if (dotsMenuOpen) {
+            setDotsMenuOpen(false);
+            return;
+          }
+          // Let child components inside this window intercept RMB=Back first (Explorer goBack, Settings sub-views, Notes, etc.)
+          const backEvent = new CustomEvent('luma-window-rmb-back', { detail: { id }, cancelable: true });
+          window.dispatchEvent(backEvent);
+          if (backEvent.defaultPrevented) return;
+
+          if (onNavigateBack) {
+            const handled = onNavigateBack();
+            if (handled !== false) return;
+          }
+          onClose();
+        }}
         className={`luma-animate-in luma-optical-glass luma-glass-edge flex flex-col overflow-hidden select-none ${
           isInteracting ? '' : 'luma-win-spring-motion'
         } ${winSurface} ${
@@ -595,6 +656,22 @@ export const DexWindow: React.FC<DexWindowProps> = React.memo(({
           }`}
         >
           <div className="flex items-center gap-2.5 min-w-0">
+            {canGoBack && onNavigateBack && (
+              <button
+                type="button"
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onNavigateBack();
+                }}
+                title="Назад (или ПКМ в окне)"
+                className={`w-6 h-6 rounded-lg flex items-center justify-center transition cursor-pointer shrink-0 ${
+                  isDark ? 'hover:bg-white/12 text-zinc-200' : 'hover:bg-black/10 text-zinc-800'
+                }`}
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+              </button>
+            )}
             <span
               style={{ color: isNova || isGlass ? 'var(--luma-accent)' : undefined }}
               className={isDark ? 'text-zinc-300' : 'text-zinc-700'}
@@ -603,7 +680,7 @@ export const DexWindow: React.FC<DexWindowProps> = React.memo(({
             </span>
             <span className="text-xs font-bold tracking-tight truncate">{title}</span>
             {alwaysOnTop && (
-              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-amber-500/20 border border-amber-400/45 text-amber-300 text-[9px] font-bold shrink-0">
+              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-amber-500/20 border border-amber-400/45 text-amber-400 text-[9px] font-bold shrink-0">
                 <Pin className="w-2.5 h-2.5" /> Поверх всех окон
               </span>
             )}

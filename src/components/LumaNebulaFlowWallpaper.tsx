@@ -101,18 +101,20 @@ export const LumaNebulaFlowWallpaper: React.FC<LumaNebulaFlowWallpaperProps> = R
     let width = 0;
     let height = 0;
     const resize = () => {
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      // DPR=1 keeps VRAM minimal and prevents GPU contention with Telegram/ANGLE/games
       width = window.innerWidth;
       height = window.innerHeight;
-      canvas.width = Math.floor(width * dpr);
-      canvas.height = Math.floor(height * dpr);
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      canvas.width = Math.max(1, Math.floor(width));
+      canvas.height = Math.max(1, Math.floor(height));
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
     };
     resize();
     window.addEventListener('resize', resize);
 
     let rafId = 0;
     let t = 0;
+    let lastDrawMs = 0;
+    let winFocused = typeof document !== 'undefined' ? document.hasFocus() : true;
 
     const drawFrame = () => {
       const p = pointerRef.current;
@@ -210,32 +212,48 @@ export const LumaNebulaFlowWallpaper: React.FC<LumaNebulaFlowWallpaperProps> = R
       ctx.restore();
     };
 
-    const tick = () => {
-      t += 1;
-      drawFrame();
-      if (!paused && !document.hidden) {
+    const tick = (ts: number) => {
+      if (!paused && winFocused && !document.hidden) {
+        if (ts - lastDrawMs >= 33) {
+          lastDrawMs = ts;
+          t += 1;
+          drawFrame();
+        }
         rafId = window.requestAnimationFrame(tick);
       }
     };
 
     // Always render at least 1 crisp static frame even when paused!
     drawFrame();
-    if (!paused) {
+    if (!paused && winFocused) {
       rafId = window.requestAnimationFrame(tick);
     }
 
-    const onVis = () => {
-      if (!document.hidden && !paused) {
+    const resumeIfReady = () => {
+      if (!document.hidden && !paused && winFocused) {
         window.cancelAnimationFrame(rafId);
         rafId = window.requestAnimationFrame(tick);
       }
     };
+    const onVis = () => resumeIfReady();
+    const onFocus = () => {
+      winFocused = true;
+      resumeIfReady();
+    };
+    const onBlur = () => {
+      winFocused = false;
+      window.cancelAnimationFrame(rafId);
+    };
     document.addEventListener('visibilitychange', onVis);
+    window.addEventListener('focus', onFocus);
+    window.addEventListener('blur', onBlur);
 
     return () => {
       window.cancelAnimationFrame(rafId);
       window.removeEventListener('resize', resize);
       document.removeEventListener('visibilitychange', onVis);
+      window.removeEventListener('focus', onFocus);
+      window.removeEventListener('blur', onBlur);
     };
   }, [accent, paused]);
 

@@ -414,6 +414,7 @@ type BatteryHardwareDetails struct {
 	Charging              bool    `json:"charging"`
 	ACOnline              bool    `json:"ac_online"`
 	HealthPercent         int     `json:"health_percent"`
+	RemainingCapacityMWh  int     `json:"remaining_capacity_mwh"`
 	DesignCapacityMWh     int     `json:"design_capacity_mwh"`
 	FullChargeCapacityMWh int     `json:"full_charge_capacity_mwh"`
 	CycleCount            int     `json:"cycle_count"`

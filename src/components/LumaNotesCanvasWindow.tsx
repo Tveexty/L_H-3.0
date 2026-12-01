@@ -498,7 +498,11 @@ export const LumaNotesCanvasWindow: React.FC<LumaNotesCanvasWindowProps> = ({ is
                       title={title}
                       onClick={() => setTool(id)}
                       className={`p-2 rounded-xl transition cursor-pointer ${
-                        tool === id ? 'bg-sky-500 text-white' : 'hover:bg-white/10 text-zinc-300'
+                        tool === id
+                          ? 'bg-sky-500 text-white'
+                          : isDark
+                          ? 'hover:bg-white/10 text-zinc-300'
+                          : 'hover:bg-slate-200 text-slate-700'
                       }`}
                     >
                       {ic}
@@ -514,9 +518,9 @@ export const LumaNotesCanvasWindow: React.FC<LumaNotesCanvasWindowProps> = ({ is
                         type="button"
                         onClick={() => setStrokeColor(c)}
                         style={{ backgroundColor: c }}
-                        className={`w-5 h-5 rounded-full cursor-pointer border border-white/25 ${
-                          strokeColor === c ? 'ring-2 ring-sky-400 scale-110' : ''
-                        }`}
+                        className={`w-5 h-5 rounded-full cursor-pointer border ${
+                          isDark ? 'border-white/25' : 'border-slate-400/50'
+                        } ${strokeColor === c ? 'ring-2 ring-sky-400 scale-110' : ''}`}
                       />
                     ))}
                   </div>
@@ -533,7 +537,9 @@ export const LumaNotesCanvasWindow: React.FC<LumaNotesCanvasWindowProps> = ({ is
                     type="button"
                     onClick={handleUndo}
                     title="Отменить"
-                    className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 cursor-pointer"
+                    className={`p-1.5 rounded-lg cursor-pointer transition ${
+                      isDark ? 'bg-white/10 hover:bg-white/20 text-white' : 'bg-slate-200 hover:bg-slate-300 text-slate-800'
+                    }`}
                   >
                     <Undo2 className="w-3.5 h-3.5" />
                   </button>
@@ -546,14 +552,20 @@ export const LumaNotesCanvasWindow: React.FC<LumaNotesCanvasWindowProps> = ({ is
                         void saveNoteToBackend({ ...activeNote, canvas_data_url: '', canvas_bg_image: '' }, true);
                       }
                     }}
-                    className="px-2 py-1 rounded-lg bg-rose-500/20 text-rose-300 text-[11px] font-bold cursor-pointer"
+                    className={`px-2 py-1 rounded-lg text-[11px] font-bold cursor-pointer ${
+                      isDark ? 'bg-rose-500/20 text-rose-300 hover:bg-rose-500/30' : 'bg-rose-100 text-rose-700 hover:bg-rose-200'
+                    }`}
                   >
                     Очистить
                   </button>
                 </div>
               </div>
 
-              <div className="flex-1 rounded-2xl overflow-hidden border border-white/15 bg-[#0e1017] relative">
+              <div
+                className={`flex-1 rounded-2xl overflow-hidden border relative ${
+                  isDark ? 'border-white/15 bg-[#0e1017]' : 'border-slate-300 bg-white'
+                }`}
+              >
                 <canvas
                   ref={canvasRef}
                   width={960}

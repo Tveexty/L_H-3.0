@@ -83,9 +83,27 @@ export const LumaSystem20Panel: React.FC<LumaSystem20PanelProps> = ({
     }
   }, [subView, fontSearch]);
 
+  useEffect(() => {
+    const onRmbBack = (e: Event) => {
+      if (subView !== 'main') {
+        e.preventDefault();
+        setSubView('main');
+      }
+    };
+    window.addEventListener('luma-window-rmb-back', onRmbBack);
+    return () => window.removeEventListener('luma-window-rmb-back', onRmbBack);
+  }, [subView]);
+
   const cardCls = isDark
     ? 'bg-white/[0.06] border-white/[0.08] text-zinc-100'
     : 'bg-white border-zinc-200 text-zinc-900';
+  const softBtnCls = isDark
+    ? 'bg-white/10 hover:bg-white/15 text-zinc-100'
+    : 'bg-zinc-100 hover:bg-zinc-200 text-zinc-900';
+  const inputCls = isDark
+    ? 'bg-white/[0.07] border-white/10 text-white placeholder:text-zinc-400'
+    : 'bg-zinc-50 border-zinc-300 text-zinc-900 placeholder:text-zinc-500';
+  const rowDiv = isDark ? 'divide-white/[0.06]' : 'divide-zinc-200';
 
   if (subView === 'fonts') {
     return (
@@ -94,7 +112,7 @@ export const LumaSystem20Panel: React.FC<LumaSystem20PanelProps> = ({
           <button
             type="button"
             onClick={() => setSubView('main')}
-            className="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/15 font-bold cursor-pointer"
+            className={`px-3 py-1.5 rounded-xl font-bold cursor-pointer ${softBtnCls}`}
           >
             ← Назад в «Система»
           </button>
@@ -104,16 +122,16 @@ export const LumaSystem20Panel: React.FC<LumaSystem20PanelProps> = ({
           value={fontSearch}
           onChange={(e) => setFontSearch(e.target.value)}
           placeholder="Поиск установленных шрифтов..."
-          className="w-full px-3.5 py-2 rounded-xl bg-white/[0.07] border border-white/10 outline-none"
+          className={`w-full px-3.5 py-2 rounded-xl border outline-none ${inputCls}`}
         />
-        <div className={`rounded-2xl border divide-y divide-white/[0.06] max-h-[420px] overflow-y-auto ${cardCls}`}>
+        <div className={`rounded-2xl border divide-y max-h-[420px] overflow-y-auto ${rowDiv} ${cardCls}`}>
           {fonts.slice(0, 80).map((f) => (
             <div key={f.file} className="px-4 py-2.5 flex items-center justify-between gap-3">
               <div className="min-w-0">
                 <div className="font-semibold truncate">{f.name}</div>
                 <div className="text-[10.5px] opacity-55">{f.file}</div>
               </div>
-              <span className="px-2 py-0.5 rounded-lg bg-white/10 font-mono text-[10px]">
+              <span className={`px-2 py-0.5 rounded-lg font-mono text-[10px] ${softBtnCls}`}>
                 {f.format} · {f.size_kb} КБ
               </span>
             </div>

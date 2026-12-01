@@ -1371,20 +1371,46 @@ public class LumaAudio {
 func (p *platformProbe) ExecutePowerAction(action string) error {
 	switch strings.ToLower(strings.TrimSpace(action)) {
 	case "lock":
+		procLock := modUser32.NewProc("LockWorkStation")
+		if r, _, _ := procLock.Call(); r != 0 {
+			return nil
+		}
 		return exec.Command("rundll32.exe", "user32.dll,LockWorkStation").Start()
 	case "sleep":
+		// Direct Win32 powrprof.dll SetSuspendState(bHibernate=0, bForce=0, bWakeupEventsDisabled=0)
+		// Avoids rundll32 argument parsing bug that accidentally triggered Hibernate on some Windows PCs!
+		procSusp := modPowrprof.NewProc("SetSuspendState")
+		if err := modPowrprof.Load(); err == nil {
+			go func() {
+				time.Sleep(150 * time.Millisecond)
+				_, _, _ = procSusp.Call(0, 0, 0)
+			}()
+			return nil
+		}
 		return exec.Command("rundll32.exe", "powrprof.dll,SetSuspendState", "0,1,0").Start()
 	case "hibernate":
-		return exec.Command("shutdown.exe", "/h").Start()
+		cmd := exec.Command("shutdown.exe", "/h")
+		cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+		return cmd.Start()
 	case "shutdown":
 		restoreWindowsShell()
-		return exec.Command("shutdown.exe", "/s", "/t", "0").Start()
+		cmd := exec.Command("shutdown.exe", "/s", "/t", "0")
+		cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+		return cmd.Start()
 	case "restart", "reboot":
 		restoreWindowsShell()
-		return exec.Command("shutdown.exe", "/r", "/t", "0").Start()
+		cmd := exec.Command("shutdown.exe", "/r", "/t", "0")
+		cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+		return cmd.Start()
 	case "signout", "logout":
 		restoreWindowsShell()
-		return exec.Command("shutdown.exe", "/l").Start()
+		procExitWin := modUser32.NewProc("ExitWindowsEx")
+		if r, _, _ := procExitWin.Call(0, 0); r != 0 {
+			return nil
+		}
+		cmd := exec.Command("shutdown.exe", "/l")
+		cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+		return cmd.Start()
 	case "exit_luma":
 		restoreWindowsShell()
 		go func() {
@@ -2398,7 +2424,8 @@ func (p *platformProbe) GetBatteryDetails() BatteryHardwareDetails {
 		Percent:               pct,
 		Charging:              charging,
 		ACOnline:              acOnline,
-		HealthPercent:         100,
+		HealthPercent:         0,
+		RemainingCapacityMWh:  0,
 		DesignCapacityMWh:     0,
 		FullChargeCapacityMWh: 0,
 		CycleCount:            0,
@@ -2426,9 +2453,13 @@ func (p *platformProbe) GetBatteryDetails() BatteryHardwareDetails {
 	if status == 0 && sbs.BatteryPresent != 0 {
 		details.ACOnline = sbs.AcOnLine != 0
 		details.Charging = sbs.Charging != 0
+		if sbs.RemainingCapacity > 0 && sbs.RemainingCapacity < 500000 {
+			details.RemainingCapacityMWh = int(sbs.RemainingCapacity)
+		}
 		if sbs.MaxCapacity > 0 && sbs.MaxCapacity < 500000 {
 			details.FullChargeCapacityMWh = int(sbs.MaxCapacity)
-			if sbs.RemainingCapacity <= sbs.MaxCapacity && sbs.RemainingCapacity > 0 {
+			// Only refine percent from mWh when GetSystemPowerStatus didn't give a valid 0..100 value
+			if (ps.BatteryLifePercent > 100 || ps.BatteryLifePercent == 255) && sbs.RemainingCapacity <= sbs.MaxCapacity && sbs.RemainingCapacity > 0 {
 				calcPct := int(math.Round(float64(sbs.RemainingCapacity) * 100.0 / float64(sbs.MaxCapacity)))
 				if calcPct >= 0 && calcPct <= 100 {
 					details.Percent = calcPct
@@ -2443,6 +2474,22 @@ func (p *platformProbe) GetBatteryDetails() BatteryHardwareDetails {
 		}
 		if sbs.EstimatedTime > 0 && sbs.EstimatedTime != 0xFFFFFFFF && details.EstimatedMinutes == 0 {
 			details.EstimatedMinutes = int(sbs.EstimatedTime / 60)
+		}
+		// Compute exact rate-based ETA if Windows returned unknown (0xFFFFFFFF)
+		if details.EstimatedMinutes == 0 && details.PowerWatts >= 0.5 && details.FullChargeCapacityMWh > 0 {
+			rateMW := details.PowerWatts * 1000.0
+			if details.Charging && details.RemainingCapacityMWh < details.FullChargeCapacityMWh {
+				remToFull := float64(details.FullChargeCapacityMWh - details.RemainingCapacityMWh)
+				mins := int(math.Round((remToFull / rateMW) * 60.0))
+				if mins > 0 && mins < 1440 {
+					details.EstimatedMinutes = mins
+				}
+			} else if !details.ACOnline && details.RemainingCapacityMWh > 0 {
+				mins := int(math.Round((float64(details.RemainingCapacityMWh) / rateMW) * 60.0))
+				if mins > 0 && mins < 2880 {
+					details.EstimatedMinutes = mins
+				}
+			}
 		}
 		details.DataSource = "Win32 CallNtPowerInformation"
 	}
@@ -2486,6 +2533,9 @@ func (p *platformProbe) GetBatteryDetails() BatteryHardwareDetails {
 	}
 	if details.FullChargeCapacityMWh == 0 && cached.FullChargeCapacityMWh > 0 {
 		details.FullChargeCapacityMWh = cached.FullChargeCapacityMWh
+	}
+	if details.RemainingCapacityMWh == 0 && details.FullChargeCapacityMWh > 0 {
+		details.RemainingCapacityMWh = int(math.Round(float64(details.FullChargeCapacityMWh) * float64(details.Percent) / 100.0))
 	}
 	if !details.CycleSupported && cached.CycleCount > 0 {
 		details.CycleCount = cached.CycleCount

@@ -252,7 +252,11 @@ export const LumaConnect20Window: React.FC<LumaConnect20WindowProps> = ({
             type="button"
             onClick={() => setTab(id)}
             className={`px-3.5 py-2 rounded-xl font-bold inline-flex items-center gap-1.5 cursor-pointer transition ${
-              tab === id ? 'bg-blue-600 text-white shadow-sm' : 'bg-white/[0.07] hover:bg-white/[0.12]'
+              tab === id
+                ? 'bg-blue-600 text-white shadow-sm'
+                : isDark
+                ? 'bg-white/[0.07] hover:bg-white/[0.12] text-zinc-200'
+                : 'bg-slate-200/80 hover:bg-slate-300/80 text-slate-800'
             }`}
           >
             {ic} {lbl}
@@ -271,7 +275,7 @@ export const LumaConnect20Window: React.FC<LumaConnect20WindowProps> = ({
               }`}
             >
               {phoneScreenOff ? (
-                <div className="flex-1 flex flex-col items-center justify-center gap-2 text-center p-4 opacity-70">
+                <div className="flex-1 flex flex-col items-center justify-center gap-2 text-center p-4 text-white/80">
                   <Smartphone className="w-8 h-8 text-sky-400" />
                   <div className="font-bold">Экран смартфона выключен</div>
                   <div className="text-[10.5px]">Экономия батареи во время работы с ПК</div>
@@ -318,7 +322,11 @@ export const LumaConnect20Window: React.FC<LumaConnect20WindowProps> = ({
                   type="button"
                   title={title as string}
                   onClick={fn as () => void}
-                  className="w-10 h-10 rounded-xl bg-white/10 hover:bg-blue-600 text-white flex items-center justify-center cursor-pointer transition"
+                  className={`w-10 h-10 rounded-xl flex items-center justify-center cursor-pointer transition ${
+                    isDark
+                      ? 'bg-white/10 hover:bg-blue-600 text-white'
+                      : 'bg-slate-200 hover:bg-blue-600 text-slate-800 hover:text-white'
+                  }`}
                 >
                   {ic as React.ReactNode}
                 </button>

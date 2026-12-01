@@ -156,7 +156,7 @@ func registerConnectivity162bRoutes(mux *http.ServeMux, kernel *LumaKernel) {
 	})
 
 	// 4. Native Bluetooth Device List (ALL Connected + Paired + Discovered Nearby Devices, Pure Luma OS)
-	mux.HandleFunc("/api/kernel/bluetooth/devices", func(w http.ResponseWriter, r *http.Request) {
+	btDevicesHandler := func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		activeScan := r.URL.Query().Get("scan") == "1" || r.URL.Query().Get("scan") == "true" || r.URL.Query().Get("rescan") == "1"
 		var probe *platformProbe
@@ -184,7 +184,9 @@ func registerConnectivity162bRoutes(mux *http.ServeMux, kernel *LumaKernel) {
 			"devices":      st.Devices,
 			"updated_at":   time.Now().Format("15:04:05"),
 		})
-	})
+	}
+	mux.HandleFunc("/api/kernel/bluetooth/devices", btDevicesHandler)
+	mux.HandleFunc("/api/kernel/bluetooth/status", btDevicesHandler)
 
 	// 5. Native Bluetooth Device Connect / Disconnect / Pair (ZERO ms-settings:bluetooth!)
 	mux.HandleFunc("/api/kernel/bluetooth/connect", func(w http.ResponseWriter, r *http.Request) {

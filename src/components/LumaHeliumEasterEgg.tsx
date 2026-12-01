@@ -30,7 +30,7 @@ interface HeroCardProps {
  */
 export const LumaHeliumHeroCard: React.FC<HeroCardProps> = ({
   onTriggerEasterEgg,
-  kernelVersion = '2.0.0',
+  kernelVersion = '3.0.0',
   securityVersion = '3.2',
 }) => {
   const cardRef = useRef<HTMLDivElement | null>(null);
@@ -72,7 +72,7 @@ export const LumaHeliumHeroCard: React.FC<HeroCardProps> = ({
             handleClick();
           }
         }}
-        className="group relative block w-full h-56 sm:h-64 rounded-3xl overflow-hidden border border-emerald-300/35 shadow-xl cursor-pointer text-left select-none active:scale-[0.99] focus:outline-none luma-glass-edge"
+        className="group relative block w-full h-56 sm:h-64 rounded-3xl overflow-hidden border border-sky-400/35 shadow-xl cursor-pointer text-left select-none active:scale-[0.99] focus:outline-none luma-glass-edge"
         style={{
           isolation: 'isolate',
           transformStyle: 'flat',
@@ -82,19 +82,22 @@ export const LumaHeliumHeroCard: React.FC<HeroCardProps> = ({
           transition: tilt.hovering
             ? 'transform 0.14s ease-out, box-shadow 0.25s ease'
             : 'transform 0.52s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.35s ease',
-          backgroundColor: '#041214',
-          backgroundImage: `url("${fluorineHeroImg}")`,
+          backgroundColor: '#030816',
+          backgroundImage: `url("/luma-horizon-blue.jpg"), url("${fluorineHeroImg}")`,
           backgroundSize: 'cover',
           backgroundPosition: 'center',
         }}
-        title="Нажмите, чтобы открыть встроенные мини-игры Luma OS 1.9!"
+        title="Нажмите, чтобы открыть встроенные мини-игры Luma OS 2.0!"
       >
         <img
-          src={fluorineHeroImg}
-          alt="Luma OS 1.9 Fluorine F-10 2.5D QHD"
+          src="/luma-horizon-blue.jpg"
+          alt="Luma OS 2.0 Horizon LumaCore 3.0"
           loading="eager"
           decoding="sync"
           draggable={false}
+          onError={(e) => {
+            (e.currentTarget as HTMLImageElement).src = fluorineHeroImg;
+          }}
           className="pointer-events-none absolute inset-0 w-full h-full object-cover object-center"
           style={{
             transform: `translate3d(${(-tilt.ry * 1.35).toFixed(2)}px, ${(tilt.rx * 1.35).toFixed(2)}px, 0) scale(${tilt.hovering ? 1.07 : 1.02})`,
@@ -109,20 +112,20 @@ export const LumaHeliumHeroCard: React.FC<HeroCardProps> = ({
         <div
           className="pointer-events-none absolute inset-0 transition-opacity duration-200 opacity-65 group-hover:opacity-100"
           style={{
-            background: `radial-gradient(circle at ${tilt.gx}% ${tilt.gy}%, rgba(255,255,255,0.24) 0%, rgba(16,185,129,0.28) 28%, rgba(6,182,212,0.16) 48%, transparent 66%)`,
+            background: `radial-gradient(circle at ${tilt.gx}% ${tilt.gy}%, rgba(255,255,255,0.24) 0%, rgba(56,189,248,0.28) 28%, rgba(99,102,241,0.18) 48%, transparent 66%)`,
           }}
         />
 
-        <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-[#030c0e]/30 via-transparent to-[#02080a]/76" />
+        <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-[#020612]/35 via-transparent to-[#02050d]/82" />
 
         <div className="relative z-10 flex items-center justify-between px-5 pt-4">
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-black/50 border border-emerald-300/35 text-[10px] font-mono uppercase tracking-[0.18em] text-white/95">
-            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-black/55 border border-sky-300/35 text-[10px] font-mono uppercase tracking-[0.18em] text-white/95">
+            <span className="w-1.5 h-1.5 rounded-full bg-sky-400 animate-pulse" />
             LUMACORE {kernelVersion} · SHIELD {securityVersion}
           </span>
-          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-black/50 border border-emerald-300/35 text-[10px] font-mono text-emerald-100 group-hover:bg-white/20 transition">
-            <Sparkles className="w-3 h-3 text-emerald-300" />
-            Fluorine · 2.5D QHD · Игры
+          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-black/55 border border-sky-300/35 text-[10px] font-mono text-sky-100 group-hover:bg-white/20 transition">
+            <Sparkles className="w-3 h-3 text-sky-300" />
+            Horizon · Luma Glass · Игры
           </span>
         </div>
 
@@ -136,25 +139,25 @@ export const LumaHeliumHeroCard: React.FC<HeroCardProps> = ({
           <div
             className="text-5xl sm:text-6xl font-black tracking-tight leading-none select-none transition-transform duration-300 group-hover:scale-105"
             style={{
-              backgroundImage: 'linear-gradient(180deg, #ffffff 0%, #a7f3d0 52%, #10b981 100%)',
+              backgroundImage: 'linear-gradient(180deg, #ffffff 0%, #bae6fd 52%, #38bdf8 100%)',
               WebkitBackgroundClip: 'text',
               WebkitTextFillColor: 'transparent',
-              filter: 'drop-shadow(0 6px 26px rgba(16, 185, 129, 0.62))',
+              filter: 'drop-shadow(0 6px 26px rgba(56, 189, 248, 0.65))',
             }}
           >
-            1.8
+            2.0
           </div>
-          <div className="mt-1 text-xl sm:text-2xl font-semibold tracking-wide text-white drop-shadow-[0_2px_12px_rgba(0,0,0,0.8)]">
-            LumaOS
+          <div className="mt-1 text-xl sm:text-2xl font-semibold tracking-wide text-white drop-shadow-[0_2px_12px_rgba(0,0,0,0.85)]">
+            Luma OS
           </div>
-          <div className="mt-1 inline-flex items-center gap-2 text-[11px] font-mono uppercase tracking-[0.34em] text-emerald-100/95">
-            <span>FLUORINE</span>
+          <div className="mt-1 inline-flex items-center gap-2 text-[11px] font-mono uppercase tracking-[0.34em] text-sky-100/95">
+            <span>HORIZON</span>
             <span className="opacity-50">·</span>
-            <span className="text-cyan-200">F-10</span>
+            <span className="text-cyan-200">LUMACORE {kernelVersion}</span>
           </div>
         </div>
 
-        {ripple && <div className="pointer-events-none absolute inset-0 bg-emerald-200/20 animate-ping rounded-3xl" />}
+        {ripple && <div className="pointer-events-none absolute inset-0 bg-sky-200/20 animate-ping rounded-3xl" />}
       </div>
     </div>
   );

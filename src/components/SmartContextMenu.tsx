@@ -6,16 +6,18 @@ interface SmartContextMenuProps {
   zIndex?: number;
   className?: string;
   padding?: number;
+  allowOverflow?: boolean;
   onClick?: (e: React.MouseEvent) => void;
+  onMouseDown?: (e: React.MouseEvent) => void;
   onContextMenu?: (e: React.MouseEvent) => void;
   children: React.ReactNode;
 }
 
 /**
- * Viewport-clamped context menu container (Luma OS 1.7.3).
+ * Viewport-clamped context menu container (Luma OS 2.0).
  * Anchors right next to cursor (flipping cleanly upward when right-clicking the bottom taskbar
- * or leftward near the right edge) and re-measures via ResizeObserver so NO menu ever jumps
- * to the center of the screen or overflows off-screen.
+ * or leftward near the right edge), supports non-clipping flyout submenus (allowOverflow),
+ * and stops both mousedown and click propagation so clicks inside never close the menu prematurely.
  */
 export const SmartContextMenu: React.FC<SmartContextMenuProps> = ({
   x,
@@ -23,7 +25,9 @@ export const SmartContextMenu: React.FC<SmartContextMenuProps> = ({
   zIndex = 9998,
   className = '',
   padding = 10,
+  allowOverflow = false,
   onClick,
+  onMouseDown,
   onContextMenu,
   children,
 }) => {
@@ -82,19 +86,31 @@ export const SmartContextMenu: React.FC<SmartContextMenuProps> = ({
   return (
     <div
       ref={ref}
-      onClick={onClick}
-      onContextMenu={onContextMenu}
+      data-luma-ctx-menu="1"
+      onMouseDown={(e) => {
+        e.stopPropagation();
+        onMouseDown?.(e);
+      }}
+      onClick={(e) => {
+        e.stopPropagation();
+        onClick?.(e);
+      }}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        onContextMenu?.(e);
+      }}
       style={{
         position: 'fixed',
         left: pos.left,
         top: pos.top,
         transformOrigin: pos.origin,
         zIndex,
-        maxHeight: `calc(100vh - ${padding * 2}px)`,
-        maxWidth: `calc(100vw - ${padding * 2}px)`,
+        maxHeight: allowOverflow ? undefined : `calc(100vh - ${padding * 2}px)`,
+        maxWidth: allowOverflow ? undefined : `calc(100vw - ${padding * 2}px)`,
         opacity: pos.ready ? 1 : 0,
       }}
-      className={`overflow-y-auto luma-spring-menu ${className}`}
+      className={`${allowOverflow ? 'overflow-visible' : 'overflow-y-auto'} luma-spring-menu ${className}`}
     >
       {children}
     </div>

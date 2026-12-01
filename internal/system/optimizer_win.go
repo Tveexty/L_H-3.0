@@ -64,12 +64,21 @@ func trimSelfWorkingSetNative() {
 	}
 }
 
-// isSkipTrimProcess184 skips critical kernel/audio/display/foreground processes so UI & games NEVER stutter.
+// isSkipTrimProcess184 skips critical kernel/audio/display/messenger/browser/Qt processes so Telegram, browsers & games NEVER crash or stutter.
 func isSkipTrimProcess184(exeLow string) bool {
 	switch exeLow {
 	case "", "system", "registry", "smss.exe", "csrss.exe", "wininit.exe", "services.exe",
 		"lsass.exe", "winlogon.exe", "dwm.exe", "audiodg.exe", "fontdrvhost.exe", "sihost.exe",
-		"ntoskrnl.exe", "memcompression":
+		"ntoskrnl.exe", "memcompression", "explorer.exe", "shellexperiencehost.exe",
+		// Protect messengers, Qt/ANGLE apps, browsers, and launchers from working-set eviction crashes
+		"telegram.exe", "ayugram.exe", "kotatogram.exe", "unigram.exe",
+		"discord.exe", "whatsapp.exe", "viber.exe", "slack.exe", "teams.exe",
+		"steam.exe", "steamwebhelper.exe", "epicgameslauncher.exe",
+		"chrome.exe", "msedge.exe", "msedgewebview2.exe", "firefox.exe", "opera.exe", "brave.exe", "browser.exe",
+		"code.exe", "obs64.exe", "spotify.exe", "vlc.exe":
+		return true
+	}
+	if strings.HasPrefix(exeLow, "lumaos_") || strings.Contains(exeLow, "telegram") {
 		return true
 	}
 	return false

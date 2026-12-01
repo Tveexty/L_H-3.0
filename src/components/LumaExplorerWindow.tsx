@@ -427,6 +427,23 @@ export const LumaExplorerWindow: React.FC<{
     fetchDirectory(target, false);
   };
 
+  useEffect(() => {
+    const onRmbBack = (e: Event) => {
+      const ce = e as CustomEvent<{ id?: string }>;
+      if (ce.detail?.id !== 'explorer') return;
+      if (activeTab.histIdx > 0) {
+        e.preventDefault();
+        handleBack();
+      } else if (parentPath) {
+        e.preventDefault();
+        fetchDirectory(parentPath, true);
+      }
+    };
+    window.addEventListener('luma-window-rmb-back', onRmbBack);
+    return () => window.removeEventListener('luma-window-rmb-back', onRmbBack);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeTab.histIdx, activeTabId, parentPath]);
+
   const handleForward = () => {
     if (activeTab.histIdx >= activeTab.history.length - 1) return;
     const nextIdx = activeTab.histIdx + 1;

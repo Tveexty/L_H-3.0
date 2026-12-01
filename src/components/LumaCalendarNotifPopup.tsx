@@ -93,13 +93,24 @@ export const LumaCalendarNotifPopup: React.FC<LumaCalendarNotifPopupProps> = ({
     <div
       className="fixed right-3 bottom-16 z-[510] w-[356px] max-w-[calc(100vw-24px)] flex flex-col gap-3 select-none luma-animate-in"
       onMouseDown={(e) => e.stopPropagation()}
+      onClick={(e) => e.stopPropagation()}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (replyingId) setReplyingId(null);
+        else onClose();
+      }}
     >
       {/* TOP SEPARATE ROUNDED BLOCK: Панель уведомлений */}
       <div
         style={{ backdropFilter: 'blur(32px) saturate(175%)' }}
-        className={`rounded-[24px] border shadow-[0_20px_60px_rgba(0,0,0,0.62)] overflow-hidden flex flex-col ${cardCls}`}
+        className={`rounded-[24px] border shadow-[0_20px_60px_rgba(0,0,0,0.48)] overflow-hidden flex flex-col ${cardCls}`}
       >
-        <div className="px-4 py-3.5 flex items-center justify-between border-b border-white/[0.06]">
+        <div
+          className={`px-4 py-3.5 flex items-center justify-between border-b ${
+            isDark ? 'border-white/[0.06]' : 'border-zinc-200'
+          }`}
+        >
           <span className="text-[14px] font-bold tracking-tight">Панель уведомлений</span>
           <div className="flex items-center gap-1">
             <button
@@ -132,7 +143,7 @@ export const LumaCalendarNotifPopup: React.FC<LumaCalendarNotifPopupProps> = ({
         <div className="max-h-[270px] overflow-y-auto p-3">
           {notifications.length === 0 ? (
             <div className="py-12 flex flex-col items-center justify-center gap-2.5 opacity-55">
-              <div className="w-12 h-12 rounded-2xl bg-white/[0.06] flex items-center justify-center">
+              <div className={`w-12 h-12 rounded-2xl flex items-center justify-center ${isDark ? 'bg-white/[0.06]' : 'bg-black/[0.05]'}`}>
                 <Inbox className="w-6 h-6" />
               </div>
               <span className="text-[13px] font-medium">Нет уведомлений</span>
@@ -143,11 +154,11 @@ export const LumaCalendarNotifPopup: React.FC<LumaCalendarNotifPopupProps> = ({
                 <div
                   key={n.id}
                   className={`p-3 rounded-2xl border space-y-1.5 ${
-                    isDark ? 'bg-white/[0.045] border-white/[0.07]' : 'bg-black/[0.035] border-black/[0.06]'
+                    isDark ? 'bg-white/[0.045] border-white/[0.07]' : 'bg-black/[0.035] border-black/[0.08]'
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2 text-[11px]">
-                    <span className="font-bold inline-flex items-center gap-1.5 text-sky-400">
+                    <span className="font-bold inline-flex items-center gap-1.5 text-[var(--luma-accent)]">
                       {n.fromPhone ? <Smartphone className="w-3 h-3" /> : <Bell className="w-3 h-3" />}
                       {n.app}
                     </span>
@@ -172,7 +183,9 @@ export const LumaCalendarNotifPopup: React.FC<LumaCalendarNotifPopupProps> = ({
                               }
                             }}
                             placeholder="Быстрый ответ..."
-                            className="flex-1 px-2.5 py-1 rounded-xl bg-black/30 border border-white/15 text-xs outline-none"
+                            className={`flex-1 px-2.5 py-1 rounded-xl border text-xs outline-none ${
+                              isDark ? 'bg-black/30 border-white/15 text-white' : 'bg-white border-zinc-300 text-zinc-900'
+                            }`}
                           />
                           <button
                             type="button"

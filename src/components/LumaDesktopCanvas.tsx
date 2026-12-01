@@ -1168,10 +1168,15 @@ export const LumaDesktopCanvas: React.FC<LumaDesktopCanvasProps> = React.memo(({
     }
   }, [liveSystem?.location]);
 
-  // Close menus on click or Escape
+  // Close menus on outside click or Escape (never close when clicking inside a context menu / flyout submenu!)
   useEffect(() => {
-    const close = () => {
+    const close = (ev?: MouseEvent) => {
+      const tgt = ev?.target as HTMLElement | null;
+      if (tgt && typeof tgt.closest === 'function' && tgt.closest('[data-luma-ctx-menu="1"]')) {
+        return;
+      }
       setCtxMenu(null);
+      setSysSubmenuOpen(false);
       setShortcutCtxMenu(null);
       setWidgetCtxMenu(null);
     };
@@ -6240,16 +6245,20 @@ export const LumaDesktopCanvas: React.FC<LumaDesktopCanvasProps> = React.memo(({
         <SmartContextMenu
           x={ctxMenu.x}
           y={ctxMenu.y}
-          zIndex={65}
+          zIndex={9600}
+          allowOverflow={true}
           onClick={(e) => e.stopPropagation()}
-          className={`luma-animate-in w-64 border p-1.5 shadow-2xl text-xs overflow-visible ${modalShellCls}`}
+          onMouseDown={(e) => e.stopPropagation()}
+          className={`luma-animate-in w-64 border p-1.5 shadow-2xl text-xs ${modalShellCls}`}
         >
           <div className={`px-2.5 py-1 text-[10px] font-mono uppercase tracking-wider ${mutedCls}`}>
             Рабочий стол · [{ctxMenu.col}, {ctxMenu.row}]
           </div>
 
           <button
-            onClick={() => {
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
               setPickerModal({ mode: 'widget', col: ctxMenu.col, row: ctxMenu.row });
               setCtxMenu(null);
               setSysSubmenuOpen(false);
@@ -6263,7 +6272,9 @@ export const LumaDesktopCanvas: React.FC<LumaDesktopCanvasProps> = React.memo(({
           </button>
 
           <button
-            onClick={() => {
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
               setSysSubmenuOpen(false);
               openInstalledAppsModal();
             }}
@@ -6276,7 +6287,9 @@ export const LumaDesktopCanvas: React.FC<LumaDesktopCanvasProps> = React.memo(({
           </button>
 
           <button
-            onClick={() => {
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
               setSysSubmenuOpen(false);
               addFolderAt(ctxMenu.col, ctxMenu.row, true);
             }}
@@ -6289,7 +6302,9 @@ export const LumaDesktopCanvas: React.FC<LumaDesktopCanvasProps> = React.memo(({
           </button>
 
           <button
-            onClick={() => {
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
               onOpenSystemWindow('office');
               setCtxMenu(null);
               setSysSubmenuOpen(false);
@@ -6304,7 +6319,7 @@ export const LumaDesktopCanvas: React.FC<LumaDesktopCanvasProps> = React.memo(({
 
           <div className={`my-1 border-t ${isDark ? 'border-white/10' : 'border-zinc-900/10'}`} />
 
-          {/* Flyout submenu: Система и оформление > */}
+          {/* Flyout submenu: Система и оформление > (seamless hover bridge + stays open on click!) */}
           <div
             className="relative"
             onMouseEnter={() => setSysSubmenuOpen(true)}
@@ -6312,7 +6327,11 @@ export const LumaDesktopCanvas: React.FC<LumaDesktopCanvasProps> = React.memo(({
           >
             <button
               type="button"
-              onClick={() => setSysSubmenuOpen((v) => !v)}
+              onMouseDown={(e) => e.stopPropagation()}
+              onClick={(e) => {
+                e.stopPropagation();
+                setSysSubmenuOpen(true);
+              }}
               className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-left transition cursor-pointer ${
                 sysSubmenuOpen
                   ? isDark
@@ -6332,100 +6351,114 @@ export const LumaDesktopCanvas: React.FC<LumaDesktopCanvasProps> = React.memo(({
 
             {sysSubmenuOpen && (
               <div
-                className={`absolute top-0 ${
-                  ctxMenu.x > window.innerWidth - 500 ? 'right-full mr-1.5' : 'left-full ml-1.5'
-                } w-56 border p-1.5 shadow-2xl space-y-0.5 z-[70] ${modalShellCls}`}
+                onMouseDown={(e) => e.stopPropagation()}
+                onClick={(e) => e.stopPropagation()}
+                className={`absolute ${ctxMenu.y > window.innerHeight - 310 ? 'bottom-0' : 'top-0'} ${
+                  ctxMenu.x > window.innerWidth - 520 ? 'right-full pr-1.5' : 'left-full pl-1.5'
+                } z-[9650]`}
               >
-                <button
-                  onClick={() => {
-                    onOpenSystemWindow('explorer');
-                    setCtxMenu(null);
-                    setSysSubmenuOpen(false);
-                  }}
-                  className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-left transition cursor-pointer ${
-                    isDark ? 'hover:bg-white/10' : 'hover:bg-zinc-900/10'
-                  }`}
-                >
-                  <FolderOpen className={`w-3.5 h-3.5 ${mutedCls}`} />
-                  <span>Открыть Проводник</span>
-                </button>
+                <div className={`w-60 border p-1.5 shadow-2xl space-y-0.5 luma-animate-in ${modalShellCls}`}>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onOpenSystemWindow('explorer');
+                      setCtxMenu(null);
+                      setSysSubmenuOpen(false);
+                    }}
+                    className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-left transition cursor-pointer ${
+                      isDark ? 'hover:bg-white/10' : 'hover:bg-zinc-900/10'
+                    }`}
+                  >
+                    <FolderOpen className={`w-3.5 h-3.5 ${mutedCls}`} />
+                    <span>Открыть Проводник</span>
+                  </button>
 
-                <button
-                  onClick={() => {
-                    onOpenSystemWindow('taskmgr');
-                    setCtxMenu(null);
-                    setSysSubmenuOpen(false);
-                  }}
-                  className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-left transition cursor-pointer ${
-                    isDark ? 'hover:bg-white/10' : 'hover:bg-zinc-900/10'
-                  }`}
-                >
-                  <Cpu className={`w-3.5 h-3.5 ${mutedCls}`} />
-                  <span>Диспетчер задач</span>
-                </button>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onOpenSystemWindow('taskmgr');
+                      setCtxMenu(null);
+                      setSysSubmenuOpen(false);
+                    }}
+                    className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-left transition cursor-pointer ${
+                      isDark ? 'hover:bg-white/10' : 'hover:bg-zinc-900/10'
+                    }`}
+                  >
+                    <Cpu className={`w-3.5 h-3.5 ${mutedCls}`} />
+                    <span>Диспетчер задач</span>
+                  </button>
 
-                <button
-                  onClick={() => {
-                    const order: WallpaperStyle[] = ['dots', 'grid', 'matte'];
-                    onSetWallpaper(order[(order.indexOf(wallpaper) + 1) % order.length]);
-                    setCtxMenu(null);
-                    setSysSubmenuOpen(false);
-                  }}
-                  className={`w-full flex items-center justify-between px-2.5 py-2 rounded-xl text-left transition cursor-pointer ${
-                    isDark ? 'hover:bg-white/10' : 'hover:bg-zinc-900/10'
-                  }`}
-                >
-                  <span className="flex items-center gap-2.5">
-                    <Sliders className={`w-3.5 h-3.5 ${mutedCls}`} />
-                    <span>Текстура фона</span>
-                  </span>
-                  <span className="text-[10px] font-mono uppercase">
-                    {wallpaper === 'dots' ? 'Точки' : wallpaper === 'grid' ? 'Сетка' : 'Мат'}
-                  </span>
-                </button>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      const order: WallpaperStyle[] = ['dots', 'grid', 'matte'];
+                      onSetWallpaper(order[(order.indexOf(wallpaper) + 1) % order.length]);
+                      setCtxMenu(null);
+                      setSysSubmenuOpen(false);
+                    }}
+                    className={`w-full flex items-center justify-between px-2.5 py-2 rounded-xl text-left transition cursor-pointer ${
+                      isDark ? 'hover:bg-white/10' : 'hover:bg-zinc-900/10'
+                    }`}
+                  >
+                    <span className="flex items-center gap-2.5">
+                      <Sliders className={`w-3.5 h-3.5 ${mutedCls}`} />
+                      <span>Текстура фона</span>
+                    </span>
+                    <span className="text-[10px] font-mono uppercase">
+                      {wallpaper === 'dots' ? 'Точки' : wallpaper === 'grid' ? 'Сетка' : 'Мат'}
+                    </span>
+                  </button>
 
-                <button
-                  onClick={() => {
-                    const order: TaskbarPosition[] = ['bottom', 'left', 'right', 'top'];
-                    onSetTaskbarPosition(order[(order.indexOf(taskbarPosition) + 1) % order.length]);
-                    setCtxMenu(null);
-                    setSysSubmenuOpen(false);
-                  }}
-                  className={`w-full flex items-center justify-between px-2.5 py-2 rounded-xl text-left transition cursor-pointer ${
-                    isDark ? 'hover:bg-white/10' : 'hover:bg-zinc-900/10'
-                  }`}
-                >
-                  <span className="flex items-center gap-2.5">
-                    <LayoutPanelLeft className={`w-3.5 h-3.5 ${mutedCls}`} />
-                    <span>Панель задач</span>
-                  </span>
-                  <span className="text-[10px] font-mono uppercase">
-                    {taskbarPosition === 'bottom' ? 'Снизу' : taskbarPosition === 'left' ? 'Слева' : taskbarPosition === 'right' ? 'Справа' : 'Сверху'}
-                  </span>
-                </button>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      const order: TaskbarPosition[] = ['bottom', 'left', 'right', 'top'];
+                      onSetTaskbarPosition(order[(order.indexOf(taskbarPosition) + 1) % order.length]);
+                      setCtxMenu(null);
+                      setSysSubmenuOpen(false);
+                    }}
+                    className={`w-full flex items-center justify-between px-2.5 py-2 rounded-xl text-left transition cursor-pointer ${
+                      isDark ? 'hover:bg-white/10' : 'hover:bg-zinc-900/10'
+                    }`}
+                  >
+                    <span className="flex items-center gap-2.5">
+                      <LayoutPanelLeft className={`w-3.5 h-3.5 ${mutedCls}`} />
+                      <span>Панель задач</span>
+                    </span>
+                    <span className="text-[10px] font-mono uppercase">
+                      {taskbarPosition === 'bottom' ? 'Снизу' : taskbarPosition === 'left' ? 'Слева' : taskbarPosition === 'right' ? 'Справа' : 'Сверху'}
+                    </span>
+                  </button>
 
-                <button
-                  onClick={() => {
-                    if (onCycleShellStyle) {
-                      onCycleShellStyle();
-                    } else {
-                      onSetDesignStyle(designStyle === 'matrix' ? 'glass' : designStyle === 'glass' ? 'nova' : 'matrix');
-                    }
-                    setCtxMenu(null);
-                    setSysSubmenuOpen(false);
-                  }}
-                  className={`w-full flex items-center justify-between px-2.5 py-2 rounded-xl text-left transition cursor-pointer ${
-                    isDark ? 'hover:bg-white/10' : 'hover:bg-zinc-900/10'
-                  }`}
-                >
-                  <span className="flex items-center gap-2.5">
-                    <Grid className={`w-3.5 h-3.5 ${mutedCls}`} />
-                    <span>Стиль оболочки</span>
-                  </span>
-                  <span className="text-[10px] font-mono uppercase text-[var(--luma-accent)]">
-                    {designStyle === 'nova' ? 'Luma Glass' : designStyle === 'glass' ? 'Стекло' : 'Классика'}
-                  </span>
-                </button>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      if (onCycleShellStyle) {
+                        onCycleShellStyle();
+                      } else {
+                        onSetDesignStyle(designStyle === 'matrix' ? 'glass' : designStyle === 'glass' ? 'nova' : 'matrix');
+                      }
+                      setCtxMenu(null);
+                      setSysSubmenuOpen(false);
+                    }}
+                    className={`w-full flex items-center justify-between px-2.5 py-2 rounded-xl text-left transition cursor-pointer ${
+                      isDark ? 'hover:bg-white/10' : 'hover:bg-zinc-900/10'
+                    }`}
+                  >
+                    <span className="flex items-center gap-2.5">
+                      <Grid className={`w-3.5 h-3.5 ${mutedCls}`} />
+                      <span>Стиль оболочки</span>
+                    </span>
+                    <span className="text-[10px] font-mono uppercase text-[var(--luma-accent)]">
+                      {designStyle === 'nova' ? 'Luma Glass' : designStyle === 'glass' ? 'Стекло' : 'Классика'}
+                    </span>
+                  </button>
+                </div>
               </div>
             )}
           </div>
@@ -6433,7 +6466,9 @@ export const LumaDesktopCanvas: React.FC<LumaDesktopCanvasProps> = React.memo(({
           <div className={`my-1 border-t ${isDark ? 'border-white/10' : 'border-zinc-900/10'}`} />
 
           <button
-            onClick={() => {
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
               onOpenSystemWindow('settings');
               setCtxMenu(null);
               setSysSubmenuOpen(false);

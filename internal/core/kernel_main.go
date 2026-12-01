@@ -2393,7 +2393,7 @@ func Run(edition string, distFS fs.FS, srcFS fs.FS) {
 	})
 
 	// Real Installed Applications on the Device (Start Menu + Registry on Windows / .desktop on Linux)
-	mux.HandleFunc("/api/kernel/installed-apps", func(w http.ResponseWriter, r *http.Request) {
+	installedAppsHandler := func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		force := r.URL.Query().Get("refresh") == "1"
 		apps := kernel.probe.ListInstalledApps(force)
@@ -2402,7 +2402,9 @@ func Run(edition string, distFS fs.FS, srcFS fs.FS) {
 			"count": len(apps),
 			"apps":  apps,
 		})
-	})
+	}
+	mux.HandleFunc("/api/kernel/installed-apps", installedAppsHandler)
+	mux.HandleFunc("/api/kernel/apps/installed", installedAppsHandler)
 
 	// LumaShield 1.3 Real-Time Guard Toggle, Whitelist Exclusions & Quarantine-All
 	mux.HandleFunc("/api/kernel/security/guard", func(w http.ResponseWriter, r *http.Request) {
@@ -3291,6 +3293,10 @@ func Run(edition string, distFS fs.FS, srcFS fs.FS) {
 			}
 			return true, "Wi-Fi выключен"
 		},
+		ToggleEthernet: func(enable bool) (bool, string) {
+			res := system.SetEthernetEnabledQuick(enable)
+			return res.OK, res.Message
+		},
 		ToggleBluetooth: func(enable bool) (bool, string) {
 			if kernel != nil && kernel.probe != nil {
 				_ = kernel.probe.SetBluetoothEnabled(enable)
@@ -3304,7 +3310,7 @@ func Run(edition string, distFS fs.FS, srcFS fs.FS) {
 			return system.ToggleVPNQuick(enable)
 		},
 		SetBrightness: func(percent int) (bool, string) {
-			return true, fmt.Sprintf("Яркость %d%%", percent)
+			return system.SetHardwareBrightness(percent)
 		},
 		SetVolume: func(percent int) (bool, string) {
 			if kernel != nil && kernel.probe != nil {
@@ -3334,6 +3340,15 @@ func Run(edition string, distFS fs.FS, srcFS fs.FS) {
 			}
 			return true, "Команда запуска отправлена: " + query
 		},
+		ExecutePower: func(action string) (bool, string) {
+			if kernel != nil && kernel.probe != nil {
+				if err := kernel.probe.ExecutePowerAction(action); err != nil {
+					return false, err.Error()
+				}
+				return true, "Команда питания выполнена: " + action
+			}
+			return false, "Ядро питания недоступно"
+		},
 		GetTelemetry: func() map[string]interface{} {
 			s := kernel.SystemSnapshot()
 			return map[string]interface{}{
@@ -3346,6 +3361,7 @@ func Run(edition string, distFS fs.FS, srcFS fs.FS) {
 				"gpu_name":         s.GPUName,
 				"battery_percent":  s.BatteryPercent,
 				"battery_charging": s.BatteryCharging,
+				"battery_present":  s.BatteryPresent,
 			}
 		},
 	})
@@ -3368,6 +3384,8 @@ func Run(edition string, distFS fs.FS, srcFS fs.FS) {
 
 	ai.RegisterLumaAI20Routes(mux, getCachedCurrencyRates)
 	system.RegisterMultiMonitorRoutes(mux)
+	system.RegisterDisplayHardwareRoutes(mux)
+	system.RegisterMicUsageRoutes(mux)
 	system.RegisterVPNRoutes(mux)
 	system.RegisterFaceIDRoutes(mux)
 	system.RegisterExplorerRecentRoutes(mux)
@@ -3408,7 +3426,7 @@ func Run(edition string, distFS fs.FS, srcFS fs.FS) {
 		exePath, err := os.Executable()
 		if err == nil && strings.HasSuffix(strings.ToLower(exePath), ".exe") {
 			w.Header().Set("Content-Type", "application/vnd.microsoft.portable-executable")
-			w.Header().Set("Content-Disposition", `attachment; filename="LumaOS_1.9_Pro.exe"`)
+			w.Header().Set("Content-Disposition", `attachment; filename="LumaOS_2.0_Pro.exe"`)
 			http.ServeFile(w, r, exePath)
 			return
 		}

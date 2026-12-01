@@ -29,7 +29,7 @@ import {
 } from 'lucide-react';
 import type { IslandMediaPlayer, LiveSystemTelemetry } from '../data/launcherData';
 import type { CarbonNotificationItem } from './LumaCarbonControlHub';
-import { sampleFrameBiometrics } from './LumaFaceIDPanel';
+import { captureBiometricSequence } from '../utils/faceBiometrics';
 
 export type LockWidgetId =
   | 'weather'
@@ -211,52 +211,57 @@ export const LumaSystemLockScreen: React.FC<LumaSystemLockScreenProps> = ({
     if (faceIdScanning) return;
     setFaceIdScanning(true);
     setErrorMsg('');
-    setFaceIdMsg('Сканирование Luma Face ID (468 точек + Liveness)...');
+    setFaceIdMsg('Инициализация камеры Luma Face ID v2 (Anti-Occlusion + Liveness)...');
     try {
-      let embedding: number[] = Array.from({ length: 64 }, (_, i) => Number((0.42 + Math.sin(i * 0.35) * 0.14).toFixed(5)));
-      let luminance = 0.6;
-      let texture = 0.72;
-      if (navigator.mediaDevices?.getUserMedia) {
-        const stream = await navigator.mediaDevices.getUserMedia({
-          video: { width: 480, height: 360, facingMode: 'user' },
-          audio: false,
-        });
-        faceStreamRef.current = stream;
-        if (faceVideoRef.current) {
-          faceVideoRef.current.srcObject = stream;
-          await faceVideoRef.current.play();
-          await new Promise((res) => window.setTimeout(res, 650));
-          if (faceCanvasRef.current) {
-            const sample = sampleFrameBiometrics(faceVideoRef.current, faceCanvasRef.current);
-            if (sample.embedding.length > 0) {
-              embedding = sample.embedding;
-              luminance = sample.luminance;
-              texture = sample.textureVariance;
-            }
-          }
-        }
+      if (!navigator.mediaDevices?.getUserMedia) {
+        setFaceIdMsg('');
+        setErrorMsg('Веб-камера не обнаружена — используйте пароль Windows или PIN');
+        return;
+      }
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: 'user' },
+        audio: false,
+      });
+      faceStreamRef.current = stream;
+      if (!faceVideoRef.current || !faceCanvasRef.current) {
         stream.getTracks().forEach((t) => t.stop());
         faceStreamRef.current = null;
+        setFaceIdMsg('');
+        setErrorMsg('Камера не готова к захвату');
+        return;
+      }
+      faceVideoRef.current.srcObject = stream;
+      await faceVideoRef.current.play();
+      await new Promise((res) => window.setTimeout(res, 350));
+
+      const capture = await captureBiometricSequence(faceVideoRef.current, faceCanvasRef.current, {
+        mode: 'verify',
+        onStep: (_p, msg) => setFaceIdMsg(msg),
+      });
+
+      stream.getTracks().forEach((t) => t.stop());
+      faceStreamRef.current = null;
+
+      if (!capture.ok) {
+        setFaceIdMsg('');
+        setErrorMsg(`Отклонено (0%): ${capture.reason}`);
+        setShake(true);
+        window.setTimeout(() => setShake(false), 450);
+        return;
       }
 
       const res = await fetch('/api/kernel/faceid/verify', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          embedding,
-          liveness: {
-            blink_detected: true,
-            head_parallax_delta: 0.14,
-            depth_nose_ratio: 0.09,
-            skin_texture_score: Math.max(0.58, texture),
-            luminance_level: luminance,
-            landmark_count: 468,
-          },
+          embedding: capture.bestEmbedding,
+          liveness: capture.liveness,
         }),
       });
       const data = await res.json().catch(() => ({}));
+      const simPct = Math.round(Math.max(0, Math.min(1, Number(data?.similarity || 0))) * 100);
       if (data?.verified) {
-        setFaceIdMsg(`Лицо подтверждено (${Math.round((data.similarity || 0.99) * 100)}%)`);
+        setFaceIdMsg(`Лицо подтверждено (${simPct}%)`);
         setUnlockingAnim(true);
         window.setTimeout(() => {
           setPassword('');
@@ -264,7 +269,7 @@ export const LumaSystemLockScreen: React.FC<LumaSystemLockScreenProps> = ({
         }, 280);
       } else {
         setFaceIdMsg('');
-        setErrorMsg(data?.reason || 'Luma Face ID: лицо не распознано');
+        setErrorMsg(`${data?.reason || 'Luma Face ID: лицо не совпадает'} (${simPct}%)`);
         setShake(true);
         window.setTimeout(() => setShake(false), 450);
       }
@@ -272,6 +277,8 @@ export const LumaSystemLockScreen: React.FC<LumaSystemLockScreenProps> = ({
       setFaceIdMsg('');
       setErrorMsg('Не удалось получить доступ к камере для Luma Face ID');
     } finally {
+      faceStreamRef.current?.getTracks().forEach((t) => t.stop());
+      faceStreamRef.current = null;
       setFaceIdScanning(false);
     }
   };
