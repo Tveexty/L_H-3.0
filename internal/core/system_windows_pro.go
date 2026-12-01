@@ -922,7 +922,7 @@ func knownWirelessVendorName(vid uint16) string {
 	case 0x054C:
 		return "Sony"
 	case 0x05AC:
-		return "Apple"
+		return "Luma"
 	case 0x258A:
 		return "Glorious / Wireless"
 	case 0x3710:

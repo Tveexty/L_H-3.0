@@ -8,9 +8,9 @@ import (
 	"time"
 )
 
-// ==================== LUMA OS 1.6.6: NATIVE ALWAYS-ON-TOP DYNAMIC ISLAND OVERLAY ====================
+// ==================== LUMA OS 1.6.6: NATIVE ALWAYS-ON-TOP LUMA CAPSULE OVERLAY ====================
 // Platform-independent configuration, live state sync, and REST API endpoints for the pinned
-// Win32 HWND_TOPMOST Dynamic Island capsule floating above Chrome and all Windows applications.
+// Win32 HWND_TOPMOST Luma Capsule capsule floating above Chrome and all Windows applications.
 
 type IslandOverlayConfig struct {
 	Enabled               bool   `json:"enabled"`

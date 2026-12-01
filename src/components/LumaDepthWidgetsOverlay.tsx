@@ -45,7 +45,7 @@ export function getDefaultDepthWidgetsConfig(): DepthWidgetsConfig {
   return {
     dayCycleMode: 'auto',
     dayCycleIntensity: 55,
-    noteText: '• Luma OS 1.9: Alt+Space — Spotlight\n• Win+V — Умный буфер обмена\n• Перетащите файлы к краю — Luma Shelf',
+    noteText: '• Luma OS 1.9: Alt+Space — Luma Quick Search\n• Win+V — Умный буфер обмена\n• Перетащите файлы к краю — Luma Shelf',
     widgets: {
       clock: { id: 'clock', enabled: false, locked: false, size: 'lg', x: 56, y: 64 },
       weather: { id: 'weather', enabled: false, locked: false, size: 'md', x: 56, y: 240 },

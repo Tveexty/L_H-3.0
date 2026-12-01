@@ -1,5 +1,5 @@
 // Shared presets, templates, AI generators, WebAudio royalty-free music/SFX synthesizer,
-// and Design Studio templates for Luma Cut Studio 1.5.2 Pro (CapCut-class engine)
+// and Design Studio templates for Luma Cut Studio 1.5.2 Pro (Luma Cut Studio-class engine)
 
 export type ClipTransition = 'none' | 'fade' | 'flash' | 'zoom' | 'wipe_left' | 'wipe_up' | 'glitch' | 'blur' | 'spin' | 'dissolve';
 export type ClipMotion = 'static' | 'zoom_in' | 'zoom_out' | 'pan_left' | 'pan_right' | 'pulse' | 'shake' | 'stabilized' | 'track_focus';

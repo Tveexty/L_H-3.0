@@ -91,7 +91,7 @@ func defaultFluorinePlugins() []LumaPluginV4 {
 	return []LumaPluginV4{
 		{
 			ID:          "fluorine.monet.engine",
-			Name:        "Material You (Monet) Live Palette",
+			Name:        "Luma Adaptive Color Live Palette",
 			Version:     "2.0.0",
 			Author:      "Luma OS Core",
 			Description: "Автоматически извлекает гармоничную цветовую палитру из текущих обоев или обложки трека и плавно обновляет акценты всей системы.",
@@ -103,7 +103,7 @@ func defaultFluorinePlugins() []LumaPluginV4 {
 		},
 		{
 			ID:          "fluorine.optical.glass",
-			Name:        "Fluorine Optical Glass & Fluent Reveal",
+			Name:        "Fluorine Optical Glass & Luma Glass Reveal",
 			Version:     "2.0.0",
 			Author:      "Luma OS Core",
 			Description: "Многослойный оптический блюр в реальном времени с тонкой хроматической аберрацией, микрозернистостью и спекулярными бликами граней.",
@@ -649,7 +649,7 @@ func registerFluorine18Routes(mux *http.ServeMux, kernel *LumaKernel) {
 		}
 	})
 
-	// 5. Native PowerShell Launcher (called from Search / Spotlight / Start / Control Center!)
+	// 5. Native PowerShell Launcher (called from Search / Luma Quick Search / Start / Control Center!)
 	mux.HandleFunc("/api/kernel/shell/powershell", func(w http.ResponseWriter, r *http.Request) {
 		atomic.AddUint64(&fluorineReqTotal, 1)
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")

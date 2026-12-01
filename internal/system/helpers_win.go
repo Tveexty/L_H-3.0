@@ -40,6 +40,10 @@ func runHiddenPowerShell(script string) (string, error) {
 	return out.String(), err
 }
 
+func hideCmdWindow(cmd *exec.Cmd) {
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000}
+}
+
 func isProcessElevatedWin() bool {
 	hProc, _, _ := sysProcGetCurrentProcess.Call()
 	if hProc == 0 {

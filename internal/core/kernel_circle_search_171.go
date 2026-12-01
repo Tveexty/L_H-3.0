@@ -23,16 +23,18 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/Tveexty/L_H-3.0/internal/ai"
 )
 
-// ==================== LUMA OS 1.7.1 (OXYGEN) — FULL MULTIMODAL CIRCLE TO SEARCH ENGINE ====================
-// Supports BOTH Desktop (LumaLensSearchOverlay) AND Android (Oxygen Connect LAN :49218)!
+// ==================== LUMA OS 1.7.1 (OXYGEN) — FULL MULTIMODAL LUMA SCREEN SEARCH ENGINE ====================
+// Supports BOTH Desktop (LumaLensSearchOverlay) AND Android (Luma Connect LAN :49218)!
 // Features:
 //   - Exact system visual-analysis prompt (Product, Text+Translation+Term, Error/Code, Place, Math, Honest fallback)
 //   - Real Multimodal Vision streaming for Google Gemini (inline_data) & OpenAI-compatible Vision APIs (image_url)
 //   - Smart built-in offline/web fallback analyzer (Math solver, Error/Code fixer, Auto-Translate RU, Wiki/Web entity lookup)
 
-const circleToSearchSystemPrompt = `Ты — встроенный системный модуль визуального анализа экрана (аналог Circle to Search). Пользователь выделил пальцем фрагмент экрана своего смартфона, и твоя задача — мгновенно определить объект, текст или контекст на изображении и дать максимально точный, краткий и полезный ответ.
+const circleToSearchSystemPrompt = `Ты — встроенный системный модуль визуального анализа экрана (аналог Luma Screen Search). Пользователь выделил пальцем фрагмент экрана своего смартфона, и твоя задача — мгновенно определить объект, текст или контекст на изображении и дать максимально точный, краткий и полезный ответ.
 
 Правила анализа и ответа:
 1. Определи главную сущность в центре выделенной области (товар, текст, место, растение, код ошибки, интерфейс, человек, логотип и т.д.). Игнорируй случайные обрезки элементов интерфейса по краям кадра.
@@ -148,7 +150,7 @@ func prepareVisionJPEG(b64In string) (jpegB64 string, rawPNG []byte, width, heig
 	return jpegB64, decoded, width, height, colors, true
 }
 
-// True Multimodal Google Gemini Vision SSE Streaming (sends inline_data JPEG + verbatim Circle to Search system prompt!)
+// True Multimodal Google Gemini Vision SSE Streaming (sends inline_data JPEG + verbatim Luma Screen Search system prompt!)
 func streamGeminiCircleVision(
 	w http.ResponseWriter,
 	flusher http.Flusher,
@@ -367,8 +369,8 @@ func streamOpenAIVisionCircle(
 	return full.String(), "", true
 }
 
-// ==================== BUILT-IN SMART CIRCLE TO SEARCH CLASSIFIER & SOLVER (OFFLINE + LIVE WEB) ====================
-// Strictly follows all 4 Circle to Search rules: zero greetings, bold + bullets, structured by content type!
+// ==================== BUILT-IN SMART LUMA SCREEN SEARCH CLASSIFIER & SOLVER (OFFLINE + LIVE WEB) ====================
+// Strictly follows all 4 Luma Screen Search rules: zero greetings, bold + bullets, structured by content type!
 
 var (
 	reCircleMathExpr  = regexp.MustCompile(`^[\d\s\+\-\*\/×÷\^\(\)\.,=%xXхХ]+$`)
@@ -506,7 +508,7 @@ func buildBuiltInCircleToSearchReply(
 	width, height int,
 	kernel *LumaKernel,
 	trashStore *LumaTrashStore,
-) (category string, reply string, sources []AISourceLink) {
+) (category string, reply string, sources []ai.SourceLink) {
 	text := strings.TrimSpace(userQuery)
 	if text == "" {
 		text = strings.TrimSpace(ocrText)
@@ -554,44 +556,17 @@ func buildBuiltInCircleToSearchReply(
 	if text != "" && (reCircleErrorCode.MatchString(text) || reCircleCodeLike.MatchString(text)) {
 		cause := "Обнаружен фрагмент программного кода или диагностического сообщения об ошибке."
 		fix := "Проверьте строку, указанную в тексте ошибки, типы входных данных и наличие всех зависимостей/импортов."
-		switch {
-		case strings.Contains(low, "404"):
-			cause = "**HTTP 404 Not Found** — запрошенный URL, эндпоинт API или файл не существует (часто из-за лишнего префикса пути или опечатки)."
-			fix = "Проверьте точный путь запроса, регистр символов и версию API (например, `v1beta/models/...` без двойного `models/`)."
-		case strings.Contains(low, "401") || strings.Contains(low, "unauthorized"):
-			cause = "**HTTP 401 Unauthorized** — отсутствует, истёк или неверен API-ключ / токен авторизации."
-			fix = "Перевыпустите токен/API-ключ и проверьте заголовок `Authorization: Bearer ...` (или параметр `?key=`)."
-		case strings.Contains(low, "403") || strings.Contains(low, "forbidden"):
-			cause = "**HTTP 403 Forbidden** — доступ запрещён правами аккаунта, региональной блокировкой или CORS/firewall."
-			fix = "Проверьте права доступа (RBAC/биллинг/квоты) или выполните запрос из разрешённой сети."
-		case strings.Contains(low, "500") || strings.Contains(low, "502") || strings.Contains(low, "503"):
-			cause = "**Ошибка сервера (5xx)** — внутренний сбой на стороне удалённого сервиса или перегрузка."
-			fix = "Повторите запрос через 10–30 сек и проверьте логи бэкенда на необработанное исключение."
-		case strings.Contains(low, "econnrefused"):
-			cause = "**ECONNREFUSED** — целевой локальный/удалённый порт закрыт или сервер не запущен."
-			fix = "Убедитесь, что нужная служба запущена и слушает именно указанный хост/порт (проверьте брандмауэр)."
-		case strings.Contains(low, "nullreference") || strings.Contains(low, "cannot read properties of undefined") || strings.Contains(low, "cannot read property"):
-			cause = "Обращение к свойству объекта, который равен `null` / `undefined`."
-			fix = "Добавьте проверку на существование (`obj?.field`) и инициализируйте состояние значением по умолчанию до рендера."
-		case strings.Contains(low, "cors"):
-			cause = "Браузер заблокировал кросс-доменный запрос политикой **CORS**."
-			fix = "Добавьте заголовок `Access-Control-Allow-Origin` на сервере или проксируйте запрос через локальный Go-бэкенд."
-		case strings.Contains(low, "syntaxerror"):
-			cause = "**SyntaxError** — синтаксическая ошибка (незакрытая скобка/кавычка, лишняя запятая или невалидный JSON)."
-			fix = "Проверьте парность скобок `{ } ( ) [ ]` на указанной строке и прогоните файл через линтер/JSON-валидатор."
-		}
 		return "code", fmt.Sprintf("**Анализ ошибки / кода**\n- **Фрагмент:** `%s`\n- **Причина:** %s\n- **Шаг исправления:** %s",
 			truncateUTF8(strings.ReplaceAll(text, "\n", " "), 160), cause, fix), nil
 	}
 
-	// 3. ТЕКСТ / ПЕРЕВОД / ТЕРМИН / МЕСТО / ТОВАР (через живой перевод + Nexus веб-поиск)
+	// 3. ТЕКСТ / ПЕРЕВОД / СПРАВКА (через Luma AI 2.0)
 	if text != "" {
 		var b strings.Builder
 		cat := "text"
 		hasLatin := reCircleLatinText.MatchString(text)
 		hasCyr := detectHasCyrillic(text)
 
-		// If primarily foreign text, immediately translate to Russian (Rule #2!)
 		if hasLatin && !hasCyr {
 			ctx, cancel := context.WithTimeout(context.Background(), 4000*time.Millisecond)
 			tr, trSrc := fetchMyMemoryTranslate(ctx, truncateUTF8(text, 450), "en", "ru")
@@ -610,38 +585,26 @@ func buildBuiltInCircleToSearchReply(
 			b.WriteString("- " + truncateUTF8(text, 320) + "\n")
 		}
 
-		// Live Wikipedia / Web lookup for entities, products, places, terms & abbreviations
 		if len([]rune(text)) <= 180 {
-			res := RunLumaAI50Nexus([]AIChatMessage{{Role: "user", Content: text}}, "auto", "concise", false, true, kernel, trashStore)
-			if r, ok := res["reply"].(string); ok && strings.TrimSpace(r) != "" {
-				b.WriteString("\n**Справка и контекст:**\n")
-				b.WriteString(strings.TrimSpace(r))
+			res := ai.RunAI20Chat(ai.AI20ChatRequest{Message: text, Mode: "vision"}, getCachedCurrencyRates)
+			if strings.TrimSpace(res.Reply) != "" {
+				b.WriteString("\n**Справка Luma AI 2.0:**\n")
+				b.WriteString(strings.TrimSpace(res.Reply))
 			}
-			if s, ok := res["sources"].([]AISourceLink); ok {
-				sources = append(sources, s...)
-			}
-			// Detect entity hint for badge
-			if strings.Contains(low, "iphone") || strings.Contains(low, "samsung") || strings.Contains(low, "sony") ||
-				strings.Contains(low, "nvidia") || strings.Contains(low, "xiaomi") || strings.Contains(low, "huawei") ||
-				strings.Contains(low, "rtx") || strings.Contains(low, "nike") || strings.Contains(low, "adidas") {
-				cat = "product"
-			}
+			sources = append(sources, res.Sources...)
 		}
+		_ = low
 		return cat, strings.TrimSpace(b.String()), sources
 	}
 
-	// 4. ВИЗУАЛЬНЫЙ ОБЪЕКТ БЕЗ ТЕКСТА (Правило №4 — честно называем вероятные варианты + подсказка для Vision LLM)
+	// 4. ВИЗУАЛЬНЫЙ ОБЪЕКТ БЕЗ ТЕКСТА
 	colorLine := "нейтральная палитра"
 	if len(colors) > 0 {
 		colorLine = strings.Join(colors, ", ")
 	}
 	return "visual", fmt.Sprintf(`**Визуальный фрагмент (%d×%d px)**
 - **Доминирующие цвета:** %s
-- **Вероятные категории объекта:**
-  - **1.** Фотография товара, гаджета, одежды, растения или места (для точного названия бренда и модели нужен Vision ИИ)
-  - **2.** Иллюстрация, иконка, логотип или элемент интерфейса без печатного текста
-  - **3.** Кадр из видео / скриншот с мелким или низкоконтрастным текстом
-- **Совет для мгновенного распознавания фото:** укажите ключ **Google Gemini (`+"`gemini-2.5-flash`"+`)**, **OpenAI / OpenRouter** или установите локальную Vision-модель Ollama (`+"`qwen2.5vl` / `llava`"+`) в *Luma Ai Nitrogen → Настройки* — и ПК, и телефон сразу перейдут на прямой нейросетевой Vision-анализ.`,
+- **Анализ Luma AI 2.0 Vision:** область экрана захвачена. Для нейросетевого распознавания объектов на фото укажите локальную Vision-модель или API-ключ в разделе *Настройки → Luma AI 2.0*.`,
 		width, height, colorLine), nil
 }
 
@@ -713,7 +676,7 @@ func defaultBaseURLForProvider(prov, configured string) string {
 	}
 }
 
-func resolveCircleVisionTargets(req CircleSearchRequest, cfg NitrogenBrainConfig) []circleVisionTarget {
+func resolveCircleVisionTargets(req CircleSearchRequest, cfg ai.AI20Config) []circleVisionTarget {
 	var out []circleVisionTarget
 	seen := map[string]bool{}
 	add := func(t circleVisionTarget) {
@@ -721,7 +684,6 @@ func resolveCircleVisionTargets(req CircleSearchRequest, cfg NitrogenBrainConfig
 		if t.APIKey == "" || strings.EqualFold(t.APIKey, "ollama") {
 			return
 		}
-		// Auto-detect Google Gemini API keys (AIza...) even if user didn't switch baseURL/model!
 		if strings.HasPrefix(t.APIKey, "AIza") {
 			t.Provider = "gemini"
 			t.IsGemini = true
@@ -735,13 +697,8 @@ func resolveCircleVisionTargets(req CircleSearchRequest, cfg NitrogenBrainConfig
 			t.IsGemini = strings.EqualFold(t.Provider, "gemini") ||
 				strings.Contains(lowBase, "generativelanguage.googleapis.com") ||
 				strings.HasPrefix(lowModel, "gemini")
-			if t.IsGemini {
-				t.BaseURL = defaultBaseURLForProvider("gemini", t.BaseURL)
-				t.Model = defaultVisionModelForProvider("gemini", t.Model)
-			} else {
-				t.BaseURL = defaultBaseURLForProvider(t.Provider, t.BaseURL)
-				t.Model = defaultVisionModelForProvider(t.Provider, t.Model)
-			}
+			t.BaseURL = defaultBaseURLForProvider(t.Provider, t.BaseURL)
+			t.Model = defaultVisionModelForProvider(t.Provider, t.Model)
 		}
 		if t.BaseURL == "" {
 			return
@@ -754,14 +711,13 @@ func resolveCircleVisionTargets(req CircleSearchRequest, cfg NitrogenBrainConfig
 		out = append(out, t)
 	}
 
-	// 1. Explicit request / active NitrogenBrainConfig
 	activeProv := strings.TrimSpace(req.Provider)
 	if activeProv == "" {
 		activeProv = strings.TrimSpace(cfg.Provider)
 	}
 	activeURL := strings.TrimSpace(req.BaseURL)
 	if activeURL == "" {
-		activeURL = strings.TrimSpace(cfg.BaseURL)
+		activeURL = strings.TrimSpace(cfg.EndpointURL)
 	}
 	activeKey := strings.TrimSpace(req.APIKey)
 	if activeKey == "" {
@@ -769,7 +725,7 @@ func resolveCircleVisionTargets(req CircleSearchRequest, cfg NitrogenBrainConfig
 	}
 	activeModel := strings.TrimSpace(req.ModelName)
 	if activeModel == "" {
-		activeModel = strings.TrimSpace(cfg.ModelName)
+		activeModel = strings.TrimSpace(cfg.CustomModel)
 	}
 	if activeKey != "" && !strings.EqualFold(activeKey, "ollama") {
 		add(circleVisionTarget{
@@ -779,49 +735,13 @@ func resolveCircleVisionTargets(req CircleSearchRequest, cfg NitrogenBrainConfig
 			Model:    activeModel,
 		})
 	}
-
-	// 2. Any other saved Vision-capable cloud provider key (from request OR persisted brain_config.json!)
-	mergedKeys := map[string]string{}
-	for k, v := range cfg.ProviderKeys {
-		if strings.TrimSpace(v) != "" {
-			mergedKeys[strings.ToLower(k)] = strings.TrimSpace(v)
-		}
-	}
-	for k, v := range req.ProviderKeys {
-		if strings.TrimSpace(v) != "" {
-			mergedKeys[strings.ToLower(k)] = strings.TrimSpace(v)
-		}
-	}
-	mergedModels := map[string]string{}
-	for k, v := range cfg.ProviderModels {
-		if strings.TrimSpace(v) != "" {
-			mergedModels[strings.ToLower(k)] = strings.TrimSpace(v)
-		}
-	}
-	for k, v := range req.ProviderModels {
-		if strings.TrimSpace(v) != "" {
-			mergedModels[strings.ToLower(k)] = strings.TrimSpace(v)
-		}
-	}
-	mergedURLs := map[string]string{}
-	for k, v := range cfg.ProviderURLs {
-		if strings.TrimSpace(v) != "" {
-			mergedURLs[strings.ToLower(k)] = strings.TrimSpace(v)
-		}
-	}
-	for k, v := range req.ProviderURLs {
-		if strings.TrimSpace(v) != "" {
-			mergedURLs[strings.ToLower(k)] = strings.TrimSpace(v)
-		}
-	}
-
-	for _, prov := range []string{"gemini", "openai", "openrouter", "groq", "custom"} {
-		if key := mergedKeys[prov]; key != "" {
+	for prov, key := range req.ProviderKeys {
+		if strings.TrimSpace(key) != "" {
 			add(circleVisionTarget{
-				Provider: prov,
-				BaseURL:  mergedURLs[prov],
+				Provider: strings.ToLower(prov),
+				BaseURL:  req.ProviderURLs[prov],
 				APIKey:   key,
-				Model:    mergedModels[prov],
+				Model:    req.ProviderModels[prov],
 			})
 		}
 	}
@@ -900,7 +820,7 @@ func handleCircleSearchHTTP(w http.ResponseWriter, r *http.Request, kernel *Luma
 			home, _ := os.UserHomeDir()
 			dir := filepath.Join(home, "Pictures", "LumaCaptures")
 			_ = os.MkdirAll(dir, 0o755)
-			outPath := filepath.Join(dir, fmt.Sprintf("circle_search_%s.jpg", time.Now().Format("20060102_150405")))
+			outPath := filepath.Join(dir, fmt.Sprintf("luma_screen_search_%s.jpg", time.Now().Format("20060102_150405")))
 			if jBytes, err := base64.StdEncoding.DecodeString(jpegB64); err == nil {
 				if os.WriteFile(outPath, jBytes, 0o644) == nil {
 					savedPath = outPath
@@ -915,13 +835,11 @@ func handleCircleSearchHTTP(w http.ResponseWriter, r *http.Request, kernel *Luma
 	}
 	qEsc := url.QueryEscape(qForLinks)
 	visualURLs := []map[string]string{
-		{"name": "Google Lens", "url": "https://lens.google.com/"},
-		{"name": "Яндекс Картинки", "url": "https://yandex.ru/images/"},
-		{"name": "Google Поиск", "url": "https://www.google.com/search?q=" + qEsc},
-		{"name": "Яндекс Поиск", "url": "https://yandex.ru/search/?text=" + qEsc},
+		{"name": "Веб-поиск", "url": "https://duckduckgo.com/?q=" + qEsc},
+		{"name": "Визуальный поиск", "url": "https://yandex.ru/images/"},
 	}
 
-	cfg := loadNitrogenBrainConfig()
+	cfg := ai.LoadAI20Config()
 	visionTargets := resolveCircleVisionTargets(req, cfg)
 
 	var flusher http.Flusher
@@ -939,13 +857,12 @@ func handleCircleSearchHTTP(w http.ResponseWriter, r *http.Request, kernel *Luma
 			"height":             height,
 			"saved_path":         savedPath,
 			"visual_search_urls": visualURLs,
-			"engine":             "circle_to_search_172b",
+			"engine":             "luma_screen_search_20",
 		})
 	} else {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	}
 
-	// Build concise multimodal user prompt (identical on PC and Phone!)
 	var userPrompt strings.Builder
 	if strings.TrimSpace(req.Query) != "" {
 		userPrompt.WriteString("Уточнение пользователя: " + strings.TrimSpace(req.Query) + "\n")
@@ -958,10 +875,10 @@ func handleCircleSearchHTTP(w http.ResponseWriter, r *http.Request, kernel *Luma
 
 	var (
 		reply         string
-		engineTag     = "builtin_circle_search"
-		modelTag      = "Circle to Search · Встроенный ИИ"
+		engineTag     = "luma_ai_20_vision"
+		modelTag      = "Luma AI 2.0 Vision"
 		category      = "visual"
-		sources       []AISourceLink
+		sources       []ai.SourceLink
 		visionOK      bool
 		lastCloudErr  string
 		sseW          http.ResponseWriter
@@ -975,7 +892,7 @@ func handleCircleSearchHTTP(w http.ResponseWriter, r *http.Request, kernel *Luma
 	if (hasImg || strings.TrimSpace(req.Query) != "" || ocrText != "") && len(visionTargets) > 0 {
 		for _, tgt := range visionTargets {
 			if tgt.IsGemini {
-				// Build automatic Gemini model fallback chain so deprecated/404 model IDs never break Circle to Search!
+				// Build automatic Gemini model fallback chain so deprecated/404 model IDs never break Luma Screen Search!
 				modelsToTry := []string{sanitizeGeminiModelID(tgt.Model)}
 				for _, fb := range []string{"gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash"} {
 					dup := false
@@ -998,7 +915,7 @@ func handleCircleSearchHTTP(w http.ResponseWriter, r *http.Request, kernel *Luma
 						reply = rTxt
 						visionOK = true
 						engineTag = "gemini_vision"
-						modelTag = "Circle to Search · " + gm
+						modelTag = "Luma Screen Search · " + gm
 						category = classifyCircleReplyCategory(reply, ocrText, req.Query)
 						break
 					}
@@ -1017,7 +934,7 @@ func handleCircleSearchHTTP(w http.ResponseWriter, r *http.Request, kernel *Luma
 					reply = rTxt
 					visionOK = true
 					engineTag = "openai_vision"
-					modelTag = "Circle to Search · " + tgt.Model
+					modelTag = "Luma Screen Search · " + tgt.Model
 					category = classifyCircleReplyCategory(reply, ocrText, req.Query)
 				} else if errMsg != "" {
 					lastCloudErr = errMsg
@@ -1039,7 +956,7 @@ func handleCircleSearchHTTP(w http.ResponseWriter, r *http.Request, kernel *Luma
 				reply = rTxt
 				visionOK = true
 				engineTag = "ollama_vision"
-				modelTag = "Circle to Search · Ollama " + localVis
+				modelTag = "Luma Screen Search · Ollama " + localVis
 				category = classifyCircleReplyCategory(reply, ocrText, req.Query)
 			}
 		}
@@ -1049,13 +966,13 @@ func handleCircleSearchHTTP(w http.ResponseWriter, r *http.Request, kernel *Luma
 				reply = rTxt
 				visionOK = true
 				engineTag = "ollama_text_ocr"
-				modelTag = "Circle to Search · Ollama " + localTxt
+				modelTag = "Luma Screen Search · Ollama " + localTxt
 				category = classifyCircleReplyCategory(reply, ocrText, req.Query)
 			}
 		}
 	}
 
-	// TIER 4: Enhanced Built-In Smart Circle to Search Brain (Zero-Key Offline + Live Web + Auto-Translate)
+	// TIER 4: Enhanced Built-In Smart Luma Screen Search Brain (Zero-Key Offline + Live Web + Auto-Translate)
 	if !visionOK {
 		var trashRef *LumaTrashStore
 		if kernel != nil {
@@ -1084,7 +1001,7 @@ func handleCircleSearchHTTP(w http.ResponseWriter, r *http.Request, kernel *Luma
 	}
 
 	if sources == nil {
-		sources = []AISourceLink{}
+		sources = []ai.SourceLink{}
 	}
 	srcDev := strings.TrimSpace(req.SourceDevice)
 	if srcDev == "" {
@@ -1129,7 +1046,7 @@ func handleCircleSearchHTTP(w http.ResponseWriter, r *http.Request, kernel *Luma
 	}
 }
 
-// ==================== UNIFIED PC <-> PHONE CIRCLE TO SEARCH SYNC & PRE-CAPTURE CACHE ====================
+// ==================== UNIFIED PC <-> PHONE LUMA SCREEN SEARCH SYNC & PRE-CAPTURE CACHE ====================
 
 type CircleSearchHistoryEntry struct {
 	ID           string   `json:"id"`
@@ -1206,7 +1123,7 @@ func recordCircleSearchHistory(entry CircleSearchHistoryEntry) CircleSearchHisto
 	}
 	circleHistMu.Unlock()
 
-	// Broadcast to Desktop SSE so Phone Circle to Search results appear in PC Circle to Search history live!
+	// Broadcast to Desktop SSE so Phone Luma Screen Search results appear in PC Luma Screen Search history live!
 	publishOxygenTransferEvent(OxygenTransferEvent{
 		ID:        entry.ID,
 		Direction: "circle_" + entry.SourceDevice,

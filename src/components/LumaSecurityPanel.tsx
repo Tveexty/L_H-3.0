@@ -755,7 +755,7 @@ export const LumaSecurityPanel: React.FC<LumaSecurityPanelProps> = ({
 
   return (
     <div className="space-y-4">
-      {/* Top Security Score, Real-Time Guard & Zero-Conflict Windows Defender Harmony Card */}
+      {/* Top Security Score, Real-Time Guard & Zero-Conflict Windows Defender Luma Card */}
       <div className={`p-4 rounded-2xl border space-y-3.5 ${surfaceCls}`}>
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3.5">

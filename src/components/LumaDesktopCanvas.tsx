@@ -10,6 +10,7 @@ import {
   Camera,
   Check,
   CheckSquare,
+  ChevronRight,
   Cloud,
   CloudLightning,
   CloudRain,
@@ -88,6 +89,7 @@ import {
 import { SmartContextMenu } from './SmartContextMenu';
 import type { QuickLookCandidate } from './LumaQuickLookModal';
 import { EXTRA_WIDGET_18_TYPES, LumaExtraWidget18Renderer } from './LumaExtraWidgets18';
+import { LumaNebulaFlowWallpaper } from './LumaNebulaFlowWallpaper';
 
 export { DESKTOP_WIDGET_CATALOG };
 export type { WidgetShape };
@@ -96,6 +98,9 @@ export type WallpaperStyle = 'dots' | 'grid' | 'matte';
 export type WallpaperTransitionMode = 'iris' | 'bloom' | 'wipe' | 'morph';
 export type LiveWallpaperId =
   | ''
+  | 'nebula-flow-blue'
+  | 'nebula-flow-emerald'
+  | 'nebula-flow-indigo'
   | 'lithium'
   | 'nebula'
   | 'solar'
@@ -126,6 +131,7 @@ export type DesktopSystemWinId =
   | 'calculator'
   | 'calendar'
   | 'ai'
+  | 'notes'
   | 'utilities'
   | 'security'
   | 'trash'
@@ -417,6 +423,7 @@ export interface LumaDesktopCanvasProps {
   onTakeScreenshot?: () => void;
   onCycleShellStyle?: () => void;
   dayCycleOverlay?: React.ReactNode;
+  hasMaximizedWindow?: boolean;
 }
 
 export const LumaDesktopCanvas: React.FC<LumaDesktopCanvasProps> = React.memo(({
@@ -496,6 +503,7 @@ export const LumaDesktopCanvas: React.FC<LumaDesktopCanvasProps> = React.memo(({
   onTakeScreenshot,
   onCycleShellStyle,
   dayCycleOverlay,
+  hasMaximizedWindow = false,
 }) => {
   const totalRows = 10;
   const totalCells = gridCols * totalRows;
@@ -503,6 +511,7 @@ export const LumaDesktopCanvas: React.FC<LumaDesktopCanvasProps> = React.memo(({
 
   // Instant Widget Settings Modal state (click any desktop widget → jump directly to its settings!)
   const [activeWidgetSettingsId, setActiveWidgetSettingsId] = useState<string | null>(null);
+  const [sysSubmenuOpen, setSysSubmenuOpen] = useState(false);
 
   // Daily Habit Streak widget state (persisted locally)
   const [habits, setHabits] = useState<{ id: string; text: string; done: boolean; streak: number }[]>(() => {
@@ -596,7 +605,7 @@ export const LumaDesktopCanvas: React.FC<LumaDesktopCanvasProps> = React.memo(({
   const [dragOverFolderId, setDragOverFolderId] = useState<string | null>(null);
   const [externalFileDrag, setExternalFileDrag] = useState<boolean>(false);
 
-  // Huawei HarmonyOS Resize & Shape Mode (works for BOTH Widgets AND Folders!)
+  // Luma Luma OSResize & Shape Mode (works for BOTH Widgets AND Folders!)
   const [resizingTarget, setResizingTarget] = useState<{ kind: 'widget' | 'folder'; id: string } | null>(null);
 
   const isItemSelected = (id: string) => selectedIds.includes(id) || selectedId === id;
@@ -1397,7 +1406,7 @@ export const LumaDesktopCanvas: React.FC<LumaDesktopCanvasProps> = React.memo(({
     onPushToast('Рабочий стол', `Удалено выбранных элементов: ${total}`, 'info');
   };
 
-  // Update size, shape or variant of any Widget or Folder (Huawei HarmonyOS Engine)
+  // Update size, shape or variant of any Widget or Folder (Luma Luma OSEngine)
   const updateWidgetProps = (id: string, patch: Partial<DesktopWidgetInstance>) => {
     setWidgets((prev) =>
       prev.map((w) => {
@@ -1434,7 +1443,7 @@ export const LumaDesktopCanvas: React.FC<LumaDesktopCanvasProps> = React.memo(({
     );
   };
 
-  // Interactive Huawei Corner / Edge Drag-to-Resize on the Desktop Grid!
+  // Interactive Luma Corner / Edge Drag-to-Resize on the Desktop Grid!
   const startGridResizeDrag = (
     e: React.PointerEvent,
     kind: 'widget' | 'folder',
@@ -2311,7 +2320,7 @@ export const LumaDesktopCanvas: React.FC<LumaDesktopCanvasProps> = React.memo(({
   const runningAppsCount = useMemo(() => apps.filter((a) => a.isRunning).length, [apps]);
   const isPixel = designStyle === 'glass';
 
-  // Design-Adaptive Surface Tokens (Theme RGB Driven + Fluorine 1.8 Optical Glass & Fluent Reveal!)
+  // Design-Adaptive Surface Tokens (Theme RGB Driven + Fluorine 1.8 Optical Glass & Luma Glass Reveal!)
   const cardCls = isPixel
     ? isDark
       ? 'luma-widget-pixel-dark luma-optical-glass luma-glass-edge border-white/[0.14] text-slate-100 hover:border-[var(--luma-accent-border)] shadow-[0_8px_28px_rgba(0,0,0,0.28)]'
@@ -4787,7 +4796,7 @@ export const LumaDesktopCanvas: React.FC<LumaDesktopCanvasProps> = React.memo(({
     ? 'dex-window-dark text-zinc-100 rounded-2xl'
     : 'dex-window-light text-zinc-900 rounded-2xl';
 
-  // Resolve active resizing target object for the Huawei HarmonyOS floating bar
+  // Resolve active resizing target object for the Luma floating bar
   const resizingWidget = resizingTarget?.kind === 'widget' ? widgets.find((w) => w.id === resizingTarget.id) || null : null;
   const resizingFolder = resizingTarget?.kind === 'folder' ? shortcuts.find((s) => s.id === resizingTarget.id && s.kind === 'folder') || null : null;
   const resizingWidgetDef = resizingWidget ? getWidgetDef(resizingWidget.widgetType) : null;
@@ -4796,6 +4805,21 @@ export const LumaDesktopCanvas: React.FC<LumaDesktopCanvasProps> = React.memo(({
     if (!wpKey) return null;
     if (wpKey.startsWith('live:')) {
       const id = wpKey.slice(5);
+      if (id === 'nebula-flow-blue' || id === 'nebula-flow-emerald' || id === 'nebula-flow-indigo') {
+        const accent =
+          id === 'nebula-flow-emerald' ? 'emerald' : id === 'nebula-flow-indigo' ? 'indigo' : 'blue';
+        return (
+          <div
+            className={`pointer-events-none absolute inset-0 ${animClass}`}
+            style={{
+              filter: wallpaperBlur > 0 ? `blur(${wallpaperBlur}px)` : undefined,
+              transform: wallpaperBlur > 0 ? 'scale(1.06)' : undefined,
+            }}
+          >
+            <LumaNebulaFlowWallpaper accent={accent} paused={hasMaximizedWindow} />
+          </div>
+        );
+      }
       return (
         <div
           className={`pointer-events-none absolute inset-0 luma-live-wp-${id} ${animClass}`}
@@ -4993,7 +5017,7 @@ export const LumaDesktopCanvas: React.FC<LumaDesktopCanvasProps> = React.memo(({
           })
         )}
 
-        {/* 2. Desktop Widgets (with Huawei HarmonyOS Shape & Corner Drag Resize!) */}
+        {/* 2. Desktop Widgets (with Luma Luma OSShape & Corner Drag Resize!) */}
         {widgets.map((w) => {
           const clampedCol = Math.max(1, Math.min(gridCols - w.w + 1, w.col));
           const clampedRow = Math.max(1, Math.min(totalRows - w.h + 1, w.row));
@@ -5127,7 +5151,7 @@ export const LumaDesktopCanvas: React.FC<LumaDesktopCanvasProps> = React.memo(({
                 </div>
               )}
 
-              {/* Huawei HarmonyOS Interactive Drag Handles when Resizing */}
+              {/* Luma Luma OSInteractive Drag Handles when Resizing */}
               {isResizing && (
                 <>
                   <div
@@ -5153,7 +5177,7 @@ export const LumaDesktopCanvas: React.FC<LumaDesktopCanvasProps> = React.memo(({
           );
         })}
 
-        {/* 3. Desktop Shortcuts & Universal Huawei Big Folders */}
+        {/* 3. Desktop Shortcuts & Universal Luma Big Folders */}
         {shortcuts.map((sc) => {
           const sw = sc.kind === 'folder' ? Math.max(1, sc.w || 1) : 1;
           const sh = sc.kind === 'folder' ? Math.max(1, sc.h || 1) : 1;
@@ -5168,7 +5192,7 @@ export const LumaDesktopCanvas: React.FC<LumaDesktopCanvasProps> = React.memo(({
           const folderShapeCls = getShapeClass(sc.shape);
           const isDropTarget = isFolder && dragOverFolderId === sc.id;
 
-          // HUAWEI HARMONYOS BIG FOLDER RENDER (2x1, 2x2, 3x2, 4x2, etc.)
+          // LUMA OS BIG FOLDER RENDER (2x1, 2x2, 3x2, 4x2, etc.)
           if (isBigFolder) {
             const visibleLimit = sw === 2 && sh === 1 ? 3 : Math.min(12, sw * sh * 2 - 1);
             const gridColsInner = sw >= 4 ? 4 : sw >= 3 ? 3 : sh === 1 ? 3 : 2;
@@ -5604,7 +5628,7 @@ export const LumaDesktopCanvas: React.FC<LumaDesktopCanvasProps> = React.memo(({
         })}
       </div>
 
-      {/* WIDGET RIGHT-CLICK CONTEXT MENU (HUAWEI HARMONYOS RESIZE & SHAPE!) */}
+      {/* WIDGET RIGHT-CLICK CONTEXT MENU (LUMA OS RESIZE & SHAPE!) */}
       {widgetCtxMenu && (
         <SmartContextMenu
           x={widgetCtxMenu.x}
@@ -5945,7 +5969,7 @@ export const LumaDesktopCanvas: React.FC<LumaDesktopCanvasProps> = React.memo(({
         </SmartContextMenu>
       )}
 
-      {/* HUAWEI HARMONYOS FLOATING RESIZE, SHAPE & VARIANT CONTROL BAR */}
+      {/* LUMA OS FLOATING RESIZE, SHAPE & VARIANT CONTROL BAR */}
       {(resizingWidget || resizingFolder) && (
         <div
           onClick={(e) => e.stopPropagation()}
@@ -6052,7 +6076,7 @@ export const LumaDesktopCanvas: React.FC<LumaDesktopCanvasProps> = React.memo(({
             </div>
           </div>
 
-          {/* Row 2: 5 HarmonyOS Shapes + Widget Visual Variant Switcher */}
+          {/* Row 2: 5 Luma OSShapes + Widget Visual Variant Switcher */}
           <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-zinc-500/15">
             <span className={`text-[10px] font-mono uppercase ${mutedCls}`}>Форма:</span>
             <div className="flex flex-wrap gap-1">
@@ -6211,273 +6235,200 @@ export const LumaDesktopCanvas: React.FC<LumaDesktopCanvasProps> = React.memo(({
         </div>
       )}
 
-      {/* NATIVE DEX DESKTOP RIGHT-CLICK CONTEXT MENU */}
+      {/* NATIVE LUMA OS 2.0 CLEAN DESKTOP RIGHT-CLICK CONTEXT MENU */}
       {ctxMenu && (
         <SmartContextMenu
           x={ctxMenu.x}
           y={ctxMenu.y}
           zIndex={65}
           onClick={(e) => e.stopPropagation()}
-          className={`luma-animate-in w-64 border p-1.5 shadow-2xl text-xs ${modalShellCls}`}
+          className={`luma-animate-in w-64 border p-1.5 shadow-2xl text-xs overflow-visible ${modalShellCls}`}
         >
           <div className={`px-2.5 py-1 text-[10px] font-mono uppercase tracking-wider ${mutedCls}`}>
-            Ячейка [{ctxMenu.col}, {ctxMenu.row}] · {gridCols}×{totalRows}
+            Рабочий стол · [{ctxMenu.col}, {ctxMenu.row}]
           </div>
 
-          {[
-            {
-              label: 'Галерея виджетов (формы и стили)',
-              icon: <Plus className="w-3.5 h-3.5 text-[var(--luma-accent)]" />,
-              run: () => {
-                setPickerModal({ mode: 'widget', col: ctxMenu.col, row: ctxMenu.row });
-                setCtxMenu(null);
-              },
-            },
-            {
-              label: 'Установленные программы ПК...',
-              icon: <Sparkles className="w-3.5 h-3.5 text-[var(--luma-accent)]" />,
-              run: () => openInstalledAppsModal(),
-            },
-            {
-              label: 'Создать универсальную папку',
-              icon: <FolderPlus className="w-3.5 h-3.5 text-[var(--luma-accent)]" />,
-              run: () => addFolderAt(ctxMenu.col, ctxMenu.row, true),
-            },
-            {
-              label: 'Добавить файл / папку / URL...',
-              icon: <FilePlus className="w-3.5 h-3.5" />,
-              run: () => {
-                setCustomLabel('');
-                setCustomTarget('');
-                setCustomNoteBody('');
-                setPickerModal({ mode: 'item', col: ctxMenu.col, row: ctxMenu.row });
-                setCtxMenu(null);
-              },
-            },
-            {
-              label: 'Добавить ярлык приложения',
-              icon: <AppWindow className="w-3.5 h-3.5" />,
-              run: () => {
-                setPickerModal({ mode: 'app', col: ctxMenu.col, row: ctxMenu.row });
-                setCtxMenu(null);
-              },
-            },
-          ].map((item) => (
-            <button
-              key={item.label}
-              onClick={item.run}
-              className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-left transition cursor-pointer ${
-                isDark ? 'hover:bg-white/10' : 'hover:bg-zinc-900/10'
-              }`}
-            >
-              <span className={mutedCls}>{item.icon}</span>
-              <span className="font-medium">{item.label}</span>
-            </button>
-          ))}
+          <button
+            onClick={() => {
+              setPickerModal({ mode: 'widget', col: ctxMenu.col, row: ctxMenu.row });
+              setCtxMenu(null);
+              setSysSubmenuOpen(false);
+            }}
+            className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-left transition cursor-pointer ${
+              isDark ? 'hover:bg-white/10' : 'hover:bg-zinc-900/10'
+            }`}
+          >
+            <Plus className="w-3.5 h-3.5 text-[var(--luma-accent)]" />
+            <span className="font-medium">Галерея виджетов</span>
+          </button>
+
+          <button
+            onClick={() => {
+              setSysSubmenuOpen(false);
+              openInstalledAppsModal();
+            }}
+            className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-left transition cursor-pointer ${
+              isDark ? 'hover:bg-white/10' : 'hover:bg-zinc-900/10'
+            }`}
+          >
+            <Sparkles className="w-3.5 h-3.5 text-[var(--luma-accent)]" />
+            <span className="font-medium">Установленные программы ПК...</span>
+          </button>
+
+          <button
+            onClick={() => {
+              setSysSubmenuOpen(false);
+              addFolderAt(ctxMenu.col, ctxMenu.row, true);
+            }}
+            className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-left transition cursor-pointer ${
+              isDark ? 'hover:bg-white/10' : 'hover:bg-zinc-900/10'
+            }`}
+          >
+            <FolderPlus className="w-3.5 h-3.5 text-[var(--luma-accent)]" />
+            <span className="font-medium">Создать универсальную папку</span>
+          </button>
+
+          <button
+            onClick={() => {
+              onOpenSystemWindow('office');
+              setCtxMenu(null);
+              setSysSubmenuOpen(false);
+            }}
+            className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-left transition cursor-pointer ${
+              isDark ? 'hover:bg-white/10' : 'hover:bg-zinc-900/10'
+            }`}
+          >
+            <FileText className="w-3.5 h-3.5 text-sky-400" />
+            <span className="font-medium">Luma Office Studio</span>
+          </button>
 
           <div className={`my-1 border-t ${isDark ? 'border-white/10' : 'border-zinc-900/10'}`} />
 
-          {/* Luma OS 1.8.1: 1-Click Microsoft Word / Excel / PowerPoint (Windows) Desktop Placement */}
-          <div className={`px-2 py-1.5 rounded-xl space-y-1.5 ${isDark ? 'bg-white/[0.04]' : 'bg-slate-100/80'}`}>
+          {/* Flyout submenu: Система и оформление > */}
+          <div
+            className="relative"
+            onMouseEnter={() => setSysSubmenuOpen(true)}
+            onMouseLeave={() => setSysSubmenuOpen(false)}
+          >
             <button
               type="button"
-              onClick={() => void addMicrosoftOfficeAppsToDesktop(['word', 'excel', 'powerpoint'])}
-              className={`w-full flex items-center justify-between gap-1.5 px-1.5 py-1 rounded-lg text-left font-semibold cursor-pointer transition ${
-                isDark ? 'hover:bg-white/10 text-sky-300' : 'hover:bg-white text-blue-700'
-              }`}
-              title="Добавить Microsoft Word, Excel и PowerPoint (Windows) на рабочий стол"
-            >
-              <span className="flex items-center gap-1.5 text-[11px]">
-                <FileText className="w-3.5 h-3.5 text-[#185ABD]" />
-                <span>MS Office (Windows) на стол</span>
-              </span>
-              <Plus className="w-3.5 h-3.5" />
-            </button>
-            <div className="grid grid-cols-3 gap-1">
-              <button
-                type="button"
-                onClick={() => void addMicrosoftOfficeAppsToDesktop(['word'])}
-                className="py-1 rounded-lg bg-[#185ABD]/20 hover:bg-[#185ABD]/35 border border-[#185ABD]/40 text-[10px] font-bold text-[#60A5FA] cursor-pointer transition"
-                title="Добавить Microsoft Word на рабочий стол"
-              >
-                + Word
-              </button>
-              <button
-                type="button"
-                onClick={() => void addMicrosoftOfficeAppsToDesktop(['excel'])}
-                className="py-1 rounded-lg bg-[#107C41]/20 hover:bg-[#107C41]/35 border border-[#107C41]/40 text-[10px] font-bold text-emerald-400 cursor-pointer transition"
-                title="Добавить Microsoft Excel на рабочий стол"
-              >
-                + Excel
-              </button>
-              <button
-                type="button"
-                onClick={() => void addMicrosoftOfficeAppsToDesktop(['powerpoint'])}
-                className="py-1 rounded-lg bg-[#C43E1C]/20 hover:bg-[#C43E1C]/35 border border-[#C43E1C]/40 text-[10px] font-bold text-orange-400 cursor-pointer transition"
-                title="Добавить Microsoft PowerPoint на рабочий стол"
-              >
-                + PPT
-              </button>
-            </div>
-          </div>
-
-          {(rmbConfig?.showLensSearch ?? true) && onOpenLensSearch && (
-            <button
-              onClick={() => {
-                onOpenLensSearch();
-                setCtxMenu(null);
-              }}
+              onClick={() => setSysSubmenuOpen((v) => !v)}
               className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-left transition cursor-pointer ${
-                isDark ? 'hover:bg-sky-500/15 text-sky-300' : 'hover:bg-sky-100 text-sky-700'
+                sysSubmenuOpen
+                  ? isDark
+                    ? 'bg-white/12'
+                    : 'bg-zinc-900/10'
+                  : isDark
+                  ? 'hover:bg-white/10'
+                  : 'hover:bg-zinc-900/10'
               }`}
             >
-              <span className="flex items-center gap-2.5 font-semibold">
-                <ScanSearch className="w-3.5 h-3.5 text-sky-400" />
-                <span>Luma Обвести для поиска</span>
+              <span className="flex items-center gap-2.5 font-medium">
+                <Sliders className={`w-3.5 h-3.5 ${mutedCls}`} />
+                <span>Система и оформление</span>
               </span>
-              <span className="text-[9px] font-mono opacity-65">Ctrl+⇧+L</span>
+              <ChevronRight className="w-3.5 h-3.5 opacity-60" />
             </button>
-          )}
 
-          {(rmbConfig?.showOffice ?? true) && (
-            <button
-              onClick={() => {
-                onOpenSystemWindow('office');
-                setCtxMenu(null);
-              }}
-              className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-left transition cursor-pointer ${
-                isDark ? 'hover:bg-white/10' : 'hover:bg-zinc-900/10'
-              }`}
-            >
-              <FileText className="w-3.5 h-3.5 text-sky-400" />
-              <span>Luma Office Studio (Docs / Sheets / Slides)</span>
-            </button>
-          )}
+            {sysSubmenuOpen && (
+              <div
+                className={`absolute top-0 ${
+                  ctxMenu.x > window.innerWidth - 500 ? 'right-full mr-1.5' : 'left-full ml-1.5'
+                } w-56 border p-1.5 shadow-2xl space-y-0.5 z-[70] ${modalShellCls}`}
+              >
+                <button
+                  onClick={() => {
+                    onOpenSystemWindow('explorer');
+                    setCtxMenu(null);
+                    setSysSubmenuOpen(false);
+                  }}
+                  className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-left transition cursor-pointer ${
+                    isDark ? 'hover:bg-white/10' : 'hover:bg-zinc-900/10'
+                  }`}
+                >
+                  <FolderOpen className={`w-3.5 h-3.5 ${mutedCls}`} />
+                  <span>Открыть Проводник</span>
+                </button>
 
-          {(rmbConfig?.showStyleSwitch ?? true) && onCycleShellStyle && (
-            <button
-              onClick={() => {
-                onCycleShellStyle();
-                setCtxMenu(null);
-              }}
-              className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-left transition cursor-pointer ${
-                isDark ? 'hover:bg-white/10' : 'hover:bg-zinc-900/10'
-              }`}
-            >
-              <LayoutPanelLeft className="w-3.5 h-3.5 text-violet-400" />
-              <span>Сменить стиль оболочки</span>
-            </button>
-          )}
+                <button
+                  onClick={() => {
+                    onOpenSystemWindow('taskmgr');
+                    setCtxMenu(null);
+                    setSysSubmenuOpen(false);
+                  }}
+                  className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-left transition cursor-pointer ${
+                    isDark ? 'hover:bg-white/10' : 'hover:bg-zinc-900/10'
+                  }`}
+                >
+                  <Cpu className={`w-3.5 h-3.5 ${mutedCls}`} />
+                  <span>Диспетчер задач</span>
+                </button>
 
-          <button
-            onClick={() => {
-              onOpenSystemWindow('explorer');
-              setCtxMenu(null);
-            }}
-            className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-left transition cursor-pointer ${
-              isDark ? 'hover:bg-white/10' : 'hover:bg-zinc-900/10'
-            }`}
-          >
-            <FolderOpen className={`w-3.5 h-3.5 ${mutedCls}`} />
-            <span>Открыть Проводник</span>
-          </button>
+                <button
+                  onClick={() => {
+                    const order: WallpaperStyle[] = ['dots', 'grid', 'matte'];
+                    onSetWallpaper(order[(order.indexOf(wallpaper) + 1) % order.length]);
+                    setCtxMenu(null);
+                    setSysSubmenuOpen(false);
+                  }}
+                  className={`w-full flex items-center justify-between px-2.5 py-2 rounded-xl text-left transition cursor-pointer ${
+                    isDark ? 'hover:bg-white/10' : 'hover:bg-zinc-900/10'
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5">
+                    <Sliders className={`w-3.5 h-3.5 ${mutedCls}`} />
+                    <span>Текстура фона</span>
+                  </span>
+                  <span className="text-[10px] font-mono uppercase">
+                    {wallpaper === 'dots' ? 'Точки' : wallpaper === 'grid' ? 'Сетка' : 'Мат'}
+                  </span>
+                </button>
 
-          <button
-            onClick={() => {
-              onOpenSystemWindow('taskmgr');
-              setCtxMenu(null);
-            }}
-            className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-left transition cursor-pointer ${
-              isDark ? 'hover:bg-white/10' : 'hover:bg-zinc-900/10'
-            }`}
-          >
-            <Cpu className={`w-3.5 h-3.5 ${mutedCls}`} />
-            <span>Диспетчер задач</span>
-          </button>
+                <button
+                  onClick={() => {
+                    const order: TaskbarPosition[] = ['bottom', 'left', 'right', 'top'];
+                    onSetTaskbarPosition(order[(order.indexOf(taskbarPosition) + 1) % order.length]);
+                    setCtxMenu(null);
+                    setSysSubmenuOpen(false);
+                  }}
+                  className={`w-full flex items-center justify-between px-2.5 py-2 rounded-xl text-left transition cursor-pointer ${
+                    isDark ? 'hover:bg-white/10' : 'hover:bg-zinc-900/10'
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5">
+                    <LayoutPanelLeft className={`w-3.5 h-3.5 ${mutedCls}`} />
+                    <span>Панель задач</span>
+                  </span>
+                  <span className="text-[10px] font-mono uppercase">
+                    {taskbarPosition === 'bottom' ? 'Снизу' : taskbarPosition === 'left' ? 'Слева' : taskbarPosition === 'right' ? 'Справа' : 'Сверху'}
+                  </span>
+                </button>
 
-          <button
-            onClick={() => {
-              const order: WallpaperStyle[] = ['dots', 'grid', 'matte'];
-              onSetWallpaper(order[(order.indexOf(wallpaper) + 1) % order.length]);
-              setCtxMenu(null);
-            }}
-            className={`w-full flex items-center justify-between px-2.5 py-2 rounded-xl text-left transition cursor-pointer ${
-              isDark ? 'hover:bg-white/10' : 'hover:bg-zinc-900/10'
-            }`}
-          >
-            <span className="flex items-center gap-2.5">
-              <Sliders className={`w-3.5 h-3.5 ${mutedCls}`} />
-              <span>Текстура фона</span>
-            </span>
-            <span className="text-[10px] font-mono uppercase">
-              {wallpaper === 'dots' ? 'Точки' : wallpaper === 'grid' ? 'Сетка' : 'Мат'}
-            </span>
-          </button>
-
-          <button
-            onClick={() => {
-              const order: TaskbarPosition[] = ['bottom', 'left', 'right', 'top'];
-              onSetTaskbarPosition(order[(order.indexOf(taskbarPosition) + 1) % order.length]);
-              setCtxMenu(null);
-            }}
-            className={`w-full flex items-center justify-between px-2.5 py-2 rounded-xl text-left transition cursor-pointer ${
-              isDark ? 'hover:bg-white/10' : 'hover:bg-zinc-900/10'
-            }`}
-          >
-            <span className="flex items-center gap-2.5">
-              <LayoutPanelLeft className={`w-3.5 h-3.5 ${mutedCls}`} />
-              <span>Панель задач</span>
-            </span>
-            <span className="text-[10px] font-mono uppercase">
-              {taskbarPosition === 'bottom' ? 'Снизу' : taskbarPosition === 'left' ? 'Слева' : taskbarPosition === 'right' ? 'Справа' : 'Сверху'}
-            </span>
-          </button>
-
-          <button
-            onClick={() => {
-              onSetDesignStyle(designStyle === 'matrix' ? 'glass' : designStyle === 'glass' ? 'nova' : 'matrix');
-              setCtxMenu(null);
-            }}
-            className={`w-full flex items-center justify-between px-2.5 py-2 rounded-xl text-left transition cursor-pointer ${
-              isDark ? 'hover:bg-white/10' : 'hover:bg-zinc-900/10'
-            }`}
-          >
-            <span className="flex items-center gap-2.5">
-              <Grid className={`w-3.5 h-3.5 ${mutedCls}`} />
-              <span>Стиль оболочки</span>
-            </span>
-            <span className="text-[10px] font-mono uppercase text-[var(--luma-accent)]">
-              {designStyle === 'nova' ? 'Luma Nova' : designStyle === 'glass' ? 'Стекло' : 'Классика'}
-            </span>
-          </button>
-
-          <button
-            onClick={() => {
-              setCtxMenu(null);
-              window.dispatchEvent(new CustomEvent('luma-add-custom-wallpaper'));
-            }}
-            className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-left transition cursor-pointer font-semibold ${
-              isDark ? 'hover:bg-white/10 text-sky-300' : 'hover:bg-zinc-900/10 text-sky-700'
-            }`}
-          >
-            <FileImage className="w-3.5 h-3.5 text-sky-400" />
-            <span>Добавить свои обои...</span>
-          </button>
-
-          {onOpenCustomWidgetBuilder && (
-            <button
-              onClick={() => {
-                setCtxMenu(null);
-                onOpenCustomWidgetBuilder();
-              }}
-              className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-left transition cursor-pointer ${
-                isDark ? 'hover:bg-white/10 text-cyan-300' : 'hover:bg-zinc-900/10 text-cyan-700'
-              }`}
-            >
-              <Sparkles className="w-3.5 h-3.5 text-cyan-400" />
-              <span>Создать свой виджет (Фото + JS)</span>
-            </button>
-          )}
+                <button
+                  onClick={() => {
+                    if (onCycleShellStyle) {
+                      onCycleShellStyle();
+                    } else {
+                      onSetDesignStyle(designStyle === 'matrix' ? 'glass' : designStyle === 'glass' ? 'nova' : 'matrix');
+                    }
+                    setCtxMenu(null);
+                    setSysSubmenuOpen(false);
+                  }}
+                  className={`w-full flex items-center justify-between px-2.5 py-2 rounded-xl text-left transition cursor-pointer ${
+                    isDark ? 'hover:bg-white/10' : 'hover:bg-zinc-900/10'
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5">
+                    <Grid className={`w-3.5 h-3.5 ${mutedCls}`} />
+                    <span>Стиль оболочки</span>
+                  </span>
+                  <span className="text-[10px] font-mono uppercase text-[var(--luma-accent)]">
+                    {designStyle === 'nova' ? 'Luma Glass' : designStyle === 'glass' ? 'Стекло' : 'Классика'}
+                  </span>
+                </button>
+              </div>
+            )}
+          </div>
 
           <div className={`my-1 border-t ${isDark ? 'border-white/10' : 'border-zinc-900/10'}`} />
 
@@ -6485,13 +6436,14 @@ export const LumaDesktopCanvas: React.FC<LumaDesktopCanvasProps> = React.memo(({
             onClick={() => {
               onOpenSystemWindow('settings');
               setCtxMenu(null);
+              setSysSubmenuOpen(false);
             }}
             className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-left transition cursor-pointer ${
               isDark ? 'hover:bg-white/10' : 'hover:bg-zinc-900/10'
             }`}
           >
             <Settings className={`w-3.5 h-3.5 ${mutedCls}`} />
-            <span>Настройки системы</span>
+            <span className="font-medium">Настройки системы</span>
           </button>
         </SmartContextMenu>
       )}
@@ -6708,7 +6660,7 @@ export const LumaDesktopCanvas: React.FC<LumaDesktopCanvasProps> = React.memo(({
               onClick={(e) => e.stopPropagation()}
               className={`luma-animate-in w-full max-w-xl max-h-[82vh] border p-4 flex flex-col gap-3 overflow-hidden ${modalShellCls}`}
             >
-              {/* Folder Header with Inline Rename + Huawei Resize Trigger + Add Anything */}
+              {/* Folder Header with Inline Rename + Luma Resize Trigger + Add Anything */}
               <div className="flex flex-wrap items-center justify-between gap-2 shrink-0">
                 {renamingFolderId === openFolder.id ? (
                   <form
@@ -7232,6 +7184,20 @@ export const LumaDesktopCanvas: React.FC<LumaDesktopCanvasProps> = React.memo(({
                 </div>
               </div>
               <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setInstalledModalOpen(false);
+                    setCustomLabel('');
+                    setCustomTarget('');
+                    setCustomNoteBody('');
+                    setPickerModal({ mode: 'item', col: 1, row: 1 });
+                  }}
+                  className="px-2.5 py-1.5 rounded-xl bg-[var(--luma-accent)]/18 hover:bg-[var(--luma-accent)]/28 border border-[var(--luma-accent)]/40 text-[var(--luma-accent)] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition"
+                >
+                  <FilePlus className="w-3.5 h-3.5" />
+                  + Файл / Папка / URL
+                </button>
                 <button
                   onClick={() => void loadInstalledDeviceApps(true)}
                   disabled={installedLoading}

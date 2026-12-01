@@ -174,7 +174,7 @@ func installWirelessDisplayFeatureNative() MiracastActionResult {
 			OK:                 false,
 			Action:             "install_wireless_display",
 			InstallSettingsURI: miracastProjectSettingsURI,
-			Message:            "Не удалось запустить установку с правами администратора. Вы можете использовать встроенный Luma AirDisplay (работает без Miracast!) или открыть Параметры Windows.",
+			Message:            "Не удалось запустить установку с правами администратора. Вы можете использовать встроенный Luma Luma Display Link (работает без Miracast!) или открыть Параметры Windows.",
 			Error:              err.Error(),
 		}
 	}

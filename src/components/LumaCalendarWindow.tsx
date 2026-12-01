@@ -132,7 +132,7 @@ export const LumaCalendarWindow: React.FC<LumaCalendarWindowProps> = React.memo(
           date: todayKey,
           time: '10:00',
           title: 'Luma OS 1.6.7 (Nitrogen · N-7)',
-          note: 'Luma Ai Nitrogen, Luma Office Studio, LumaShield 2.5 и умный календарь',
+          note: 'Luma AI 2.0, Luma Office Studio, LumaShield 2.5 и умный календарь',
           color: '#06b6d4',
           category: 'work',
           done: false,
@@ -287,10 +287,10 @@ export const LumaCalendarWindow: React.FC<LumaCalendarWindowProps> = React.memo(
           setAiPlanReply(replyText || 'Готово! Календарь обновлён.');
           setAiPlanInput('');
           await loadFromKernelCalendar();
-          onNotify?.('Luma Ai Nitrogen · Календарь', 'События синхронизированы', 'success');
+          onNotify?.('Luma AI 2.0 · Календарь', 'События синхронизированы', 'success');
         }
       } catch {
-        setAiPlanReply('Не удалось связаться с Luma Ai Nitrogen.');
+        setAiPlanReply('Не удалось связаться с Luma AI 2.0.');
       } finally {
         setAiPlanBusy(false);
       }
@@ -633,7 +633,7 @@ export const LumaCalendarWindow: React.FC<LumaCalendarWindowProps> = React.memo(
             </label>
           </div>
 
-          {/* Luma Ai Nitrogen Smart Scheduler Bar */}
+          {/* Luma AI 2.0 Smart Scheduler Bar */}
           <div
             className={`p-2.5 rounded-xl border space-y-2 ${
               isDark
@@ -644,7 +644,7 @@ export const LumaCalendarWindow: React.FC<LumaCalendarWindowProps> = React.memo(
             <div className="flex flex-wrap items-center gap-2">
               <div className="flex items-center gap-1.5 text-[11px] font-extrabold text-sky-400 shrink-0">
                 <Sparkles className="w-3.5 h-3.5" />
-                <span>Luma Ai Nitrogen</span>
+                <span>Luma AI 2.0</span>
               </div>
               <input
                 value={aiPlanInput}

@@ -206,9 +206,9 @@ export interface SystemFeaturesMap {
 }
 
 export const SYSTEM_FEATURE_META: { key: keyof SystemFeaturesMap; label: string; desc: string }[] = [
-  { key: 'ai', label: 'Luma Ai Nitrogen', desc: 'Ollama / OpenAI стриминг, 3-уровневая память, Офис и Календарь' },
+  { key: 'ai', label: 'Luma AI 2.0', desc: 'Ollama / OpenAI стриминг, 3-уровневая память, Офис и Календарь' },
   { key: 'dynamicIsland', label: 'Luma Island', desc: 'Живой остров с анимацией и таймером' },
-  { key: 'calendar', label: 'Календарь и задачи', desc: 'День/Неделя/Месяц/Повестка + Luma Ai Nitrogen' },
+  { key: 'calendar', label: 'Календарь и задачи', desc: 'День/Неделя/Месяц/Повестка + Luma AI 2.0' },
   { key: 'scenarios', label: 'Сценарии (Автоматизация)', desc: 'Правила «Если + Условие → Цепочка действий»' },
   { key: 'codeStudio', label: 'Luma Code Studio', desc: 'IDE с live-диагностикой ошибок и Pro терминалом' },
   { key: 'cutStudio', label: 'Luma Cut Studio', desc: 'Видеомонтаж, маски, AI, озвучка, Design Studio' },
@@ -429,7 +429,7 @@ export const LumaCarbonControlHub: React.FC<LumaCarbonControlHubProps> = ({
   });
   void circleIds;
 
-  // One UI 9.0 / Liquid Glass Unified Panel State (Free Grid + Visuals + User Presets persisted as JSON!)
+  // Luma Glass UI / Liquid Glass Unified Panel State (Free Grid + Visuals + User Presets persisted as JSON!)
   const [panelState, setPanelState] = useState<OneUIPanelState>(() => loadOneUIPanelState());
   const [showVisualStudio, setShowVisualStudio] = useState(false);
   const [newPresetName, setNewPresetName] = useState('');
@@ -1390,7 +1390,7 @@ export const LumaCarbonControlHub: React.FC<LumaCarbonControlHubProps> = ({
     <>
       <div className="fixed inset-0 z-[940]" onClick={onClose} />
 
-      {/* Top-Right One UI 9.0 / Liquid Glass Control Center + Collapsible Notification Center Below */}
+      {/* Top-Right Luma Glass UI / Liquid Glass Control Center + Collapsible Notification Center Below */}
       <div
         onClick={(e) => e.stopPropagation()}
         onMouseEnter={handleHubMouseEnter}
@@ -1417,7 +1417,7 @@ export const LumaCarbonControlHub: React.FC<LumaCarbonControlHubProps> = ({
           }
         `}</style>
 
-        {/* UPPER HALF: One UI 9.0 / Liquid Glass Free-Grid Control Center */}
+        {/* UPPER HALF: Luma Glass UI / Liquid Glass Free-Grid Control Center */}
         <div
           className={`pointer-events-auto border flex flex-col overflow-hidden luma-spring-panel luma-optical-glass luma-glass-edge shadow-[0_24px_70px_rgba(0,0,0,0.58)] ${
             isDark ? 'text-white' : 'text-slate-900'
@@ -1469,7 +1469,7 @@ export const LumaCarbonControlHub: React.FC<LumaCarbonControlHubProps> = ({
                   setShowPerAppAudioModal(false);
                   setActiveConnectivityPicker('none');
                 }}
-                title="Внешний вид One UI 9.0 / Liquid Glass (прозрачность, блюр, скругление, цвета, пресеты)"
+                title="Внешний вид Luma Glass UI / Liquid Glass (прозрачность, блюр, скругление, цвета, пресеты)"
                 className={`w-8 h-8 rounded-full flex items-center justify-center border transition cursor-pointer ${
                   showVisualStudio
                     ? 'text-white shadow-lg'
@@ -1556,14 +1556,14 @@ export const LumaCarbonControlHub: React.FC<LumaCarbonControlHubProps> = ({
             </div>
           </div>
 
-          {/* Scrollable One UI 9.0 / Liquid Glass Control Center Content */}
+          {/* Scrollable Luma Glass UI / Liquid Glass Control Center Content */}
           <div className="flex-1 overflow-y-auto px-3 pb-3 space-y-2">
             {showVisualStudio ? (
-              /* ==================== ONE UI 9.0 / LIQUID GLASS VISUAL CUSTOMIZATION STUDIO & PRESETS ==================== */
+              /* ==================== Luma Glass UI / LIQUID GLASS VISUAL CUSTOMIZATION STUDIO & PRESETS ==================== */
               <div className="space-y-2.5 luma-animate-in">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-extrabold flex items-center gap-1.5" style={{ color: effectiveAccent }}>
-                    <Palette size={14} /> Внешний вид · One UI 9.0 / Liquid Glass
+                    <Palette size={14} /> Внешний вид · Luma Glass UI / Liquid Glass
                   </span>
                   <button
                     type="button"
@@ -2343,7 +2343,7 @@ export const LumaCarbonControlHub: React.FC<LumaCarbonControlHubProps> = ({
           </div>
         </div>
 
-        {/* LOWER HALF: Collapsible Unified Notification Center (Synced with One UI 9.0 / Theme Styling!) */}
+        {/* LOWER HALF: Collapsible Unified Notification Center (Synced with Luma Glass UI / Theme Styling!) */}
         <div
           className={`pointer-events-auto border flex flex-col overflow-hidden transition-all duration-200 luma-anim-harmony7 luma-optical-glass luma-glass-edge ${
             isDark ? 'text-white' : 'text-slate-900'

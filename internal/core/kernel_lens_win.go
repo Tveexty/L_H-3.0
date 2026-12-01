@@ -207,7 +207,7 @@ func captureFullScreenPNG() (string, int, int, error) {
 	return "data:image/png;base64," + base64.StdEncoding.EncodeToString(buf.Bytes()), w, h, nil
 }
 
-// captureFullScreenJPEG captures the live Windows desktop into a fast compact JPEG data URI for Phone LAN Circle to Search (~100ms over Wi-Fi!).
+// captureFullScreenJPEG captures the live Windows desktop into a fast compact JPEG data URI for Phone LAN Luma Screen Search (~100ms over Wi-Fi!).
 func captureFullScreenJPEG(maxWidth, quality int) (string, int, int, error) {
 	img, w, h, err := captureFullScreenRGBA()
 	if err != nil {

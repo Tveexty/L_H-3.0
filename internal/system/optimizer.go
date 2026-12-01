@@ -131,6 +131,21 @@ func cleanStaleTempFiles184() float64 {
 	return math.Round((float64(freedBytes)/(1024.0*1024.0))*100) / 100
 }
 
+// RunQuickOptimize provides an exported entry point for Luma AI 2.0 and quick commands.
+func RunQuickOptimize(mode string, snapFn HostSnapshotFunc) (int, string) {
+	if mode == "" {
+		mode = "turbo"
+	}
+	t := true
+	res := runSystemOptimization184(SystemOptimizeRequest184{
+		Mode:      mode,
+		TrimApps:  &t,
+		CleanTemp: true,
+		FlushDNS:  true,
+	}, snapFn)
+	return res.FreedRAMMB, res.Message
+}
+
 func runSystemOptimization184(req SystemOptimizeRequest184, snapFn HostSnapshotFunc) SystemOptimizeResult184 {
 	trimApps := true
 	if req.TrimApps != nil {

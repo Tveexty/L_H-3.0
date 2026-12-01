@@ -1,9 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AppWindow,
   ArrowLeft,
   ArrowRight,
   ArrowUp,
   ClipboardPaste,
+  Clock,
   Columns,
   Copy,
   Download,
@@ -239,6 +241,104 @@ export const LumaExplorerWindow: React.FC<{
     | null
   >(null);
 
+  // Luma OS 2.0: Fixed Recent Files Gallery (with real image thumbnails) + "Open With..." Dialog
+  const [recentMode, setRecentMode] = useState(false);
+  const [recentLoading, setRecentLoading] = useState(false);
+  const [recentFiles, setRecentFiles] = useState<
+    {
+      name: string;
+      path: string;
+      ext: string;
+      kind: string;
+      size: number;
+      mod_time_unix: number;
+      time_label: string;
+      thumbnail?: string;
+      folder: string;
+    }[]
+  >([]);
+
+  const [openWithTarget, setOpenWithTarget] = useState<ExplorerEntry | null>(null);
+  const [openWithLoading, setOpenWithLoading] = useState(false);
+  const [openWithApps, setOpenWithApps] = useState<
+    { id: string; name: string; exec_path: string; category: string; recommended: boolean }[]
+  >([]);
+  const [openWithDefault, setOpenWithDefault] = useState('');
+  const [openWithRemember, setOpenWithRemember] = useState(false);
+
+  const loadRecentFiles = async () => {
+    setRecentMode(true);
+    setRecentLoading(true);
+    setIsSearchResults(false);
+    setErrorMsg('');
+    try {
+      const r = await fetch('/api/kernel/explorer/recent?limit=36');
+      if (r.ok) {
+        const d = await r.json();
+        if (d?.ok && Array.isArray(d.files)) {
+          setRecentFiles(d.files);
+        }
+      }
+    } catch {
+      setErrorMsg('Не удалось загрузить недавние файлы');
+    } finally {
+      setRecentLoading(false);
+    }
+  };
+
+  const openOpenWithDialog = async (entry: ExplorerEntry) => {
+    setOpenWithTarget(entry);
+    setOpenWithLoading(true);
+    setOpenWithRemember(false);
+    try {
+      const r = await fetch(`/api/kernel/explorer/open-with?path=${encodeURIComponent(entry.path)}`);
+      if (r.ok) {
+        const d = await r.json();
+        if (d?.ok) {
+          setOpenWithApps(Array.isArray(d.apps) ? d.apps : []);
+          setOpenWithDefault(d.saved_default || '');
+        }
+      }
+    } catch {
+      setOpenWithApps([]);
+    } finally {
+      setOpenWithLoading(false);
+    }
+  };
+
+  const launchWithSelectedApp = async (app: { id: string; name: string; exec_path: string }) => {
+    if (!openWithTarget) return;
+    try {
+      await fetch('/api/kernel/explorer/open-with', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          file_path: openWithTarget.path,
+          exec_path: app.exec_path,
+          app_name: app.name,
+          remember: openWithRemember,
+        }),
+      });
+      if (app.exec_path.startsWith('luma://')) {
+        const targetWin = app.exec_path.replace('luma://', '');
+        window.dispatchEvent(
+          new CustomEvent('luma-open-window-with-file', {
+            detail: { windowId: targetWin, filePath: openWithTarget.path, fileName: openWithTarget.name },
+          })
+        );
+      }
+      onPushToast(
+        'Открыть с помощью',
+        `«${openWithTarget.name}» → ${app.name}${openWithRemember ? ' (запомнено по умолчанию)' : ''}`,
+        'success'
+      );
+    } catch {
+      onPushToast('Открыть с помощью', 'Не удалось запустить выбранное приложение', 'warning');
+    } finally {
+      setOpenWithTarget(null);
+    }
+  };
+
   useEffect(() => {
     try {
       localStorage.setItem('luma_explorer_pinned_v1', JSON.stringify(pinnedFolders));
@@ -265,6 +365,7 @@ export const LumaExplorerWindow: React.FC<{
   };
 
   const fetchDirectory = async (targetPath: string, pushHistory = true) => {
+    setRecentMode(false);
     setLoading(true);
     setErrorMsg('');
     setIsSearchResults(false);
@@ -981,8 +1082,25 @@ export const LumaExplorerWindow: React.FC<{
 
       {/* 4. MAIN BODY: LEFT SIDEBAR + CENTER FILE VIEW + OPTIONAL PREVIEW */}
       <div className="flex-1 min-h-0 flex">
-        {/* Left Navigation Tree (Pinned Favorites + Quick Access + This PC Drives) */}
+        {/* Left Navigation Tree (Recent Files + Pinned Favorites + Quick Access + This PC Drives) */}
         <aside className={`w-52 shrink-0 border-r p-2.5 overflow-y-auto space-y-3 ${isDark ? 'border-white/[0.08] bg-white/[0.015]' : 'border-zinc-900/[0.1] bg-black/[0.025]'}`}>
+          <div className="space-y-0.5">
+            <button
+              type="button"
+              onClick={() => void loadRecentFiles()}
+              className={`w-full px-2.5 py-2 rounded-xl text-left flex items-center gap-2 transition cursor-pointer font-semibold ${
+                recentMode
+                  ? 'bg-[var(--luma-accent)] text-white shadow-sm'
+                  : isDark
+                  ? 'text-sky-300 bg-sky-500/10 hover:bg-sky-500/20'
+                  : 'text-sky-700 bg-sky-100/80 hover:bg-sky-200/80'
+              }`}
+            >
+              <Clock className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">Новые / Недавние</span>
+            </button>
+          </div>
+
           {pinnedFolders.length > 0 && (
             <div className="space-y-0.5">
               <div className={`px-2 py-1 text-[10px] font-mono uppercase tracking-wider text-amber-400`}>Избранное</div>
@@ -990,7 +1108,7 @@ export const LumaExplorerWindow: React.FC<{
                 <div
                   key={pf.path}
                   className={`group w-full px-2 py-1.5 rounded-lg flex items-center justify-between gap-1.5 transition cursor-pointer ${
-                    activeTab.path === pf.path
+                    !recentMode && activeTab.path === pf.path
                       ? 'bg-[var(--luma-accent)] text-white font-semibold'
                       : isDark
                       ? 'text-zinc-200 hover:bg-white/[0.06]'
@@ -1026,7 +1144,7 @@ export const LumaExplorerWindow: React.FC<{
                   key={q.path}
                   onClick={() => fetchDirectory(q.path, true)}
                   className={`w-full px-2.5 py-1.5 rounded-lg text-left flex items-center gap-2 transition cursor-pointer ${
-                    activeTab.path === q.path
+                    !recentMode && activeTab.path === q.path
                       ? 'bg-[var(--luma-accent)] text-white font-semibold'
                       : isDark
                       ? 'text-zinc-300 hover:bg-white/[0.06]'
@@ -1048,7 +1166,7 @@ export const LumaExplorerWindow: React.FC<{
                   key={d.mount}
                   onClick={() => fetchDirectory(mountPath, true)}
                   className={`w-full p-2 rounded-xl border text-left space-y-1 transition cursor-pointer ${
-                    activeTab.path.startsWith(mountPath) && mountPath.length > 1
+                    !recentMode && activeTab.path.startsWith(mountPath) && mountPath.length > 1
                       ? 'border-[var(--luma-accent)] bg-[var(--luma-accent-soft)]'
                       : btnCls
                   }`}
@@ -1097,7 +1215,94 @@ export const LumaExplorerWindow: React.FC<{
             mainDropActive ? 'ring-2 ring-inset ring-[var(--luma-accent)] bg-[var(--luma-accent)]/10' : ''
           }`}
         >
-          {errorMsg ? (
+          {recentMode ? (
+            <div className="space-y-3">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h3 className="text-sm font-extrabold flex items-center gap-2">
+                    <Clock className="w-4 h-4 text-[var(--luma-accent)]" />
+                    Новые и недавние файлы ({recentFiles.length})
+                  </h3>
+                  <p className={`text-[11px] ${mutedCls}`}>
+                    Отсортировано по дате изменения · ПКМ на файле → «Открыть с помощью...»
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void loadRecentFiles()}
+                  className={`px-2.5 py-1.5 rounded-lg border text-xs inline-flex items-center gap-1.5 cursor-pointer ${btnCls}`}
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${recentLoading ? 'animate-spin' : ''}`} />
+                  Обновить
+                </button>
+              </div>
+              {recentLoading ? (
+                <div className={`py-14 text-center font-mono ${mutedCls}`}>Сканирование последних файлов и миниатюр...</div>
+              ) : recentFiles.length === 0 ? (
+                <div className={`py-14 text-center font-mono ${mutedCls}`}>Недавние файлы пока не найдены</div>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                  {recentFiles.map((rf) => {
+                    const asEntry: ExplorerEntry = {
+                      name: rf.name,
+                      path: rf.path,
+                      is_dir: false,
+                      size: rf.size,
+                      mod_time: rf.time_label,
+                      ext: rf.ext,
+                      is_hidden: false,
+                    };
+                    return (
+                      <div
+                        key={rf.path}
+                        onDoubleClick={() => handleOpenEntry(asEntry)}
+                        onContextMenu={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          setCtxMenu({ x: e.clientX, y: e.clientY, entry: asEntry });
+                        }}
+                        className={`group rounded-2xl border overflow-hidden transition cursor-pointer hover:border-[var(--luma-accent)] ${surfaceCls}`}
+                      >
+                        <div
+                          className={`h-28 flex items-center justify-center overflow-hidden relative ${
+                            isDark ? 'bg-black/30' : 'bg-slate-100'
+                          }`}
+                        >
+                          {rf.thumbnail ? (
+                            <img src={rf.thumbnail} alt={rf.name} className="w-full h-full object-cover" />
+                          ) : (
+                            <div className="flex flex-col items-center gap-1.5 opacity-80">
+                              {getFileIcon(asEntry, 'w-8 h-8')}
+                              <span className="text-[10px] font-mono uppercase opacity-70">{rf.ext || rf.kind}</span>
+                            </div>
+                          )}
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              void openOpenWithDialog(asEntry);
+                            }}
+                            className="opacity-0 group-hover:opacity-100 absolute top-2 right-2 px-2 py-1 rounded-lg bg-black/75 text-white text-[10px] font-semibold backdrop-blur cursor-pointer transition"
+                          >
+                            Открыть с помощью...
+                          </button>
+                        </div>
+                        <div className="p-2.5 space-y-1">
+                          <div className="text-xs font-bold truncate" title={rf.name}>
+                            {rf.name}
+                          </div>
+                          <div className={`flex items-center justify-between text-[10px] ${mutedCls}`}>
+                            <span className="truncate max-w-[55%]">{rf.folder}</span>
+                            <span className="font-mono shrink-0">{rf.time_label}</span>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          ) : errorMsg ? (
             <div className={`p-6 rounded-xl border text-center space-y-2 ${surfaceCls}`}>
               <div className="font-bold text-[var(--luma-accent)]">{errorMsg}</div>
               <button onClick={() => fetchDirectory('~', true)} className={`px-3 py-1.5 rounded-lg border cursor-pointer ${btnCls}`}>
@@ -1390,13 +1595,25 @@ export const LumaExplorerWindow: React.FC<{
                   detail: { prompt: `Объясни назначение файла «${ctxMenu.entry.name}» (${ctxMenu.entry.path})` },
                 })
               );
-              onPushToast('Luma AI 5.0', `Файл «${ctxMenu.entry.name}» отправлен в AI 5.0`, 'info');
+              onPushToast('Luma AI 2.0', `Файл «${ctxMenu.entry.name}» отправлен в Luma AI 2.0`, 'info');
               setCtxMenu(null);
             }}
             className="w-full px-2.5 py-1.5 rounded-lg hover:bg-indigo-500/15 text-indigo-300 font-semibold text-left flex items-center gap-2 cursor-pointer"
           >
-            <Sparkles className="w-3.5 h-3.5" /> Объяснить через AI 5.0
+            <Sparkles className="w-3.5 h-3.5" /> Спросить у Luma AI 2.0
           </button>
+          {!ctxMenu.entry.is_dir && (
+            <button
+              onClick={() => {
+                const target = ctxMenu.entry;
+                setCtxMenu(null);
+                void openOpenWithDialog(target);
+              }}
+              className="w-full px-2.5 py-1.5 rounded-lg hover:bg-sky-500/15 text-sky-300 font-semibold text-left flex items-center gap-2 cursor-pointer"
+            >
+              <AppWindow className="w-3.5 h-3.5" /> Открыть с помощью...
+            </button>
+          )}
           <button
             onClick={() => {
               handleOpenInOS(ctxMenu.entry.path);
@@ -1500,6 +1717,82 @@ export const LumaExplorerWindow: React.FC<{
               </button>
             </div>
           </form>
+        </div>
+      )}
+
+      {/* LUMA OS 2.0: OPEN WITH MODAL */}
+      {openWithTarget && (
+        <div
+          onClick={() => setOpenWithTarget(null)}
+          className="fixed inset-0 z-[96] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className={`luma-animate-in w-full max-w-md border rounded-2xl p-4 space-y-3 shadow-2xl ${popoverShellCls}`}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <div className="text-sm font-extrabold flex items-center gap-2">
+                  <AppWindow className="w-4 h-4 text-[var(--luma-accent)]" />
+                  Открыть с помощью...
+                </div>
+                <div className={`text-[11px] truncate ${mutedCls}`}>{openWithTarget.name}</div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setOpenWithTarget(null)}
+                className={`p-1.5 rounded-lg border cursor-pointer ${btnCls}`}
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            {openWithLoading ? (
+              <div className={`py-8 text-center text-xs ${mutedCls}`}>Подбор подходящих программ...</div>
+            ) : (
+              <div className="max-h-72 overflow-y-auto space-y-1.5 pr-1">
+                {openWithApps.map((app) => {
+                  const isSaved = openWithDefault && openWithDefault === app.exec_path;
+                  return (
+                    <button
+                      key={app.id}
+                      type="button"
+                      onClick={() => void launchWithSelectedApp(app)}
+                      className={`w-full px-3 py-2.5 rounded-xl border text-left flex items-center justify-between gap-2 transition cursor-pointer hover:border-[var(--luma-accent)] ${surfaceCls}`}
+                    >
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold truncate flex items-center gap-1.5">
+                          <span>{app.name}</span>
+                          {app.recommended && (
+                            <span className="px-1.5 py-0.5 rounded bg-sky-500/18 text-sky-400 text-[9px] font-bold">
+                              Рекомендуется
+                            </span>
+                          )}
+                          {isSaved && (
+                            <span className="px-1.5 py-0.5 rounded bg-emerald-500/18 text-emerald-400 text-[9px] font-bold">
+                              По умолчанию
+                            </span>
+                          )}
+                        </div>
+                        <div className={`text-[10px] truncate ${mutedCls}`}>{app.category}</div>
+                      </div>
+                      <ExternalLink className="w-3.5 h-3.5 opacity-60 shrink-0" />
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            <label className="flex items-center gap-2 pt-1 text-xs cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={openWithRemember}
+                onChange={(e) => setOpenWithRemember(e.target.checked)}
+                className="rounded accent-[var(--luma-accent)]"
+              />
+              <span>Запомнить выбор для расширения {openWithTarget.ext || 'этого типа'}</span>
+            </label>
+          </div>
         </div>
       )}
     </div>

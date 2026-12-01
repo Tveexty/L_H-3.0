@@ -15,8 +15,8 @@ import (
 	"unsafe"
 )
 
-// ==================== LUMA OS 1.6.6: NATIVE WIN32 ALWAYS-ON-TOP DYNAMIC ISLAND OVERLAY ====================
-// Renders a true per-pixel alpha anti-aliased glassmorphic Dynamic Island capsule pinned via
+// ==================== LUMA OS 1.6.6: NATIVE WIN32 ALWAYS-ON-TOP LUMA CAPSULE OVERLAY ====================
+// Renders a true per-pixel alpha anti-aliased glassmorphic Luma Capsule capsule pinned via
 // HWND_TOPMOST + WS_EX_LAYERED + WS_EX_TOOLWINDOW + WS_EX_NOACTIVATE directly above Google Chrome,
 // Telegram, VS Code, Explorer, Games, and every Windows application — ZERO focus theft, ZERO extra WebView2 RAM.
 // Uses strictly ONE permanent package-level syscall.NewCallback singleton (ZERO callbacks in functions/loops).
@@ -258,9 +258,9 @@ func runNativeIslandOverlayLoop() {
 	if err != nil {
 		return
 	}
-	winTitle, _ := syscall.UTF16PtrFromString("Luma Dynamic Island")
+	winTitle, _ := syscall.UTF16PtrFromString("Luma Luma Capsule")
 
-	// Load standard Win32 cursors so Windows NEVER shows a stuck spinning/busy cursor over Dynamic Island!
+	// Load standard Win32 cursors so Windows NEVER shows a stuck spinning/busy cursor over Luma Capsule!
 	islCursorArrow, _, _ = procIslLoadCursorW.Call(0, uintptr(islIdcArrow))
 	islCursorHand, _, _ = procIslLoadCursorW.Call(0, uintptr(islIdcHand))
 
@@ -546,7 +546,7 @@ func syncAndRenderIslandOverlay(hwnd uintptr) {
 	}
 
 	// Smart handoff: while Luma OS main window is in foreground and user didn't force native-over-Luma,
-	// let the rich interactive React Dynamic Island pill render without double-pill overlap.
+	// let the rich interactive React Luma Capsule pill render without double-pill overlap.
 	// The instant user switches to Chrome, VS Code, Telegram, Explorer, or Windows desktop, native pill stays glued!
 	if !cfg.AlwaysShowOverLuma && isLumaMainForegroundNow() {
 		if islActiveVisible.Load() {

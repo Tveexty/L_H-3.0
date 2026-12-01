@@ -179,7 +179,7 @@ export const LumaHarmonyTransferWave: React.FC<LumaHarmonyTransferWaveProps> = (
         }}
       />
 
-      {/* 3 Expanding Concentric HarmonyOS Ripple Rings covering 100% of the viewport from center! */}
+      {/* 3 Expanding Concentric Luma OSRipple Rings covering 100% of the viewport from center! */}
       <div
         className={`luma-harmony-ring luma-harmony-ring-1 ${isReceive ? 'luma-harmony-ring-rx' : 'luma-harmony-ring-tx'}`}
       />
@@ -213,7 +213,7 @@ export const LumaHarmonyTransferWave: React.FC<LumaHarmonyTransferWaveProps> = (
         ))}
       </div>
 
-      {/* Central Floating HarmonyOS SuperHub Glass Pill */}
+      {/* Central Floating Luma OSSuperHub Glass Pill */}
       <div
         className={`pointer-events-auto relative z-10 luma-harmony-card w-[340px] max-w-[90vw] rounded-[28px] border backdrop-blur-3xl p-4 shadow-[0_28px_90px_rgba(0,0,0,0.6)] ${
           isDark

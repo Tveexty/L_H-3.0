@@ -1231,7 +1231,7 @@ func (p *platformProbe) ControlMedia(action string) (MediaSessionInfo, error) {
 	return p.media, nil
 }
 
-// RefreshMediaSessions refreshes and returns ALL active Windows SMTC media players on demand (when Dynamic Island opens).
+// RefreshMediaSessions refreshes and returns ALL active Windows SMTC media players on demand (when Luma Capsule opens).
 func (p *platformProbe) RefreshMediaSessions() MediaSessionInfo {
 	p.pollMediaAndNetwork()
 	p.mu.RLock()
@@ -1990,7 +1990,7 @@ func (p *platformProbe) FocusWindowWithHWND(pid int, targetHwnd uintptr) error {
 	// CRITICAL FIX (1.7.2): HTTP handler runs on its own OS thread (curTid), NOT Luma's UI thread (fgTid)!
 	// Previously only fgTid<->targetTid were attached, so SetForegroundWindow silently failed while
 	// SetWindowPos visually raised the window — leaving keyboard input trapped in Luma OS and keeping
-	// Dynamic Island hidden until an LMB click! Now we lock OS thread & attach curTid<->fgTid<->targetTid!
+	// Luma Capsule hidden until an LMB click! Now we lock OS thread & attach curTid<->fgTid<->targetTid!
 	curTid, _, _ := procGetCurTid.Call()
 	fgHwnd, _, _ := procGetFg.Call()
 	var fgTid, targetTid uintptr
@@ -2059,7 +2059,7 @@ func (p *platformProbe) FocusWindowWithHWND(pid int, targetHwnd uintptr) error {
 		_, _, _ = procAttachThread.Call(curTid, fgTid, 0)
 	}
 
-	// Immediately wake Native Dynamic Island overlay so it appears instantaneously over the focused window!
+	// Immediately wake Native Luma Capsule overlay so it appears instantaneously over the focused window!
 	notifyNativeIslandOverlayRedraw()
 	go func() {
 		time.Sleep(75 * time.Millisecond)

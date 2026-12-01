@@ -8,7 +8,7 @@ import (
 
 // ==================== LUMA OS 1.9: GLOBAL HOTKEY COORDINATION BRIDGE ====================
 // Coordinates global WH_KEYBOARD_LL hooks for:
-//   - Alt + Space               -> Luma Spotlight Global Command Center
+//   - Alt + Space               -> Luma Quick Search Global Command Center
 //   - Win + V                   -> Luma Smart Clipboard (30 items + screenshots)
 //   - Ctrl + Alt + Shift + Backspace -> Emergency Lock Screen Recovery -> Windows LogonUI.exe
 

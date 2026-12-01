@@ -19,7 +19,7 @@ export interface OneUIPanelVisualConfig {
   radiusPx: number; // 12..32
   accentColor: string; // hex
   gradientPreset: OneUIGradientPreset;
-  syncWithTheme: boolean; // syncs Control Panel & Taskbar with OS Theme / Monet palette
+  syncWithTheme: boolean; // syncs Control Panel & Taskbar with OS Theme / Luma Adaptive palette
   sliderOrientation: 'horizontal' | 'vertical';
 }
 
@@ -67,7 +67,7 @@ export const ONEUI_GRADIENT_PRESETS: {
   },
   {
     id: 'oneui_aurora',
-    label: 'One UI 9.0',
+    label: 'Luma Glass UI',
     preview: 'linear-gradient(135deg, #2563eb, #60a5fa)',
     darkBg: 'linear-gradient(160deg, rgba(16, 22, 36, OP), rgba(10, 14, 24, OP))',
     lightBg: 'linear-gradient(160deg, rgba(248, 250, 255, OP), rgba(232, 239, 252, OP))',
@@ -112,7 +112,7 @@ export const DEFAULT_ONEUI_VISUAL: OneUIPanelVisualConfig = {
 export const BUILTIN_ONEUI_PRESETS: OneUIPanelPreset[] = [
   {
     id: 'oneui9_classic',
-    name: 'One UI 9.0',
+    name: 'Luma Glass UI',
     builtin: true,
     visual: {
       opacity: 84,

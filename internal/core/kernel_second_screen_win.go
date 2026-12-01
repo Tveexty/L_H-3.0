@@ -104,24 +104,24 @@ func setSecondScreenHighResTimer(enable bool) {
 
 func ensureSecondScreenFirewallAllowed(port int) {
 	ssFirewallOnce.Do(func() {
-		check := exec.Command("netsh", "advfirewall", "firewall", "show", "rule", "name=Luma OS AirDisplay Second Screen")
+		check := exec.Command("netsh", "advfirewall", "firewall", "show", "rule", "name=Luma OS Luma Display Link Second Screen")
 		check.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
 		if err := check.Run(); err != nil {
 			cmd := exec.Command(
 				"netsh", "advfirewall", "firewall", "add", "rule",
-				"name=Luma OS AirDisplay Second Screen",
+				"name=Luma OS Luma Display Link Second Screen",
 				"dir=in", "action=allow", "protocol=TCP",
 				fmt.Sprintf("localport=%d", port),
 			)
 			cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
 			_ = cmd.Run()
 		}
-		checkUDP := exec.Command("netsh", "advfirewall", "firewall", "show", "rule", "name=Luma OS AirDisplay Discovery")
+		checkUDP := exec.Command("netsh", "advfirewall", "firewall", "show", "rule", "name=Luma OS Luma Display Link Discovery")
 		checkUDP.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
 		if err := checkUDP.Run(); err != nil {
 			cmdUDP := exec.Command(
 				"netsh", "advfirewall", "firewall", "add", "rule",
-				"name=Luma OS AirDisplay Discovery",
+				"name=Luma OS Luma Display Link Discovery",
 				"dir=in", "action=allow", "protocol=UDP",
 				fmt.Sprintf("localport=%d", SecondScreenBeaconUDP),
 			)

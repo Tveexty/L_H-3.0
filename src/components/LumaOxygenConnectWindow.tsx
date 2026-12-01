@@ -83,7 +83,7 @@ export const LumaOxygenConnectWindow: React.FC<LumaOxygenConnectWindowProps> = (
         if (d?.ok) {
           setStatus(d);
           setQrKey((k) => k + 1);
-          onPushToast('Oxygen Connect', `Новый PIN-код сгенерирован: ${d.pin}`, 'success');
+          onPushToast('Luma Connect', `Новый PIN-код сгенерирован: ${d.pin}`, 'success');
         }
       }
     } catch {
@@ -115,12 +115,12 @@ export const LumaOxygenConnectWindow: React.FC<LumaOxygenConnectWindowProps> = (
       if (sr.ok) {
         const sd = await sr.json();
         if (sd?.ok && sd?.file) {
-          onPushToast('Oxygen Connect', `Файл «${sd.file.name}» отправлен на телефон!`, 'success');
+          onPushToast('Luma Connect', `Файл «${sd.file.name}» отправлен на телефон!`, 'success');
           void loadStatus();
         }
       }
     } catch {
-      onPushToast('Oxygen Connect', 'Не удалось отправить файл на телефон', 'warning');
+      onPushToast('Luma Connect', 'Не удалось отправить файл на телефон', 'warning');
     }
   };
 
@@ -177,11 +177,11 @@ export const LumaOxygenConnectWindow: React.FC<LumaOxygenConnectWindowProps> = (
         <div className="flex flex-wrap items-center justify-between gap-4 relative z-10">
           <div className="space-y-1.5 max-w-xl">
             <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-cyan-500/20 border border-cyan-300/40 text-cyan-200 text-[10px] font-mono font-bold uppercase tracking-wider">
-              <Sparkles className="w-3 h-3" /> Luma Oxygen Connect 1.8 · Стиль ОС · Волна и 1-Тап
+              <Sparkles className="w-3 h-3" /> Luma Connect 1.8 · Стиль ОС · Волна и 1-Тап
             </div>
             <h2 className="text-xl font-black tracking-tight">Подключите Android к Luma OS 1.8.4 (Fluorine)</h2>
             <p className={`text-xs ${mutedCls}`}>
-              Максимально простой 1-тап интерфейс на телефоне, ускоренный плавный тачпад, Circle to Search и фирменная полноэкранная волна Стиль ОС при каждом приёме и отправке файлов!
+              Максимально простой 1-тап интерфейс на телефоне, ускоренный плавный тачпад, Luma Screen Search и фирменная полноэкранная волна Стиль ОС при каждом приёме и отправке файлов!
             </p>
             <div className="flex flex-wrap gap-2 pt-1.5">
               <button
@@ -233,7 +233,7 @@ export const LumaOxygenConnectWindow: React.FC<LumaOxygenConnectWindowProps> = (
           <div className="w-40 h-40 rounded-2xl bg-white p-2 shadow-xl shrink-0 flex items-center justify-center">
             <img
               src={`/api/kernel/oxygen-connect/qr.svg?k=${qrKey}`}
-              alt="QR Oxygen Connect"
+              alt="QR Luma Connect"
               className="w-full h-full object-contain"
             />
           </div>
@@ -243,7 +243,7 @@ export const LumaOxygenConnectWindow: React.FC<LumaOxygenConnectWindowProps> = (
               Сканируйте камерой Android
             </div>
             <div className={`text-[11px] ${mutedCls}`}>
-              Откроется упрощённый 1-тап интерфейс <b>Oxygen Connect</b>: Фото, Файлы, <b>Circle to Search</b>, Буфер и быстрый Тачпад на одном экране без лишних вкладок.
+              Откроется упрощённый 1-тап интерфейс <b>Luma Connect</b>: Фото, Файлы, <b>Luma Screen Search</b>, Буфер и быстрый Тачпад на одном экране без лишних вкладок.
             </div>
             <div className="p-2.5 rounded-xl bg-black/25 border border-white/10 font-mono text-xs space-y-1">
               <div className="flex items-center justify-between gap-2">
@@ -262,7 +262,7 @@ export const LumaOxygenConnectWindow: React.FC<LumaOxygenConnectWindowProps> = (
                 onClick={() => {
                   if (status?.pair_url) {
                     onCopyToClipboard?.(status.pair_url);
-                    onPushToast('Oxygen Connect', 'Ссылка подключения скопирована', 'success');
+                    onPushToast('Luma Connect', 'Ссылка подключения скопирована', 'success');
                   }
                 }}
                 className="px-2.5 py-1.5 rounded-xl bg-cyan-500/20 border border-cyan-400/35 text-cyan-300 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
@@ -294,7 +294,7 @@ export const LumaOxygenConnectWindow: React.FC<LumaOxygenConnectWindowProps> = (
           {!status?.devices || status.devices.length === 0 ? (
             <div className={`py-8 text-center text-xs space-y-1 ${mutedCls}`}>
               <div>Ожидание подключения Android в вашей Wi-Fi сети...</div>
-              <div className="text-[10px]">Камера→ПК · Файлы↔ПК · Circle to Search · Быстрый тачпад</div>
+              <div className="text-[10px]">Камера→ПК · Файлы↔ПК · Luma Screen Search · Быстрый тачпад</div>
             </div>
           ) : (
             <div className="space-y-2">
@@ -357,7 +357,7 @@ export const LumaOxygenConnectWindow: React.FC<LumaOxygenConnectWindowProps> = (
 
         {!status?.inbox || status.inbox.length === 0 ? (
           <div className={`py-8 text-center text-xs ${mutedCls}`}>
-            Сфотографируйте что-нибудь в Oxygen Connect на телефоне — фото прилетит с волной Стиль ОС по всему экрану!
+            Сфотографируйте что-нибудь в Luma Connect на телефоне — фото прилетит с волной Стиль ОС по всему экрану!
           </div>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">

@@ -165,7 +165,7 @@ export const LumaSuperDeviceWindow: React.FC<LumaSuperDeviceWindowProps> = ({
         onPushToast('Суперустройство', 'Файл отправлен с полноэкранной волной Стиль ОС!', 'success');
       }
     } catch {
-      onPushToast('Суперустройство', 'Откройте Oxygen Connect для отправки файла', 'info');
+      onPushToast('Суперустройство', 'Откройте Luma Connect для отправки файла', 'info');
     }
   };
 
@@ -223,7 +223,7 @@ export const LumaSuperDeviceWindow: React.FC<LumaSuperDeviceWindowProps> = ({
         </div>
       </div>
 
-      {/* Interactive HarmonyOS Orbital SuperDevice Radar */}
+      {/* Interactive Luma OSOrbital SuperDevice Radar */}
       <div
         ref={arenaRef}
         className="relative h-[370px] rounded-[32px] border border-blue-400/25 overflow-hidden flex items-center justify-center"
@@ -233,7 +233,7 @@ export const LumaSuperDeviceWindow: React.FC<LumaSuperDeviceWindowProps> = ({
             : 'radial-gradient(circle at 50% 50%, rgba(59,130,246,0.18) 0%, rgba(241,245,249,0.95) 65%, rgba(226,232,240,0.98) 100%)',
         }}
       >
-        {/* Concentric HarmonyOS Radar Orbits */}
+        {/* Concentric Luma OSRadar Orbits */}
         <div className="pointer-events-none absolute w-[190px] h-[190px] rounded-full border border-blue-400/25" />
         <div className="pointer-events-none absolute w-[305px] h-[305px] rounded-full border border-dashed border-sky-400/20" />
         <div className="pointer-events-none absolute w-[430px] h-[430px] rounded-full border border-white/[0.06]" />
@@ -426,7 +426,7 @@ export const LumaSuperDeviceWindow: React.FC<LumaSuperDeviceWindowProps> = ({
           <div className="w-8 h-8 rounded-full bg-violet-500 text-white flex items-center justify-center">
             <ScanSearch className="w-4 h-4" />
           </div>
-          <div className="text-xs font-black">Circle to Search</div>
+          <div className="text-xs font-black">Luma Screen Search</div>
           <div className={`text-[10px] ${muted}`}>Визуальный поиск AI</div>
         </button>
       </div>

@@ -19,6 +19,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/Tveexty/L_H-3.0/internal/ai"
 )
 
 // ==================== 1. GITHUB REAL UPDATE CHECKER & SELF-UPDATER WITH PROGRESS BAR ====================
@@ -345,6 +347,8 @@ func buildCandidateExeURLs(owner, repo, ver, primaryURL, releaseBody string) []s
 		}
 		buildSubdir := ""
 		switch {
+		case strings.HasPrefix(baseNumVer, "1.9"):
+			buildSubdir = "builds/1.9_Fluorine/"
 		case strings.HasPrefix(baseNumVer, "1.8"):
 			buildSubdir = "builds/1.8_Fluorine/"
 		case strings.HasPrefix(baseNumVer, "1.7"):
@@ -797,8 +801,10 @@ func ListRollbackReleases(repoURL string) []RollbackReleaseEntry {
 	baseRaw := fmt.Sprintf("https://github.com/%s/%s/raw/main", owner, repo)
 
 	curated := []RollbackReleaseEntry{
-		{Version: "1.9 Pro", Tag: "v1.9", Title: "Luma OS 1.9 Pro (Fluorine · F-10 · Полные права)", DownloadURL: baseRaw + "/LumaOS_1.9_Pro.exe", Summary: "Флагманское обновление 1.9 (Fluorine · F-10): глобальный Luma Spotlight (Alt+Space) с калькулятором, конвертером валют/единиц и /ai, Умный буфер обмена (Win+V · 30 записей + скриншоты) и пакетная полка Luma Shelf, Умный тайлинг окон (Liquid Window Snapping 50/50, 60/40, 3 колонки, 1+2 и сохранение раскладок), Динамический цикл дня + виджеты глубины Liquid Glass и аварийный Go Watchdog с Safe Recovery экрана блокировки (Ctrl+Alt+Shift+Backspace → LogonUI.exe)"},
-		{Version: "1.9 Base", Tag: "v1.9", Title: "Luma OS 1.9 Base (Fluorine · F-10)", DownloadURL: baseRaw + "/LumaOS_1.9_Base.exe", Summary: "Лёгкая редакция Base 1.9 (Fluorine · F-10) без UAC при старте: Luma Spotlight (Alt+Space), Умный буфер (Win+V) и полка Luma Shelf, Умный тайлинг окон, Динамический цикл дня + виджеты глубины, Go Watchdog и Safe Recovery экрана блокировки"},
+		{Version: "2.0 Pro", Tag: "v2.0", Title: "Luma OS 2.0 Pro (Horizon · LumaCore 3.0 · Полные права)", DownloadURL: baseRaw + "/LumaOS_2.0_Pro.exe", Summary: "Глобальное обновление 2.0: новое ядро LumaCore 3.0 с предзагрузкой в ОЗУ, новый системный ассистент Luma AI 2.0, верхний статус-бар, обновлённая панель задач, меню Пуск, лаунчер Luma, мультимониторность (Гибридный + Все экраны), Luma VPN, Luma Face ID (DPAPI + Anti-Spoof), Always-On Display, Заметки с рисованием и Luma Connect 2.0"},
+		{Version: "2.0 Base", Tag: "v2.0", Title: "Luma OS 2.0 Base (Horizon · LumaCore 3.0)", DownloadURL: baseRaw + "/LumaOS_2.0_Base.exe", Summary: "Обычная редакция 2.0 без UAC при старте со всеми возможностями LumaCore 3.0, Luma AI 2.0, мультимониторностью, Luma VPN, Luma Face ID, AOD и Luma Connect 2.0"},
+		{Version: "1.9 Pro", Tag: "v1.9", Title: "Luma OS 1.9 Pro (Архив builds/1.9_Fluorine/)", DownloadURL: baseRaw + "/builds/1.9_Fluorine/LumaOS_1.9_Pro.exe", Summary: "Релиз 1.9 Pro (архив для быстрого отката)"},
+		{Version: "1.9 Base", Tag: "v1.9", Title: "Luma OS 1.9 Base (Архив builds/1.9_Fluorine/)", DownloadURL: baseRaw + "/builds/1.9_Fluorine/LumaOS_1.9_Base.exe", Summary: "Релиз 1.9 Base (архив для быстрого отката)"},
 		{Version: "1.8.4", Tag: "v1.8.4", Title: "Luma OS 1.8.4 Pro (Fluorine · Память и Оптимизация)", DownloadURL: baseRaw + "/builds/1.8_Fluorine/LumaOS_1.8.4.exe", Summary: "Полное отключение виртуальной памяти (0 МБ), Ядро ОС в ОЗУ и глубокая оптимизация запуска, памяти и интерфейса"},
 		{Version: "1.8.4 Pro", Tag: "v1.8.4", Title: "Luma OS 1.8.4 Pro (Fluorine · Полные права)", DownloadURL: baseRaw + "/builds/1.8_Fluorine/LumaOS_1.8.4_Pro.exe", Summary: "Полная версия Pro 1.8.4 (архив builds/1.8_Fluorine/)"},
 		{Version: "1.8.4 Base", Tag: "v1.8.4", Title: "Luma OS 1.8.4 Base (Fluorine)", DownloadURL: baseRaw + "/builds/1.8_Fluorine/LumaOS_1.8.4_Base.exe", Summary: "Обычная версия Base 1.8.4 (архив builds/1.8_Fluorine/)"},
@@ -1203,12 +1209,23 @@ func HandleAIChatRequest(req AIChatRequest, kernel *LumaKernel) map[string]inter
 		webSearchEnabled = *req.WebSearch
 	}
 	provider := strings.ToLower(strings.TrimSpace(req.Provider))
-	if provider == "" || provider == "luma_local" || provider == "offline" || provider == "local" || provider == "flashlite" || provider == "autonomous" || provider == "luma_40" || provider == "luma_50" || provider == "nexus" {
-		var trashRef *LumaTrashStore
-		if kernel != nil {
-			trashRef = kernel.trash
+	if provider == "" || provider == "luma_local" || provider == "offline" || provider == "local" || provider == "luma_builtin" {
+		lastPrompt := ""
+		for i := len(req.Messages) - 1; i >= 0; i-- {
+			if req.Messages[i].Role == "user" {
+				lastPrompt = req.Messages[i].Content
+				break
+			}
 		}
-		return RunLumaAI50Nexus(req.Messages, req.Mode, req.Verbosity, autonomousMode, webSearchEnabled, kernel, trashRef)
+		res := ai.RunAI20Chat(ai.AI20ChatRequest{Message: lastPrompt, Mode: req.Mode}, getCachedCurrencyRates)
+		return map[string]interface{}{
+			"ok":          res.OK,
+			"reply":       res.Reply,
+			"model":       res.Model,
+			"sources":     res.Sources,
+			"actions":     res.ActionsExecuted,
+			"ui_commands": res.UICommands,
+		}
 	}
 	apiKey := strings.TrimSpace(req.APIKey)
 	model := strings.TrimSpace(req.Model)
@@ -1219,41 +1236,10 @@ func HandleAIChatRequest(req AIChatRequest, kernel *LumaKernel) map[string]inter
 
 	sysPrompt := strings.TrimSpace(req.SystemPrompt)
 	if sysPrompt == "" {
-		switch normalizeLocalAIMode(req.Mode) {
-		case "code":
-			sysPrompt = "Ты — Luma AI 5.0 Nexus (Code), системный ИИ-программист Luma OS 1.6.2 (Nitrogen). Пиши чистый, современный, готовый к запуску код с пояснениями."
-		case "language":
-			sysPrompt = "Ты — Luma AI 5.0 Nexus, умный думающий ИИ-агент с долгосрочной памятью в Luma OS 1.6.2 (Nitrogen). Отвечай грамотно, информативно, естественно и по сути вопроса."
-		default:
-			sysPrompt = "Ты — автономный ИИ-агент Luma AI 5.0 Nexus в Luma OS 1.6.2 (Nitrogen). Думай пошагово, используй память о пользователе, отвечай чётко и помогай с задачами, ПК, поиском и кодом."
-		}
+		sysPrompt = "Ты — Luma AI 2.0, системный ассистент Luma OS 2.0 (LumaCore 3.0). Отвечай чётко, грамотно и по сути вопроса."
 	}
-	switch normalizeAIVerbosity(req.Verbosity) {
-	case "brief":
-		sysPrompt += "\n\n[Объём ответа: КРАТКО. Отвечай максимально лаконично: 2–4 предложения или до 3 коротких пунктов, только самая суть без лишней воды.]"
-	case "detailed":
-		sysPrompt += "\n\n[Объём ответа: ПОДРОБНО. Дай максимально развёрнутый, глубокий и хорошо структурированный ответ с объяснениями, деталями, примерами, нюансами и практическими рекомендациями.]"
-	default:
-		sysPrompt += "\n\n[Объём ответа: БАЛАНС. Дай сбалансированный, понятный и структурированный ответ с ключевыми фактами и наглядным примером.]"
-	}
-	// Inject Luma AI 5.0 persistent user memory into external providers too
-	mem := GetAIMemorySnapshot()
-	if mem.UserName != "" || mem.UserCity != "" || len(mem.Facts) > 0 {
-		var memParts []string
-		if mem.UserName != "" {
-			memParts = append(memParts, "Имя пользователя="+mem.UserName)
-		}
-		if mem.UserCity != "" {
-			memParts = append(memParts, "Город="+mem.UserCity)
-		}
-		for i, f := range mem.Facts {
-			if i >= 12 {
-				break
-			}
-			memParts = append(memParts, f.Key+": "+f.Value)
-		}
-		sysPrompt += "\n\n[Долгосрочная память Luma AI 5.0 о пользователе: " + strings.Join(memParts, "; ") + "]"
-	}
+	_ = autonomousMode
+	_ = webSearchEnabled
 	if req.IncludeContext && kernel != nil {
 		snap := kernel.SystemSnapshot()
 		sysPrompt += fmt.Sprintf(

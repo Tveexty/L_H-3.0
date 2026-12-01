@@ -69,7 +69,7 @@ export const LumaMiracastPanel: React.FC<LumaMiracastPanelProps> = ({
 }) => {
   const [studioTab, setStudioTab] = useState<StudioTabId>('airdisplay');
 
-  // Universal Luma AirDisplay 2.0 state (Works everywhere, zero Miracast required!)
+  // Universal Luma Luma Display Link 2.0 state (Works everywhere, zero Miracast required!)
   const [ssStatus, setSsStatus] = useState<SecondScreenStatusPayload | null>(null);
   const [ssBusy, setSsBusy] = useState(false);
   const [copiedUrl, setCopiedUrl] = useState(false);
@@ -179,7 +179,7 @@ export const LumaMiracastPanel: React.FC<LumaMiracastPanelProps> = ({
         }
       }
     } catch {
-      const fallback = 'Сервер второго экрана Luma AirDisplay запускается в установленной Luma OS.';
+      const fallback = 'Сервер второго экрана Luma Luma Display Link запускается в установленной Luma OS.';
       setFeedback({ kind: 'warn', text: fallback });
       onNotify?.(fallback);
     } finally {
@@ -192,8 +192,8 @@ export const LumaMiracastPanel: React.FC<LumaMiracastPanelProps> = ({
     await patchSecondScreenConfig(
       { enabled: next },
       next
-        ? 'Luma AirDisplay включён! Отсканируйте QR-код или откройте адрес на телефоне, планшете, ноутбуке или ТВ.'
-        : 'Трансляция Luma AirDisplay остановлена.'
+        ? 'Luma Luma Display Link включён! Отсканируйте QR-код или откройте адрес на телефоне, планшете, ноутбуке или ТВ.'
+        : 'Трансляция Luma Luma Display Link остановлена.'
     );
   };
 
@@ -253,7 +253,7 @@ export const LumaMiracastPanel: React.FC<LumaMiracastPanelProps> = ({
           kind: 'warn',
           text:
             (data.message || 'Не удалось открыть панель Windows Cast.') +
-            ' Используйте вкладку «Luma AirDisplay» — она работает без Wi-Fi Miracast!',
+            ' Используйте вкладку «Luma Luma Display Link» — она работает без Wi-Fi Miracast!',
           showInstallBtn: Boolean(data.missing_component),
         });
         onNotify?.(data.message);
@@ -281,7 +281,7 @@ export const LumaMiracastPanel: React.FC<LumaMiracastPanelProps> = ({
           kind: 'warn',
           text:
             data.message ||
-            'Компонент Windows «Беспроводной дисплей» не установлен. Вы можете установить его кнопкой ниже или включить Luma AirDisplay Приёмник (работает сразу!).',
+            'Компонент Windows «Беспроводной дисплей» не установлен. Вы можете установить его кнопкой ниже или включить Luma Luma Display Link Приёмник (работает сразу!).',
           showInstallBtn: Boolean(data.missing_component || data.install_settings_uri),
         });
         onNotify?.(data.message);
@@ -413,7 +413,7 @@ export const LumaMiracastPanel: React.FC<LumaMiracastPanelProps> = ({
             </div>
             <div className="min-w-0">
               <div className="text-[13px] font-extrabold text-white tracking-tight truncate flex items-center gap-1.5">
-                <span>Второй экран · Luma AirDisplay</span>
+                <span>Второй экран · Luma Luma Display Link</span>
                 <span className="text-[9px] font-bold px-1.5 py-0.5 rounded-md bg-emerald-400/20 border border-emerald-300/30 text-emerald-200">
                   1.9
                 </span>
@@ -445,7 +445,7 @@ export const LumaMiracastPanel: React.FC<LumaMiracastPanelProps> = ({
           >
             <Sparkles className="w-3 h-3" />
             {ssStatus?.server_up !== false
-              ? `AirDisplay готов · ${ssStatus?.lan_ip || 'Локальная сеть'}:${ssStatus?.port || 49225}`
+              ? `Luma Display Link готов · ${ssStatus?.lan_ip || 'Локальная сеть'}:${ssStatus?.port || 49225}`
               : 'Запуск сервера...'}
           </span>
 
@@ -481,7 +481,7 @@ export const LumaMiracastPanel: React.FC<LumaMiracastPanelProps> = ({
             }`}
           >
             <Smartphone className="w-3 h-3 shrink-0" />
-            <span className="truncate">AirDisplay</span>
+            <span className="truncate">Luma Display Link</span>
           </button>
           <button
             type="button"
@@ -509,7 +509,7 @@ export const LumaMiracastPanel: React.FC<LumaMiracastPanelProps> = ({
           </button>
         </div>
 
-        {/* ==================== TAB 1: UNIVERSAL LUMA AIRDISPLAY (WORKS EVERYWHERE!) ==================== */}
+        {/* ==================== TAB 1: UNIVERSAL LUMA DISPLAY LINK (WORKS EVERYWHERE!) ==================== */}
         {studioTab === 'airdisplay' && (
           <div className="space-y-3">
             {/* Two Main Universal Mode Tiles */}
@@ -597,7 +597,7 @@ export const LumaMiracastPanel: React.FC<LumaMiracastPanelProps> = ({
                     <div className="w-[118px] h-[118px] rounded-xl bg-white p-1.5 shadow-lg flex items-center justify-center">
                       <img
                         src={`/api/kernel/second-screen/qr.svg?mode=view&t=${qrNonce}`}
-                        alt="QR-код второго экрана Luma AirDisplay"
+                        alt="QR-код второго экрана Luma Luma Display Link"
                         className="w-full h-full object-contain"
                       />
                     </div>
@@ -970,7 +970,7 @@ export const LumaMiracastPanel: React.FC<LumaMiracastPanelProps> = ({
                   )}
                   {status.miracast_supported
                     ? `Miracast поддерживается (${status.adapter_name || 'Wi-Fi'})`
-                    : 'Нет Wi-Fi Miracast (используйте AirDisplay!)'}
+                    : 'Нет Wi-Fi Miracast (используйте Luma Display Link!)'}
                 </span>
                 <span
                   className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full border font-semibold ${

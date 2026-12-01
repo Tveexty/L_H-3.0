@@ -796,7 +796,7 @@ export const LumaPhotoEditorWindow: React.FC<LumaPhotoEditorProps> = ({
                     );
                   }
                 }}
-                title="Обвести объект на этом фото (Circle to Search)"
+                title="Обвести объект на этом фото (Luma Screen Search)"
                 className="px-2.5 py-1.5 rounded-xl bg-violet-600/25 border border-violet-400/45 text-violet-200 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer hover:bg-violet-600/35"
               >
                 <Sparkles className="w-3.5 h-3.5" /> Circle AI

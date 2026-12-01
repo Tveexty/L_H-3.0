@@ -380,7 +380,7 @@ export const DESKTOP_WIDGET_CATALOG: WidgetCatalogDef[] = [
   // ==================== LUMA OS 1.8 (FLUORINE) — 15 NEW WIDGETS ====================
   {
     type: 'luma_fluorine_monet',
-    title: 'Палитра Material You (Monet)',
+    title: 'Палитра Luma Adaptive Color',
     group: 'Основное',
     category: 'tools',
     defaultW: 5,
@@ -389,7 +389,7 @@ export const DESKTOP_WIDGET_CATALOG: WidgetCatalogDef[] = [
     defaultShape: 'squircle',
     summary: 'Живые цвета из текущих обоев или обложки музыки · клик по оттенку копирует HEX',
     variants: [
-      { id: 'wide_monet', label: '5 оттенков Monet', desc: 'Адаптивная палитра обоев в реальном времени', w: 5, h: 2, shape: 'squircle', previewKind: 'wide' },
+      { id: 'wide_monet', label: '5 оттенков Luma Adaptive', desc: 'Адаптивная палитра обоев в реальном времени', w: 5, h: 2, shape: 'squircle', previewKind: 'wide' },
     ],
   },
   {
@@ -931,15 +931,42 @@ function VariantMiniPreview({
   );
 }
 
-const CATEGORIES: { id: WidgetCategoryId; label: string }[] = [
+type GalleryNavId = 'all' | 'clock' | 'battery' | 'weather' | 'system' | 'notes' | 'media_tools' | 'custom';
+
+const GALLERY_NAV: { id: GalleryNavId; label: string }[] = [
   { id: 'all', label: 'Все' },
-  { id: 'clock', label: 'Часы и дата' },
-  { id: 'battery', label: 'Питание' },
+  { id: 'clock', label: 'Часы' },
+  { id: 'battery', label: 'Батарея' },
   { id: 'weather', label: 'Погода' },
-  { id: 'media', label: 'Медиа' },
-  { id: 'system', label: 'Система' },
-  { id: 'tools', label: 'Инструменты' },
+  { id: 'system', label: 'Система и железо' },
+  { id: 'notes', label: 'Заметки' },
+  { id: 'media_tools', label: 'Медиа и инструменты' },
+  { id: 'custom', label: 'Мои виджеты' },
 ];
+
+const NOTES_WIDGET_TYPES = new Set([
+  'luma_notes',
+  'luma_quick_note',
+  'luma_todo',
+  'luma_habits',
+  'luma_calendar',
+  'luma_pomodoro',
+]);
+
+function matchesGalleryNav(def: WidgetCatalogDef, nav: GalleryNavId): boolean {
+  if (nav === 'all') return true;
+  if (nav === 'custom') return def.type === 'luma_custom_widget';
+  if (nav === 'notes') {
+    return (
+      NOTES_WIDGET_TYPES.has(def.type) ||
+      /заметк|todo|задач|календар|привычк|фокус/i.test(`${def.title} ${def.summary}`)
+    );
+  }
+  if (nav === 'media_tools') {
+    return (def.category === 'media' || def.category === 'tools') && !matchesGalleryNav(def, 'notes');
+  }
+  return def.category === nav;
+}
 
 export const LumaWidgetGalleryModal: React.FC<{
   col: number;
@@ -952,14 +979,14 @@ export const LumaWidgetGalleryModal: React.FC<{
   onCreateCustomWidget?: () => void;
   onClose: () => void;
 }> = ({ col, row, isDark, modalShellCls, subBtnCls, mutedCls, onSelectVariant, onCreateCustomWidget, onClose }) => {
-  const [category, setCategory] = useState<WidgetCategoryId>('all');
+  const [nav, setNav] = useState<GalleryNavId>('all');
   const [search, setSearch] = useState('');
   const [selectedType, setSelectedType] = useState<string>('luma_clock');
 
   const filteredCatalog = useMemo(() => {
     const q = search.trim().toLowerCase();
     return DESKTOP_WIDGET_CATALOG.filter((def) => {
-      if (category !== 'all' && def.category !== category) return false;
+      if (!matchesGalleryNav(def, nav)) return false;
       if (!q) return true;
       return (
         def.title.toLowerCase().includes(q) ||
@@ -967,20 +994,20 @@ export const LumaWidgetGalleryModal: React.FC<{
         def.variants.some((v) => v.label.toLowerCase().includes(q))
       );
     });
-  }, [category, search]);
+  }, [nav, search]);
 
   const activeDef = useMemo(() => {
-    return filteredCatalog.find((d) => d.type === selectedType) || filteredCatalog[0] || DESKTOP_WIDGET_CATALOG[0];
+    return filteredCatalog.find((d) => d.type === selectedType) || filteredCatalog[0] || null;
   }, [filteredCatalog, selectedType]);
 
   return (
     <div
       onClick={onClose}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 backdrop-blur-md p-4"
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className={`luma-animate-in w-full max-w-4xl h-[80vh] max-h-[680px] border flex flex-col overflow-hidden ${modalShellCls}`}
+        className={`luma-animate-in w-full max-w-5xl h-[82vh] max-h-[700px] border flex flex-col overflow-hidden rounded-[26px] ${modalShellCls}`}
       >
         {/* Header */}
         <div
@@ -989,12 +1016,12 @@ export const LumaWidgetGalleryModal: React.FC<{
           }`}
         >
           <div>
-            <h3 className="text-sm font-bold flex items-center gap-2">
+            <h3 className="text-sm font-extrabold flex items-center gap-2">
               <LayoutGrid className="w-4 h-4 text-[var(--luma-accent)]" />
               Галерея виджетов Luma ({DESKTOP_WIDGET_CATALOG.length})
             </h3>
-            <p className={`text-[11px] font-mono ${mutedCls}`}>
-              Ячейка [{col}, {row}] · Выберите виджет слева и стиль/форму справа · После добавления ПКМ меняет размер и форму
+            <p className={`text-[11px] ${mutedCls}`}>
+              Ячейка [{col}, {row}] · Выберите категорию слева и нужный размер/стиль виджета справа
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -1004,139 +1031,210 @@ export const LumaWidgetGalleryModal: React.FC<{
                   onClose();
                   onCreateCustomWidget();
                 }}
-                className="px-3 py-1.5 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-500 hover:from-cyan-400 hover:to-blue-400 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer shadow"
+                className="px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-400 hover:to-blue-500 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer shadow-lg shadow-sky-500/20"
               >
                 <Sparkles className="w-3.5 h-3.5" />
-                Создать свой виджет
+                Создать свой виджет (Фото + JS)
               </button>
             )}
-            <button onClick={onClose} className={`p-1.5 rounded-lg border cursor-pointer ${subBtnCls}`}>
+            <button onClick={onClose} className={`p-1.5 rounded-xl border cursor-pointer ${subBtnCls}`}>
               <X className="w-4 h-4" />
             </button>
           </div>
         </div>
 
-        {/* Category Pills + Search Bar */}
-        <div
-          className={`px-4 py-2.5 border-b flex flex-wrap items-center justify-between gap-2 shrink-0 ${
-            isDark ? 'border-white/[0.07] bg-white/[0.015]' : 'border-zinc-900/[0.08] bg-zinc-900/[0.02]'
-          }`}
-        >
-          <div className="flex flex-wrap items-center gap-1">
-            {CATEGORIES.map((c) => (
-              <button
-                key={c.id}
-                onClick={() => setCategory(c.id)}
-                className={`px-2.5 py-1 rounded-lg text-xs font-semibold cursor-pointer transition ${
-                  category === c.id ? 'bg-[var(--luma-accent)] text-white' : `${subBtnCls} border`
-                }`}
-              >
-                {c.label}
-              </button>
-            ))}
-          </div>
-          <div className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg border w-48 ${subBtnCls}`}>
-            <Search className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
-            <input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Найти виджет..."
-              className="w-full bg-transparent text-xs outline-none placeholder:text-zinc-500"
-            />
-          </div>
-        </div>
-
-        {/* Clean 2-Column Picker: Left = Widget Families, Right = Visual Variants & Shapes */}
+        {/* Clean 2-Column Layout: Left = Search + Vertical Categories; Right = Previews + Variants */}
         <div className="flex-1 min-h-0 flex flex-col md:flex-row">
-          {/* Left Column: Widget Families */}
-          <div
-            className={`w-full md:w-64 shrink-0 border-b md:border-b-0 md:border-r overflow-y-auto p-2.5 space-y-1 max-h-44 md:max-h-none ${
-              isDark ? 'border-white/[0.08]' : 'border-zinc-900/[0.08]'
+          {/* Left Column: Search + Vertical Categories */}
+          <aside
+            className={`w-full md:w-64 shrink-0 border-b md:border-b-0 md:border-r p-3 flex flex-col gap-2.5 overflow-y-auto ${
+              isDark ? 'border-white/[0.08] bg-white/[0.02]' : 'border-zinc-900/[0.08] bg-slate-50/70'
             }`}
           >
-            {filteredCatalog.map((def) => {
-              const active = activeDef?.type === def.type;
-              return (
+            <div className={`flex items-center gap-2 px-3 py-2 rounded-xl border ${subBtnCls}`}>
+              <Search className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+              <input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Поиск виджетов..."
+                className="w-full bg-transparent text-xs outline-none placeholder:text-zinc-500"
+              />
+              {search && (
                 <button
-                  key={def.type}
-                  onClick={() => setSelectedType(def.type)}
-                  className={`w-full px-3 py-2.5 rounded-xl text-left flex items-center justify-between gap-2.5 transition cursor-pointer ${
-                    active
-                      ? 'bg-[var(--luma-accent)] text-white font-semibold'
-                      : isDark
-                      ? 'hover:bg-white/[0.06] text-zinc-200'
-                      : 'hover:bg-zinc-900/[0.06] text-zinc-900'
-                  }`}
+                  type="button"
+                  onClick={() => setSearch('')}
+                  className="text-zinc-400 hover:text-zinc-200 cursor-pointer"
                 >
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <span className={active ? 'text-white' : 'text-[var(--luma-accent)]'}>
-                      {getWidgetFamilyIcon(def.type)}
-                    </span>
-                    <span className="text-xs truncate">{def.title}</span>
-                  </div>
-                  <span
-                    className={`text-[10px] font-mono px-1.5 py-0.5 rounded shrink-0 ${
-                      active ? 'bg-white/20 text-white' : 'bg-zinc-500/15 text-zinc-500'
+                  <X className="w-3 h-3" />
+                </button>
+              )}
+            </div>
+
+            <div className="space-y-1">
+              <div className={`px-2 pt-1 text-[10px] font-bold uppercase tracking-wider ${mutedCls}`}>
+                Категории
+              </div>
+              {GALLERY_NAV.map((item) => {
+                const active = nav === item.id;
+                const count =
+                  item.id === 'custom'
+                    ? 1
+                    : DESKTOP_WIDGET_CATALOG.filter((d) => matchesGalleryNav(d, item.id)).length;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => setNav(item.id)}
+                    className={`w-full px-3 py-2 rounded-xl text-left text-xs flex items-center justify-between gap-2 transition cursor-pointer ${
+                      active
+                        ? 'bg-[var(--luma-accent)] text-white font-bold shadow-sm'
+                        : isDark
+                        ? 'hover:bg-white/[0.07] text-zinc-200'
+                        : 'hover:bg-zinc-900/[0.06] text-zinc-800'
                     }`}
                   >
-                    {def.variants.length}
-                  </span>
+                    <span className="truncate">{item.label}</span>
+                    <span
+                      className={`text-[10px] font-mono px-1.5 py-0.5 rounded-md ${
+                        active ? 'bg-white/20 text-white' : 'bg-zinc-500/15 text-zinc-400'
+                      }`}
+                    >
+                      {count}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {onCreateCustomWidget && (
+              <div className="mt-auto pt-2 border-t border-white/10">
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onCreateCustomWidget();
+                  }}
+                  className={`w-full px-3 py-2.5 rounded-xl border text-left text-xs font-semibold flex items-center gap-2 transition cursor-pointer ${
+                    isDark
+                      ? 'border-sky-400/30 bg-sky-500/12 text-sky-300 hover:bg-sky-500/20'
+                      : 'border-sky-300 bg-sky-50 text-sky-700 hover:bg-sky-100'
+                  }`}
+                >
+                  <Sparkles className="w-4 h-4 shrink-0" />
+                  <span>Создать свой виджет</span>
                 </button>
-              );
-            })}
-            {filteredCatalog.length === 0 && (
-              <div className={`py-8 text-center text-xs font-mono ${mutedCls}`}>Ничего не найдено</div>
+              </div>
             )}
-          </div>
+          </aside>
 
-          {/* Right Column: Visual Style & Shape Variants for Selected Widget */}
+          {/* Right Column: Widget Selector Strip + Live Previews & Sizes */}
           <div className="flex-1 min-w-0 overflow-y-auto p-4 space-y-4">
-            {activeDef && (
-              <>
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <div className="text-base font-bold flex items-center gap-2">
-                      <span className="text-[var(--luma-accent)]">{getWidgetFamilyIcon(activeDef.type)}</span>
-                      {activeDef.title}
-                    </div>
-                    <div className={`text-xs mt-0.5 ${mutedCls}`}>{activeDef.summary}</div>
-                  </div>
-                  <span className={`text-[10px] font-mono uppercase px-2 py-1 rounded-lg border ${subBtnCls}`}>
-                    Стилей: {activeDef.variants.length}
-                  </span>
+            {nav === 'custom' ? (
+              <div
+                className={`rounded-2xl border p-6 text-center space-y-3 ${
+                  isDark ? 'border-white/10 bg-white/[0.03]' : 'border-slate-200 bg-slate-50'
+                }`}
+              >
+                <div className="w-12 h-12 mx-auto rounded-2xl bg-gradient-to-br from-sky-500 to-indigo-600 flex items-center justify-center text-white shadow-lg">
+                  <Sparkles className="w-6 h-6" />
                 </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                  {activeDef.variants.map((variant) => {
-                    const shapeMeta = SHAPE_OPTIONS.find((s) => s.id === variant.shape);
+                <div className="text-base font-extrabold">Конструктор собственных виджетов Luma</div>
+                <p className={`text-xs max-w-md mx-auto ${mutedCls}`}>
+                  Создайте уникальный интерактивный виджет со своим фоном, фотографией, иконками, скриптом на JavaScript и быстрыми действиями.
+                </p>
+                {onCreateCustomWidget && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onCreateCustomWidget();
+                    }}
+                    className="px-4 py-2 rounded-xl bg-[var(--luma-accent)] text-white text-xs font-bold inline-flex items-center gap-2 cursor-pointer hover:brightness-110"
+                  >
+                    <Sparkles className="w-3.5 h-3.5" />
+                    Открыть конструктор (Фото + JS)
+                  </button>
+                )}
+              </div>
+            ) : filteredCatalog.length === 0 ? (
+              <div className={`py-14 text-center text-xs ${mutedCls}`}>
+                По запросу «{search}» виджетов не найдено
+              </div>
+            ) : (
+              <>
+                {/* Widget families inside the selected category */}
+                <div className="flex flex-wrap gap-1.5">
+                  {filteredCatalog.map((def) => {
+                    const isSel = activeDef?.type === def.type;
                     return (
                       <button
-                        key={variant.id}
-                        onClick={() => onSelectVariant(activeDef, variant)}
-                        className={`group p-3.5 rounded-2xl border text-left transition cursor-pointer flex flex-col justify-between gap-3 hover:border-[var(--luma-accent)] ${subBtnCls}`}
+                        key={def.type}
+                        type="button"
+                        onClick={() => setSelectedType(def.type)}
+                        className={`px-3 py-1.5 rounded-xl border text-xs flex items-center gap-2 transition cursor-pointer ${
+                          isSel
+                            ? 'border-[var(--luma-accent)] bg-[var(--luma-accent)] text-white font-bold shadow-sm'
+                            : `${subBtnCls}`
+                        }`}
                       >
-                        <div className="w-full h-24 rounded-xl flex items-center justify-center bg-black/[0.06] dark:bg-white/[0.03] group-hover:scale-[1.02] transition">
-                          <VariantMiniPreview widgetType={activeDef.type} variant={variant} isDark={isDark} />
-                        </div>
-                        <div className="space-y-1">
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-xs font-bold truncate">{variant.label}</span>
-                            <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-[var(--luma-accent-soft)] text-[var(--luma-accent)] font-bold shrink-0">
-                              {variant.w}×{variant.h}
-                            </span>
-                          </div>
-                          <div className={`text-[11px] leading-snug ${mutedCls}`}>{variant.desc}</div>
-                          <div className="pt-1 flex items-center justify-between text-[10px] font-mono">
-                            <span className={mutedCls}>Форма: {shapeMeta?.label || variant.shape}</span>
-                            <span className="text-[var(--luma-accent)] font-bold opacity-85 group-hover:opacity-100">
-                              + Добавить
-                            </span>
-                          </div>
-                        </div>
+                        <span className={isSel ? 'text-white' : 'text-[var(--luma-accent)]'}>
+                          {getWidgetFamilyIcon(def.type)}
+                        </span>
+                        <span>{def.title}</span>
                       </button>
                     );
                   })}
                 </div>
+
+                {activeDef && (
+                  <>
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                      <div>
+                        <div className="text-base font-extrabold flex items-center gap-2">
+                          <span className="text-[var(--luma-accent)]">{getWidgetFamilyIcon(activeDef.type)}</span>
+                          {activeDef.title}
+                        </div>
+                        <div className={`text-xs mt-0.5 ${mutedCls}`}>{activeDef.summary}</div>
+                      </div>
+                      <span className={`text-[10px] font-mono uppercase px-2.5 py-1 rounded-lg border ${subBtnCls}`}>
+                        Вариантов: {activeDef.variants.length}
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                      {activeDef.variants.map((variant) => {
+                        const shapeMeta = SHAPE_OPTIONS.find((s) => s.id === variant.shape);
+                        return (
+                          <button
+                            key={variant.id}
+                            type="button"
+                            onClick={() => onSelectVariant(activeDef, variant)}
+                            className={`group p-3.5 rounded-2xl border text-left transition cursor-pointer flex flex-col justify-between gap-3 hover:border-[var(--luma-accent)] hover:shadow-lg ${subBtnCls}`}
+                          >
+                            <div className="w-full h-24 rounded-xl flex items-center justify-center bg-black/[0.08] dark:bg-white/[0.03] group-hover:scale-[1.02] transition">
+                              <VariantMiniPreview widgetType={activeDef.type} variant={variant} isDark={isDark} />
+                            </div>
+                            <div className="space-y-1">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-xs font-bold truncate">{variant.label}</span>
+                                <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-[var(--luma-accent-soft)] text-[var(--luma-accent)] font-bold shrink-0">
+                                  {variant.w}×{variant.h}
+                                </span>
+                              </div>
+                              <div className={`text-[11px] leading-snug ${mutedCls}`}>{variant.desc}</div>
+                              <div className="pt-1 flex items-center justify-between text-[10px] font-mono">
+                                <span className={mutedCls}>Форма: {shapeMeta?.label || variant.shape}</span>
+                                <span className="text-[var(--luma-accent)] font-bold opacity-85 group-hover:opacity-100">
+                                  + Добавить
+                                </span>
+                              </div>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </>
+                )}
               </>
             )}
           </div>

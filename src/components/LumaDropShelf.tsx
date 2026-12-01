@@ -55,7 +55,7 @@ export const LumaDropShelf: React.FC<LumaDropShelfProps> = ({ isDark, onPushToas
     return () => window.clearInterval(id);
   }, []);
 
-  // Auto-slide out Yoink / Dropzone shelf whenever user drags ANY file, image, or text over the screen!
+  // Auto-slide out Luma Drop Shelf / Dropzone shelf whenever user drags ANY file, image, or text over the screen!
   useEffect(() => {
     let dragDepth = 0;
     const onDragEnter = (e: DragEvent) => {
@@ -270,7 +270,7 @@ export const LumaDropShelf: React.FC<LumaDropShelfProps> = ({ isDark, onPushToas
 
   return (
     <>
-      {/* Subtle Edge Tab Handle (Yoink / Dropzone style) */}
+      {/* Subtle Edge Tab Handle (Luma Drop Shelf / Dropzone style) */}
       {!open && (
         <button
           onClick={() => setOpen(true)}
@@ -278,7 +278,7 @@ export const LumaDropShelf: React.FC<LumaDropShelfProps> = ({ isDark, onPushToas
             e.preventDefault();
             setOpen(true);
           }}
-          title="Полка Drag & Drop (Yoink / Dropzone · Ctrl+Alt+S)"
+          title="Полка Drag & Drop (Luma Drop Shelf / Dropzone · Ctrl+Alt+S)"
           className={`fixed top-1/2 -translate-y-1/2 z-[8800] py-4 px-1.5 border backdrop-blur-xl shadow-2xl transition-all hover:px-2.5 cursor-pointer flex flex-col items-center gap-1.5 ${
             side === 'right' ? 'right-0 rounded-l-2xl border-r-0' : 'left-0 rounded-r-2xl border-l-0'
           } ${
@@ -408,7 +408,7 @@ export const LumaDropShelf: React.FC<LumaDropShelfProps> = ({ isDark, onPushToas
             ))}
           </div>
 
-          {/* Batch Take-All Actions (Luma Shelf 1.9 — Dropover Batch Drag + Windows CF_HDROP Copy) */}
+          {/* Batch Take-All Actions (Luma Shelf 1.9 — Luma Drop Shelf Batch Drag + Windows CF_HDROP Copy) */}
           {items.length > 0 && (
             <div className="p-3 border-t border-white/10 space-y-2">
               <div

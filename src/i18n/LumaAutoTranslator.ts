@@ -230,12 +230,12 @@ const RU_TO_EN_PHRASES: [string, string][] = [
   ['Стоп-кадр', 'Freeze'],
   ['Плей', 'Play'],
 
-  // 1.6.x Desktop Multi-Select, Dynamic Island & Spring Physics phrases
+  // 1.6.x Desktop Multi-Select, Luma Capsule & Spring Physics phrases
   ['Пружинные анимации во всей системе', 'System-Wide Spring Animations'],
   ['Пружинные анимации', 'Spring Animations'],
   ['Поверх всех окон Windows и Chrome', 'Always On Top Over Chrome & Windows'],
   ['Поверх всех окон', 'Always On Top'],
-  ['Динамический остров', 'Dynamic Island'],
+  ['Динамический остров', 'Luma Capsule'],
   ['Собрать в папку', 'Group into Folder'],
   ['Удалить выбранные', 'Delete Selected'],
   ['Открыть выбранные', 'Open Selected'],

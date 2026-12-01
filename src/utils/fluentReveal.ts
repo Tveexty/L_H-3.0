@@ -1,4 +1,4 @@
-// Luma OS 1.8.4 (Fluorine · F-9) — Zero-Reflow Fluent Reveal / Specular Glass Edge Tracker
+// Luma OS 1.8.4 (Fluorine · F-9) — Zero-Reflow Luma Glass Reveal / Specular Glass Edge Tracker
 // Caches bounding rects between frames (recomputed only on scroll/resize or every 650ms)
 // and tracks lit elements in a Set so unlit nodes are never touched on pointermove.
 

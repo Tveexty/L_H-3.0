@@ -61,7 +61,7 @@ export const LumaOfficeSuiteWindow: React.FC<LumaOfficeSuiteWindowProps> = ({
   const [activeSlideIdx, setActiveSlideIdx] = useState(0);
   const [busy, setBusy] = useState(false);
 
-  // Luma Ai Nitrogen Office Assistant Drawer state (SSE Token Streaming)
+  // Luma AI 2.0 Office Assistant Drawer state (SSE Token Streaming)
   const [aiOpen, setAiOpen] = useState(false);
   const [aiPrompt, setAiPrompt] = useState('');
   const [aiBusy, setAiBusy] = useState(false);
@@ -158,7 +158,7 @@ export const LumaOfficeSuiteWindow: React.FC<LumaOfficeSuiteWindowProps> = ({
         setAiSources(Array.isArray(d.sources) ? d.sources : []);
       }
     } catch {
-      setAiReply('Не удалось связаться с Luma Ai Nitrogen.');
+      setAiReply('Не удалось связаться с Luma AI 2.0.');
     } finally {
       setAiBusy(false);
     }
@@ -169,10 +169,10 @@ export const LumaOfficeSuiteWindow: React.FC<LumaOfficeSuiteWindowProps> = ({
     if (mode === 'docs') {
       const htmlBlock = `<p>${aiReply.replace(/\n\n+/g, '</p><p>').replace(/\n/g, '<br/>')}</p>`;
       setDocHtml((prev) => prev + htmlBlock);
-      onNotify?.('Luma Ai Nitrogen · Word', 'Ответ вставлен в конец документа', 'ok');
+      onNotify?.('Luma AI 2.0 · Word', 'Ответ вставлен в конец документа', 'ok');
     } else if (mode === 'slides') {
       const nowId = Date.now();
-      const slideTitle = aiPrompt.trim() || `Luma Ai Nitrogen · ${docTitle}`;
+      const slideTitle = aiPrompt.trim() || `Luma AI 2.0 · ${docTitle}`;
       const newSlide: OfficeSlide = {
         id: `sl_ai_${nowId}`,
         title: slideTitle,
@@ -209,10 +209,10 @@ export const LumaOfficeSuiteWindow: React.FC<LumaOfficeSuiteWindowProps> = ({
       };
       setSlides((prev) => [...prev, newSlide]);
       setActiveSlideIdx(slides.length);
-      onNotify?.('Luma Ai Nitrogen · PowerPoint', 'Добавлен новый слайд с тезисами ИИ', 'ok');
+      onNotify?.('Luma AI 2.0 · PowerPoint', 'Добавлен новый слайд с тезисами ИИ', 'ok');
     } else {
       navigator.clipboard?.writeText(aiReply).catch(() => {});
-      onNotify?.('Luma Ai Nitrogen · Excel', 'Формулы и рекомендации скопированы в буфер обмена', 'ok');
+      onNotify?.('Luma AI 2.0 · Excel', 'Формулы и рекомендации скопированы в буфер обмена', 'ok');
     }
   };
 
@@ -546,7 +546,7 @@ export const LumaOfficeSuiteWindow: React.FC<LumaOfficeSuiteWindowProps> = ({
           <button
             type="button"
             onClick={() => setAiOpen((v) => !v)}
-            title="Помощник Luma Ai Nitrogen (тексты, формулы Excel, слайды PowerPoint)"
+            title="Помощник Luma AI 2.0 (тексты, формулы Excel, слайды PowerPoint)"
             className={`px-2.5 py-1 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer transition ${
               aiOpen
                 ? 'bg-white text-sky-700 shadow'
@@ -567,7 +567,7 @@ export const LumaOfficeSuiteWindow: React.FC<LumaOfficeSuiteWindowProps> = ({
         </div>
       </div>
 
-      {/* Luma Ai Nitrogen Side Assistant Drawer for Word / Excel / PowerPoint */}
+      {/* Luma AI 2.0 Side Assistant Drawer for Word / Excel / PowerPoint */}
       {aiOpen && (
         <div
           className={`fixed sm:absolute right-3 top-12 bottom-3 w-80 sm:w-96 z-[60] rounded-2xl border shadow-2xl flex flex-col overflow-hidden backdrop-blur-2xl ${
@@ -577,7 +577,7 @@ export const LumaOfficeSuiteWindow: React.FC<LumaOfficeSuiteWindowProps> = ({
           <div className="px-3.5 py-2.5 border-b border-black/10 flex items-center justify-between bg-gradient-to-r from-sky-600 to-indigo-600 text-white">
             <div className="flex items-center gap-1.5 text-xs font-black">
               <Sparkles className="w-3.5 h-3.5" />
-              Luma Ai Nitrogen · {brand.short}
+              Luma AI 2.0 · {brand.short}
             </div>
             <button type="button" onClick={() => setAiOpen(false)} className="p-1 rounded hover:bg-white/15 cursor-pointer">
               <X className="w-3.5 h-3.5" />
@@ -619,7 +619,7 @@ export const LumaOfficeSuiteWindow: React.FC<LumaOfficeSuiteWindowProps> = ({
           </div>
           <div className="flex-1 overflow-y-auto p-3 text-xs space-y-2.5">
             {aiBusy && !aiReply ? (
-              <div className="text-sky-500 animate-pulse">Luma Ai Nitrogen анализирует {brand.short} и генерирует ответ…</div>
+              <div className="text-sky-500 animate-pulse">Luma AI 2.0 анализирует {brand.short} и генерирует ответ…</div>
             ) : aiReply ? (
               <>
                 <div className="whitespace-pre-wrap leading-relaxed">{aiReply}</div>
@@ -654,7 +654,7 @@ export const LumaOfficeSuiteWindow: React.FC<LumaOfficeSuiteWindowProps> = ({
                     type="button"
                     onClick={() => {
                       navigator.clipboard?.writeText(aiReply).catch(() => {});
-                      onNotify?.('Luma Ai Nitrogen', 'Ответ скопирован', 'ok');
+                      onNotify?.('Luma AI 2.0', 'Ответ скопирован', 'ok');
                     }}
                     className={`p-1.5 rounded-lg border cursor-pointer ${officeDark ? 'border-white/15 hover:bg-white/10' : 'border-slate-300 hover:bg-slate-100'}`}
                     title="Копировать ответ"
@@ -665,7 +665,7 @@ export const LumaOfficeSuiteWindow: React.FC<LumaOfficeSuiteWindowProps> = ({
               </>
             ) : (
               <div className="opacity-65">
-                Выберите действие выше или введите задачу для <b>{brand.name}</b> — Luma Ai Nitrogen работает в потоковом режиме и поможет с текстом, формулами или слайдами.
+                Выберите действие выше или введите задачу для <b>{brand.name}</b> — Luma AI 2.0 работает в потоковом режиме и поможет с текстом, формулами или слайдами.
               </div>
             )}
           </div>
@@ -679,7 +679,7 @@ export const LumaOfficeSuiteWindow: React.FC<LumaOfficeSuiteWindowProps> = ({
             <input
               value={aiPrompt}
               onChange={(e) => setAiPrompt(e.target.value)}
-              placeholder={`Спросить Luma Ai Nitrogen для ${brand.short}…`}
+              placeholder={`Спросить Luma AI 2.0 для ${brand.short}…`}
               className={`flex-1 px-2.5 py-1.5 rounded-xl border text-xs outline-none ${officeDark ? 'bg-slate-900 border-white/10' : 'bg-slate-50 border-slate-300'}`}
             />
             <button
@@ -881,8 +881,8 @@ export const LumaOfficeSuiteWindow: React.FC<LumaOfficeSuiteWindowProps> = ({
 
             {backstageTab === 'info' && (
               <div className="space-y-3 max-w-xl text-xs leading-relaxed">
-                <h2 className="text-xl font-bold">Luma Office Studio 1.7 (Oxygen · Luma Ai Nitrogen)</h2>
-                <p>Классический понятный интерфейс Word, Excel и PowerPoint с группировкой инструментов на ленте Ribbon, постраничной вёрсткой A4, потоковым помощником Luma Ai Nitrogen и автосохранением.</p>
+                <h2 className="text-xl font-bold">Luma Office Studio 1.7 (Oxygen · Luma AI 2.0)</h2>
+                <p>Классический понятный интерфейс Word, Excel и PowerPoint с группировкой инструментов на ленте Ribbon, постраничной вёрсткой A4, потоковым помощником Luma AI 2.0 и автосохранением.</p>
                 <ul className="list-disc pl-5 space-y-1 opacity-85">
                   <li><strong>Word:</strong> 7 вкладок ленты, многостраничная вёрстка A4 с разрывами страниц (`Ctrl+Enter`) и навигатором страниц, сетка таблиц 10×8, Формат по образцу, поиск/замена, оглавление, линейка и примечания.</li>
                   <li><strong>Excel:</strong> 140+ формул на русском и английском (`СУММ`, `ВПР`, `ГПР`, `ПРОСМОТРX`, `ЕСЛИМН`, `СЧЁТЕСЛИМН`, `ПЛТ`, `ЧПС`, `МЕДИАНА`, `КОРРЕЛ`, `ПРЕОБР`), поиск формул `fx`, навигация стрелками и быстрый ввод с клавиатуры, `Ctrl+Z`, маркер автозаполнения, сводные таблицы и 6 типов графиков.</li>

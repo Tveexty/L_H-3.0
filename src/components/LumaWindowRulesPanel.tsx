@@ -116,7 +116,7 @@ export const LumaWindowRulesPanel: React.FC<LumaWindowRulesPanelProps> = ({
       if (r.ok) {
         const d = await r.json();
         if (Array.isArray(d?.rules)) setRules(d.rules);
-        onPushToast('Правила окон (KWin)', `Правило «${rule.name}» сохранено и активно`, 'success');
+        onPushToast('Правила окон (Luma Window Engine)', `Правило «${rule.name}» сохранено и активно`, 'success');
       }
     } catch {
       onPushToast('Правила окон', 'Нет связи с ядром LumaCore 1.6.2', 'warning');
@@ -166,7 +166,7 @@ export const LumaWindowRulesPanel: React.FC<LumaWindowRulesPanelProps> = ({
         const d = await r.json();
         await loadRules();
         onPushToast(
-          'Правила окон (KWin)',
+          'Правила окон (Luma Window Engine)',
           `Применено к окнам: ${d.applied || 0} · Активных правил: ${d.runtime?.matched_rule_names?.length || 0}`,
           'success'
         );
@@ -266,7 +266,7 @@ export const LumaWindowRulesPanel: React.FC<LumaWindowRulesPanelProps> = ({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <div className="text-[10px] font-mono uppercase tracking-[0.16em] text-cyan-400 font-bold">
-              LUMA OS 1.7.2 OXYGEN · KWIN WINDOW RULES ENGINE
+              LUMA OS 1.7.2 OXYGEN · LUMA WINDOW ENGINE WINDOW RULES ENGINE
             </div>
             <div className="text-base font-extrabold flex items-center gap-2">
               <Layers className="w-4 h-4 text-cyan-400" />
@@ -318,7 +318,7 @@ export const LumaWindowRulesPanel: React.FC<LumaWindowRulesPanelProps> = ({
           )}
         </div>
 
-        {/* 1-Click KWin Quick Presets */}
+        {/* 1-Click Luma Window Engine Quick Presets */}
         <div className="flex flex-wrap gap-1.5 pt-1">
           <button onClick={() => addQuickPreset('telegram')} className={`px-2.5 py-1.5 rounded-xl border text-[11px] font-semibold cursor-pointer ${btnCls}`}>
             + Telegram (2-й монитор справа без рамки)

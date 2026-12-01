@@ -51,7 +51,7 @@ const WHATS_NEW_HIGHLIGHTS = [
   {
     icon: Layers,
     accent: 'text-sky-300 bg-sky-500/15 border-sky-400/30',
-    title: 'Правила окон (KWin) и починенный Alt+Tab',
+    title: 'Правила окон (Luma Window Engine) и починенный Alt+Tab',
     desc: 'Авторазмещение программ по мониторам, без рамки, поверх окон, игровой режим и мгновенный Alt+Tab.',
   },
   {
@@ -63,7 +63,7 @@ const WHATS_NEW_HIGHLIGHTS = [
   {
     icon: Magnet,
     accent: 'text-cyan-300 bg-cyan-500/15 border-cyan-400/30',
-    title: 'Oxygen Connect (Android SuperHub)',
+    title: 'Luma Connect (Android SuperHub)',
     desc: 'Подключите смартфон по QR-коду: фото с камеры сразу на ПК, общий буфер, тачпад и передача файлов.',
   },
   {

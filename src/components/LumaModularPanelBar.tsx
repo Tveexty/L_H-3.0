@@ -50,7 +50,7 @@ export interface ModularPanelConfig {
 
 export const ALL_MODULAR_BLOCKS: { id: ModularBlockId; label: string; scrollHint: string }[] = [
   { id: 'superdevice', label: 'Суперустройство', scrollHint: 'Открыть экосистему' },
-  { id: 'circle_search', label: 'Circle to Search', scrollHint: 'Ctrl+Shift+Space · Поиск по экрану' },
+  { id: 'circle_search', label: 'Luma Screen Search', scrollHint: 'Ctrl+Shift+Space · Поиск по экрану' },
   { id: 'weather', label: 'Погода', scrollHint: 'Колесо: вид погоды' },
   { id: 'currency', label: 'Курсы валют', scrollHint: 'Колесо: USD/EUR/CNY/BTC' },
   { id: 'telemetry', label: 'CPU / GPU / RAM', scrollHint: 'Колесо: режим метрик' },
@@ -321,7 +321,7 @@ export const LumaModularPanelBar: React.FC<LumaModularPanelBarProps> = ({
             key={id}
             {...commonProps}
             onClick={() => onOpenCircleSearch?.()}
-            title="Circle to Search (Ctrl+Shift+Space) · Обведите объект, текст, ошибку или фото"
+            title="Luma Screen Search (Ctrl+Shift+Space) · Обведите объект, текст, ошибку или фото"
             className={`${wrapCls} !bg-gradient-to-r !from-sky-500/25 !to-violet-600/25 !border-sky-400/50 text-sky-100`}
           >
             <span className="w-4 h-4 rounded-full bg-gradient-to-br from-sky-400 to-violet-600 text-white flex items-center justify-center shadow">
@@ -696,7 +696,7 @@ export const LumaModularPanelBar: React.FC<LumaModularPanelBarProps> = ({
 
           <label className={`p-2.5 rounded-2xl border flex items-center justify-between gap-2 cursor-pointer ${isDark ? 'bg-white/[0.04] border-white/10' : 'bg-slate-50 border-slate-200'}`}>
             <div>
-              <div className="text-[11px] font-bold">Прокрутка колесом (KDE / Waybar)</div>
+              <div className="text-[11px] font-bold">Прокрутка колесом (Luma Window Engine / Luma Top Bar)</div>
               <div className="text-[10px] opacity-60">Звук, яркость, окна, столы, курсы, Pomodoro</div>
             </div>
             <input

@@ -14,10 +14,12 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/Tveexty/L_H-3.0/internal/ai"
 )
 
 // ==================== LUMA OS 1.6.2: LUMA ОБВЕСТИ ДЛЯ ПОИСКА (LENS ENGINE) ====================
-// Full working analog of Circle to Search:
+// Full working analog of Luma Screen Search:
 //   - Instant live full-screen capture (/api/kernel/capture/screen-now)
 //   - Cropped image decode + dominant color palette analysis
 //   - Real OS-native OCR (Windows 10/11 WinRT OcrEngine offline RU+EN / Linux tesseract)
@@ -152,7 +154,7 @@ func handleLumaLensSearch(req LumaLensSearchRequest, kernel *LumaKernel, trashSt
 
 	var (
 		reply       string
-		sources     []AISourceLink
+		sources     []ai.SourceLink
 		translation string
 	)
 
@@ -180,13 +182,9 @@ func handleLumaLensSearch(req LumaLensSearchRequest, kernel *LumaKernel, trashSt
 	}
 
 	if searchQuery != "" {
-		res := RunLumaAI50Nexus([]AIChatMessage{{Role: "user", Content: searchQuery}}, "auto", "balanced", false, true, kernel, trashStore)
-		if r, ok := res["reply"].(string); ok {
-			reply = r
-		}
-		if s, ok := res["sources"].([]AISourceLink); ok {
-			sources = append(sources, s...)
-		}
+		res := ai.RunAI20Chat(ai.AI20ChatRequest{Message: searchQuery, Mode: "vision"}, getCachedCurrencyRates)
+		reply = res.Reply
+		sources = append(sources, res.Sources...)
 	} else if imgFound {
 		reply = fmt.Sprintf("Область захвачена (`%d×%d px`). Текст внутри выделения не обнаружен — введите уточняющий запрос ниже или откройте визуальный поиск по изображению.", width, height)
 	} else {
@@ -194,7 +192,7 @@ func handleLumaLensSearch(req LumaLensSearchRequest, kernel *LumaKernel, trashSt
 	}
 
 	if sources == nil {
-		sources = []AISourceLink{}
+		sources = []ai.SourceLink{}
 	}
 	if colors == nil {
 		colors = []string{}

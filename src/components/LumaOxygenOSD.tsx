@@ -124,7 +124,7 @@ export const LumaOxygenOSD: React.FC<LumaOxygenOSDProps> = ({
     }
   }, [mediaTitle, mediaArtist]);
 
-  // Real-time Win32 CapsLock / NumLock / Mic Mute / Recording / KWin DND polling + custom event trigger
+  // Real-time Win32 CapsLock / NumLock / Mic Mute / Recording / Luma Window Engine DND polling + custom event trigger
   useEffect(() => {
     let lastDnd: boolean | null = null;
     let lastNoComp: boolean | null = null;
@@ -232,7 +232,7 @@ export const LumaOxygenOSD: React.FC<LumaOxygenOSDProps> = ({
         </div>
       )}
 
-      {/* Main Translucent Oxygen / Material You Capsule OSD */}
+      {/* Main Translucent Oxygen / Luma Adaptive Color Capsule OSD */}
       {banner && (
         <div className="fixed bottom-24 left-1/2 -translate-x-1/2 z-[9600] pointer-events-none select-none animate-in fade-in slide-in-from-bottom-3 duration-150">
           <div

@@ -83,7 +83,7 @@ export const GESTURE_ACTION_OPTIONS: { value: LumaGestureAction; label: string }
   { value: 'prev_desktop', label: '⬅️ Предыдущий рабочий стол' },
   { value: 'next_desktop', label: '➡️ Следующий рабочий стол' },
   { value: 'control_center', label: '🎛️ Панель управления Luma' },
-  { value: 'ai_assistant', label: '✨ Открыть Luma Ai Nitrogen' },
+  { value: 'ai_assistant', label: '✨ Открыть Luma AI 2.0' },
   { value: 'spotlight', label: '⚡ Поиск по системе (Alt+R)' },
   { value: 'none', label: '— Не назначено —' },
 ];

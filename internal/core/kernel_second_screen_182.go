@@ -21,7 +21,7 @@ import (
 	"time"
 )
 
-// ==================== LUMA OS 1.8.2: TURBO 60 FPS UNIVERSAL SECOND SCREEN ENGINE («LUMA AIRDISPLAY 2.0») ====================
+// ==================== LUMA OS 1.8.2: TURBO 60 FPS UNIVERSAL SECOND SCREEN ENGINE («LUMA DISPLAY LINK 2.0») ====================
 // Works under ANY circumstances — zero Miracast, zero Wi-Fi Direct, zero external drivers required!
 // Works over Wi-Fi, Ethernet, Hotspot, or USB tethering with ANY phone, tablet, iPad, laptop, Mac, PC, or Smart TV.
 // Turbo 60 FPS Pipeline: Persistent CreateDIBSection + SRCCOPY BitBlt/StretchBlt + parallel BGRA->YCbCr420
@@ -1085,14 +1085,14 @@ func (e *SecondScreenEngine) startLANServer() {
 		e.serverUp = false
 		e.listenErr = err.Error()
 		e.mu.Unlock()
-		log.Printf("[Luma AirDisplay 1.8.2] listen %s error: %v", addr, err)
+		log.Printf("[Luma Luma Display Link 1.8.2] listen %s error: %v", addr, err)
 		return
 	}
 	e.mu.Lock()
 	e.serverUp = true
 	e.listenErr = ""
 	e.mu.Unlock()
-	log.Printf("[Luma AirDisplay 1.9 Turbo 60FPS] Universal Second Screen Server online on http://%s:%d/ (and /send)", e.lanIP, SecondScreenPort)
+	log.Printf("[Luma Luma Display Link 1.9 Turbo 60FPS] Universal Second Screen Server online on http://%s:%d/ (and /send)", e.lanIP, SecondScreenPort)
 	_ = http.Serve(noDelayListener{tcpLn}, mux)
 }
 
@@ -1322,7 +1322,7 @@ const secondScreenViewerHTML = `<!DOCTYPE html>
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"/>
 <meta name="apple-mobile-web-app-capable" content="yes"/>
 <meta name="theme-color" content="#050811"/>
-<title>Luma AirDisplay · 2-й экран 60 FPS</title>
+<title>Luma Luma Display Link · 2-й экран 60 FPS</title>
 <style>
   *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;user-select:none}
   html,body{margin:0;padding:0;width:100%;height:100%;background:#04070f;color:#f8fafc;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;overflow:hidden}
@@ -1652,7 +1652,7 @@ const secondScreenSenderHTML = `<!DOCTYPE html>
 <body>
 <div class="card">
   <div>
-    <div style="font-size:11px;font-weight:800;color:#34d399;text-transform:uppercase;letter-spacing:1px">Luma AirDisplay Turbo · Приёмник ПК</div>
+    <div style="font-size:11px;font-weight:800;color:#34d399;text-transform:uppercase;letter-spacing:1px">Luma Luma Display Link Turbo · Приёмник ПК</div>
     <h2 style="margin:6px 0 4px;font-size:20px">Транслировать на экран ПК</h2>
     <div style="font-size:12px;opacity:.75">Работает без Miracast и без установки приложений — высокий битрейт и до 60 FPS прямо из браузера.</div>
   </div>

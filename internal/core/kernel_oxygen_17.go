@@ -18,9 +18,9 @@ import (
 
 // ==================== LUMA OS 1.7 (OXYGEN · O-8) — LUMACORE 1.6.0 SUBSYSTEMS ====================
 // 1. 100% Fallback Brand/Monogram SVG Icon Engine (eliminates ALL 404/missing icons)
-// 2. KWin-Style Window Rules Engine (Multi-Monitor Zones, Borderless, TopMost, Opacity, Auto-DND, Compositor Off)
-// 3. Yoink / Dropzone Persistent Drag & Drop Shelf (Batch Copy / Move / ZIP)
-// 4. KDE Plasma / PipeWire-Style Per-App Audio & Media Hub
+// 2. Luma Window Engine-Style Window Rules Engine (Multi-Monitor Zones, Borderless, TopMost, Opacity, Auto-DND, Compositor Off)
+// 3. Luma Drop Shelf / Dropzone Persistent Drag & Drop Shelf (Batch Copy / Move / ZIP)
+// 4. Luma Window Engine Plasma / PipeWire-Style Per-App Audio & Media Hub
 // 5. Smart Clipboard Auto-OCR & Plain-Text Paste (Ctrl+Shift+V)
 // 6. Next-Gen Oxygen OSD Telemetry (Caps/Num/Scroll Lock, Mic Mute, Bluetooth Battery, Volume/Brightness, Recording)
 
@@ -133,7 +133,7 @@ func renderFallbackAppIconSVG(raw string) string {
 </svg>`, bg1, bg2, fontSize, safeGlyph)
 }
 
-// --- 2. KWIN-STYLE WINDOW RULES ENGINE ---
+// --- 2. LUMA WINDOW ENGINE-STYLE WINDOW RULES ENGINE ---
 
 type MonitorInfo struct {
 	Index      int    `json:"index"`
@@ -526,7 +526,7 @@ func registerOxygen17Routes(mux *http.ServeMux, kernel *LumaKernel, nativeRec *N
 		})
 	})
 
-	// 2. KWin Window Rules CRUD & Live Runtime Status
+	// 2. Luma Window Engine Window Rules CRUD & Live Runtime Status
 	mux.HandleFunc("/api/kernel/window-rules", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		loadWindowRules()
@@ -611,7 +611,7 @@ func registerOxygen17Routes(mux *http.ServeMux, kernel *LumaKernel, nativeRec *N
 		})
 	})
 
-	// 3. Yoink / Dropzone Drag & Drop Shelf API
+	// 3. Luma Drop Shelf / Dropzone Drag & Drop Shelf API
 	mux.HandleFunc("/api/kernel/shelf", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		loadShelfItems()
@@ -733,7 +733,7 @@ func registerOxygen17Routes(mux *http.ServeMux, kernel *LumaKernel, nativeRec *N
 		})
 	})
 
-	// 4. Per-App Audio & Media Hub (KDE Plasma / PipeWire style)
+	// 4. Per-App Audio & Media Hub (Luma Window Engine Plasma / PipeWire style)
 	mux.HandleFunc("/api/kernel/audio/apps", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		sessions := listAudioAppSessionsOS(kernel.probe)
@@ -833,7 +833,7 @@ func registerOxygen17Routes(mux *http.ServeMux, kernel *LumaKernel, nativeRec *N
 		_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "plain_len": len(plain)})
 	})
 
-	// 6. Next-Gen Oxygen OSD Telemetry (Caps/Num/Scroll Lock + Mic + Recording + KWin DND/Compositor)
+	// 6. Next-Gen Oxygen OSD Telemetry (Caps/Num/Scroll Lock + Mic + Recording + Luma Window Engine DND/Compositor)
 	mux.HandleFunc("/api/kernel/osd/state", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		caps, num, scroll := readLockKeysOS()

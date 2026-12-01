@@ -203,7 +203,7 @@ export const LumaNovaPanel: React.FC<LumaNovaPanelProps> = ({
                   onClose();
                   onOpenSpotlight();
                 }}
-                title="Luma Spotlight Alt+Space"
+                title="Luma Quick Search Alt+Space"
                 className="px-2 py-1 rounded-full bg-sky-500/20 hover:bg-[var(--luma-accent)] text-sky-300 hover:text-white border border-sky-400/35 text-[10px] font-mono font-bold inline-flex items-center gap-1 cursor-pointer transition"
               >
                 <Search className="w-3 h-3" />

@@ -268,13 +268,13 @@ export const LumaSpotlight: React.FC<LumaSpotlightProps> = ({
         }
         setAiResult({
           reply: String(d.reply || ''),
-          model: d.model || 'Luma AI 5.0 Nexus',
+          model: d.model || 'Luma AI 2.0',
           sources: Array.isArray(d.sources) ? d.sources : [],
           actions: Array.isArray(d.actions) ? d.actions : [],
         });
       }
     } catch {
-      setAiResult({ reply: 'Не удалось получить ответ от Luma AI 5.0 Nexus.', sources: [] });
+      setAiResult({ reply: 'Не удалось получить ответ от Luma AI 2.0.', sources: [] });
     } finally {
       setAiLoading(false);
     }
@@ -483,7 +483,7 @@ export const LumaSpotlight: React.FC<LumaSpotlightProps> = ({
       {
         id: 'set_island',
         group: 'Настройки системы',
-        title: 'Dynamic Island и Режим оболочки',
+        title: 'Luma Capsule и Режим оболочки',
         subtitle: 'Верхняя капсула, выбор плееров, режим оболочки Windows Shell',
         keywords: 'динамический остров island оболочка shell автозапуск',
         icon: <Disc3 className="w-4 h-4" />,
@@ -658,7 +658,7 @@ export const LumaSpotlight: React.FC<LumaSpotlightProps> = ({
         id: 'svc_terminal',
         group: 'Службы и утилиты',
         title: 'Терминал LumaCore 1.5.2',
-        subtitle: 'Командная строка + системные команды и Luma AI 5.0 (ai, ip, tcp, scan, wireless, hash)',
+        subtitle: 'Командная строка + системные команды и Luma AI 2.0 (ai, ip, tcp, scan, wireless, hash)',
         badge: 'CLI',
         keywords: 'терминал консоль cmd powershell shell terminal',
         icon: <Terminal className="w-4 h-4" />,
@@ -697,7 +697,7 @@ export const LumaSpotlight: React.FC<LumaSpotlightProps> = ({
       {
         id: 'svc_ai',
         group: 'Службы и утилиты',
-        title: 'Luma AI 5.0 Nexus (Память · Система · Весь интернет)',
+        title: 'Luma AI 2.0 (Память · Система · Весь интернет)',
         subtitle: 'Умный ИИ с долгосрочной памятью, управлением ПК, переводами, кодом и живым поиском',
         badge: 'AI 5.0',
         keywords: 'ии нейросеть ai ассистент chatgpt gemini claude код luma ai 5.0 nexus память',
@@ -902,7 +902,7 @@ export const LumaSpotlight: React.FC<LumaSpotlightProps> = ({
         title: 'Полка Luma Shelf (пакетный перенос)',
         subtitle: 'Временный карман для файлов, картинок и текста с копированием пачкой в Windows',
         badge: 'SHELF',
-        keywords: 'полка shelf dropover карман файлы перетащить пачкой drag drop',
+        keywords: 'полка shelf luma shelf карман файлы перетащить пачкой drag drop',
         icon: <Layers className="w-4 h-4 text-amber-400" />,
         run: () => onOpenShelf?.(),
       },
@@ -939,7 +939,7 @@ export const LumaSpotlight: React.FC<LumaSpotlightProps> = ({
     void fetch('/api/kernel/clipboard/history', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'add', type: 'text', text: val, source: 'Luma Spotlight' }),
+      body: JSON.stringify({ action: 'add', type: 'text', text: val, source: 'Luma Quick Search' }),
     }).catch(() => {});
     onPushToast?.('Скопировано в буфер', `${label}: ${val}`, 'success');
   };
@@ -970,16 +970,16 @@ export const LumaSpotlight: React.FC<LumaSpotlightProps> = ({
 
     const out: SpotlightResult[] = [...scored];
 
-    // Luma OS 1.9: /ai prefix -> direct Luma AI Nitrogen / Nexus invocation
+    // Luma OS 1.9: /ai prefix -> direct Luma AI 2.0 / Nexus invocation
     const aiPrefixMatch = raw.match(/^\/ai(?:\s+(.*))?$/i);
     if (aiPrefixMatch) {
       const prompt = (aiPrefixMatch[1] || '').trim();
       out.unshift({
         id: `ai_prefix_${q}`,
         group: 'Выполнить',
-        title: prompt ? `Luma AI Nitrogen: «${prompt}»` : 'Задать вопрос Luma AI Nitrogen (/ai <вопрос>)',
+        title: prompt ? `Luma AI 2.0: «${prompt}»` : 'Задать вопрос Luma AI 2.0 (/ai <вопрос>)',
         subtitle: prompt
-          ? 'Нажмите Enter для мгновенного ответа прямо в Spotlight'
+          ? 'Нажмите Enter для мгновенного ответа прямо в Luma Quick Search'
           : 'Введите запрос после /ai — например: /ai как ускорить Windows',
         badge: 'AI',
         keywords: q,
@@ -1227,7 +1227,7 @@ export const LumaSpotlight: React.FC<LumaSpotlightProps> = ({
                 onClick={() => void askSpotlightAI38(query.replace(/^\/ai\s*/i, ''))}
                 disabled={aiLoading}
                 className="px-2.5 py-1 rounded-xl bg-gradient-to-r from-sky-500 to-indigo-500 hover:brightness-110 text-white text-[11px] font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer disabled:opacity-60"
-                title="Спросить Luma AI Nitrogen / Nexus"
+                title="Спросить Luma AI 2.0 / Nexus"
               >
                 <Sparkles className="w-3 h-3" />
                 {aiLoading ? 'AI…' : 'AI'}
@@ -1295,7 +1295,7 @@ export const LumaSpotlight: React.FC<LumaSpotlightProps> = ({
           </div>
         )}
 
-        {/* Inline Luma AI Nitrogen / Nexus Verified Answer Box */}
+        {/* Inline Luma AI 2.0 / Nexus Verified Answer Box */}
         {(aiLoading || aiResult) && (
           <div
             className={`px-4 py-3 border-t space-y-2 ${
@@ -1305,7 +1305,7 @@ export const LumaSpotlight: React.FC<LumaSpotlightProps> = ({
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-1.5 text-[11px] font-black text-sky-400">
                 <Sparkles className="w-3.5 h-3.5" />
-                <span>{aiResult?.model || 'Luma AI Nitrogen / 5.0 Nexus'}</span>
+                <span>{aiResult?.model || 'Luma AI 2.0 / 5.0 Nexus'}</span>
               </div>
               <button
                 onClick={() => setAiResult(null)}

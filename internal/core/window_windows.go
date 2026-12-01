@@ -520,9 +520,9 @@ func runNativeDesktopWindow(url string, forceFullscreen bool) bool {
 	}
 	_ = os.MkdirAll(dataPath, 0o700)
 
-	// Luma OS 1.8.4: Enable hardware GPU tile rasterization, zero-copy compositing, and suppress unused Edge UI services
+	// Luma OS 2.0 (LumaCore 3.0): Hardware GPU compositing, zero-copy rasterization, accelerated 2D canvas
 	if os.Getenv("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS") == "" {
-		_ = os.Setenv("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", "--enable-gpu-rasterization --enable-zero-copy --disable-features=TranslateUI,msImplicitSignin")
+		_ = os.Setenv("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", "--enable-gpu-rasterization --enable-zero-copy --ignore-gpu-blocklist --enable-accelerated-2d-canvas --disable-features=TranslateUI,msImplicitSignin")
 	}
 
 	w := webview2.NewWithOptions(webview2.WebViewOptions{
@@ -552,6 +552,54 @@ func runNativeDesktopWindow(url string, forceFullscreen bool) bool {
 
 	hwnd := uintptr(w.Window())
 	enableDarkTitlebar(hwnd)
+
+	// Wire Multi-Monitor Display placement hook so Hybrid / All-Screens modes reposition WebView2 live!
+	system.OnApplyMonitorBoundsHook = func(mode string, monitors []system.MonitorDisplay, cfg system.MultiMonitorConfig) {
+		if hwnd == 0 || len(monitors) == 0 {
+			return
+		}
+		switch mode {
+		case "luma_all_screens":
+			minX, minY := monitors[0].X, monitors[0].Y
+			maxX, maxY := monitors[0].X+monitors[0].Width, monitors[0].Y+monitors[0].Height
+			for _, m := range monitors[1:] {
+				if m.X < minX {
+					minX = m.X
+				}
+				if m.Y < minY {
+					minY = m.Y
+				}
+				if m.X+m.Width > maxX {
+					maxX = m.X + m.Width
+				}
+				if m.Y+m.Height > maxY {
+					maxY = m.Y + m.Height
+				}
+			}
+			w.Dispatch(func() {
+				_, _, _ = procSetWindowPos.Call(hwnd, 0, uintptr(minX), uintptr(minY), uintptr(maxX-minX), uintptr(maxY-minY), swpFrameChanged)
+			})
+		default:
+			targetIdx := 1
+			if mode == "luma_on_2_win_on_1" && len(monitors) >= 2 {
+				targetIdx = 2
+			}
+			target := monitors[0]
+			for _, m := range monitors {
+				if m.Index == targetIdx {
+					target = m
+					break
+				}
+			}
+			// In Hybrid mode, restore native Windows taskbar so the non-Luma monitor keeps pure Windows UX!
+			if len(monitors) >= 2 {
+				system.RestoreWindowsTaskbarEmergency()
+			}
+			w.Dispatch(func() {
+				_, _, _ = procSetWindowPos.Call(hwnd, 0, uintptr(target.WorkX), uintptr(target.WorkY), uintptr(target.WorkWidth), uintptr(target.WorkHeight), swpFrameChanged)
+			})
+		}
+	}
 
 	w.SetSize(1440, 900, webview2.HintNone)
 
@@ -648,7 +696,7 @@ func isWinKeyToLumaEnabled() bool {
 }
 
 // focusWebView2InnerChild ensures keyboard focus lands inside the embedded WebView2 Chrome_WidgetWin child HWND
-// so Alt+Tab / Start / Ubuntu panel immediately respond to keyboard events over Luma Desktop AND Windows Desktop.
+// so Alt+Tab / Start / Linux panel immediately respond to keyboard events over Luma Desktop AND Windows Desktop.
 func focusWebView2InnerChild(parentHwnd uintptr) {
 	if parentHwnd == 0 {
 		return
@@ -1118,7 +1166,7 @@ func win32KbdLLHookProc(nCode int, wParam uintptr, lParam uintptr) uintptr {
 				// All other Win combos (Win+Shift+S, Win+Space, Win+E, Win+Arrows) pass straight to Windows!
 			}
 
-			// --- 1a. Luma OS 1.9 Global Spotlight Command Center Hotkey (Alt + Space) — works over ANY Windows window! ---
+			// --- 1a. Luma OS 1.9 Luma Quick Search Command Center Hotkey (Alt + Space) — works over ANY Windows window! ---
 			if isDown && info.VkCode == hkVkSpace && !kbdAltTabActive && (info.Flags&hkLlkhfAltDown) != 0 && uibridge.IsAltSpaceSpotlightEnabled() {
 				ctrlSt, _, _ := procHookGetAsyncKeyState.Call(hkVkControl)
 				shiftSt, _, _ := procHookGetAsyncKeyState.Call(hkVkShift)
@@ -1134,7 +1182,7 @@ func win32KbdLLHookProc(nCode int, wParam uintptr, lParam uintptr) uintptr {
 				}
 			}
 
-			// --- 1b. Global Circle to Search Hotkey (Ctrl + Shift + Space) — works over Chrome, YouTube, Telegram & Games! ---
+			// --- 1b. Global Luma Screen Search Hotkey (Ctrl + Shift + Space) — works over Chrome, YouTube, Telegram & Games! ---
 			if isDown && info.VkCode == hkVkSpace && !kbdAltTabActive && (info.Flags&hkLlkhfAltDown) == 0 {
 				ctrlSt, _, _ := procHookGetAsyncKeyState.Call(hkVkControl)
 				shiftSt, _, _ := procHookGetAsyncKeyState.Call(hkVkShift)

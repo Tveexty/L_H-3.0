@@ -305,7 +305,7 @@ func platformApplyChargeLimit(cfg ChargeLimitConfig, batteryPct int) (bool, stri
 		}
 	}
 
-	// 2. Vendor ACPI / WMI BIOS fallback (MSI / Acer / Dell / HP / ThinkPad / Huawei / Samsung)
+	// 2. Vendor ACPI / WMI BIOS fallback (MSI / Acer / Dell / HP / ThinkPad / Luma / Luma)
 	psCmd := fmt.Sprintf(`
 $applied = ''
 $en = %v

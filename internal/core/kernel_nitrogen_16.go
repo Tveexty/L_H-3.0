@@ -16,6 +16,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/Tveexty/L_H-3.0/internal/ai"
 	"github.com/Tveexty/L_H-3.0/internal/system"
 )
 
@@ -49,8 +50,8 @@ func (d *devStatusWriter) WriteHeader(code int) {
 	d.ResponseWriter.WriteHeader(code)
 }
 
-// Flush forwards http.Flusher so real-time SSE streams (HarmonyOS Transfer Wave,
-// Circle to Search Vision, Luma Ai Nitrogen, Precision Touchpad HID) flush immediately!
+// Flush forwards http.Flusher so real-time SSE streams (Luma OSTransfer Wave,
+// Luma Screen Search Vision, Luma AI 2.0, Precision Touchpad HID) flush immediately!
 func (d *devStatusWriter) Flush() {
 	if f, ok := d.ResponseWriter.(http.Flusher); ok {
 		f.Flush()
@@ -814,7 +815,17 @@ func registerNitrogen16Routes(mux *http.ServeMux, kernel *LumaKernel, notifBridg
 			_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": err.Error()})
 			return
 		}
-		_ = json.NewEncoder(w).Encode(HandleAI38ContextualAssist(req.App, req.Action, req.Content, req.Prompt, req.Filename, kernel))
+		res := ai.RunAI20Chat(ai.AI20ChatRequest{
+			Message: strings.TrimSpace(req.App + " " + req.Action + ": " + req.Prompt + "\n" + req.Content),
+			Mode:    "assistant",
+		}, getCachedCurrencyRates)
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{
+			"ok":      res.OK,
+			"reply":   res.Reply,
+			"result":  res.Reply,
+			"model":   res.Model,
+			"actions": res.ActionsExecuted,
+		})
 	})
 
 	// Item 7: Always on Top (HWND_TOPMOST / HWND_NOTOPMOST) for any external Windows window
@@ -1094,7 +1105,7 @@ func registerNitrogen16Routes(mux *http.ServeMux, kernel *LumaKernel, notifBridg
 		_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "task": task})
 	})
 
-	// Luma OS 1.7.2B: Instant Live Screen Capture for Unified Circle to Search (ZERO double data-URI prefix, supports pre-captured frame & JPEG mode!)
+	// Luma OS 1.7.2B: Instant Live Screen Capture for Unified Luma Screen Search (ZERO double data-URI prefix, supports pre-captured frame & JPEG mode!)
 	mux.HandleFunc("/api/kernel/capture/screen-now", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		if r.URL.Query().Get("prefer_cached") == "1" {
@@ -1158,47 +1169,6 @@ func registerNitrogen16Routes(mux *http.ServeMux, kernel *LumaKernel, notifBridg
 		_ = json.NewEncoder(w).Encode(handleLumaLensSearch(req, kernel, trashRef))
 	})
 
-	// Luma OS 1.6.2: Luma AI 5.0 Nexus Persistent Memory Manager API
-	mux.HandleFunc("/api/kernel/ai/memory", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		switch r.Method {
-		case http.MethodPost:
-			var req struct {
-				Action string `json:"action"` // add | delete | clear
-				ID     string `json:"id"`
-				Key    string `json:"key"`
-				Value  string `json:"value"`
-			}
-			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-				w.WriteHeader(http.StatusBadRequest)
-				_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": err.Error()})
-				return
-			}
-			var snap AIMemoryStore
-			switch strings.ToLower(strings.TrimSpace(req.Action)) {
-			case "delete", "remove":
-				snap = DeleteAIMemoryFact(req.ID)
-			case "clear":
-				snap = DeleteAIMemoryFact("all")
-			default:
-				snap = AddAIMemoryFact(req.Key, req.Value)
-			}
-			_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "memory": snap})
-		case http.MethodDelete:
-			id := strings.TrimSpace(r.URL.Query().Get("id"))
-			if id == "" {
-				id = "all"
-			}
-			snap := DeleteAIMemoryFact(id)
-			_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "memory": snap})
-		default:
-			_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "memory": GetAIMemorySnapshot()})
-		}
-	})
-
-	// Luma OS 1.6.2b: 100% Native Wi-Fi & Bluetooth Picker/Connect Routes (ZERO Windows Settings!)
+	// Luma OS 1.6.2b: 100% Native Wi-Fi & Bluetooth Picker/Connect Routes
 	registerConnectivity162bRoutes(mux, kernel)
-
-	// Luma OS 1.6.3: Luma Ai Nitrogen SSE Streaming + Calendar Store + AI Install/Uninstall + Real Pin-Above-Chrome!
-	registerNitrogen163Routes(mux, kernel)
 }

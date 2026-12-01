@@ -234,7 +234,7 @@ export const LumaTerminalWindow: React.FC<LumaTerminalWindowProps> = ({
         return;
       }
       setBusy(true);
-      appendToTab(tid, '✦ Luma AI 5.0 Nexus — думаю, выполняю действия и ищу в интернете…', 'accent');
+      appendToTab(tid, '✦ Luma AI 2.0 — думаю, выполняю действия и ищу в интернете…', 'accent');
       try {
         const r = await fetch('/api/kernel/ai/chat', {
           method: 'POST',
@@ -245,7 +245,7 @@ export const LumaTerminalWindow: React.FC<LumaTerminalWindowProps> = ({
         if (Array.isArray(d.ui_actions) && d.ui_actions.length > 0) {
           window.dispatchEvent(new CustomEvent('luma-ai-agent-actions', { detail: d.ui_actions }));
         }
-        const replyText = String(d.reply || d.error || 'Нет ответа от Luma AI 5.0');
+        const replyText = String(d.reply || d.error || 'Нет ответа от Luma AI 2.0');
         const sources: { title: string; url: string; provider: string }[] = Array.isArray(d.sources) ? d.sources : [];
         const steps: { step: number; title: string; detail: string }[] = Array.isArray(d.thinking_steps) ? d.thinking_steps : [];
         const linesOut: string[] = [];
@@ -836,7 +836,7 @@ export const LumaTerminalWindow: React.FC<LumaTerminalWindowProps> = ({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'test', app: 'Telegram', title: 'Luma Terminal', body: text, level: 'info' }),
       }).catch(() => {});
-      appendToTab(tid, `Уведомление отправлено в Dynamic Island и Центр уведомлений: «${text}»`, 'accent');
+      appendToTab(tid, `Уведомление отправлено в Luma Capsule и Центр уведомлений: «${text}»`, 'accent');
       return;
     }
 

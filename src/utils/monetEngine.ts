@@ -1,4 +1,4 @@
-// Luma OS 1.8 (Fluorine · F-9) — Adaptive Material You (Monet) Palette Engine
+// Luma OS 1.8 (Fluorine · F-9) — Adaptive Luma Adaptive Color Palette Engine
 // Extracts harmonious primary, secondary, surface & glow colors from the active
 // wallpaper (including custom user disk images) or active media artwork.
 
@@ -151,7 +151,7 @@ function fallbackPaletteForSeed(seed: string, sourceLabel: string): MonetPalette
 }
 
 /**
- * Extracts a Material You (Monet) palette from an image URL (same-origin, data URL, or CORS image).
+ * Extracts a Luma Adaptive Color palette from an image URL (same-origin, data URL, or CORS image).
  * Results are cached by URL for instant reuse.
  */
 export async function extractMonetPaletteFromImage(
@@ -163,7 +163,7 @@ export async function extractMonetPaletteFromImage(
   const cached = paletteCache.get(key);
   if (cached) return { ...cached, sourceLabel };
 
-  // If it's a CSS gradient or non-image token, synthesize harmonious Monet tones from the seed
+  // If it's a CSS gradient or non-image token, synthesize harmonious Luma Adaptive tones from the seed
   if (!key.startsWith('/') && !key.startsWith('http') && !key.startsWith('data:image') && !key.startsWith('blob:')) {
     const pal = fallbackPaletteForSeed(key, sourceLabel);
     paletteCache.set(key, pal);

@@ -2,11 +2,16 @@
 
 package system
 
-import "errors"
+import (
+	"errors"
+	"os/exec"
+)
 
 func runHiddenPowerShell(_ string) (string, error) {
 	return "", errors.New("powershell is only available on Windows")
 }
+
+func hideCmdWindow(_ *exec.Cmd) {}
 
 func isProcessElevatedWin() bool {
 	return false

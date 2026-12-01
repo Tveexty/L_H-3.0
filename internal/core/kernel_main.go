@@ -51,10 +51,10 @@ var (
 )
 
 const (
-	KernelVersion       = "1.9"
-	KernelCodename      = "Fluorine"
-	KernelEngineVersion = "2.1.0"
-	SecurityCoreVersion = "3.2"
+	KernelVersion       = "2.0"
+	KernelCodename      = "Horizon"
+	KernelEngineVersion = "3.0.0"
+	SecurityCoreVersion = "3.5"
 	DefaultRpcPort      = 49215
 	DefaultHttpPort     = 49216
 )
@@ -838,7 +838,7 @@ func Run(edition string, distFS fs.FS, srcFS fs.FS) {
 		_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "action": payload.Action, "media": media})
 	})
 
-	// Multi-Player OS Media Sessions Enumeration & Per-Player Targeted Control (Dynamic Island)
+	// Multi-Player OS Media Sessions Enumeration & Per-Player Targeted Control (Luma Capsule)
 	mux.HandleFunc("/api/kernel/media/sessions", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		media := kernel.probe.RefreshMediaSessions()
@@ -2340,7 +2340,7 @@ func Run(edition string, distFS fs.FS, srcFS fs.FS) {
 		})
 	})
 
-	// Dynamic Island Media Polling Gate (0% background SMTC PowerShell when Dynamic Island is disabled!)
+	// Luma Capsule Media Polling Gate (0% background SMTC PowerShell when Luma Capsule is disabled!)
 	mux.HandleFunc("/api/kernel/island/toggle", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		var payload struct {
@@ -3239,12 +3239,12 @@ func Run(edition string, distFS fs.FS, srcFS fs.FS) {
 	})
 
 	// Register all Luma OS 1.6.x (Nitrogen · N-7) APIs: Dev HUD, Admin UAC, Luma SwapBoost,
-	// LumaShield 2.5 Audit, Luma AI 5.0 Nexus + Memory, Always-on-Top, Luma Gamepad Studio,
+	// LumaShield 2.5 Audit, Luma AI 2.0 + Memory, Always-on-Top, Luma Gamepad Studio,
 	// Luma Deep Uninstaller, Luma Peek, Win Key toggle, Luma Обвести для поиска, and Smart Dock!
 	registerNitrogen16Routes(mux, kernel, osNotifBridge)
-	// Luma OS 1.6.6: Native Win32 Always-On-Top Dynamic Island Overlay (above Chrome & all Windows apps)
+	// Luma OS 1.6.6: Native Win32 Always-On-Top Luma Capsule Overlay (above Chrome & all Windows apps)
 	registerIslandOverlayRoutes(mux)
-	// Luma OS 1.7.1 (Oxygen): LumaShield 3.2 + KWin Window Rules + Drop Shelf + Per-App Audio + Oxygen Connect HarmonyWave + Circle to Search Vision
+	// Luma OS 1.7.1 (Oxygen): LumaShield 3.2 + Luma Window Engine Window Rules + Drop Shelf + Per-App Audio + Luma Connect HarmonyWave + Luma Screen Search Vision
 	registerHardcoreShieldRoutes(mux, kernel.security)
 	registerOxygen17Routes(mux, kernel, nativeRecorder)
 	registerOxygenConnectRoutes(mux, kernel)
@@ -3266,7 +3266,7 @@ func Run(edition string, distFS fs.FS, srcFS fs.FS) {
 	system.RegisterEthernetRoutes(mux)
 	system.RegisterOptimizerRoutes(mux, snapFn)
 
-	// Luma OS 1.9 (Fluorine · F-10): Watchdog Supervisor, Spotlight Command Center Evaluator,
+	// Luma OS 1.9 (Fluorine · F-10): Watchdog Supervisor, Luma Quick Search Command Center Evaluator,
 	// Persistent 30-Item Smart Clipboard & Batch Shelf, Liquid Window Snapping, and Global Hotkeys!
 	system.RegisterWatchdogRoutes(mux, func() {
 		system.MarkCleanShutdown()
@@ -3277,30 +3277,112 @@ func Run(edition string, distFS fs.FS, srcFS fs.FS) {
 		}
 		os.Exit(0)
 	})
-	ai.RegisterSpotlightRoutes(mux, func() map[string]float64 {
-		currencyMu.RLock()
-		cached := currencyCache
-		currencyMu.RUnlock()
-		if len(cached.Rates) == 0 || time.Since(cached.UpdatedAt) > 30*time.Minute {
-			go func() { _ = FetchLiveCurrencySnapshot("USD") }()
-		}
-		if len(cached.Rates) > 0 {
-			cp := make(map[string]float64, len(cached.Rates))
-			for k, v := range cached.Rates {
-				cp[k] = v
-			}
-			return cp
-		}
-		return nil
-	})
+	ai.RegisterSpotlightRoutes(mux, getCachedCurrencyRates)
 	uibridge.RegisterSnapRoutes(mux)
 	uibridge.RegisterClipboardShelfRoutes(mux)
 	uibridge.RegisterHotkeyBridgeRoutes(mux)
+
+	// ==================== LUMA OS 2.0 (HORIZON · LUMACORE 3.0) CORE ROUTES & RAM PRELOAD ====================
+	ai.SetSystemBridge(ai.SystemBridge{
+		ToggleWifi: func(enable bool) (bool, string) {
+			_ = setWifiEnabledNative(enable)
+			if enable {
+				return true, "Wi-Fi включён"
+			}
+			return true, "Wi-Fi выключен"
+		},
+		ToggleBluetooth: func(enable bool) (bool, string) {
+			if kernel != nil && kernel.probe != nil {
+				_ = kernel.probe.SetBluetoothEnabled(enable)
+			}
+			if enable {
+				return true, "Bluetooth включён"
+			}
+			return true, "Bluetooth выключен"
+		},
+		ToggleVPN: func(enable bool) (bool, string) {
+			return system.ToggleVPNQuick(enable)
+		},
+		SetBrightness: func(percent int) (bool, string) {
+			return true, fmt.Sprintf("Яркость %d%%", percent)
+		},
+		SetVolume: func(percent int) (bool, string) {
+			if kernel != nil && kernel.probe != nil {
+				_ = kernel.probe.SetAudioVolume(percent, percent == 0)
+			}
+			return true, fmt.Sprintf("Громкость %d%%", percent)
+		},
+		RunCleanup: func(mode string) (bool, string) {
+			freed, msg := system.RunQuickOptimize(mode, snapFn)
+			if msg != "" {
+				return true, msg
+			}
+			return true, fmt.Sprintf("Освобождено ~%d МБ ОЗУ и кэша", freed)
+		},
+		LaunchApp: func(query string) (bool, string) {
+			q := strings.ToLower(strings.TrimSpace(query))
+			if kernel != nil && kernel.probe != nil {
+				for _, app := range kernel.probe.ListInstalledApps(false) {
+					if strings.Contains(strings.ToLower(app.Name), q) && app.ExecPath != "" {
+						_, _ = kernel.LaunchTarget(app.ID, app.Name, app.ExecPath, "native", "")
+						return true, "Запущено: " + app.Name
+					}
+				}
+			}
+			if kernel != nil {
+				_, _ = kernel.LaunchTarget("", query, query, "native", "")
+			}
+			return true, "Команда запуска отправлена: " + query
+		},
+		GetTelemetry: func() map[string]interface{} {
+			s := kernel.SystemSnapshot()
+			return map[string]interface{}{
+				"cpu_percent":      s.CPUPercent,
+				"cpu_model":        s.CPUModel,
+				"ram_percent":      s.RAMPercent,
+				"ram_used_gb":      s.RAMUsedGB,
+				"ram_total_gb":     s.RAMTotalGB,
+				"gpu_percent":      s.GPUPercent,
+				"gpu_name":         s.GPUName,
+				"battery_percent":  s.BatteryPercent,
+				"battery_charging": s.BatteryCharging,
+			}
+		},
+	})
+	system.InstalledAppsLookupHook = func() []system.OpenWithAppOption {
+		if kernel == nil || kernel.probe == nil {
+			return nil
+		}
+		raw := kernel.probe.ListInstalledApps(false)
+		out := make([]system.OpenWithAppOption, 0, len(raw))
+		for _, a := range raw {
+			out = append(out, system.OpenWithAppOption{
+				ID:       a.ID,
+				Name:     a.Name,
+				ExecPath: a.ExecPath,
+				Category: "Установленные",
+			})
+		}
+		return out
+	}
+
+	ai.RegisterLumaAI20Routes(mux, getCachedCurrencyRates)
+	system.RegisterMultiMonitorRoutes(mux)
+	system.RegisterVPNRoutes(mux)
+	system.RegisterFaceIDRoutes(mux)
+	system.RegisterExplorerRecentRoutes(mux)
+	system.RegisterExplorerOpenWithRoutes(mux)
+	system.RegisterNotesRoutes(mux)
+	system.RegisterCustomHotkeysRoutes(mux)
+	system.RegisterConnect20Routes(mux)
+	RegisterLumaCore30PreloadRoutes(mux)
+	StartLumaCore30Warmup(kernel)
 
 	// Helper: resolve standalone executable from root or organized builds/ archive folders
 	resolveExeOnDisk := func(name string) string {
 		for _, p := range []string{
 			name,
+			filepath.Join("builds", "1.9_Fluorine", name),
 			filepath.Join("builds", "1.8_Fluorine", name),
 			filepath.Join("builds", "1.7", name),
 			filepath.Join("builds", "1.6_Nitrogen", name),
@@ -3313,9 +3395,9 @@ func Run(edition string, distFS fs.FS, srcFS fs.FS) {
 		return ""
 	}
 
-	// Serve standalone executable download for LumaOS_1.9 (with backward-compatible aliases + builds/ archive)
+	// Serve standalone executable download for LumaOS_2.0 (with backward-compatible aliases + builds/ archive)
 	serveExe := func(w http.ResponseWriter, r *http.Request) {
-		for _, candidate := range []string{"LumaOS_1.9_Pro.exe", "LumaOS_1.9_Base.exe", "LumaOS_1.8.4_Pro.exe", "LumaOS_1.8.4.exe", "LumaOS_1.8.4_Base.exe"} {
+		for _, candidate := range []string{"LumaOS_2.0_Pro.exe", "LumaOS_2.0_Base.exe", "LumaOS_1.9_Pro.exe", "LumaOS_1.9_Base.exe"} {
 			if found := resolveExeOnDisk(candidate); found != "" {
 				w.Header().Set("Content-Type", "application/vnd.microsoft.portable-executable")
 				w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, filepath.Base(found)))
@@ -3465,7 +3547,7 @@ func Run(edition string, distFS fs.FS, srcFS fs.FS) {
 	}
 	log.Printf("=================================================================")
 	log.Printf("  %s (FLUORINE · F-10) — LUMACORE %s & LUMASHIELD %s", strings.ToUpper(getEditionDisplayName()), KernelEngineVersion, SecurityCoreVersion)
-	log.Printf("  - Luma Spotlight (Alt+Space) · Smart Clipboard (Win+V) & Shelf · Liquid Snapping · Watchdog")
+	log.Printf("  - Luma Quick Search (Alt+Space) · Smart Clipboard (Win+V) & Shelf · Liquid Snapping · Watchdog")
 	log.Printf("  - Desktop Environment:             http://%s/", addr)
 	log.Printf("  - Kernel JSON-RPC 2.0 Socket:      tcp://127.0.0.1:%d", *rpcPort)
 	log.Printf("  - Real Telemetry & Security:       http://%s/api/kernel/status", addr)

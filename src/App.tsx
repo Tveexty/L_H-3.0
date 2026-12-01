@@ -86,9 +86,11 @@ import {
   RefreshCw,
   Rocket,
   RotateCcw,
+  ScanFace,
   ScanSearch,
   Search,
   Settings,
+  Shield,
   ShieldCheck,
   SkipBack,
   SkipForward,
@@ -153,12 +155,20 @@ import {
 } from './data/launcherData';
 import { WORLD_KEYBOARD_LANGUAGES } from './data/worldLanguages';
 import { DesignStyle, DexWindow, SnapZone, TaskbarPosition, WindowControlsStyle } from './components/DexWindow';
-import {
-  AI_PROVIDER_PRESETS,
-  DEFAULT_LUMA_AI_CONFIG,
-  LumaAIAssistantWindow,
-  LumaAIConfig,
-} from './components/LumaAIAssistantWindow';
+import { AI20UICommand, LumaAI20Drawer } from './components/LumaAI20Drawer';
+import { LumaTopStatusBar } from './components/LumaTopStatusBar';
+import { LumaStartMenu20 } from './components/LumaStartMenu20';
+import { LumaFolderLauncher } from './components/LumaFolderLauncher';
+import { LumaCalendarNotifPopup, PopupNotificationItem } from './components/LumaCalendarNotifPopup';
+import { LumaControlCenter20 } from './components/LumaControlCenter20';
+import { loadAODConfig, LumaAODConfig, LumaAODOverlay, saveAODConfig } from './components/LumaAODOverlay';
+import { LumaDisplayBrightnessPanel } from './components/LumaDisplayBrightnessPanel';
+import { LumaBattery20Panel } from './components/LumaBattery20Panel';
+import { LumaSystem20Panel } from './components/LumaSystem20Panel';
+import { LumaVPNPanel } from './components/LumaVPNPanel';
+import { LumaFaceIDPanel } from './components/LumaFaceIDPanel';
+import { CustomHotkeyBinding, LumaHotkeysEditorPanel } from './components/LumaHotkeysEditorPanel';
+import { LumaAI20SettingsPanel } from './components/LumaAI20SettingsPanel';
 import { LumaBatteryPanel } from './components/LumaBatteryPanel';
 import {
   BluetoothDeviceItem,
@@ -273,7 +283,7 @@ import { LumaWatchdogPanel } from './components/LumaWatchdogPanel';
 import { getLangLocale, LUMA_LANGUAGES, LumaLangCode, tr } from './i18n/translations';
 import { useLumaAutoTranslate } from './i18n/LumaAutoTranslator';
 
-// Luma OS 1.9: On-demand code-splitting for heavy Studio & Utility windows (halves initial JS parse & RAM!)
+// Luma OS 2.0 (LumaCore 3.0): Instant lazy-loaded Studio & Utility windows with RAM pre-warming
 function withLazyWindow<T extends React.ComponentType<any>>(
   loader: () => Promise<{ default: T }>
 ): React.FC<React.ComponentProps<T>> {
@@ -310,8 +320,11 @@ const LumaTaskManagerWindow = withLazyWindow(() =>
 const LumaExplorerWindow = withLazyWindow(() =>
   import('./components/LumaExplorerWindow').then((m) => ({ default: m.LumaExplorerWindow }))
 );
-const LumaSuperDeviceWindow = withLazyWindow(() =>
-  import('./components/LumaSuperDeviceWindow').then((m) => ({ default: m.LumaSuperDeviceWindow }))
+const LumaConnect20Window = withLazyWindow(() =>
+  import('./components/LumaConnect20Window').then((m) => ({ default: m.LumaConnect20Window }))
+);
+const LumaNotesCanvasWindow = withLazyWindow(() =>
+  import('./components/LumaNotesCanvasWindow').then((m) => ({ default: m.LumaNotesCanvasWindow }))
 );
 const LumaOxygenConnectWindow = withLazyWindow(() =>
   import('./components/LumaOxygenConnectWindow').then((m) => ({ default: m.LumaOxygenConnectWindow }))
@@ -378,6 +391,7 @@ type DexWinId =
   | 'taskmgr'
   | 'terminal'
   | 'ai'
+  | 'notes'
   | 'utilities'
   | 'calculator'
   | 'calendar'
@@ -413,6 +427,12 @@ type SettingsTabId =
   | 'luma'
   | 'network'
   | 'bluetooth'
+  | 'vpn'
+  | 'faceid'
+  | 'display_brightness'
+  | 'system_20'
+  | 'hotkeys'
+  | 'superdevice_settings'
   | 'power'
   | 'graphics'
   | 'storage'
@@ -609,6 +629,7 @@ const INITIAL_WINDOWS: Record<DexWinId, DexWinState> = {
   apps: { open: false, minimized: false, z: 20, desktop: 1 },
   terminal: { open: false, minimized: false, z: 20, desktop: 1 },
   ai: { open: false, minimized: false, z: 20, desktop: 1 },
+  notes: { open: false, minimized: false, z: 20, desktop: 1 },
   utilities: { open: false, minimized: false, z: 20, desktop: 1 },
   calculator: { open: false, minimized: false, z: 20, desktop: 1 },
   calendar: { open: false, minimized: false, z: 20, desktop: 1 },
@@ -654,21 +675,21 @@ interface DesktopTaskbarTool {
 }
 
 const DEFAULT_TASKBAR_ELEMENTS: TaskbarElementId[] = [
-  'luma_folder',
   'start',
   'search',
-  'circle_search',
+  'luma_folder',
   'windows_strip',
+  'circle_search',
   'control_hub',
   'tasks',
   'telemetry',
   'clipboard',
   'fullscreen',
   'keyboard',
-  'notifications',
-  'superdevice',
   'tray_cc',
   'clock',
+  'notifications',
+  'superdevice',
 ];
 
 const TASKBAR_ELEMENT_META: Record<
@@ -678,7 +699,7 @@ const TASKBAR_ELEMENT_META: Record<
   luma_folder: { label: 'Папка Luma', shortLabel: 'Luma', canTearOff: true, desc: 'Системные приложения в одной папке' },
   start: { label: 'Пуск', shortLabel: 'Пуск', canTearOff: true, desc: 'Главное меню приложений и поиска' },
   search: { label: 'Поиск (Alt+R)', shortLabel: 'Поиск', canTearOff: true, desc: 'Мгновенный поиск программ и файлов' },
-  circle_search: { label: 'Circle to Search', shortLabel: 'Circle', canTearOff: true, desc: 'Обвести область экрана и распознать' },
+  circle_search: { label: 'Luma Screen Search', shortLabel: 'Circle', canTearOff: true, desc: 'Обвести область экрана и распознать' },
   windows_strip: { label: 'Открытые окна и приложения', shortLabel: 'Окна', canTearOff: false, desc: 'Полоса запущенных и закреплённых программ' },
   control_hub: { label: 'Панель управления (TAB)', shortLabel: 'Панель', canTearOff: true, desc: 'Стиль ОС: звук, яркость, Wi-Fi, плеер' },
   tasks: { label: 'Задачи', shortLabel: 'Задачи', canTearOff: true, desc: 'Список всех открытых окон и задач' },
@@ -1191,7 +1212,7 @@ export default function App() {
   const [worldLangQuery, setWorldLangQuery] = useState<string>('');
   const [worldLangRegion, setWorldLangRegion] = useState<string>('Все');
 
-  // --- Version Rollback & Animated App Deletion & Dynamic Island 2.0 Reactive Pulse ---
+  // --- Version Rollback & Animated App Deletion & Luma Capsule 2.0 Reactive Pulse ---
   const [rollbackReleases, setRollbackReleases] = useState<RollbackReleaseItem[]>([]);
   const [rollbackLoading, setRollbackLoading] = useState<boolean>(false);
   const [rollbackConfirm, setRollbackConfirm] = useState<RollbackReleaseItem | null>(null);
@@ -1245,17 +1266,19 @@ export default function App() {
   const osNotifBootedRef = useRef<boolean>(false);
   const winDSavedOpenRef = useRef<DexWinId[]>([]);
 
-  // --- Extra Wallpaper Engine Customization (Transitions + Live Animated Wallpapers + Fluorine 1.8 Visual Engine) ---
+  // --- Luma OS 2.0 Cosmic Horizon & Live Nebula Flow Wallpaper Engine ---
   const [wallpaperImageUrl, setWallpaperImageUrl] = useState<string>(() => {
     const savedWp = savedState?.wallpaperImageUrl;
-    if (savedWp === undefined) return '/luma-fluorine-hero.jpg';
+    if (savedWp === undefined) return '/luma-horizon-blue.jpg';
     try {
       if (
-        !localStorage.getItem('luma_fluorine_18_wp_applied') &&
-        (savedWp === '/luma-oxygen-hero.jpg' || savedWp === '/luma-nitrogen-hero.jpg')
+        !localStorage.getItem('luma_horizon_20_wp_applied') &&
+        (savedWp === '/luma-fluorine-hero.jpg' ||
+          savedWp === '/luma-oxygen-hero.jpg' ||
+          savedWp === '/luma-nitrogen-hero.jpg')
       ) {
-        localStorage.setItem('luma_fluorine_18_wp_applied', '1');
-        return '/luma-fluorine-hero.jpg';
+        localStorage.setItem('luma_horizon_20_wp_applied', '1');
+        return '/luma-horizon-blue.jpg';
       }
     } catch {
       // ignore
@@ -1312,51 +1335,157 @@ export default function App() {
   const snapSeqRef = useRef<number>(0);
   const shellDiskHydratedRef = useRef<boolean>(false);
 
-  // --- Luma AI Multi-Provider Config + Master AI Kill Switch ---
+  // --- Luma OS 2.0 (LumaCore 3.0) Shell State: Luma AI 2.0 Drawer, Folder Launcher, Calendar/Notif Popup, VPN, AOD, eBook, Multi-Monitor, Connect 2.0 ---
   const [aiEnabled, setAiEnabled] = useState<boolean>(savedState?.aiEnabled ?? true);
-  const [aiConfig, setAiConfig] = useState<LumaAIConfig>(() => ({
-    ...DEFAULT_LUMA_AI_CONFIG,
-    ...(savedState?.aiConfig || {}),
-  }));
+  const [ai20Open, setAi20Open] = useState<boolean>(false);
+  const [folderLauncherOpen, setFolderLauncherOpen] = useState<boolean>(false);
+  const [calendarNotifOpen, setCalendarNotifOpen] = useState<boolean>(false);
+  const [vpnConnected, setVpnConnected] = useState<boolean>(false);
+  const [lumaShareActive, setLumaShareActive] = useState<boolean>(true);
+  const [privateDesktopActive, setPrivateDesktopActive] = useState<boolean>(false);
+  const [recordingActive, setRecordingActive] = useState<boolean>(false);
+  const [recordingSeconds, setRecordingSeconds] = useState<number>(0);
+  const [monitorModeLabel, setMonitorModeLabel] = useState<string>('Экран 1 · Luma OS');
+  const [phoneSync, setPhoneSync] = useState<{
+    paired: boolean;
+    deviceName: string;
+    battery: number;
+    incomingCall: { contact: string; phone: string } | null;
+  }>({
+    paired: false,
+    deviceName: 'Смартфон Luma',
+    battery: 88,
+    incomingCall: null,
+  });
+  const [ebookMode, setEbookMode] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('luma_ebook_mode_20') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const [textSizePct, setTextSizePct] = useState<number>(() => {
+    try {
+      return Number(localStorage.getItem('luma_text_size_20')) || 100;
+    } catch {
+      return 100;
+    }
+  });
+  const [textWeight, setTextWeight] = useState<number>(() => {
+    try {
+      return Number(localStorage.getItem('luma_text_weight_20')) || 400;
+    } catch {
+      return 400;
+    }
+  });
+  const [aodConfig, setAodConfig] = useState<LumaAODConfig>(() => loadAODConfig());
+  const [aodActive, setAodActive] = useState<boolean>(false);
+  const [customHotkeys, setCustomHotkeys] = useState<CustomHotkeyBinding[]>([]);
 
-  // Luma OS 1.7.2B: Automatically sync AI Vision keys & active provider to Go kernel so BOTH PC and Phone Circle to Search share the exact same AI brain!
+  // Persist AOD config & run idle timer for Always-On Display
   useEffect(() => {
-    const timer = window.setTimeout(() => {
-      const preset = AI_PROVIDER_PRESETS.find((p) => p.id === aiConfig.provider) || AI_PROVIDER_PRESETS[0];
-      const isLocal = aiConfig.provider === 'luma_local' || aiConfig.provider === 'ollama';
-      const activeKey = (aiConfig.apiKeys?.[aiConfig.provider] || '').trim();
-      const rawModel = (aiConfig.models?.[aiConfig.provider] || preset.defaultModel || 'qwen2.5:3b').trim();
-      const cleanModel = aiConfig.provider === 'gemini' ? rawModel.replace(/^(?:models\/)+/i, '') : rawModel;
-      const activeUrl = (aiConfig.baseUrls?.[aiConfig.provider] || preset.defaultBaseUrl || 'http://127.0.0.1:11434/v1').trim();
-      const providerKeys: Record<string, string> = {};
-      const providerModels: Record<string, string> = {};
-      const providerUrls: Record<string, string> = {};
-      AI_PROVIDER_PRESETS.forEach((p) => {
-        const k = (aiConfig.apiKeys?.[p.id] || '').trim();
-        if (k) providerKeys[p.id] = k;
-        const m = (aiConfig.models?.[p.id] || p.defaultModel || '').trim();
-        if (m) providerModels[p.id] = p.id === 'gemini' ? m.replace(/^(?:models\/)+/i, '') : m;
-        const u = (aiConfig.baseUrls?.[p.id] || p.defaultBaseUrl || '').trim();
-        if (u) providerUrls[p.id] = u;
-      });
-      fetch('/api/kernel/ai/nitrogen/config', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          provider: aiConfig.provider,
-          base_url: activeUrl,
-          api_key: activeKey || (isLocal ? 'ollama' : ''),
-          model_name: cleanModel,
-          provider_keys: providerKeys,
-          provider_models: providerModels,
-          provider_urls: providerUrls,
-          temperature: aiConfig.temperature,
-          enabled: aiEnabled,
-        }),
-      }).catch(() => {});
-    }, 300);
-    return () => window.clearTimeout(timer);
-  }, [aiConfig, aiEnabled]);
+    saveAODConfig(aodConfig);
+  }, [aodConfig]);
+
+  useEffect(() => {
+    if (!aodConfig.enabled) {
+      setAodActive(false);
+      return;
+    }
+    let timer: number | null = null;
+    const arm = () => {
+      if (timer) window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        setAodActive(true);
+      }, aodConfig.idleMinutes * 60 * 1000);
+    };
+    const onActivity = () => {
+      if (aodActive && aodConfig.wakeOnMouse) setAodActive(false);
+      arm();
+    };
+    arm();
+    window.addEventListener('mousemove', onActivity, { passive: true });
+    window.addEventListener('keydown', onActivity, { passive: true });
+    window.addEventListener('mousedown', onActivity, { passive: true });
+    return () => {
+      if (timer) window.clearTimeout(timer);
+      window.removeEventListener('mousemove', onActivity);
+      window.removeEventListener('keydown', onActivity);
+      window.removeEventListener('mousedown', onActivity);
+    };
+  }, [aodConfig.enabled, aodConfig.idleMinutes, aodConfig.wakeOnMouse, aodActive]);
+
+  // Apply eBook monochrome filter & typography preferences cleanly
+  useEffect(() => {
+    try {
+      localStorage.setItem('luma_ebook_mode_20', ebookMode ? '1' : '0');
+      localStorage.setItem('luma_text_size_20', String(textSizePct));
+      localStorage.setItem('luma_text_weight_20', String(textWeight));
+    } catch {
+      /* ignore */
+    }
+    document.documentElement.style.fontSize = `${Math.round((textSizePct / 100) * 16)}px`;
+    document.documentElement.style.setProperty('--luma-font-weight', String(textWeight));
+  }, [ebookMode, textSizePct, textWeight]);
+
+  // Screen recording elapsed timer
+  useEffect(() => {
+    if (!recordingActive) {
+      setRecordingSeconds(0);
+      return;
+    }
+    const id = window.setInterval(() => setRecordingSeconds((s) => s + 1), 1000);
+    return () => window.clearInterval(id);
+  }, [recordingActive]);
+
+  // LumaCore 3.0 Startup RAM Preload Warmup (<16 ms instant open of menus, VPN, Monitors, Hotkeys, Connect 2.0)
+  useEffect(() => {
+    fetch('/api/kernel/preload/snapshot').catch(() => {});
+    fetch('/api/kernel/vpn/status')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d?.vpn) setVpnConnected(Boolean(d.vpn.connected));
+      })
+      .catch(() => {});
+    fetch('/api/kernel/monitors/status')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        const mode = d?.config?.mode || d?.mode;
+        if (mode) {
+          const cnt = Array.isArray(d.monitors) ? d.monitors.length : 1;
+          setMonitorModeLabel(
+            mode === 'luma_all_screens'
+              ? `Luma OS · Все экраны (${cnt})`
+              : mode === 'luma_on_2_win_on_1'
+              ? 'Гибрид · Luma (2) + Win (1)'
+              : cnt > 1
+              ? 'Гибрид · Luma (1) + Win (2)'
+              : 'Экран 1 · Luma OS'
+          );
+        }
+      })
+      .catch(() => {});
+    fetch('/api/kernel/hotkeys/custom')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (Array.isArray(d?.bindings)) setCustomHotkeys(d.bindings);
+      })
+      .catch(() => {});
+    fetch('/api/kernel/connect2/status')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d?.connect) {
+          const ac = d.connect.active_call;
+          setPhoneSync({
+            paired: Boolean(d.connect.paired),
+            deviceName: d.connect.device_name || 'Смартфон Luma',
+            battery: Number(d.connect.battery_pct || 88),
+            incomingCall: ac && ac.status === 'ringing' ? { contact: ac.contact, phone: ac.phone } : null,
+          });
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   // --- Lithium 1.2 Easter Egg & Power Confirmation Modal ---
   const [easterEggOpen, setEasterEggOpen] = useState<boolean>(false);
@@ -1651,7 +1780,7 @@ export default function App() {
     savedState?.rightClickBackEnabled ?? true
   );
 
-  // --- DeX Window Manager, Real Start Menu, OS Host Windows & Taskbar Popovers ---
+  // --- Luma Desktop Window Manager, Real Start Menu, OS Host Windows & Taskbar Popovers ---
   const [windows, setWindows] = useState<Record<DexWinId, DexWinState>>(INITIAL_WINDOWS);
 
   // ==================== LUMA OS 1.5 (CARBON · C-6) FLAGSHIP STATE ====================
@@ -2283,8 +2412,16 @@ export default function App() {
     }, 3200);
   };
 
-  // --- DeX Window Controls & Multitasking Manager ---
+  // --- Luma OS 2.0 Window Controls, AI 2.0 Command Bridge & Custom Hotkeys Engine ---
   const openWindow = (id: DexWinId, tab?: SettingsTabId) => {
+    if (id === 'ai') {
+      setAi20Open(true);
+      setControlCenterOpen(false);
+      setStartMenuOpen(false);
+      setFolderLauncherOpen(false);
+      setCalendarNotifOpen(false);
+      return;
+    }
     if (id === 'settings' && tab) setSettingsTab(tab);
     triggerDockBounce(id);
     zCounterRef.current += 1;
@@ -2297,12 +2434,164 @@ export default function App() {
     setControlCenterOpen(false);
     setNotifShadeOpen(false);
     setStartMenuOpen(false);
+    setFolderLauncherOpen(false);
+    setCalendarNotifOpen(false);
     setTaskListOpen(false);
     setMultitaskingOpen(false);
     setTaskbarAppMenuId(null);
     setTaskbarHostWinPid(null);
     setTaskbarCtxMenu(null);
   };
+
+  const handleTogglePrivateDesktop = () => {
+    setPrivateDesktopActive((prev) => {
+      const next = !prev;
+      pushToast(
+        'Приватный рабочий стол',
+        next
+          ? 'Активирован изолированный приватный контур (защита Luma Face ID)'
+          : 'Возврат на основной рабочий стол',
+        next ? 'success' : 'info'
+      );
+      return next;
+    });
+  };
+
+  const handleToggleVpnQuick = async () => {
+    try {
+      if (vpnConnected) {
+        await fetch('/api/kernel/vpn/disconnect', { method: 'POST' });
+        setVpnConnected(false);
+        pushToast('Luma VPN', 'Защищённый туннель отключён', 'info');
+      } else {
+        const r = await fetch('/api/kernel/vpn/connect', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({}),
+        });
+        const d = await r.json().catch(() => ({}));
+        if (d?.ok) {
+          setVpnConnected(true);
+          pushToast('Luma VPN', 'Защищённый туннель подключён', 'success');
+        } else {
+          openWindow('settings', 'vpn');
+          pushToast('Luma VPN', d?.error || 'Импортируйте профиль VPN для подключения', 'warning');
+        }
+      }
+    } catch {
+      openWindow('settings', 'vpn');
+    }
+  };
+
+  const handleAI20UICommand = (cmd: AI20UICommand) => {
+    switch (cmd.type) {
+      case 'set_wifi':
+        void handleToggleWifi(Boolean(cmd.value));
+        break;
+      case 'set_bluetooth':
+        void handleToggleBluetoothRadio(Boolean(cmd.value));
+        break;
+      case 'set_vpn':
+      case 'toggle_vpn':
+        if (Boolean(cmd.value) !== vpnConnected) void handleToggleVpnQuick();
+        break;
+      case 'set_brightness':
+        if (typeof cmd.value === 'number') setScreenBrightness(Math.max(10, Math.min(100, cmd.value)));
+        break;
+      case 'set_volume':
+        if (typeof cmd.value === 'number') handleVolumeChange(Math.max(0, Math.min(100, cmd.value)));
+        break;
+      case 'toggle_private_desktop':
+      case 'private_desktop':
+        handleTogglePrivateDesktop();
+        break;
+      case 'toggle_ebook':
+        setEbookMode((v) => !v);
+        break;
+      case 'set_theme':
+        setThemeKey(cmd.value === 'light' ? 'nothing_paper' : 'nothing_mono');
+        break;
+      case 'open_window':
+        if (typeof cmd.target === 'string') openWindow(cmd.target as DexWinId);
+        break;
+      case 'open_settings':
+        openWindow('settings', (cmd.target as SettingsTabId) || 'system_20');
+        break;
+      case 'screen_capture':
+      case 'capture_screen':
+        setLensSearchOpen(true);
+        break;
+      default:
+        break;
+    }
+  };
+
+  // Global Luma OS 2.0 custom hotkeys & Explorer "Open With" file handoff
+  useEffect(() => {
+    const normalizeEvtCombo = (e: KeyboardEvent): string => {
+      const parts: string[] = [];
+      if (e.ctrlKey) parts.push('Ctrl');
+      if (e.altKey) parts.push('Alt');
+      if (e.shiftKey) parts.push('Shift');
+      if (e.metaKey) parts.push('Win');
+      const k =
+        e.code === 'Space'
+          ? 'Space'
+          : e.code.startsWith('Key')
+          ? e.code.slice(3)
+          : e.code.startsWith('Digit')
+          ? e.code.slice(5)
+          : e.key.length === 1
+          ? e.key.toUpperCase()
+          : e.key;
+      parts.push(k);
+      return parts.join('+').toLowerCase();
+    };
+    const matchBinding = (id: string, fallback: string, combo: string) => {
+      const found = customHotkeys.find((b) => b.id === id);
+      return (found?.combo || fallback).toLowerCase() === combo;
+    };
+    const onKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const inInput = target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable);
+      if (inInput && !e.altKey && !e.ctrlKey) return;
+      const combo = normalizeEvtCombo(e);
+      if (matchBinding('luma_ai', 'Alt+A', combo)) {
+        e.preventDefault();
+        setAi20Open((v) => !v);
+      } else if (matchBinding('control_center', 'Alt+C', combo)) {
+        e.preventDefault();
+        setControlCenterOpen((v) => !v);
+        setStartMenuOpen(false);
+        setCalendarNotifOpen(false);
+      } else if (matchBinding('private_desktop', 'Ctrl+Alt+P', combo)) {
+        e.preventDefault();
+        handleTogglePrivateDesktop();
+      } else if (matchBinding('app_drawer', 'Alt+F', combo)) {
+        e.preventDefault();
+        setFolderLauncherOpen((v) => !v);
+      } else if (matchBinding('notes_canvas', 'Alt+Z', combo)) {
+        e.preventDefault();
+        openWindow('notes');
+      }
+    };
+    const onOpenWithFile = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ windowId?: string; filePath?: string }>).detail;
+      if (!detail?.windowId) return;
+      if (detail.windowId === 'photo_editor' && detail.filePath) {
+        setPhotoEditorPath(detail.filePath);
+        setPhotoEditorKey((k) => k + 1);
+      }
+      openWindow(detail.windowId as DexWinId);
+    };
+    window.addEventListener('keydown', onKey, true);
+    window.addEventListener('luma-open-window-with-file', onOpenWithFile);
+    return () => {
+      window.removeEventListener('keydown', onKey, true);
+      window.removeEventListener('luma-open-window-with-file', onOpenWithFile);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [customHotkeys, vpnConnected]);
 
   // --- Developer SDK v3.0 (Persistent Custom Themes & Plugins + Global window.LumaSDK API) ---
   const registerSdkTheme = async (theme: CustomThemeConfig, applyNow = false) => {
@@ -2669,7 +2958,6 @@ export default function App() {
           if (typeof st.liveWallpaper === 'string') setLiveWallpaper(st.liveWallpaper as LiveWallpaperId);
           if (st.wallpaperTransition) setWallpaperTransition(st.wallpaperTransition);
           if (Array.isArray(st.apps)) setApps(st.apps);
-          if (st.aiConfig) setAiConfig({ ...DEFAULT_LUMA_AI_CONFIG, ...st.aiConfig });
           patch.shell_state = st;
         }
         if (Object.keys(patch).length > 0) {
@@ -3158,7 +3446,7 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dynamicIslandEnabled, islandAutoClipboard]);
 
-  // Notify LumaCore 1.4 backend when Dynamic Island is toggled so SMTC media polling stops completely when Island is off
+  // Notify LumaCore 1.4 backend when Luma Capsule is toggled so SMTC media polling stops completely when Island is off
   useEffect(() => {
     fetch('/api/kernel/island/toggle', {
       method: 'POST',
@@ -3432,7 +3720,6 @@ export default function App() {
       wallpaperTransition,
       liveWallpaper,
       aiEnabled,
-      aiConfig,
       designStyle,
       clockStyle,
       timeFormat,
@@ -3545,7 +3832,6 @@ export default function App() {
     wallpaperTransition,
     liveWallpaper,
     aiEnabled,
-    aiConfig,
     notificationSoundEnabled,
     uiDensity,
     cardBorderRadius,
@@ -3635,7 +3921,6 @@ export default function App() {
           if (typeof st.liveWallpaper === 'string') setLiveWallpaper(st.liveWallpaper as LiveWallpaperId);
           if (st.wallpaperTransition) setWallpaperTransition(st.wallpaperTransition);
           if (Array.isArray(st.apps) && st.apps.length > 0) setApps(st.apps);
-          if (st.aiConfig) setAiConfig({ ...DEFAULT_LUMA_AI_CONFIG, ...st.aiConfig });
           if (typeof st.aiEnabled === 'boolean') setAiEnabled(st.aiEnabled);
           if (typeof st.customDeviceName === 'string') setCustomDeviceName(st.customDeviceName);
           if (st.clockStyle) setClockStyle(st.clockStyle);
@@ -4492,7 +4777,7 @@ export default function App() {
       .catch(() => setCodeContent(`// Не удалось загрузить ${selectedCodePath}`));
   }, [selectedCodePath, windows.kernel.open]);
 
-  // --- Dynamic Island 2.0 Reactive Pulse + Elastic Rubber-Band Notification Animation + Native Win32 Overlay Sync (1.6.7) ---
+  // --- Luma Capsule 2.0 Reactive Pulse + Elastic Rubber-Band Notification Animation + Native Win32 Overlay Sync (1.6.7) ---
   const triggerIslandPulse = useCallback((title: string, detail?: string, kind = 'info', barPct?: number) => {
     const isNotif =
       kind === 'notification' ||
@@ -4510,7 +4795,7 @@ export default function App() {
     setIslandPulse({ id: Date.now() + Math.random(), title, detail, kind, barPct });
     setIslandRubberPhase(isNotif ? 'expand' : 'idle');
 
-    // Mirror pulse onto the native Win32 HWND_TOPMOST Dynamic Island capsule floating over Chrome/Windows!
+    // Mirror pulse onto the native Win32 HWND_TOPMOST Luma Capsule capsule floating over Chrome/Windows!
     if (dynamicIslandEnabled && islandPinOverAllWindows) {
       fetch('/api/kernel/island/overlay/pulse', {
         method: 'POST',
@@ -4634,7 +4919,7 @@ export default function App() {
           const latest = fresh[0];
           const isBrandNew = wasBooted || Date.now() - maxCursor < 30000;
           if (!dndEnabledNotifRef.current && isBrandNew) {
-            // 1. Elastic rubber-band Dynamic Island alert
+            // 1. Elastic rubber-band Luma Capsule alert
             triggerIslandPulseNotifRef.current(
               latest.chat && latest.chat !== latest.sender ? `${latest.sender} → ${latest.chat}` : latest.sender,
               latest.body || latest.title || 'Новое сообщение',
@@ -4878,7 +5163,7 @@ export default function App() {
             break;
           case 'take_screenshot':
             void fetch('/api/kernel/capture/screenshot', { method: 'POST' })
-              .then(() => pushToast('Luma Ai Nitrogen', 'Снимок экрана сохранён', 'success'))
+              .then(() => pushToast('Luma AI 2.0', 'Снимок экрана сохранён', 'success'))
               .catch(() => {});
             break;
           case 'open_lens_search':
@@ -5371,10 +5656,10 @@ export default function App() {
     const lumaTitles: Partial<Record<DexWinId, string>> = {
       apps: 'Приложения', explorer: 'Проводник', taskmgr: 'Диспетчер задач', terminal: 'Терминал',
       tracker: 'Трекер сессий', kernel: 'Ядро LumaCore 2.1.0', settings: 'Настройки', plugins: 'Расширения',
-      island: 'Dynamic Island', spaces: 'Рабочие столы', ai: 'Luma Ai Nitrogen', utilities: 'Службы ОС',
+      island: 'Luma Capsule', spaces: 'Рабочие столы', ai: 'Luma AI 2.0', utilities: 'Службы ОС',
       calculator: 'Калькулятор', calendar: 'Календарь', trash: 'Корзина', scenarios: 'Сценарии',
       code_studio: 'Code Studio Pro', cut_studio: 'Cut Studio Pro', office: 'Luma Office Pro',
-      gamepad: 'Luma Gamepad Studio', uninstaller: 'Luma Uninstaller', oxygen_connect: 'Oxygen Connect (Android)',
+      gamepad: 'Luma Gamepad Studio', uninstaller: 'Luma Uninstaller', oxygen_connect: 'Luma Connect (Android)',
       photo_editor: 'Luma Photo Studio', superdevice: 'Суперустройство (Экосистема)',
     };
     const homeEntry: AltTabEntry & { _mru: number } = {
@@ -7161,16 +7446,17 @@ export default function App() {
   const rawTaskbarApps: { id: DexWinId; label: string; icon: React.ReactNode; pinned: boolean }[] = [
     { id: 'explorer', label: t('explorer', 'Проводник'), icon: <FolderOpen className="w-5 h-5" />, pinned: true },
     { id: 'apps', label: t('apps', 'Приложения'), icon: <AppWindow className="w-5 h-5" />, pinned: true },
+    { id: 'notes', label: 'Заметки', icon: <StickyNote className="w-5 h-5 text-amber-400" />, pinned: true },
     { id: 'superdevice', label: 'Суперустройство', icon: <Radio className="w-5 h-5 text-blue-400" />, pinned: true },
     { id: 'photo_editor', label: 'Фотостудия', icon: <Image className="w-5 h-5 text-sky-400" />, pinned: true },
-    { id: 'oxygen_connect', label: 'Oxygen Connect', icon: <Smartphone className="w-5 h-5 text-cyan-400" />, pinned: true },
+    { id: 'oxygen_connect', label: 'Luma Connect', icon: <Smartphone className="w-5 h-5 text-cyan-400" />, pinned: false },
     { id: 'office', label: 'Office Studio', icon: <FileText className="w-5 h-5" />, pinned: true },
     ...(enabledFeatures.calendar ? [{ id: 'calendar' as DexWinId, label: 'Календарь', icon: <Calendar className="w-5 h-5" />, pinned: true }] : []),
     ...(enabledFeatures.codeStudio ? [{ id: 'code_studio' as DexWinId, label: 'Code Studio', icon: <Code2 className="w-5 h-5" />, pinned: true }] : []),
     ...(enabledFeatures.cutStudio ? [{ id: 'cut_studio' as DexWinId, label: 'Cut Studio', icon: <Film className="w-5 h-5" />, pinned: true }] : []),
     ...(enabledFeatures.scenarios ? [{ id: 'scenarios' as DexWinId, label: 'Сценарии', icon: <Zap className="w-5 h-5" />, pinned: true }] : []),
     ...(enabledFeatures.trash ? [{ id: 'trash' as DexWinId, label: 'Корзина', icon: <Trash2 className="w-5 h-5" />, pinned: true }] : []),
-    ...(enabledFeatures.ai ? [{ id: 'ai' as DexWinId, label: t('ai', 'Luma Ai Nitrogen'), icon: <Sparkles className="w-5 h-5" />, pinned: aiEnabled }] : []),
+    ...(enabledFeatures.ai ? [{ id: 'ai' as DexWinId, label: 'Luma AI 2.0', icon: <Sparkles className="w-5 h-5" />, pinned: false }] : []),
     { id: 'gamepad', label: 'Gamepad Studio', icon: <Gamepad2 className="w-5 h-5" />, pinned: true },
     { id: 'uninstaller', label: 'Очистка хвостов', icon: <Trash2 className="w-5 h-5 text-rose-400" />, pinned: true },
     { id: 'calculator', label: t('calculator', 'Калькулятор'), icon: <Calculator className="w-5 h-5" />, pinned: true },
@@ -7181,7 +7467,7 @@ export default function App() {
     { id: 'settings', label: t('settings', 'Настройки'), icon: <Settings className="w-5 h-5" />, pinned: true },
     { id: 'taskmgr', label: t('taskmgrFull', 'Диспетчер задач'), icon: <Activity className="w-5 h-5" />, pinned: false },
     { id: 'plugins', label: 'Расширения', icon: <Puzzle className="w-5 h-5" />, pinned: false },
-    { id: 'island', label: 'Luma Island', icon: <Disc3 className="w-5 h-5" />, pinned: false },
+    { id: 'island', label: 'Luma Capsule', icon: <Disc3 className="w-5 h-5" />, pinned: false },
     { id: 'spaces', label: 'Пространства', icon: <Rocket className="w-5 h-5" />, pinned: false },
   ];
   const taskbarApps = [...rawTaskbarApps].sort((a, b) => {
@@ -7375,17 +7661,21 @@ export default function App() {
     setTaskbarCtxMenu(null);
     switch (id) {
       case 'luma_folder':
-        setSysFolderOpen((v) => !v);
+        setFolderLauncherOpen((v) => !v);
+        setSysFolderOpen(false);
         setKbdPopoverOpen(false);
         setStartMenuOpen(false);
         setControlCenterOpen(false);
+        setCalendarNotifOpen(false);
         setTaskListOpen(false);
         setTaskbarAppMenuId(null);
         setTaskbarHostWinPid(null);
         break;
       case 'start':
         setStartMenuOpen((v) => !v);
+        setFolderLauncherOpen(false);
         setControlCenterOpen(false);
+        setCalendarNotifOpen(false);
         setTaskListOpen(false);
         setTaskbarAppMenuId(null);
         setTaskbarHostWinPid(null);
@@ -7397,9 +7687,11 @@ export default function App() {
         openUnifiedCircleSearch({ preCaptured: false });
         break;
       case 'control_hub':
-        setCarbonHubOpen((v) => !v);
+        setControlCenterOpen((v) => !v);
+        setCalendarNotifOpen(false);
         setStartMenuOpen(false);
-        setControlCenterOpen(false);
+        setFolderLauncherOpen(false);
+        setCarbonHubOpen(false);
         break;
       case 'tasks':
         setTaskListOpen((v) => !v);
@@ -7430,10 +7722,12 @@ export default function App() {
         setTaskbarHostWinPid(null);
         break;
       case 'notifications':
-        setNotifShadeOpen((v) => !v);
+        setCalendarNotifOpen((v) => !v);
+        setNotifShadeOpen(false);
         setControlCenterOpen(false);
         setCarbonHubOpen(false);
         setStartMenuOpen(false);
+        setFolderLauncherOpen(false);
         setSysFolderOpen(false);
         setKbdPopoverOpen(false);
         setTaskListOpen(false);
@@ -7443,8 +7737,10 @@ export default function App() {
         break;
       case 'tray_cc':
         setControlCenterOpen((v) => !v);
+        setCalendarNotifOpen(false);
         setNotifShadeOpen(false);
         setStartMenuOpen(false);
+        setFolderLauncherOpen(false);
         setSysFolderOpen(false);
         setKbdPopoverOpen(false);
         setTaskListOpen(false);
@@ -7452,14 +7748,18 @@ export default function App() {
         setTaskbarHostWinPid(null);
         break;
       case 'clock':
-        openWindow('calendar');
+        setCalendarNotifOpen((v) => !v);
+        setControlCenterOpen(false);
+        setStartMenuOpen(false);
+        setFolderLauncherOpen(false);
+        setNotifShadeOpen(false);
         break;
       default:
         break;
     }
   };
 
-  // Luma OS 1.6.7: Smart 6-Point Dynamic Island Placement, 4 Themes & Native Win32 Always-On-Top Overlay Sync
+  // Luma OS 1.6.7: Smart 6-Point Luma Capsule Placement, 4 Themes & Native Win32 Always-On-Top Overlay Sync
   const isIslandBottom = islandAnchor.startsWith('bottom');
   const islandHorizontalCls = islandAnchor.endsWith('left')
     ? 'left-4'
@@ -7489,7 +7789,7 @@ export default function App() {
     ? { label: 'Обновление OS', percent: updateProgress.percent }
     : null;
 
-  // Sync Dynamic Island Always-On-Top Native Win32 Overlay configuration to LumaCore 2.1.0
+  // Sync Luma Capsule Always-On-Top Native Win32 Overlay configuration to LumaCore 2.1.0
   useEffect(() => {
     const payload = {
       enabled: dynamicIslandEnabled,
@@ -7552,7 +7852,7 @@ export default function App() {
     dndEnabled,
   ]);
 
-  // Push live telemetry, track, timer & download progress to Native Win32 Always-On-Top Dynamic Island Overlay
+  // Push live telemetry, track, timer & download progress to Native Win32 Always-On-Top Luma Capsule Overlay
   useEffect(() => {
     if (!dynamicIslandEnabled || !islandPinOverAllWindows) return;
     const timerTxt = islandTimerRunning
@@ -7626,6 +7926,8 @@ export default function App() {
       onClick={() => {
         if (startMenuOpen) setStartMenuOpen(false);
         if (controlCenterOpen) setControlCenterOpen(false);
+        if (folderLauncherOpen) setFolderLauncherOpen(false);
+        if (calendarNotifOpen) setCalendarNotifOpen(false);
         if (sysFolderOpen) setSysFolderOpen(false);
         if (kbdPopoverOpen) setKbdPopoverOpen(false);
         if (taskListOpen) setTaskListOpen(false);
@@ -7636,11 +7938,60 @@ export default function App() {
         if (barElementCtxMenu) setBarElementCtxMenu(null);
         if (trayItemCtxMenu) setTrayItemCtxMenu(null);
       }}
+      style={{
+        filter: ebookMode ? 'grayscale(100%) contrast(1.05)' : undefined,
+      }}
       className={`relative w-screen h-screen overflow-hidden select-none ${
         isDark ? 'text-zinc-100' : 'text-zinc-900'
       }`}
     >
-      {/* Hidden Global Custom Wallpaper Picker (triggered from Settings OR Desktop RMB → Добавить свои обои) */}
+      {/* ==================== LUMA OS 2.0 TOP SYSTEM STATUS BAR ==================== */}
+      {!dualTaskbarMode && (
+        <LumaTopStatusBar
+          isDark={isDark}
+          netDownMbps={liveSystem?.net_down_mbps ?? 0}
+          netUpMbps={liveSystem?.net_up_mbps ?? 0}
+          wifiEnabled={wifiStatus ? wifiStatus.enabled : true}
+          bluetoothEnabled={btStatus ? btStatus.enabled : hubBluetoothEnabled}
+          vpnConnected={vpnConnected}
+          micActive={!micMuted}
+          recordingActive={recordingActive}
+          recordingSeconds={recordingSeconds}
+          monitorModeLabel={monitorModeLabel}
+          incomingCall={phoneSync.incomingCall}
+          onToggleWifi={() => void handleToggleWifi(!(wifiStatus ? wifiStatus.enabled : true))}
+          onToggleBluetooth={() => void handleToggleBluetoothRadio(!(btStatus ? btStatus.enabled : hubBluetoothEnabled))}
+          onToggleVpn={() => void handleToggleVpnQuick()}
+          onStopRecording={() => {
+            setRecordingActive(false);
+            pushToast('Запись экрана', 'Запись экрана остановлена и сохранена', 'success');
+          }}
+          onOpenMonitorSettings={() => openWindow('settings', 'display_brightness')}
+          onAnswerCall={() => {
+            void fetch('/api/kernel/connect2/call', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ action: 'answer' }),
+            }).catch(() => {});
+            setPhoneSync((prev) => ({ ...prev, incomingCall: null }));
+            openWindow('superdevice');
+            pushToast('Luma Connect 2.0', 'Вызов принят через гарнитуру ПК', 'success');
+          }}
+          onRejectCall={() => {
+            void fetch('/api/kernel/connect2/call', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ action: 'reject' }),
+            }).catch(() => {});
+            setPhoneSync((prev) => ({ ...prev, incomingCall: null }));
+            pushToast('Luma Connect 2.0', 'Входящий вызов отклонён', 'info');
+          }}
+          onOpenPrivateDesktop={handleTogglePrivateDesktop}
+          privateDesktopActive={privateDesktopActive}
+        />
+      )}
+
+      {/* Hidden Global Custom Wallpaper Picker (triggered from Settings) */}
       <input
         ref={customWpInputRef}
         type="file"
@@ -7708,7 +8059,7 @@ export default function App() {
         onToggleTheme={() => {
           const next = isDark ? 'nothing_paper' : 'nothing_mono';
           setThemeKey(next);
-          triggerIslandPulse('Тема оформления', next === 'nothing_paper' ? 'Светлая бумага' : 'Графитовый тёмный', 'theme');
+          triggerIslandPulse('Тема оформления', next === 'nothing_paper' ? 'Светлая' : 'Тёмная', 'theme');
         }}
         onRefreshLocation={handleRefreshLocation}
         onPowerAction={handleExecutePowerAction}
@@ -7741,7 +8092,8 @@ export default function App() {
         onOpenSettingsTab={(tab) => openWindow('settings', tab as SettingsTabId)}
         onTriggerEasterEgg={() => enabledFeatures.easterEgg && setEasterEggOpen(true)}
         deleteAnimStyle={deleteAnimStyle}
-        topBarOffsetPx={dualTaskbarMode ? 46 : 0}
+        topBarOffsetPx={dualTaskbarMode ? 46 : 32}
+        hasMaximizedWindow={(Object.keys(windows) as DexWinId[]).some((k) => windows[k].open && !windows[k].minimized)}
         onOpenCustomWidgetBuilder={(editWidgetId, spec) =>
           setCustomWidgetModal({ open: true, editWidgetId, spec: spec || null })
         }
@@ -7757,7 +8109,7 @@ export default function App() {
           setDesignStyle(next);
           if (next === 'nova') setStartMenuOpen(false);
           else setNovaPanelOpen(false);
-          pushToast('Стиль оболочки', `Выбран стиль: ${next === 'nova' ? 'Luma Nova' : next === 'glass' ? 'Стекло' : 'Классика'}`, 'info');
+          pushToast('Стиль оболочки', `Выбран стиль: ${next === 'nova' ? 'Luma Glass' : next === 'glass' ? 'Стекло' : 'Классика'}`, 'info');
         }}
         dayCycleOverlay={
           <LumaDayCycleAtmosphere
@@ -7926,7 +8278,7 @@ export default function App() {
         </div>
       )}
 
-      {/* ==================== LAYER 2: DYNAMIC ISLAND 2.5 (ALWAYS-ON-TOP z-[9400] + 6 POSITIONS + 4 THEMES + NATIVE WIN32 OVERLAY) ==================== */}
+      {/* ==================== LAYER 2: LUMA CAPSULE 2.5 (ALWAYS-ON-TOP z-[9400] + 6 POSITIONS + 4 THEMES + NATIVE WIN32 OVERLAY) ==================== */}
       {dynamicIslandEnabled && !(islandPinOverAllWindows && islandAlwaysOverLuma && nativeIslandOverlayActive) && (
         <div
           onClick={(e) => e.stopPropagation()}
@@ -9199,7 +9551,7 @@ export default function App() {
           <DexWindow
             id="code_studio"
             title="Luma Code Studio Pro"
-            subtitle="IDE 1.6.2 · Luma AI 5.0 · Live диагностика · Pro Терминал · Автосохранение"
+            subtitle="IDE 1.6.2 · Luma AI 2.0 · Live диагностика · Pro Терминал · Автосохранение"
             icon={<Code2 className="w-4 h-4" />}
             isDark={isDark}
             designStyle={designStyle}
@@ -9359,12 +9711,12 @@ export default function App() {
         </div>
       )}
 
-      {/* WINDOW 4D: OXYGEN CONNECT (ANDROID COMPANION — СТИЛЬ ОС · 1.7.5 OXYGEN) */}
+      {/* WINDOW 4D: LUMA CONNECT (ANDROID COMPANION — СТИЛЬ ОС · 1.7.5 OXYGEN) */}
       {windows.oxygen_connect.open && (
         <div style={{ display: isWinVisible('oxygen_connect') ? 'contents' : 'none' }}>
           <DexWindow
             id="oxygen_connect"
-            title="Oxygen Connect · Связь с телефоном"
+            title="Luma Connect · Связь с телефоном"
             subtitle="Стиль ОС · QR-код · Фото с камеры на ПК · Общий буфер · Тачпад и Медиа-пульт"
             icon={<Smartphone className="w-4 h-4 text-sky-400" />}
             isDark={isDark}
@@ -9428,77 +9780,100 @@ export default function App() {
         </div>
       )}
 
-      {/* WINDOW: СТИЛЬ ОС SUPERDEVICE ECOSYSTEM HUB (1.7.5) */}
+      {/* WINDOW: LUMA CONNECT 2.0 / СУПЕРУСТРОЙСТВО 2.0 */}
       {windows.superdevice.open && (
         <div style={{ display: isWinVisible('superdevice') ? 'contents' : 'none' }}>
           <DexWindow
             id="superdevice"
-            title="Суперустройство · Экосистема Luma OS 1.9"
-            subtitle="Стиль ОС · Перетащите устройство на ПК для объединения в экосистему"
+            title="Суперустройство 2.0 · Luma Connect"
+            subtitle="Экран смартфона 60–120 FPS · Звонки с ПК · SMS & 2FA · Drag & Drop файлов · Общий буфер"
             icon={<Radio className="w-4 h-4 text-blue-400" />}
             isDark={isDark}
             designStyle={designStyle}
             windowControlsStyle={windowControlsStyle}
             taskbarPosition={taskbarPosition}
             taskbarSizePx={effectiveTaskbarSizePx}
-            topBarOffsetPx={dualTaskbarMode ? 46 : 0}
+            topBarOffsetPx={dualTaskbarMode ? 46 : 32}
             snapCommand={snapCommands.superdevice || null}
             zIndex={getWinZ('superdevice')}
             alwaysOnTop={Boolean(windows.superdevice.alwaysOnTop)}
             onToggleAlwaysOnTop={() => toggleWindowAlwaysOnTop('superdevice')}
-            initialWidth={980}
-            initialHeight={690}
+            initialWidth={1020}
+            initialHeight={700}
             onFocus={() => focusWindow('superdevice')}
             onMinimize={() => minimizeWindow('superdevice')}
             onClose={() => closeWindow('superdevice')}
           >
-            <LumaSuperDeviceWindow
+            <LumaConnect20Window
               isDark={isDark}
-              isPro={editionInfo.is_pro}
-              onOpenWindow={(w) => {
-                if (w === 'window_rules') openWindow('settings', 'window_rules');
-                else openWindow(w as DexWinId);
-              }}
-              onOpenLens={() => setLensSearchOpen(true)}
-              onOpenClipboard={() => setSmartClipboardOpen(true)}
+              onStatusSync={setPhoneSync}
               onPushToast={pushToast}
             />
           </DexWindow>
         </div>
       )}
 
-      {/* WINDOW 5: SYSTEM SETTINGS (1.7.5 OXYGEN) */}
+      {/* WINDOW: LUMA NOTES & CANVAS (2.0 SCREENSHOT INSERTION + EMBEDDED DRAWING CANVAS) */}
+      {windows.notes.open && (
+        <div style={{ display: isWinVisible('notes') ? 'contents' : 'none' }}>
+          <DexWindow
+            id="notes"
+            title="Luma Notes & Canvas"
+            subtitle="Заметки · Вставка скриншотов (Ctrl+V / Drag & Drop) · Встроенный холст для рисования и аннотаций"
+            icon={<StickyNote className="w-4 h-4 text-amber-400" />}
+            isDark={isDark}
+            designStyle={designStyle}
+            windowControlsStyle={windowControlsStyle}
+            taskbarPosition={taskbarPosition}
+            taskbarSizePx={effectiveTaskbarSizePx}
+            topBarOffsetPx={dualTaskbarMode ? 46 : 32}
+            snapCommand={snapCommands.notes || null}
+            zIndex={getWinZ('notes')}
+            alwaysOnTop={Boolean(windows.notes.alwaysOnTop)}
+            onToggleAlwaysOnTop={() => toggleWindowAlwaysOnTop('notes')}
+            initialWidth={980}
+            initialHeight={660}
+            onFocus={() => focusWindow('notes')}
+            onMinimize={() => minimizeWindow('notes')}
+            onClose={() => closeWindow('notes')}
+          >
+            <LumaNotesCanvasWindow isDark={isDark} onPushToast={pushToast} />
+          </DexWindow>
+        </div>
+      )}
+
+      {/* WINDOW 5: UNIFIED SYSTEM SETTINGS 2.0 (HORIZON · LUMACORE 3.0) */}
       {isWinVisible('settings') && (
         <DexWindow
           id="settings"
           title={t('settings', 'Настройки системы')}
-          subtitle="Luma OS 1.9 (Fluorine · Стиль ОС · LumaCore 2.1.0 · LumaShield 3.2)"
+          subtitle="Luma OS 2.0 (Horizon · LumaCore 3.0 · Luma Glass UI · LumaShield)"
           icon={<Settings className="w-4 h-4" />}
           isDark={isDark}
           designStyle={designStyle}
           windowControlsStyle={windowControlsStyle}
           taskbarPosition={taskbarPosition}
           taskbarSizePx={effectiveTaskbarSizePx}
-          topBarOffsetPx={dualTaskbarMode ? 46 : 0}
+          topBarOffsetPx={dualTaskbarMode ? 46 : 32}
           snapCommand={snapCommands.settings || null}
           zIndex={getWinZ('settings')}
           alwaysOnTop={Boolean(windows.settings.alwaysOnTop)}
           onToggleAlwaysOnTop={() => toggleWindowAlwaysOnTop('settings')}
-          initialWidth={1060}
-          initialHeight={680}
+          initialWidth={1100}
+          initialHeight={700}
           onFocus={() => focusWindow('settings')}
           onMinimize={() => minimizeWindow('settings')}
           onClose={() => closeWindow('settings')}
         >
           <div className="h-full flex min-h-0">
-            {/* Settings Sidebar with Live Search */}
+            {/* Settings 2.0 Clean Left Sidebar: Search + Profile Card + Current PC Card + 5 Grouped Sections */}
             <aside
-              className={`w-60 shrink-0 border-r p-3 flex flex-col gap-2 min-h-0 ${
-                isDark ? 'border-white/[0.08] bg-white/[0.015]' : 'border-zinc-900/[0.1] bg-zinc-900/[0.03]'
+              className={`w-68 shrink-0 border-r p-3 flex flex-col gap-2.5 min-h-0 ${
+                isDark ? 'border-white/[0.08] bg-white/[0.015]' : 'border-zinc-900/[0.1] bg-slate-50/75'
               }`}
             >
-              <div className={`flex items-center gap-2 px-2.5 py-1.5 rounded-xl border shrink-0 ${btnCls}`}>
-                <Search className="w-3.5 h-3.5 text-[var(--luma-accent)] shrink-0" />
+              <div className={`flex items-center gap-2 px-3 py-2 rounded-full border shrink-0 ${btnCls}`}>
+                <Search className="w-3.5 h-3.5 text-sky-400 shrink-0" />
                 <input
                   value={settingsSearch}
                   onChange={(e) => setSettingsSearch(e.target.value)}
@@ -9515,60 +9890,224 @@ export default function App() {
                 )}
               </div>
 
-              <div className="flex-1 min-h-0 overflow-y-auto space-y-0.5 pr-0.5">
+              {/* User Profile Card + Current PC Card */}
+              {!settingsSearch.trim() && (
+                <div className="space-y-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setSettingsTab('faceid')}
+                    className={`w-full p-2.5 rounded-2xl border flex items-center gap-2.5 text-left transition cursor-pointer ${
+                      isDark
+                        ? 'border-white/10 bg-white/[0.04] hover:bg-white/[0.08]'
+                        : 'border-slate-200 bg-white hover:bg-slate-100'
+                    }`}
+                  >
+                    <div className="w-9 h-9 rounded-full bg-gradient-to-br from-sky-500 to-blue-600 text-white font-black text-xs flex items-center justify-center shrink-0 shadow">
+                      {(customDeviceName || liveSystem?.hostname || 'L').slice(0, 2).toUpperCase()}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="text-xs font-extrabold truncate">Профиль Luma OS</div>
+                      <div className={`text-[10px] truncate ${mutedCls}`}>Локальный профиль · Face ID</div>
+                    </div>
+                    <ChevronRight className="w-3.5 h-3.5 opacity-45 shrink-0" />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setSettingsTab('about')}
+                    className={`w-full px-2.5 py-2 rounded-2xl border flex items-center gap-2.5 text-left transition cursor-pointer ${
+                      isDark
+                        ? 'border-white/10 bg-white/[0.03] hover:bg-white/[0.07]'
+                        : 'border-slate-200 bg-white hover:bg-slate-100'
+                    }`}
+                  >
+                    <div className="w-7 h-7 rounded-full bg-sky-500/20 text-sky-400 flex items-center justify-center shrink-0">
+                      <Monitor className="w-3.5 h-3.5" />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="text-[11px] font-bold truncate">{customDeviceName || liveSystem?.hostname || 'Luma PC'}</div>
+                      <div className={`text-[10px] truncate ${mutedCls}`}>Luma OS 2.0 · LumaCore 3.0</div>
+                    </div>
+                  </button>
+                </div>
+              )}
+
+              <div className="flex-1 min-h-0 overflow-y-auto space-y-3 pr-0.5">
                 {(
                   [
-                    ['kernel_ui', t('tabKernelUI', 'Ядро UI · Dev & Admin'), <Cpu className="w-4 h-4 shrink-0" />, 'ядро ui имя устройства модель версия по 1.8 fluorine oxygen разработчик dev hud администратор uac пасхалка kernel'],
-                    ['window_rules', 'Правила окон (KWin)', <Layers className="w-4 h-4 shrink-0" />, 'правила окон kwin монитор 2-й монитор справа без рамки калькулятор поверх всех окон игра композитор уведомления dnd telegram window rules'],
-                    ['mouse_dpi', 'Мышь и DPI', <MousePointer2 className="w-4 h-4 shrink-0" />, 'мышь скорость dpi edpi сенсор курсор чувствительность raw input колесо mouse'],
-                    ['graphics', 'Графика и Экран · Miracast', <Monitor className="w-4 h-4 shrink-0" />, 'графика gpu цп оптимизация lumacore 1.6.4 турбо эко адаптация экрана масштаб монитор ноутбук размытие blur тени fps miracast cast беспроводной второй 2-й экран трансляция дублировать расширить'],
-                    ['security', t('tabSecurity', 'Безопасность 3.2'), <ShieldCheck className="w-4 h-4 shrink-0" />, 'безопасность антивирус lumashield 3.2 340 правил hosts dns сетевой экран tcp аудит автозагрузки задачи guard defender карантин eicar security'],
-                    ['ai_settings', t('tabAI', 'Luma Ai Nitrogen'), <Sparkles className="w-4 h-4 shrink-0" />, 'ии нейросети luma ai nitrogen память источники википедия перевод объём голос gemini openai ai'],
-                    ['power_battery', 'Питание и Батарея', <BatteryCharging className="w-4 h-4 shrink-0" />, 'питание батарея экран акб беспроводные 2.4ghz радиоканал мышь клавиатура наушники циклы зарядки энергосбережение яркость сон выключение battery power'],
-                    ['language', t('tabLanguage', 'Язык и клавиатура'), <Languages className="w-4 h-4 shrink-0" />, 'язык клавиатура раскладка адаптивная keyboard layout 120 стран мира language english romanian polish turkish arabic korean регион'],
-                    ['shell_mode', t('tabShellMode', 'Оболочка Windows'), <Monitor className="w-4 h-4 shrink-0" />, 'оболочка windows полный экран fullscreen автозапуск autostart поверх виндовс скрыть панель задач chrome'],
-                    ['appearance', t('tabThemes', 'Темы, Luma Nova и Обои'), <Sliders className="w-4 h-4 shrink-0" />, 'темы обои fluorine 1.8 oxygen nitrogen nova matrix glass стиль живые анимации виджеты прозрачность фон акцент шрифт масштаб blur скругление wallpaper theme'],
-                    ['taskbar', t('tabTaskbar', 'Панель задач · Папка Luma'), <LayoutPanelLeft className="w-4 h-4 shrink-0" />, 'панель задач папка luma система скрыть добавить перетащить автоскрытие клавиша win умный dock стеки загрузки наведение буфер обмена cpu ram полный экран модульная панель конструктор taskbar'],
-                    ['storage', t('tabStorage', 'Виртуальная память и Диски'), <HardDrive className="w-4 h-4 shrink-0" />, 'память виртуальная отключить без подкачки 0 мб swapboost 2 4 6 8 гб pagefile ssd tbw озу ram очистка оптимизация диски накопители проводник скрытые файлы storage disk files'],
-                    ['network', 'Сеть · Провод и Wi-Fi', <Cable className="w-4 h-4 shrink-0" />, 'сеть интернет провод ethernet кабель lan wi-fi wifi беспроводная сеть роутер dns ip ipv4 dhcp шлюз маска отключить проводной'],
-                    ['bluetooth', t('tabBluetooth', 'Bluetooth и 2.4GHz'), <Bluetooth className="w-4 h-4 shrink-0" />, 'bluetooth блютуз беспроводные мышь клавиатура наушники 2.4ghz радиоканал заряд процент адаптер устройства'],
-                    ['apps_list', t('apps', 'Приложения и иконки'), <AppWindow className="w-4 h-4 shrink-0" />, 'приложения иконки размер увеличить редактировать программы список удалить свойства apps'],
-                    ['notifications', t('notifications', 'Уведомления'), <Bell className="w-4 h-4 shrink-0" />, 'уведомления оповещения справа звук баннеры dnd не беспокоить журнал notifications'],
-                    ['island', t('tabIsland', 'Luma Island'), <Disc3 className="w-4 h-4 shrink-0" />, 'luma island 2.0 динамический остров анимации музыка плееры буфер обмена заметка эквалайзер таймер'],
-                    ['clock', t('tabClock', 'Часы'), <Clock className="w-4 h-4 shrink-0" />, 'часы циферблат время секунды дата свечение формат clock'],
-                    ['luma', 'Система и Железо', <Activity className="w-4 h-4 shrink-0" />, 'система железо процессор видеокарта vram cpu gpu регион погода музыка'],
-                    ['navigation', 'Управление · Спецвозможности', <MousePointerClick className="w-4 h-4 shrink-0" />, 'управление спецвозможности доступность жесты 3 пальца вниз скриншот обвести для поиска lens пкм плагины расширения навигация назад горячие клавиши alt+r'],
-                    ['plugins', 'Окна и SDK v3.0', <LayoutGrid className="w-4 h-4 shrink-0" />, 'окна плагины api sdk 3.0 темы колонки сетка расширения разработчик'],
-                    ['updater', t('tabUpdater', 'Обновления и Откат'), <Stethoscope className="w-4 h-4 shrink-0" />, 'обновления откат версии анимация cinema rollback downgrade github ota ежедневная проверка патч прогресс бар новая версия'],
-                    ['about', t('tabAbout', 'О системе'), <Info className="w-4 h-4 shrink-0" />, 'о системе версия 1.8 fluorine oxygen история изменений changelog exe скачать'],
-                  ] as [SettingsTabId, string, React.ReactNode, string][]
-                )
-                  .filter(([, label, , keywords]) => {
-                    const q = settingsSearch.trim().toLowerCase();
-                    if (!q) return true;
-                    return label.toLowerCase().includes(q) || keywords.includes(q);
-                  })
-                  .map(([tabId, label, icon]) => (
-                    <button
-                      key={tabId}
-                      onClick={() => setSettingsTab(tabId)}
-                      className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium text-left transition cursor-pointer ${
-                        settingsTab === tabId
-                          ? 'bg-[var(--luma-accent)] text-white font-semibold'
-                          : isDark
-                          ? 'text-zinc-300 hover:bg-white/[0.06]'
-                          : 'text-zinc-800 hover:bg-zinc-900/[0.07]'
-                      }`}
-                    >
-                      {icon}
-                      <span className="truncate">{label}</span>
-                    </button>
-                  ))}
+                    {
+                      group: 'Связь и сеть',
+                      items: [
+                        ['network', 'Wi-Fi и проводная сеть', <Wifi className="w-3.5 h-3.5 text-white" />, 'bg-blue-500', 'сеть интернет провод ethernet кабель lan wi-fi wifi роутер dns ip'],
+                        ['bluetooth', 'Bluetooth и устройства', <Bluetooth className="w-3.5 h-3.5 text-white" />, 'bg-indigo-500', 'bluetooth блютуз беспроводные мышь клавиатура наушники 2.4ghz'],
+                        ['vpn', 'Luma VPN', <Shield className="w-3.5 h-3.5 text-white" />, 'bg-emerald-500', 'vpn wireguard openvpn vless shadowsocks kill switch split tunneling туннель'],
+                        ['superdevice_settings', 'Суперустройство 2.0', <Radio className="w-3.5 h-3.5 text-white" />, 'bg-sky-500', 'суперустройство connect смартфон android звонки sms экран трансляция экосистема'],
+                      ],
+                    },
+                    {
+                      group: 'Персонализация и экран',
+                      items: [
+                        ['appearance', 'Рабочий стол и обои', <Palette className="w-3.5 h-3.5 text-white" />, 'bg-violet-500', 'темы обои horizon nebula flow живые виджеты прозрачность акцент фон wallpaper'],
+                        ['display_brightness', 'Экран и яркость · AOD', <Sun className="w-3.5 h-3.5 text-white" />, 'bg-amber-500', 'экран яркость монитор мультимонитор гибрид защита зрения ebook электронная книга шрифт масштаб aod always on display'],
+                        ['island', 'Звук и Luma Capsule', <Disc3 className="w-3.5 h-3.5 text-white" />, 'bg-pink-500', 'звук медиа luma capsule плееры таймер эквалайзер'],
+                        ['notifications', 'Уведомления и статус-бар', <Bell className="w-3.5 h-3.5 text-white" />, 'bg-rose-500', 'уведомления оповещения звук dnd не беспокоить статус-бар'],
+                        ['taskbar', 'Панель задач и управления', <LayoutPanelLeft className="w-3.5 h-3.5 text-white" />, 'bg-cyan-600', 'панель задач папка luma dock автоскрытие конструктор'],
+                      ],
+                    },
+                    {
+                      group: 'Система и производительность',
+                      items: [
+                        ['system_20', 'Система и шрифты', <Sliders className="w-3.5 h-3.5 text-white" />, 'bg-teal-500', 'система язык регион дата время шрифты модели ии умное выделение резервное копирование сброс'],
+                        ['power_battery', 'Питание и батарея', <BatteryCharging className="w-3.5 h-3.5 text-white" />, 'bg-emerald-600', 'питание батарея акб расход приложений энергосбережение производительность'],
+                        ['storage', 'Память, RAM и диски', <HardDrive className="w-3.5 h-3.5 text-white" />, 'bg-slate-600', 'виртуальная память отключить озу ram оптимизация диски проводник'],
+                        ['graphics', 'Графика и 2-й экран', <Monitor className="w-3.5 h-3.5 text-white" />, 'bg-blue-600', 'графика gpu miracast беспроводной 2-й экран fps'],
+                        ['kernel_ui', 'Ядро LumaCore 3.0 · Dev', <Cpu className="w-3.5 h-3.5 text-white" />, 'bg-indigo-600', 'ядро lumacore 3.0 dev hud разработчик администратор uac'],
+                        ['window_rules', 'Правила окон', <Layers className="w-3.5 h-3.5 text-white" />, 'bg-purple-600', 'правила окон поверх всех монитор игра'],
+                        ['apps_list', 'Приложения и автозапуск', <AppWindow className="w-3.5 h-3.5 text-white" />, 'bg-orange-500', 'приложения иконки программы список автозапуск'],
+                      ],
+                    },
+                    {
+                      group: 'Безопасность и ИИ',
+                      items: [
+                        ['faceid', 'Luma Face ID и блокировка', <ScanFace className="w-3.5 h-3.5 text-white" />, 'bg-sky-600', 'face id биометрия лицо камера anti-spoof liveness dpapi экран блокировки win+l'],
+                        ['security', 'Безопасность и Watchdog', <ShieldCheck className="w-3.5 h-3.5 text-white" />, 'bg-emerald-700', 'безопасность lumashield watchdog аварийный выход приватный стол'],
+                        ['ai_settings', 'Luma AI 2.0', <Sparkles className="w-3.5 h-3.5 text-white" />, 'bg-gradient-to-br from-sky-500 to-fuchsia-500', 'ии luma ai 2.0 нейросеть модели ollama голос команды'],
+                      ],
+                    },
+                    {
+                      group: 'Управление и система',
+                      items: [
+                        ['hotkeys', 'Горячие клавиши', <Keyboard className="w-3.5 h-3.5 text-white" />, 'bg-cyan-500', 'горячие клавиши клавиатура сочетания alt+a alt+c alt+space переназначить'],
+                        ['mouse_dpi', 'Мышь и DPI', <MousePointer2 className="w-3.5 h-3.5 text-white" />, 'bg-zinc-600', 'мышь dpi edpi сенсор курсор'],
+                        ['language', 'Язык и раскладки', <Languages className="w-3.5 h-3.5 text-white" />, 'bg-blue-500', 'язык раскладка клавиатура регион'],
+                        ['navigation', 'Жесты и доступность', <MousePointerClick className="w-3.5 h-3.5 text-white" />, 'bg-violet-500', 'жесты доступность спецвозможности скриншот'],
+                        ['shell_mode', 'Оболочка Windows', <Monitor className="w-3.5 h-3.5 text-white" />, 'bg-slate-500', 'оболочка windows автозапуск скрыть панель'],
+                        ['clock', 'Часы и циферблат', <Clock className="w-3.5 h-3.5 text-white" />, 'bg-amber-600', 'часы циферблат дата формат'],
+                        ['plugins', 'Плагины и SDK v3.0', <LayoutGrid className="w-3.5 h-3.5 text-white" />, 'bg-fuchsia-600', 'плагины sdk расширения'],
+                        ['updater', 'Обновления и откат', <Stethoscope className="w-3.5 h-3.5 text-white" />, 'bg-sky-500', 'обновления откат версии github ota'],
+                        ['about', 'О системе', <Info className="w-3.5 h-3.5 text-white" />, 'bg-slate-600', 'о системе версия 2.0 horizon история изменений'],
+                      ],
+                    },
+                  ] as { group: string; items: [SettingsTabId, string, React.ReactNode, string, string][] }[]
+                ).map((section) => {
+                  const q = settingsSearch.trim().toLowerCase();
+                  const visibleItems = section.items.filter(
+                    ([, label, , , keywords]) => !q || label.toLowerCase().includes(q) || keywords.includes(q)
+                  );
+                  if (visibleItems.length === 0) return null;
+                  return (
+                    <div key={section.group} className="space-y-1">
+                      <div className={`px-2 text-[10px] font-bold uppercase tracking-wider ${mutedCls}`}>
+                        {section.group}
+                      </div>
+                      <div className="space-y-0.5">
+                        {visibleItems.map(([tabId, label, icon, iconBg]) => {
+                          const active = settingsTab === tabId;
+                          return (
+                            <button
+                              key={tabId}
+                              onClick={() => setSettingsTab(tabId)}
+                              className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-xs font-medium text-left transition cursor-pointer ${
+                                active
+                                  ? 'bg-[var(--luma-accent)] text-white font-bold shadow-sm'
+                                  : isDark
+                                  ? 'text-zinc-200 hover:bg-white/[0.06]'
+                                  : 'text-zinc-800 hover:bg-zinc-900/[0.06]'
+                              }`}
+                            >
+                              <span className={`w-6 h-6 rounded-full flex items-center justify-center shrink-0 ${active ? 'bg-white/20' : iconBg}`}>
+                                {icon}
+                              </span>
+                              <span className="truncate">{label}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             </aside>
 
-            {/* Settings Content */}
+            {/* Settings 2.0 Right Content Pane */}
             <div className="flex-1 min-w-0 overflow-y-auto p-5 space-y-4">
+              {settingsTab === 'display_brightness' && (
+                <LumaDisplayBrightnessPanel
+                  isDark={isDark}
+                  brightness={screenBrightness}
+                  onBrightnessChange={setScreenBrightness}
+                  onToggleDark={() => setThemeKey(isDark ? 'nothing_paper' : 'nothing_mono')}
+                  eyeCareEnabled={nightLightLevel > 0}
+                  eyeCareWarmth={nightLightLevel || 40}
+                  onToggleEyeCare={() => setNightLightLevel((v) => (v > 0 ? 0 : 45))}
+                  onChangeEyeCareWarmth={setNightLightLevel}
+                  ebookMode={ebookMode}
+                  onToggleEbookMode={() => setEbookMode((v) => !v)}
+                  textSizePct={textSizePct}
+                  textWeight={textWeight}
+                  displayScalePct={uiScale}
+                  onApplyTypography={(tSize, tWeight, dScale) => {
+                    setTextSizePct(tSize);
+                    setTextWeight(tWeight);
+                    setUiScale(dScale);
+                  }}
+                  aodConfig={aodConfig}
+                  onChangeAodConfig={setAodConfig}
+                  onPreviewAod={() => setAodActive(true)}
+                  onPushToast={pushToast}
+                />
+              )}
+
+              {settingsTab === 'vpn' && (
+                <LumaVPNPanel
+                  isDark={isDark}
+                  onStatusChange={setVpnConnected}
+                  onPushToast={pushToast}
+                />
+              )}
+
+              {settingsTab === 'faceid' && (
+                <LumaFaceIDPanel isDark={isDark} onPushToast={pushToast} />
+              )}
+
+              {settingsTab === 'system_20' && (
+                <LumaSystem20Panel
+                  isDark={isDark}
+                  langLabel={LUMA_LANGUAGES.find((l) => l.code === lang)?.name || 'Русский'}
+                  regionLabel={liveSystem?.location?.city || 'Локально'}
+                  onOpenLanguage={() => setSettingsTab('language')}
+                  onOpenGestures={() => setSettingsTab('navigation')}
+                  onOpenAI2Settings={() => setSettingsTab('ai_settings')}
+                  onOpenBackup={() => setSettingsTab('updater')}
+                  onOpenDevMode={() => setSettingsTab('kernel_ui')}
+                  onResetSettings={() => {
+                    setTextSizePct(100);
+                    setTextWeight(400);
+                    setUiScale(100);
+                    setEbookMode(false);
+                    setNightLightLevel(0);
+                    pushToast('Настройки Luma OS 2.0', 'Параметры отображения и системы сброшены по умолчанию', 'info');
+                  }}
+                  onPushToast={pushToast}
+                />
+              )}
+
+              {settingsTab === 'hotkeys' && (
+                <LumaHotkeysEditorPanel
+                  isDark={isDark}
+                  onBindingsUpdated={setCustomHotkeys}
+                  onPushToast={pushToast}
+                />
+              )}
+
+              {settingsTab === 'superdevice_settings' && (
+                <LumaConnect20Window
+                  isDark={isDark}
+                  onStatusSync={setPhoneSync}
+                  onPushToast={pushToast}
+                />
+              )}
+
               {settingsTab === 'kernel_ui' && (
                 <div className="space-y-4">
                   <KernelUIPanel
@@ -9617,7 +10156,7 @@ export default function App() {
               {/* GRAPHICS, WIRELESS MIRACAST SECOND SCREEN, RAM OPTIMIZER & ADAPTIVE DISPLAY SCALING (1.8.4 FLUORINE) */}
               {settingsTab === 'graphics' && (
                 <div className="space-y-4 text-xs">
-                  {/* Wireless Second Screen (Built-in Luma AirDisplay Turbo 60 FPS + Miracast) */}
+                  {/* Wireless Second Screen (Built-in Luma Luma Display Link Turbo 60 FPS + Miracast) */}
                   <LumaMiracastPanel
                     mode="full"
                     onNotify={(msg) => pushToast('Беспроводной 2-й экран', msg, 'info')}
@@ -9663,7 +10202,7 @@ export default function App() {
                       </div>
                       <div className={`p-2.5 rounded-xl border ${btnCls}`}>
                         <div className="font-bold text-sky-400">0% GPU и 0 PS в фоне</div>
-                        <div className={mutedCls}>Умный Dynamic Island, кэш CoreAudio и Idle-заморозка</div>
+                        <div className={mutedCls}>Умный Luma Capsule, кэш CoreAudio и Idle-заморозка</div>
                       </div>
                       <div className={`p-2.5 rounded-xl border ${btnCls}`}>
                         <div className="font-bold text-purple-400">Модульная загрузка 1.9</div>
@@ -9856,208 +10395,45 @@ export default function App() {
                 </div>
               )}
 
-              {/* UNIFIED POWER, BATTERY, 2.4GHz/BT WIRELESS DEVICES & BRIGHTNESS PANEL */}
+              {/* UNIFIED POWER, BATTERY 2.0 (ANIMATED GREEN GAUGE + APP DRAIN) & WIRELESS DEVICES PANEL */}
               {(settingsTab === 'power_battery' || settingsTab === 'battery' || settingsTab === 'power') && (
-                <LumaBatteryPanel
-                  isDark={isDark}
-                  lang={lang}
-                  activePowerPlan={powerProfile}
-                  onSelectPowerPlan={handleChangePowerProfile}
-                  screenBrightness={screenBrightness}
-                  onChangeScreenBrightness={setScreenBrightness}
-                  autoSaverThreshold={autoSaverThreshold}
-                  onChangeAutoSaverThreshold={setAutoSaverThreshold}
-                  reduceEffectsOnSaver={reduceEffectsOnSaver}
-                  onToggleReduceEffectsOnSaver={() => setReduceEffectsOnSaver((v) => !v)}
-                  onPowerAction={(act) => {
-                    void handleExecutePowerAction(act === 'reboot' ? 'restart' : act);
-                  }}
-                  pinnedWirelessNames={pinnedWirelessNames}
-                  onTogglePinWireless={togglePinWirelessDevice}
-                  onWirelessDevicesLoaded={(devs) => setWirelessBatteries(devs)}
-                />
+                <div className="space-y-4">
+                  <LumaBattery20Panel
+                    isDark={isDark}
+                    batteryPercent={batteryLevel}
+                    batteryCharging={isCharging}
+                    batteryPresent={Boolean(liveSystem?.battery_present ?? true)}
+                    activePowerPlan={powerProfile}
+                    onSelectPowerPlan={handleChangePowerProfile}
+                  />
+                  <LumaBatteryPanel
+                    isDark={isDark}
+                    lang={lang}
+                    activePowerPlan={powerProfile}
+                    onSelectPowerPlan={handleChangePowerProfile}
+                    screenBrightness={screenBrightness}
+                    onChangeScreenBrightness={setScreenBrightness}
+                    autoSaverThreshold={autoSaverThreshold}
+                    onChangeAutoSaverThreshold={setAutoSaverThreshold}
+                    reduceEffectsOnSaver={reduceEffectsOnSaver}
+                    onToggleReduceEffectsOnSaver={() => setReduceEffectsOnSaver((v) => !v)}
+                    onPowerAction={(act) => {
+                      void handleExecutePowerAction(act === 'reboot' ? 'restart' : act);
+                    }}
+                    pinnedWirelessNames={pinnedWirelessNames}
+                    onTogglePinWireless={togglePinWirelessDevice}
+                    onWirelessDevicesLoaded={(devs) => setWirelessBatteries(devs)}
+                  />
+                </div>
               )}
 
-              {/* AI & NEURAL NETWORKS SETTINGS (WITH MASTER KILL SWITCH + 2 LOCAL MODELS) */}
+              {/* LUMA AI 2.0 SETTINGS (BRAND-NEW INTELLIGENT CORE) */}
               {settingsTab === 'ai_settings' && (
-                <div className="space-y-4 text-xs">
-                  {/* Master AI Kill Switch */}
-                  <div
-                    className={`p-4 rounded-2xl border flex flex-wrap items-center justify-between gap-3 ${
-                      aiEnabled ? surfaceCls : 'border-amber-500/40 bg-amber-500/10'
-                    }`}
-                  >
-                    <div>
-                      <div className="text-sm font-bold flex items-center gap-2">
-                        <Power className={`w-4 h-4 ${aiEnabled ? 'text-emerald-400' : 'text-amber-400'}`} />
-                        Подсистема Luma AI ({aiEnabled ? 'Включена' : 'Отключена'})
-                      </div>
-                      <div className={`mt-0.5 ${mutedCls}`}>
-                        {aiEnabled
-                          ? 'Активны две встроенные модели (Языковая Luma Lang 1.2 и Кодер Luma Code 1.2) + облачные API'
-                          : 'ИИ полностью отключён в ядре и скрыт с панели задач для экономии ресурсов ПК'}
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <button
-                        onClick={() => void handleToggleAiEnabled(!aiEnabled)}
-                        className={`px-3.5 py-2 rounded-xl font-bold inline-flex items-center gap-1.5 cursor-pointer ${
-                          aiEnabled
-                            ? 'bg-rose-500/15 border border-rose-500/40 text-rose-400 hover:bg-rose-500 hover:text-white'
-                            : 'bg-emerald-600 text-white'
-                        }`}
-                      >
-                        <Power className="w-3.5 h-3.5" />
-                        {aiEnabled ? 'Отключить Luma AI' : 'Включить Luma AI'}
-                      </button>
-                      {aiEnabled && (
-                        <button
-                          onClick={() => openWindow('ai')}
-                          className="px-3.5 py-2 rounded-xl bg-[var(--luma-accent)] text-white font-bold inline-flex items-center gap-1.5 cursor-pointer"
-                        >
-                          <Sparkles className="w-3.5 h-3.5" />
-                          Открыть чат
-                        </button>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* 2 Dedicated Local Variations Selector + AI Information Volume (Verbosity) */}
-                  {aiEnabled && (
-                    <div className="space-y-3">
-                      <div className={`p-4 rounded-2xl border space-y-2.5 ${surfaceCls}`}>
-                        <div className="font-bold">Вариация встроенного Luma AI 1.2</div>
-                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                          {(
-                            [
-                              ['auto', 'Авто (Гибрид)', 'Сам выбирает между Языковой и Кодером'],
-                              ['language', 'Luma Lang 1.2 (Языковая)', 'Энциклопедия (45+ тем + Wikipedia), знания, расчёты'],
-                              ['code', 'Luma Code 1.2 (Кодер)', 'Программирование на 12 языках, скрипты, боты'],
-                            ] as const
-                          ).map(([modeId, title, desc]) => (
-                            <button
-                              key={modeId}
-                              onClick={() => setAiConfig({ ...aiConfig, provider: 'luma_local', aiMode: modeId })}
-                              className={`p-3 rounded-xl border text-left cursor-pointer transition ${
-                                (aiConfig.aiMode || 'auto') === modeId
-                                  ? 'border-[var(--luma-accent)] bg-[var(--luma-accent-soft)]'
-                                  : btnCls
-                              }`}
-                            >
-                              <div className="font-bold">{title}</div>
-                              <div className={`text-[10px] mt-0.5 ${mutedCls}`}>{desc}</div>
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-
-                      <div className={`p-4 rounded-2xl border space-y-2.5 ${surfaceCls}`}>
-                        <div className="flex items-center justify-between gap-2">
-                          <div className="font-bold">Объём информации в ответах ИИ</div>
-                          <span className="text-[10px] font-mono text-[var(--luma-accent)] font-bold">
-                            {(aiConfig.verbosity || 'balanced') === 'brief'
-                              ? 'КРАТКО'
-                              : (aiConfig.verbosity || 'balanced') === 'detailed'
-                              ? 'ПОДРОБНО'
-                              : 'БАЛАНС'}
-                          </span>
-                        </div>
-                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                          {(
-                            [
-                              ['brief', 'Кратко', '1–3 лаконичных тезиса, только суть без лишней воды'],
-                              ['balanced', 'Баланс', 'Оптимальная структура: ключевые факты, примеры и вывод'],
-                              ['detailed', 'Подробно', 'Глубокий разбор, расширенная Wikipedia, пошаговые детали и код'],
-                            ] as const
-                          ).map(([vId, title, desc]) => (
-                            <button
-                              key={vId}
-                              onClick={() => {
-                                setAiConfig({ ...aiConfig, verbosity: vId });
-                                pushToast('Luma AI', `Объём ответов: ${title}`, 'info');
-                              }}
-                              className={`p-3 rounded-xl border text-left cursor-pointer transition ${
-                                (aiConfig.verbosity || 'balanced') === vId
-                                  ? 'border-[var(--luma-accent)] bg-[var(--luma-accent-soft)]'
-                                  : btnCls
-                              }`}
-                            >
-                              <div className="font-bold">{title}</div>
-                              <div className={`text-[10px] mt-0.5 ${mutedCls}`}>{desc}</div>
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    </div>
-                  )}
-
-                  <div className={`p-4 rounded-2xl border space-y-3 ${surfaceCls} ${!aiEnabled ? 'opacity-50 pointer-events-none' : ''}`}>
-                    <div className="font-bold">Активный провайдер</div>
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                      {AI_PROVIDER_PRESETS.map((p) => (
-                        <button
-                          key={p.id}
-                          onClick={() => setAiConfig({ ...aiConfig, provider: p.id })}
-                          className={`p-2.5 rounded-xl border text-left cursor-pointer transition ${
-                            aiConfig.provider === p.id
-                              ? 'border-[var(--luma-accent)] bg-[var(--luma-accent-soft)]'
-                              : btnCls
-                          }`}
-                        >
-                          <div className="font-bold truncate">{p.label}</div>
-                          <div className={`text-[10px] font-mono ${mutedCls}`}>{p.badge}</div>
-                        </button>
-                      ))}
-                    </div>
-
-                    {(() => {
-                      const activeP = AI_PROVIDER_PRESETS.find((x) => x.id === aiConfig.provider) || AI_PROVIDER_PRESETS[0];
-                      return (
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-                          <label className="space-y-1">
-                            <span className={`text-[11px] font-mono ${mutedCls}`}>API-ключ ({activeP.label})</span>
-                            <input
-                              type="password"
-                              value={aiConfig.apiKeys[aiConfig.provider] || ''}
-                              onChange={(e) =>
-                                setAiConfig({
-                                  ...aiConfig,
-                                  apiKeys: { ...aiConfig.apiKeys, [aiConfig.provider]: e.target.value },
-                                })
-                              }
-                              placeholder={activeP.hint}
-                              className={`w-full px-3 py-2 rounded-xl border font-mono text-xs outline-none ${btnCls}`}
-                            />
-                          </label>
-                          <label className="space-y-1">
-                            <span className={`text-[11px] font-mono ${mutedCls}`}>Модель</span>
-                            <input
-                              value={aiConfig.models[aiConfig.provider] || activeP.defaultModel}
-                              onChange={(e) =>
-                                setAiConfig({
-                                  ...aiConfig,
-                                  models: { ...aiConfig.models, [aiConfig.provider]: e.target.value },
-                                })
-                              }
-                              className={`w-full px-3 py-2 rounded-xl border font-mono text-xs outline-none ${btnCls}`}
-                            />
-                          </label>
-                        </div>
-                      );
-                    })()}
-
-                    <div
-                      onClick={() => setAiConfig({ ...aiConfig, includeSystemContext: !aiConfig.includeSystemContext })}
-                      className={`p-3 rounded-xl border flex items-center justify-between cursor-pointer ${btnCls}`}
-                    >
-                      <div>
-                        <div className="font-bold">Передавать живую телеметрию ПК в контекст ИИ</div>
-                        <div className={`text-[11px] ${mutedCls}`}>Позволяет нейросети видеть CPU/RAM/ОС для точной помощи</div>
-                      </div>
-                      <StatusPill active={aiConfig.includeSystemContext} />
-                    </div>
-                  </div>
-                </div>
+                <LumaAI20SettingsPanel
+                  isDark={isDark}
+                  onOpenAI={() => setAi20Open(true)}
+                  onPushToast={pushToast}
+                />
               )}
 
               {/* MULTI-LANGUAGE SETTINGS (36 SYSTEM UI LANGUAGES + 120+ WORLD KEYBOARD LAYOUTS) */}
@@ -11564,7 +11940,7 @@ export default function App() {
                     <StatusPill active={dynamicIslandEnabled} />
                   </div>
 
-                  {/* Flagship 1.6.7: Real Native Win32 Always-On-Top Dynamic Island Over Chrome & All Windows Apps */}
+                  {/* Flagship 1.6.7: Real Native Win32 Always-On-Top Luma Capsule Over Chrome & All Windows Apps */}
                   <div className={`p-4 rounded-xl border space-y-3 text-xs ${
                     islandPinOverAllWindows
                       ? 'border-[var(--luma-accent)] bg-[var(--luma-accent-soft)]'
@@ -12032,7 +12408,7 @@ export default function App() {
                     </div>
                   </div>
 
-                  {/* Luma OS 1.9 (Fluorine): Optical Glass Blur + Fluent Reveal + Material You (Monet) Controls */}
+                  {/* Luma OS 1.9 (Fluorine): Optical Glass Blur + Luma Glass Reveal + Luma Adaptive Color Controls */}
                   <LumaFluorineVisualPanel
                     isDark={isDark}
                     opticalBlur={fluorineOpticalBlur}
@@ -12173,19 +12549,22 @@ export default function App() {
                         </div>
                       </button>
                       {[
+                        { label: 'Luma Horizon 2.0 · Синий (4K)', url: '/luma-horizon-blue.jpg', preview: '/luma-horizon-blue.jpg' },
+                        { label: 'Luma Horizon 2.0 · Изумруд (4K)', url: '/luma-horizon-emerald.jpg', preview: '/luma-horizon-emerald.jpg' },
+                        { label: 'Luma Horizon 2.0 · Индиго (4K)', url: '/luma-horizon-indigo.jpg', preview: '/luma-horizon-indigo.jpg' },
                         { label: 'Без картинки (Тема)', url: '', preview: '' },
                         { label: 'Fluorine 1.8 · 2.5D Cryo-Emerald', url: '/luma-fluorine-hero.jpg', preview: '/luma-fluorine-hero.jpg' },
                         { label: 'Fluorine 1.8 · 2.5D Crystal Prism', url: '/luma-fluorine-prism.jpg', preview: '/luma-fluorine-prism.jpg' },
                         { label: 'Fluorine 1.8 · 2.5D Liquid Waves', url: '/luma-fluorine-liquid.jpg', preview: '/luma-fluorine-liquid.jpg' },
                         { label: 'Fluorine 1.8 · 2.5D Glass Aurora', url: '/luma-fluorine-aurora.jpg', preview: '/luma-fluorine-aurora.jpg' },
-                        { label: 'Oxygen 1.7 · 2.5D Cryo-Bubbles', url: '/luma-oxygen-hero.jpg', preview: '/luma-oxygen-hero.jpg' },
-                        { label: 'Nitrogen 1.6.1 · 2.5D Cryo-Glass', url: '/luma-nitrogen-hero.jpg', preview: '/luma-nitrogen-hero.jpg' },
-                        { label: 'Nitrogen 1.6 · N-7 Monolith', url: '/luma-nitrogen-monolith.jpg', preview: '/luma-nitrogen-monolith.jpg' },
-                        { label: 'Nitrogen Aurora (Исландия)', url: '/luma-nitrogen-aurora.jpg', preview: '/luma-nitrogen-aurora.jpg' },
-                        { label: 'Nitrogen Glacier (Ледник)', url: '/luma-nitrogen-glacier.jpg', preview: '/luma-nitrogen-glacier.jpg' },
-                        { label: 'Nitrogen Alpine (Альпы)', url: '/luma-nitrogen-alpine.jpg', preview: '/luma-nitrogen-alpine.jpg' },
-                        { label: 'Nitrogen Fjord (Лофотены)', url: '/luma-nitrogen-fjord.jpg', preview: '/luma-nitrogen-fjord.jpg' },
-                        { label: 'Nitrogen Arctic (Арктика)', url: '/luma-nitrogen-arctic.jpg', preview: '/luma-nitrogen-arctic.jpg' },
+                        { label: 'Luma 1.7 · 2.5D Cryo-Bubbles', url: '/luma-oxygen-hero.jpg', preview: '/luma-oxygen-hero.jpg' },
+                        { label: 'Luma 1.6 · 2.5D Cryo-Glass', url: '/luma-nitrogen-hero.jpg', preview: '/luma-nitrogen-hero.jpg' },
+                        { label: 'Luma 1.6 · Monolith', url: '/luma-nitrogen-monolith.jpg', preview: '/luma-nitrogen-monolith.jpg' },
+                        { label: 'Aurora (Исландия)', url: '/luma-nitrogen-aurora.jpg', preview: '/luma-nitrogen-aurora.jpg' },
+                        { label: 'Glacier (Ледник)', url: '/luma-nitrogen-glacier.jpg', preview: '/luma-nitrogen-glacier.jpg' },
+                        { label: 'Alpine (Альпы)', url: '/luma-nitrogen-alpine.jpg', preview: '/luma-nitrogen-alpine.jpg' },
+                        { label: 'Fjord (Лофотены)', url: '/luma-nitrogen-fjord.jpg', preview: '/luma-nitrogen-fjord.jpg' },
+                        { label: 'Arctic (Арктика)', url: '/luma-nitrogen-arctic.jpg', preview: '/luma-nitrogen-arctic.jpg' },
                         { label: 'Carbon 1.5.1 · 4K UHD Monolith', url: '/luma-carbon-hero.jpg', preview: '/luma-carbon-hero.jpg' },
                         { label: 'Carbon Weave · 4K UHD', url: '/luma-carbon-weave.jpg', preview: '/luma-carbon-weave.jpg' },
                         { label: 'Forged Carbon · 4K UHD', url: '/luma-carbon-forged.jpg', preview: '/luma-carbon-forged.jpg' },
@@ -12245,24 +12624,26 @@ export default function App() {
                       ))}
                     </div>
 
-                    {/* 13 Lightweight CSS Live Animated Mesh Wallpapers */}
+                    {/* Вид 2 — Luma Nebula Flow (Живые интерактивные GPU) + Классические живые обои */}
                     <div className="space-y-1.5">
                       <div className={`text-[11px] font-mono uppercase tracking-wider ${mutedCls}`}>
-                        {t('liveWallpaperLabel', 'Живые анимированные обои (13 стилей · 0% ЦП)')}
+                        Вид 2 — Luma Nebula Flow (Живые интерактивные 60–120 FPS с параллаксом и автопаузой)
                       </div>
                       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
                         {(
                           [
-                            ['fluorine', 'Fluorine F-10 Cryo-Prism (1.8 Live)', 'luma-live-wp-fluorine'],
-                            ['nitrogen', 'Nitrogen N-7 Cryo (1.6 Live)', 'luma-live-wp-nitrogen'],
-                            ['aurora-ice', 'Arctic Aurora Ice (1.6 Live)', 'luma-live-wp-aurora-ice'],
-                            ['carbon', 'Carbon Fiber Pulse (1.5 Live)', 'luma-live-wp-carbon'],
-                            ['obsidian-gold', 'Obsidian Gold (1.5 Live)', 'luma-live-wp-obsidian-gold'],
-                            ['boron', 'Boron Sapphire (1.4 Live)', 'luma-live-wp-boron'],
-                            ['cobalt', 'Cobalt Obsidian (1.4 Live)', 'luma-live-wp-cobalt'],
-                            ['beryllium', 'Beryllium Prism (1.3 Live)', 'luma-live-wp-beryllium'],
-                            ['borealis', 'Emerald Borealis (1.3 Live)', 'luma-live-wp-borealis'],
-                            ['cybergrid', 'Cyber Grid Flow (1.3 Live)', 'luma-live-wp-cybergrid'],
+                            ['nebula-flow-blue', 'Luma Nebula Flow · Синий (2.0 GPU)', 'bg-gradient-to-br from-black via-blue-950 to-sky-500'],
+                            ['nebula-flow-emerald', 'Luma Nebula Flow · Изумруд (2.0 GPU)', 'bg-gradient-to-br from-black via-emerald-950 to-teal-400'],
+                            ['nebula-flow-indigo', 'Luma Nebula Flow · Индиго (2.0 GPU)', 'bg-gradient-to-br from-black via-indigo-950 to-violet-500'],
+                            ['fluorine', 'Fluorine Cryo-Prism (Live)', 'luma-live-wp-fluorine'],
+                            ['aurora-ice', 'Arctic Aurora Ice (Live)', 'luma-live-wp-aurora-ice'],
+                            ['carbon', 'Carbon Fiber Pulse (Live)', 'luma-live-wp-carbon'],
+                            ['obsidian-gold', 'Obsidian Gold (Live)', 'luma-live-wp-obsidian-gold'],
+                            ['boron', 'Boron Sapphire (Live)', 'luma-live-wp-boron'],
+                            ['cobalt', 'Cobalt Obsidian (Live)', 'luma-live-wp-cobalt'],
+                            ['beryllium', 'Beryllium Prism (Live)', 'luma-live-wp-beryllium'],
+                            ['borealis', 'Emerald Borealis (Live)', 'luma-live-wp-borealis'],
+                            ['cybergrid', 'Cyber Grid Flow (Live)', 'luma-live-wp-cybergrid'],
                             ['lithium', 'Lithium Aurora (Live)', 'luma-live-wp-lithium'],
                             ['nebula', 'Cosmic Nebula (Live)', 'luma-live-wp-nebula'],
                             ['solar', 'Solar Kinetic (Live)', 'luma-live-wp-solar'],
@@ -13375,10 +13756,10 @@ export default function App() {
                       <div className={`p-3 rounded-xl border ${!editionInfo.is_pro ? 'border-sky-400/60 bg-sky-500/10' : 'border-white/10 bg-white/[0.03]'}`}>
                         <div className="font-black text-xs mb-1">Luma OS 1.9 Base (Обычная)</div>
                         <ul className={`space-y-0.5 ${mutedCls}`}>
-                          <li>• Все новинки 1.8 Fluorine: 4 новых 2.5D-обоев, оптический блюр, Fluent Reveal, Monet, 15 новых виджетов, Word-редактор и PowerShell</li>
+                          <li>• Все новинки 1.8 Fluorine: 4 новых 2.5D-обоев, оптический блюр, Luma Glass Reveal, Luma Adaptive, 15 новых виджетов, Word-редактор и PowerShell</li>
                           <li>• Беспроводной 2-й экран Miracast (Источник, Приёмник, Дублировать / Расширить)</li>
                           <li>• Luma Photo Studio (до 2K), Проводник, свои обои с диска и Панель управления в Стиле ОС</li>
-                          <li>• Суперустройство, Oxygen Connect, Circle to Search и защита без запроса UAC</li>
+                          <li>• Суперустройство, Luma Connect, Luma Screen Search и защита без запроса UAC</li>
                         </ul>
                       </div>
                       <div className={`p-3 rounded-xl border ${editionInfo.is_pro ? 'border-blue-400/70 bg-blue-600/15' : 'border-white/10 bg-white/[0.03]'}`}>
@@ -13846,7 +14227,7 @@ export default function App() {
                                 setSelectedMediaSourceApp((cur) => (cur === sess.source_app ? '' : sess.source_app))
                               }
                               className="min-w-0 flex-1 text-left cursor-pointer"
-                              title="Нажмите, чтобы закрепить этот плеер основным на Dynamic Island"
+                              title="Нажмите, чтобы закрепить этот плеер основным на Luma Capsule"
                             >
                               <div className="flex items-center gap-1.5 text-[11px] font-bold">
                                 <span
@@ -14437,47 +14818,7 @@ export default function App() {
         </DexWindow>
       )}
 
-      {/* WINDOW: LUMA AI NITROGEN (SSE STREAMING + 3-TIER MEMORY + OLLAMA/OPENAI + OS/OFFICE/CALENDAR) */}
-      {isWinVisible('ai') && (
-        <DexWindow
-          id="ai"
-          title="Luma Ai Nitrogen"
-          subtitle={`${AI_PROVIDER_PRESETS.find((p) => p.id === aiConfig.provider)?.label || 'Luma Ai Nitrogen'} · SSE + 3-Tier Memory`}
-          icon={<Sparkles className="w-4 h-4" />}
-          isDark={isDark}
-          designStyle={designStyle}
-          windowControlsStyle={windowControlsStyle}
-          taskbarPosition={taskbarPosition}
-          taskbarSizePx={effectiveTaskbarSizePx}
-          topBarOffsetPx={dualTaskbarMode ? 46 : 0}
-          snapCommand={snapCommands.ai || null}
-          zIndex={getWinZ('ai')}
-          alwaysOnTop={Boolean(windows.ai.alwaysOnTop)}
-          onToggleAlwaysOnTop={() => toggleWindowAlwaysOnTop('ai')}
-          initialWidth={940}
-          initialHeight={620}
-          onFocus={() => focusWindow('ai')}
-          onMinimize={() => minimizeWindow('ai')}
-          onClose={() => closeWindow('ai')}
-        >
-          <LumaAIAssistantWindow
-            isDark={isDark}
-            surfaceCls={surfaceCls}
-            btnCls={btnCls}
-            mutedCls={mutedCls}
-            locale={locale}
-            config={aiConfig}
-            aiEnabled={aiEnabled}
-            onToggleAiEnabled={(next) => void handleToggleAiEnabled(next)}
-            onChangeConfig={setAiConfig}
-            onRunInTerminal={(cmd) => {
-              handleRunTerminalCommand(cmd);
-              openWindow('terminal');
-            }}
-            onPushToast={pushToast}
-          />
-        </DexWindow>
-      )}
+      {/* Luma AI 2.0 is mounted as a sleek right-side slide-out drawer (LumaAI20Drawer) */}
 
       {/* WINDOW: NATIVE SYSTEM UTILITIES & ADAPTED WINDOWS SERVICES */}
       {isWinVisible('utilities') && (
@@ -14640,7 +14981,7 @@ export default function App() {
               taskbarPosition === 'right' ? 'left-0' : 'right-0'
             }`}
           />
-          {/* Top: Start Menu (hidden in Ubuntu style — opened via top-right Ubuntu pill!) + Run/Spotlight (Alt+R) */}
+          {/* Top: Start Menu (hidden in Linux style — opened via top-right Linux pill!) + Run/Luma Quick Search (Alt+R) */}
           <div className="flex flex-col items-center gap-1.5 shrink-0">
             {!isNova && (
               <button
@@ -14677,7 +15018,7 @@ export default function App() {
 
             <button
               onClick={() => setSpotlightOpen(true)}
-              title="Luma Spotlight (Alt+Space)"
+              title="Luma Quick Search (Alt+Space)"
               className={`w-9 h-9 ${isPixel ? 'rounded-full' : 'rounded-xl'} border flex items-center justify-center transition cursor-pointer ${btnCls}`}
             >
               <Search className="w-3.5 h-3.5 text-[var(--luma-accent)]" />
@@ -15218,67 +15559,48 @@ export default function App() {
                   {...makeDragHandlers(true)}
                   onClick={() => runTaskbarElementAction('luma_folder')}
                   onContextMenu={openElCtxMenu}
-                  title={`Папка «Luma» (${taskbarApps.length} приложений · открыто: ${openSystemWindowsList.length} · перетащите по панели или на стол · ПКМ — меню)`}
-                  className={`relative h-8 sm:h-9 px-2.5 ${
-                    isPixel ? 'rounded-full' : 'rounded-xl'
-                  } border flex items-center gap-1.5 text-xs font-semibold transition cursor-grab active:cursor-grabbing shrink-0 ${dropIndicatorCls} ${
+                  title="Папка Luma — все приложения, системные утилиты и устройства (Alt+F)"
+                  className={`relative w-9 h-9 rounded-xl border flex items-center justify-center transition cursor-grab active:cursor-grabbing shrink-0 ${dropIndicatorCls} ${
                     isBeingDragged ? 'opacity-50' : ''
                   } ${
-                    sysFolderOpen
-                      ? 'bg-[var(--luma-accent)] border-[var(--luma-accent)] text-white shadow'
-                      : btnCls
+                    folderLauncherOpen
+                      ? 'bg-gradient-to-br from-sky-500 to-blue-600 border-sky-400 text-white shadow-lg shadow-sky-500/35'
+                      : isDark
+                      ? 'bg-white/[0.06] border-white/10 hover:bg-white/14 text-sky-300'
+                      : 'bg-white/80 border-slate-200 hover:bg-white text-blue-600'
                   }`}
                 >
-                  <div className="grid grid-cols-2 gap-[2px] shrink-0">
-                    <span className="w-1.5 h-1.5 rounded-[2px] bg-current opacity-95" />
-                    <span className="w-1.5 h-1.5 rounded-[2px] bg-current opacity-65" />
-                    <span className="w-1.5 h-1.5 rounded-[2px] bg-current opacity-65" />
-                    <span className="w-1.5 h-1.5 rounded-[2px] bg-[var(--luma-accent)]" />
+                  <div className="grid grid-cols-2 gap-[3px] shrink-0">
+                    <span className="w-1.5 h-1.5 rounded-[2px] bg-current" />
+                    <span className="w-1.5 h-1.5 rounded-[2px] bg-current opacity-80" />
+                    <span className="w-1.5 h-1.5 rounded-[2px] bg-current opacity-80" />
+                    <span className="w-1.5 h-1.5 rounded-[2px] bg-cyan-300" />
                   </div>
-                  {taskbarShowLabels && <span className="hidden md:inline">Luma</span>}
-                  {openSystemWindowsList.length > 0 && (
-                    <span
-                      className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${
-                        sysFolderOpen ? 'bg-white/25 text-white' : 'bg-[var(--luma-accent-soft)] text-[var(--luma-accent)]'
-                      }`}
-                    >
-                      {openSystemWindowsList.length}
-                    </span>
-                  )}
                 </button>
               );
             }
 
             if (elId === 'start') {
-              if (startAlign === 'center') return null;
               return (
                 <button
                   key={elId}
                   {...makeDragHandlers(true)}
                   onClick={() => runTaskbarElementAction('start')}
                   onContextMenu={openElCtxMenu}
-                  title={`${t('start', 'Пуск')} · Приложения и Обзор окон (перетащите по панели или на стол · ПКМ — меню)`}
-                  className={`w-9 h-9 ${isPixel ? 'rounded-full' : 'rounded-xl'} flex items-center justify-center transition cursor-grab active:cursor-grabbing shrink-0 ${dropIndicatorCls} ${
+                  title="Пуск · Недавние файлы, приложения, виртуальные столы и питание"
+                  className={`w-9 h-9 rounded-xl flex items-center justify-center transition cursor-grab active:cursor-grabbing shrink-0 ${dropIndicatorCls} ${
                     isBeingDragged ? 'opacity-50' : ''
                   } ${
                     startMenuOpen
-                      ? 'bg-[var(--luma-accent)] text-white'
+                      ? 'bg-[var(--luma-accent)] text-white shadow-lg'
                       : isDark
-                      ? 'hover:bg-white/10 text-zinc-200'
-                      : 'hover:bg-zinc-900/10 text-zinc-800'
+                      ? 'hover:bg-white/12 text-white'
+                      : 'hover:bg-zinc-900/10 text-zinc-900'
                   }`}
                 >
-                  {isPixel ? (
-                    <span className="w-5 h-5 rounded-full border-2 border-current flex items-center justify-center">
-                      <span className="w-2 h-2 rounded-full bg-current" />
-                    </span>
-                  ) : (
-                    <div className="grid grid-cols-3 gap-[3px]">
-                      {Array.from({ length: 9 }).map((_, idx) => (
-                        <span key={idx} className="w-[3.5px] h-[3.5px] rounded-full bg-current" />
-                      ))}
-                    </div>
-                  )}
+                  <div className="w-5 h-5 rounded-lg border-2 border-current flex items-center justify-center">
+                    <span className="w-2 h-2 rounded-full bg-current" />
+                  </div>
                 </button>
               );
             }
@@ -15290,13 +15612,18 @@ export default function App() {
                   {...makeDragHandlers(true)}
                   onClick={() => runTaskbarElementAction('search')}
                   onContextMenu={openElCtxMenu}
-                  title="Luma Spotlight (Alt+Space · перетащите по панели или на стол · ПКМ — меню)"
-                  className={`h-8 px-2.5 rounded-full border flex items-center gap-1.5 text-xs transition cursor-grab active:cursor-grabbing shrink-0 ${dropIndicatorCls} ${
+                  title="Luma Quick Search (Alt+Space)"
+                  className={`w-9 h-9 rounded-full border flex items-center justify-center transition cursor-grab active:cursor-grabbing shrink-0 ${dropIndicatorCls} ${
                     isBeingDragged ? 'opacity-50' : ''
-                  } ${btnCls}`}
+                  } ${
+                    spotlightOpen
+                      ? 'bg-[var(--luma-accent)] border-[var(--luma-accent)] text-white'
+                      : isDark
+                      ? 'bg-white/[0.06] border-white/10 hover:bg-white/14 text-zinc-200'
+                      : 'bg-white/80 border-slate-200 hover:bg-white text-slate-800'
+                  }`}
                 >
-                  <Search className="w-3.5 h-3.5 text-[var(--luma-accent)]" />
-                  <span className="hidden sm:inline font-mono text-[11px]">Alt+Space</span>
+                  <Search className="w-4 h-4" />
                 </button>
               );
             }
@@ -15308,7 +15635,7 @@ export default function App() {
                   {...makeDragHandlers(true)}
                   onClick={() => runTaskbarElementAction('circle_search')}
                   onContextMenu={openElCtxMenu}
-                  title="Circle to Search (Ctrl+Shift+Space) · перетащите по панели или на стол · ПКМ — меню"
+                  title="Luma Screen Search (Ctrl+Shift+Space) · перетащите по панели или на стол · ПКМ — меню"
                   className={`h-8 px-2.5 rounded-full border flex items-center gap-1.5 text-xs font-bold transition cursor-grab active:cursor-grabbing shrink-0 ${dropIndicatorCls} ${
                     isBeingDragged ? 'opacity-50' : ''
                   } ${
@@ -16082,11 +16409,15 @@ export default function App() {
                   {...makeDragHandlers(true)}
                   onClick={() => runTaskbarElementAction('clock')}
                   onContextMenu={openElCtxMenu}
-                  title={`Календарь Luma OS (ЛКМ) · перетащите по панели или на стол · ПКМ — меню`}
+                  title="Уведомления и календарь Luma OS 2.0"
                   className={`h-9 px-2.5 ${isPixel ? 'rounded-full' : 'rounded-xl'} flex flex-col items-end justify-center leading-tight font-mono cursor-grab active:cursor-grabbing transition shrink-0 ${dropIndicatorCls} ${
                     isBeingDragged ? 'opacity-50' : ''
                   } ${
-                    isDark ? 'hover:bg-white/[0.07]' : 'hover:bg-zinc-900/[0.07]'
+                    calendarNotifOpen
+                      ? 'bg-[var(--luma-accent-soft)] text-[var(--luma-accent)]'
+                      : isDark
+                      ? 'hover:bg-white/[0.07]'
+                      : 'hover:bg-zinc-900/[0.07]'
                   }`}
                 >
                   <LumaTaskbarClock
@@ -16105,6 +16436,32 @@ export default function App() {
 
             return null;
           })}
+
+          {/* Far-right Circular Gradient Luma AI 2.0 Orb (matching reference taskbar) */}
+          {aiEnabled && (
+            <button
+              type="button"
+              onClick={() => {
+                setAi20Open((v) => !v);
+                setStartMenuOpen(false);
+                setControlCenterOpen(false);
+                setCalendarNotifOpen(false);
+              }}
+              title="Luma AI 2.0 — системный ассистент (Alt+A)"
+              className={`relative w-8 h-8 rounded-full flex items-center justify-center shrink-0 cursor-pointer transition hover:scale-110 active:scale-95 shadow-lg ${
+                ai20Open ? 'ring-2 ring-white/80 scale-105' : ''
+              }`}
+              style={{
+                background:
+                  'conic-gradient(from 135deg, #38bdf8, #818cf8, #e879f9, #fb7185, #38bdf8)',
+                boxShadow: '0 0 18px rgba(56, 189, 248, 0.45)',
+              }}
+            >
+              <span className="w-5 h-5 rounded-full bg-slate-950/65 backdrop-blur-sm flex items-center justify-center">
+                <span className="w-2.5 h-2.5 rounded-full bg-gradient-to-tr from-sky-300 via-white to-fuchsia-300" />
+              </span>
+            </button>
+          )}
 
           {/* Far-right Show Desktop Strip */}
           {!dualTaskbarMode && (
@@ -16148,7 +16505,7 @@ export default function App() {
             )}
             <button
               onClick={() => setSpotlightOpen(true)}
-              title="Luma Spotlight (Alt+Space)"
+              title="Luma Quick Search (Alt+Space)"
               className={`h-8 px-2.5 rounded-xl border flex items-center gap-1.5 text-xs cursor-pointer ${btnCls}`}
             >
               <Search className="w-3.5 h-3.5 text-[var(--luma-accent)]" />
@@ -17495,955 +17852,169 @@ export default function App() {
         );
       })()}
 
-      {/* ==================== REAL START MENU («ПУСК») WITH EMBEDDED «ОБЗОР ОКОН» & DIRECT PC POWER CONTROLS ==================== */}
-      {startMenuOpen && (
-        <div
-          onClick={(e) => e.stopPropagation()}
-          className={`luma-spring-menu fixed z-[9500] w-[490px] max-w-[calc(100vw-24px)] border p-4 space-y-3.5 ${popoverShellCls} ${
-            taskbarPosition === 'left'
-              ? 'top-3 left-[72px]'
-              : taskbarPosition === 'right'
-              ? 'top-3 right-[72px]'
-              : taskbarPosition === 'top'
-              ? isPixel || startAlign === 'center'
-                ? 'top-16 left-1/2 -translate-x-1/2'
-                : 'top-14 left-2.5'
-              : isPixel || startAlign === 'center'
-              ? 'bottom-16 left-1/2 -translate-x-1/2'
-              : 'bottom-14 left-2.5'
-          }`}
-        >
-          {/* Start Menu Mode Switcher: Приложения vs Обзор окон (moved from taskbar into Start Menu!) */}
-          <div className="flex items-center justify-between gap-2">
-            <div className={`flex-1 p-1 rounded-xl border grid grid-cols-2 gap-1 text-xs font-bold ${isDark ? 'bg-black/30 border-white/10' : 'bg-zinc-100 border-zinc-200'}`}>
-              <button
-                type="button"
-                onClick={() => setStartMenuTab('apps')}
-                className={`py-1.5 px-2.5 rounded-lg inline-flex items-center justify-center gap-1.5 cursor-pointer transition ${
-                  startMenuTab === 'apps'
-                    ? 'bg-[var(--luma-accent)] text-white shadow'
-                    : mutedCls + ' hover:opacity-100'
-                }`}
-              >
-                <LayoutGrid className="w-3.5 h-3.5" />
-                <span>Приложения</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setStartMenuTab('overview')}
-                className={`py-1.5 px-2.5 rounded-lg inline-flex items-center justify-center gap-1.5 cursor-pointer transition ${
-                  startMenuTab === 'overview'
-                    ? 'bg-[var(--luma-accent)] text-white shadow'
-                    : mutedCls + ' hover:opacity-100'
-                }`}
-              >
-                <Layers className="w-3.5 h-3.5" />
-                <span>Обзор окон</span>
-                <span className={`px-1.5 py-0.2 rounded-md text-[10px] font-mono ${startMenuTab === 'overview' ? 'bg-white/20 text-white' : 'bg-white/10'}`}>
-                  {openSystemWindowsList.length + orderedHostWindows.length}
-                </span>
-              </button>
-            </div>
-            <span className={`px-2 py-1 rounded-xl border text-[10px] font-mono font-bold ${btnCls}`} title={`Активный рабочий стол ${activeDesktop}`}>
-              D{activeDesktop}
-            </span>
-          </div>
+      {/* ==================== LUMA OS 2.0 SHELL SURFACES: START MENU, FOLDER LAUNCHER, CALENDAR+NOTIF, CONTROL CENTER 2.0, AI 2.0 DRAWER, AOD ==================== */}
+      <LumaStartMenu20
+        open={startMenuOpen}
+        onClose={() => setStartMenuOpen(false)}
+        isDark={isDark}
+        userName={customDeviceName || liveSystem?.hostname || 'Пользователь Luma'}
+        activeDesktop={activeDesktop}
+        desktopsCount={virtualDesktops.length}
+        privateDesktopActive={privateDesktopActive}
+        onSwitchDesktop={(n) => {
+          setActiveDesktop(n);
+          setPrivateDesktopActive(false);
+          pushToast('Рабочие столы', `Переключено на стол ${n}`, 'info');
+        }}
+        onCreateDesktop={() => {
+          setVirtualDesktops((prev) => {
+            const next = prev.length + 1;
+            setActiveDesktop(next);
+            return [...prev, next];
+          });
+        }}
+        onTogglePrivateDesktop={handleTogglePrivateDesktop}
+        onOpenExplorerRecent={() => openWindow('explorer')}
+        onOpenAllApps={() => setFolderLauncherOpen(true)}
+        onOpenSettings={() => openWindow('settings', 'system_20')}
+        onOpenWindow={(win) => openWindow(win as DexWinId)}
+        onPowerAction={(act) => {
+          setStartMenuOpen(false);
+          if (act === 'sleep') {
+            void handleExecutePowerAction('sleep');
+          } else if (act === 'shutdown') {
+            setPowerConfirm({
+              action: 'shutdown',
+              title: 'Выключение ПК',
+              desc: 'Компьютер будет полностью выключен.',
+            });
+          } else {
+            setPowerConfirm({
+              action: 'restart',
+              title: 'Перезапуск ПК',
+              desc: 'Компьютер перезагрузится сейчас.',
+            });
+          }
+        }}
+      />
 
-          {startMenuTab === 'overview' ? (
-            /* ==================== EMBEDDED «ОБЗОР ОКОН» INSIDE START MENU ==================== */
-            <div className="space-y-3">
-              {/* Virtual Desktops D1..D4 */}
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between text-[10px] font-mono uppercase tracking-[0.12em]">
-                  <span className={mutedCls}>Рабочие столы</span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setStartMenuOpen(false);
-                      setMultitaskingOpen(true);
-                    }}
-                    className="text-[var(--luma-accent)] hover:underline cursor-pointer font-bold"
-                  >
-                    Полный экран (Alt+W)
-                  </button>
-                </div>
-                <div className="grid grid-cols-4 gap-1.5">
-                  {[1, 2, 3, 4].map((desk) => (
-                    <button
-                      key={desk}
-                      type="button"
-                      onClick={() => {
-                        setActiveDesktop(desk);
-                        triggerIslandPulse(`Рабочий стол ${desk}`, undefined, 'desktop');
-                      }}
-                      className={`py-2 px-2 rounded-xl border text-xs font-bold font-mono transition cursor-pointer flex items-center justify-center gap-1.5 ${
-                        activeDesktop === desk
-                          ? 'bg-[var(--luma-accent)] border-[var(--luma-accent)] text-white shadow'
-                          : btnCls
-                      }`}
-                    >
-                      <Layers className="w-3.5 h-3.5" />
-                      <span>D{desk}</span>
-                    </button>
-                  ))}
-                </div>
-              </div>
+      <LumaFolderLauncher
+        open={folderLauncherOpen}
+        onClose={() => setFolderLauncherOpen(false)}
+        isDark={isDark}
+        apps={combinedApps}
+        onLaunchApp={handleLaunchApp}
+        onOpenWindow={(win) => openWindow(win as DexWinId)}
+        onOpenSettingsTab={(tab) => openWindow('settings', tab as SettingsTabId)}
+        onOpenAI={() => setAi20Open(true)}
+      />
 
-              {/* Open Luma OS Windows */}
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between text-[10px] font-mono uppercase tracking-[0.12em]">
-                  <span className={mutedCls}>Окна Luma OS ({openSystemWindowsList.length})</span>
-                  <span className={mutedCls}>📌 = поверх Chrome</span>
-                </div>
-                {openSystemWindowsList.length === 0 ? (
-                  <div className={`p-3 rounded-xl border text-center text-xs ${btnCls} ${mutedCls}`}>
-                    Нет открытых окон Luma OS
-                  </div>
-                ) : (
-                  <div className="space-y-1.5 max-h-36 overflow-y-auto pr-0.5">
-                    {openSystemWindowsList.map((w) => {
-                      const st = windows[w.id];
-                      const pinned = Boolean(st?.alwaysOnTop);
-                      return (
-                        <div
-                          key={w.id}
-                          onClick={() => {
-                            openWindow(w.id);
-                            setStartMenuOpen(false);
-                          }}
-                          className={`px-2.5 py-2 rounded-xl border flex items-center justify-between gap-2 cursor-pointer transition ${
-                            pinned ? 'border-sky-400/50 bg-sky-500/10' : btnCls
-                          }`}
-                        >
-                          <div className="min-w-0 flex-1 flex items-center gap-2">
-                            <span className="w-2 h-2 rounded-full bg-[var(--luma-accent)] shrink-0" />
-                            <div className="min-w-0">
-                              <div className="text-xs font-bold truncate">{w.label}</div>
-                              <div className={`text-[10px] font-mono ${mutedCls}`}>
-                                {st?.minimized ? 'Свёрнуто' : 'Активно'}
-                                {pinned ? ' · 📌 Поверх всех окон' : ''}
-                              </div>
-                            </div>
-                          </div>
-                          <div className="flex items-center gap-1 shrink-0">
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                toggleWindowAlwaysOnTop(w.id);
-                              }}
-                              title={pinned ? 'Открепить поверх окон' : 'Закрепить поверх всех окон и Chrome'}
-                              className={`px-2 py-1 rounded-lg border text-[10px] font-bold cursor-pointer transition ${
-                                pinned
-                                  ? 'bg-sky-500 border-sky-400 text-white'
-                                  : isDark
-                                  ? 'border-white/10 hover:bg-white/15'
-                                  : 'border-zinc-300 hover:bg-zinc-200'
-                              }`}
-                            >
-                              📌
-                            </button>
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                closeWindow(w.id);
-                              }}
-                              title="Закрыть окно"
-                              className="p-1 rounded-lg hover:bg-rose-500/20 text-rose-400 cursor-pointer"
-                            >
-                              <X className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
+      <LumaCalendarNotifPopup
+        open={calendarNotifOpen}
+        onClose={() => setCalendarNotifOpen(false)}
+        isDark={isDark}
+        notifications={hubNotifications.map<PopupNotificationItem>((n) => ({
+          id: n.id,
+          app: n.appName || 'Luma OS',
+          title: n.title,
+          body: n.body,
+          time: n.time,
+          fromPhone: /телефон|sms|звонок|connect|смартфон/i.test(`${n.appName || ''} ${n.title}`),
+        }))}
+        onClearAll={() => setHubNotifications([])}
+        onQuickReply={(notif, text) => {
+          void fetch('/api/kernel/connect2/sms', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ phone: notif.phoneNumber || '+7 916 555-82-19', text, sim: 1 }),
+          }).catch(() => {});
+          pushToast('Быстрый ответ отправлен', `${notif.title}: ${text}`, 'success');
+        }}
+        onOpenNotificationSettings={() => openWindow('settings', 'notifications')}
+        onOpenDateTimeSettings={() => openWindow('settings', 'system_20')}
+      />
 
-              {/* Real Open Windows Host Applications */}
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between text-[10px] font-mono uppercase tracking-[0.12em]">
-                  <span className={mutedCls}>Открытые программы Windows ({orderedHostWindows.length})</span>
-                  <button
-                    type="button"
-                    onClick={() => void pollHostWindows()}
-                    className="text-sky-400 hover:underline cursor-pointer"
-                  >
-                    Обновить
-                  </button>
-                </div>
-                {orderedHostWindows.length === 0 ? (
-                  <div className={`p-3 rounded-xl border text-center text-xs ${btnCls} ${mutedCls}`}>
-                    Внешние приложения Windows не обнаружены
-                  </div>
-                ) : (
-                  <div className="space-y-1.5 max-h-40 overflow-y-auto pr-0.5">
-                    {orderedHostWindows.map((hw) => (
-                      <div
-                        key={`${hw.pid}_${hw.hwnd || 0}`}
-                        onClick={() => {
-                          setStartMenuOpen(false);
-                          void handleFocusHostWindow(hw.pid);
-                        }}
-                        className={`px-2.5 py-2 rounded-xl border flex items-center justify-between gap-2 cursor-pointer transition ${btnCls}`}
-                      >
-                        <div className="min-w-0 flex-1">
-                          <div className="text-xs font-semibold truncate">{hw.title || hw.friendly_name || hw.name}</div>
-                          <div className={`text-[10px] font-mono truncate ${mutedCls}`}>
-                            {hw.friendly_name || hw.name} · PID {hw.pid}
-                          </div>
-                        </div>
-                        <div className="flex items-center gap-1 shrink-0">
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              void handleToggleHostTopmost(hw.pid, hw.hwnd);
-                            }}
-                            title="Закрепить это окно Windows поверх всех окон"
-                            className={`px-2 py-1 rounded-lg border text-[10px] cursor-pointer ${
-                              isDark ? 'border-white/10 hover:bg-white/15' : 'border-zinc-300 hover:bg-zinc-200'
-                            }`}
-                          >
-                            📌
-                          </button>
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              void fetch('/api/kernel/windows/close', {
-                                method: 'POST',
-                                headers: { 'Content-Type': 'application/json' },
-                                body: JSON.stringify({ pid: hw.pid }),
-                              })
-                                .then(() => void pollHostWindows())
-                                .catch(() => {});
-                            }}
-                            title="Закрыть программу"
-                            className="p-1 rounded-lg hover:bg-rose-500/20 text-rose-400 cursor-pointer"
-                          >
-                            <X className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            </div>
-          ) : (
-            <>
-              {/* Start Search Header */}
-              <div className="flex items-center gap-2">
-                <div className={`flex-1 flex items-center gap-2 px-3 py-2 ${isPixel ? 'rounded-full' : 'rounded-xl'} border ${btnCls}`}>
-                  <Search className="w-3.5 h-3.5 text-[var(--luma-accent)] shrink-0" />
-                  <input
-                    value={startSearch}
-                    onChange={(e) => setStartSearch(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
-                        const rawQ = startSearch.trim();
-                        const psM = rawQ.match(/^(?:powershell(?:\.exe)?|pwsh(?:\.exe)?|ps|повершелл?|пауэршелл?)(?:\s+(.+))?$/i);
-                        if (psM) {
-                          e.preventDefault();
-                          setStartMenuOpen(false);
-                          setStartSearch('');
-                          handleLaunchPowerShell(false, (psM[1] || '').trim());
-                        }
-                      }
-                    }}
-                    placeholder={t('searchPlaceholder', 'Поиск приложений, PowerShell, модулей и команд...')}
-                    autoFocus
-                    className="w-full bg-transparent text-xs outline-none placeholder:text-zinc-500"
-                  />
-                  {startSearch && (
-                    <button onClick={() => setStartSearch('')} className="text-zinc-400 hover:text-current cursor-pointer">
-                      <X className="w-3 h-3" />
-                    </button>
-                  )}
-                </div>
-                <button
-                  onClick={() => openWindow('apps')}
-                  className={`px-3 py-2 ${isPixel ? 'rounded-full' : 'rounded-xl'} border text-xs font-semibold cursor-pointer ${btnCls}`}
-                >
-                  {t('all', 'Все')}
-                </button>
-              </div>
+      <LumaControlCenter20
+        open={controlCenterOpen}
+        onClose={() => setControlCenterOpen(false)}
+        isDark={isDark}
+        wifiEnabled={wifiStatus ? wifiStatus.enabled : true}
+        wifiName={wifiStatus?.active_ssid || (wifiStatus?.enabled === false ? 'Выкл' : 'Wi-Fi')}
+        bluetoothEnabled={btStatus ? btStatus.enabled : hubBluetoothEnabled}
+        bluetoothLabel={btStatus?.enabled === false ? 'Выкл' : 'Подключено'}
+        lumaShareActive={lumaShareActive}
+        phoneName={phoneSync.deviceName}
+        phoneBattery={phoneSync.battery}
+        vpnConnected={vpnConnected}
+        recordingActive={recordingActive}
+        micActive={!micMuted}
+        mediaTitle={displayTrackTitle || 'Нет воспроизведения'}
+        mediaArtist={displayTrackArtist || 'Luma Media'}
+        mediaPlaying={displayMediaPlaying}
+        brightness={screenBrightness}
+        volume={volume}
+        muted={isMuted}
+        dndEnabled={dndEnabled}
+        eyeCareEnabled={nightLightLevel > 0}
+        ecoEnabled={powerProfile === 'saver'}
+        onToggleWifi={() => void handleToggleWifi(!(wifiStatus ? wifiStatus.enabled : true))}
+        onToggleBluetooth={() => void handleToggleBluetoothRadio(!(btStatus ? btStatus.enabled : hubBluetoothEnabled))}
+        onToggleLumaShare={() => {
+          setLumaShareActive((v) => {
+            const next = !v;
+            pushToast('Luma Share', next ? 'Обнаружение устройств рядом включено' : 'Luma Share приостановлен', 'info');
+            return next;
+          });
+        }}
+        onOpenSuperDevice={() => openWindow('superdevice')}
+        onOpenNetworkSettings={() => openWindow('settings', 'network')}
+        onOpenBluetoothSettings={() => openWindow('settings', 'bluetooth')}
+        onMediaAction={(act) => {
+          if (act === 'prev') handlePrevTrack();
+          else if (act === 'next') handleNextTrack();
+          else handleToggleMediaPlay();
+        }}
+        onBrightnessChange={setScreenBrightness}
+        onVolumeChange={handleVolumeChange}
+        onToggleMute={handleToggleMute}
+        onToggleDnd={() => setDndEnabled((v) => !v)}
+        onToggleEyeCare={() => setNightLightLevel((v) => (v > 0 ? 0 : 45))}
+        onToggleDark={() => setThemeKey(isDark ? 'nothing_paper' : 'nothing_mono')}
+        onToggleEco={() => handleChangePowerProfile(powerProfile === 'saver' ? 'balanced' : 'saver')}
+        onToggleVpn={() => void handleToggleVpnQuick()}
+        onScreenshot={() => executeGestureAction('screenshot', 'Снимок экрана')}
+        onToggleRecord={() => {
+          setRecordingActive((v) => {
+            const next = !v;
+            pushToast('Запись экрана', next ? 'Запись экрана запущена' : 'Запись экрана остановлена', next ? 'info' : 'success');
+            return next;
+          });
+        }}
+        onOpenScreenSearch={() => setLensSearchOpen(true)}
+        onLockPC={() => setSystemLockOpen(true)}
+        onOpenScenarios={() => openWindow('scenarios')}
+        onOpenCast={() => openWindow('settings', 'graphics')}
+        onPushToast={pushToast}
+      />
 
-              {/* System Modules Grid */}
-              {!startSearch.trim() && (
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between text-[10px] font-mono uppercase tracking-[0.14em]">
-                    <span className={mutedCls}>Luma OS 1.9 (Fluorine · F-10)</span>
-                    <div className="flex items-center gap-1.5">
-                      {enabledFeatures.privateVault && (
-                        <button
-                          onClick={() => {
-                            setStartMenuOpen(false);
-                            setVaultOpen(true);
-                          }}
-                          className="px-2 py-0.5 rounded-lg bg-emerald-500/15 text-emerald-400 border border-emerald-400/30 hover:bg-emerald-500/25 cursor-pointer font-bold"
-                        >
-                          🔒 Приватный стол
-                        </button>
-                      )}
-                      <span className="text-[var(--luma-accent)] font-bold">LumaCore 2.1.0</span>
-                    </div>
-                  </div>
-                  <div className="grid grid-cols-4 sm:grid-cols-6 gap-1.5">
-                    {taskbarApps.map((m) => (
-                      <button
-                        key={m.id}
-                        onClick={() => openWindow(m.id)}
-                        className={`p-2 ${isPixel ? 'rounded-2xl' : 'rounded-xl'} border flex flex-col items-center gap-1 text-center transition cursor-pointer ${btnCls}`}
-                      >
-                        <span className="text-[var(--luma-accent)]">{m.icon}</span>
-                        <span className="text-[10px] font-medium truncate max-w-full">{m.label}</span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
+      <LumaAI20Drawer
+        open={ai20Open}
+        onClose={() => setAi20Open(false)}
+        isDark={isDark}
+        onExecuteUICommand={handleAI20UICommand}
+        onTriggerScreenCapture={() => setLensSearchOpen(true)}
+        onPushToast={pushToast}
+      />
 
-              {/* Instant PowerShell Launch Cards in Start Search */}
-              {(() => {
-                const rawQ = startSearch.trim();
-                const qLow = rawQ.toLowerCase();
-                const isPsQuery =
-                  qLow.length >= 2 &&
-                  (/^(?:pow|ps\b|pwsh|повер|пауэр|shell|шелл|консол)/.test(qLow) ||
-                    qLow.includes('powershell'));
-                if (!isPsQuery) return null;
-                const psCmdMatch = rawQ.match(/^(?:powershell(?:\.exe)?|pwsh(?:\.exe)?|ps|повершелл?|пауэршелл?)\s+(.+)$/i);
-                const psCmd = (psCmdMatch?.[1] || '').trim();
-                return (
-                  <div className="grid grid-cols-2 gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setStartMenuOpen(false);
-                        setStartSearch('');
-                        handleLaunchPowerShell(false, psCmd);
-                      }}
-                      className="px-2.5 py-2 rounded-xl border border-sky-400/40 bg-sky-500/15 hover:bg-sky-500/25 flex items-center gap-2 text-left cursor-pointer transition"
-                    >
-                      <Terminal className="w-4 h-4 text-sky-400 shrink-0" />
-                      <div className="min-w-0">
-                        <div className="text-xs font-bold truncate">{psCmd ? `PS: ${psCmd}` : 'Windows PowerShell'}</div>
-                        <div className={`text-[10px] font-mono truncate ${mutedCls}`}>Открыть консоль (Enter)</div>
-                      </div>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setStartMenuOpen(false);
-                        setStartSearch('');
-                        handleLaunchPowerShell(true, psCmd);
-                      }}
-                      className="px-2.5 py-2 rounded-xl border border-amber-400/40 bg-amber-500/15 hover:bg-amber-500/25 flex items-center gap-2 text-left cursor-pointer transition"
-                    >
-                      <ShieldCheck className="w-4 h-4 text-amber-400 shrink-0" />
-                      <div className="min-w-0">
-                        <div className="text-xs font-bold truncate">PowerShell (Админ)</div>
-                        <div className={`text-[10px] font-mono truncate ${mutedCls}`}>Запуск от Администратора</div>
-                      </div>
-                    </button>
-                  </div>
-                );
-              })()}
-
-              {/* Pinned / Filtered Applications */}
-              <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className={`text-[10px] font-mono uppercase tracking-[0.14em] ${mutedCls}`}>
-                    {startSearch.trim() ? t('searchResults', 'Результаты поиска') : t('pinnedApps', 'Закреплённые приложения')}
-                  </span>
-                  <span className={`text-[10px] font-mono ${mutedCls}`}>
-                    {runningAppsCount + hostWindows.length} {t('active', 'активн.')}
-                  </span>
-                </div>
-                <div className="grid grid-cols-2 gap-1.5 max-h-44 overflow-y-auto pr-0.5">
-                  {combinedApps
-                    .filter((a) =>
-                      startSearch.trim()
-                        ? a.name.toLowerCase().includes(startSearch.trim().toLowerCase()) ||
-                          a.category.toLowerCase().includes(startSearch.trim().toLowerCase())
-                        : a.favorite
-                    )
-                    .slice(0, 8)
-                    .map((app) => (
-                      <button
-                        key={app.id}
-                        onClick={() => {
-                          handleLaunchApp(app);
-                          setStartMenuOpen(false);
-                        }}
-                        onContextMenu={(e) => {
-                          e.preventDefault();
-                          e.stopPropagation();
-                          setContextMenuApp(app);
-                          setStartMenuOpen(false);
-                        }}
-                        className={`px-2.5 py-2 rounded-xl border flex items-center gap-2.5 text-left transition cursor-pointer ${btnCls}`}
-                      >
-                        {renderAppVisual(app, 'w-5 h-5 shrink-0')}
-                        <div className="min-w-0 flex-1">
-                          <div className="text-xs font-semibold truncate">{app.name}</div>
-                          <div className={`text-[10px] font-mono truncate ${mutedCls}`}>{app.category}</div>
-                        </div>
-                        {app.isRunning && <span className="w-1.5 h-1.5 rounded-full bg-[var(--luma-accent)] shrink-0" />}
-                      </button>
-                    ))}
-                </div>
-              </div>
-
-              {/* Quick Shortcuts inside Start Menu */}
-              <div className="grid grid-cols-4 gap-1.5 text-[11px]">
-                <button
-                  onClick={() => openWindow('settings', 'security')}
-                  className={`py-2 px-2 rounded-xl border flex items-center justify-center gap-1 cursor-pointer ${btnCls}`}
-                >
-                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
-                  <span className="truncate">{t('security', 'Защита')}</span>
-                </button>
-                <button
-                  onClick={() => openWindow('settings', 'language')}
-                  className={`py-2 px-2 rounded-xl border flex items-center justify-center gap-1 cursor-pointer ${btnCls}`}
-                >
-                  <Languages className="w-3.5 h-3.5 text-[var(--luma-accent)] shrink-0" />
-                  <span className="font-mono uppercase">{lang}</span>
-                </button>
-                <button
-                  onClick={() => openWindow('settings', 'shell_mode')}
-                  className={`py-2 px-2 rounded-xl border flex items-center justify-center gap-1 cursor-pointer ${btnCls}`}
-                >
-                  <Monitor className="w-3.5 h-3.5 text-[var(--luma-accent)] shrink-0" />
-                  <span className="truncate">Shell</span>
-                </button>
-                <button
-                  onClick={() => openWindow('settings', 'updater')}
-                  className={`py-2 px-2 rounded-xl border flex items-center justify-center gap-1 cursor-pointer ${btnCls}`}
-                >
-                  <Github className="w-3.5 h-3.5 text-[var(--luma-accent)] shrink-0" />
-                  <span className="truncate">OTA</span>
-                </button>
-              </div>
-            </>
-          )}
-
-          {/* Start Footer with FULL PC Power Controls (Shutdown, Restart, Sleep, Lock, Exit Luma) */}
-          <div className={`pt-3 border-t space-y-2.5 ${isDark ? 'border-white/10' : 'border-zinc-900/10'}`}>
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0">
-                <div className="w-7 h-7 rounded-full bg-[var(--luma-accent)] text-white text-xs font-mono font-bold flex items-center justify-center shrink-0">
-                  N
-                </div>
-                <div className="min-w-0">
-                  <div className="text-xs font-bold truncate">{customDeviceName || liveSystem?.hostname || 'Luma Desktop'}</div>
-                  <div className={`text-[10px] font-mono truncate ${mutedCls}`}>
-                    {liveSystem?.location?.city || 'Luma OS 1.9 (Fluorine)'}
-                  </div>
-                </div>
-              </div>
-              <button
-                onClick={() => {
-                  handleToggleFullscreen();
-                  setStartMenuOpen(false);
-                }}
-                title={`${t('fullscreen', 'Во весь экран')} (F11)`}
-                className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-mono inline-flex items-center gap-1 cursor-pointer ${btnCls}`}
-              >
-                {isFullscreen ? <Minimize className="w-3.5 h-3.5" /> : <Maximize className="w-3.5 h-3.5" />}
-                <span>F11</span>
-              </button>
-            </div>
-
-            {/* Direct Device Power Action Row in Start Menu */}
-            <div className="grid grid-cols-5 gap-1.5 text-[10px] font-semibold">
-              <button
-                onClick={() => {
-                  setStartMenuOpen(false);
-                  setPowerConfirm({
-                    action: 'shutdown',
-                    title: t('powerShutdown', 'Выключить ПК'),
-                    desc: 'Устройство полностью завершит работу. Панель Windows будет корректно восстановлена перед выключением.',
-                  });
-                }}
-                title={t('powerShutdown', 'Выключить ПК')}
-                className="py-2 px-1.5 rounded-xl bg-rose-600/90 hover:bg-rose-600 text-white flex flex-col items-center gap-1 cursor-pointer transition"
-              >
-                <Power className="w-3.5 h-3.5" />
-                <span className="truncate max-w-full">{t('powerShutdown', 'Выключить')}</span>
-              </button>
-              <button
-                onClick={() => {
-                  setStartMenuOpen(false);
-                  setPowerConfirm({
-                    action: 'restart',
-                    title: t('powerRestart', 'Перезагрузка'),
-                    desc: 'Компьютер перезагрузится сейчас.',
-                  });
-                }}
-                title={t('powerRestart', 'Перезагрузка')}
-                className={`py-2 px-1.5 rounded-xl border flex flex-col items-center gap-1 cursor-pointer ${btnCls}`}
-              >
-                <RotateCcw className="w-3.5 h-3.5 text-amber-500" />
-                <span className="truncate max-w-full">{t('powerRestart', 'Рестарт')}</span>
-              </button>
-              <button
-                onClick={() => {
-                  setStartMenuOpen(false);
-                  void handleExecutePowerAction('sleep');
-                }}
-                title={t('powerSleep', 'Сон')}
-                className={`py-2 px-1.5 rounded-xl border flex flex-col items-center gap-1 cursor-pointer ${btnCls}`}
-              >
-                <Moon className="w-3.5 h-3.5 text-sky-400" />
-                <span className="truncate max-w-full">{t('powerSleep', 'Сон')}</span>
-              </button>
-              <button
-                onClick={() => {
-                  setStartMenuOpen(false);
-                  void handleExecutePowerAction('lock');
-                }}
-                title={t('powerLock', 'Блокировка')}
-                className={`py-2 px-1.5 rounded-xl border flex flex-col items-center gap-1 cursor-pointer ${btnCls}`}
-              >
-                <Lock className="w-3.5 h-3.5" />
-                <span className="truncate max-w-full">{t('powerLock', 'Блок')}</span>
-              </button>
-              <button
-                onClick={() => {
-                  setStartMenuOpen(false);
-                  setPowerConfirm({
-                    action: 'exit_luma',
-                    title: t('powerExitLuma', 'Закрыть Luma OS'),
-                    desc: 'Закрыть оболочку Luma OS и вернуть стандартную панель задач Windows.',
-                  });
-                }}
-                title={t('powerExitLuma', 'Закрыть Luma')}
-                className={`py-2 px-1.5 rounded-xl border flex flex-col items-center gap-1 cursor-pointer ${btnCls}`}
-              >
-                <LogOut className="w-3.5 h-3.5 text-[var(--luma-accent)]" />
-                <span className="truncate max-w-full">Выход</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ==================== ADAPTIVE DEX CONTROL CENTER POPOVER ==================== */}
-      {controlCenterOpen && (
-        <div
-          onClick={(e) => e.stopPropagation()}
-          onMouseEnter={() => {
-            ccHoverEnteredRef.current = true;
-            if (ccLeaveTimerRef.current) {
-              window.clearTimeout(ccLeaveTimerRef.current);
-              ccLeaveTimerRef.current = null;
-            }
-          }}
-          onMouseLeave={() => {
-            if (!ccHoverEnteredRef.current || ccConnectivityPicker !== 'none') return;
-            if (ccLeaveTimerRef.current) window.clearTimeout(ccLeaveTimerRef.current);
-            ccLeaveTimerRef.current = window.setTimeout(() => {
-              ccHoverEnteredRef.current = false;
-              setControlCenterOpen(false);
-            }, 280);
-          }}
-          className={`luma-spring-menu fixed z-[9500] w-80 max-h-[86vh] overflow-y-auto border p-4 space-y-3.5 ${popoverShellCls} ${
-            taskbarPosition === 'left'
-              ? 'bottom-3 left-[68px]'
-              : taskbarPosition === 'right'
-              ? 'bottom-3 right-[68px]'
-              : taskbarPosition === 'top'
-              ? isPixel
-                ? 'top-16 right-3'
-                : 'top-14 right-3'
-              : isPixel
-              ? 'bottom-16 right-3'
-              : 'bottom-14 right-3'
-          }`}
-        >
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-mono font-bold uppercase tracking-wider">LUMA OS 1.9 (FLUORINE · F-10)</span>
-            <span className={`text-[10px] font-mono ${mutedCls}`}>
-              {liveSystem?.location?.city || 'LOCAL'}
-            </span>
-          </div>
-
-          <div className="grid grid-cols-2 gap-2 text-xs">
-            {/* Native Luma OS Wi-Fi Tile (LMB toggle · RMB or chevron -> network list & inline password) */}
-            {(() => {
-              const wfOn = wifiStatus ? wifiStatus.enabled : true;
-              const wfConn = Boolean(wifiStatus?.connected && wifiStatus?.active_ssid);
-              const wfOpen = ccConnectivityPicker === 'wifi';
-              const openWifiList = (e: React.MouseEvent) => {
-                e.preventDefault();
-                e.stopPropagation();
-                setCcConnectivityPicker((p) => {
-                  const next = p === 'wifi' ? 'none' : 'wifi';
-                  if (next === 'wifi') void fetchWifiStatus(true);
-                  return next;
-                });
-              };
-              return (
-                <div
-                  role="button"
-                  tabIndex={0}
-                  onClick={() => void handleToggleWifi(!wfOn)}
-                  onContextMenu={openWifiList}
-                  onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); void handleToggleWifi(!wfOn); } }}
-                  title="ЛКМ — вкл/выкл Wi-Fi · ПКМ — выбрать сеть и ввести пароль"
-                  className={`p-2.5 rounded-xl border flex items-center justify-between gap-1.5 text-left transition cursor-pointer select-none ${
-                    wfOpen
-                      ? 'bg-[var(--luma-accent)] border-cyan-300 text-white font-semibold shadow-md'
-                      : wfOn
-                      ? 'bg-[var(--luma-accent)] border-[var(--luma-accent)] text-white font-semibold'
-                      : btnCls
-                  }`}
-                >
-                  <div className="flex items-center gap-2 min-w-0">
-                    {wfOn ? <Wifi className="w-3.5 h-3.5 shrink-0" /> : <WifiOff className="w-3.5 h-3.5 shrink-0" />}
-                    <div className="min-w-0">
-                      <div className="truncate leading-tight">{wfConn ? wifiStatus!.active_ssid : 'Wi-Fi'}</div>
-                      <div className={`text-[9px] font-mono truncate ${wfOn ? 'text-white/75' : mutedCls}`}>
-                        {!wfOn ? 'Выкл · ПКМ' : wfConn ? 'Подкл. · ПКМ' : 'Сети · ПКМ'}
-                      </div>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={openWifiList}
-                    title="Выбрать Wi-Fi сеть (или ПКМ)"
-                    className={`p-0.5 rounded-md shrink-0 cursor-pointer transition ${
-                      wfOn ? 'hover:bg-black/20 text-white/90' : 'hover:bg-white/15 opacity-75'
-                    }`}
-                  >
-                    <ChevronRight className={`w-3.5 h-3.5 transition-transform ${wfOpen ? 'rotate-90' : ''}`} />
-                  </button>
-                </div>
-              );
-            })()}
-
-            {/* Native Luma OS Wired Ethernet Tile (LMB disable/enable · RMB or chevron -> IP / DNS settings) */}
-            {(() => {
-              const ethAvail = ethernetStatus ? ethernetStatus.available : true;
-              const ethOn = Boolean(ethernetStatus?.any_enabled);
-              const ethConn = Boolean(ethernetStatus?.any_connected);
-              const ethOpen = ccConnectivityPicker === 'ethernet';
-              const openEthPanel = (e: React.MouseEvent) => {
-                e.preventDefault();
-                e.stopPropagation();
-                setCcConnectivityPicker((p) => {
-                  const next = p === 'ethernet' ? 'none' : 'ethernet';
-                  if (next === 'ethernet') void fetchEthernetStatus();
-                  return next;
-                });
-              };
-              return (
-                <div
-                  role="button"
-                  tabIndex={0}
-                  onClick={() => void handleToggleEthernet(!ethOn)}
-                  onContextMenu={openEthPanel}
-                  onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); void handleToggleEthernet(!ethOn); } }}
-                  title="ЛКМ — откл/вкл проводной интернет · ПКМ или → — IP / DNS настройки"
-                  className={`p-2.5 rounded-xl border flex items-center justify-between gap-1.5 text-left transition cursor-pointer select-none ${
-                    ethOpen
-                      ? 'bg-[var(--luma-accent)] border-emerald-300 text-white font-semibold shadow-md'
-                      : ethOn && ethAvail
-                      ? 'bg-[var(--luma-accent)] border-[var(--luma-accent)] text-white font-semibold'
-                      : btnCls
-                  }`}
-                >
-                  <div className="flex items-center gap-2 min-w-0">
-                    <Cable className="w-3.5 h-3.5 shrink-0" />
-                    <div className="min-w-0">
-                      <div className="truncate leading-tight">{ethernetStatus?.primary_name || 'Провод (LAN)'}</div>
-                      <div className={`text-[9px] font-mono truncate ${ethOn && ethAvail ? 'text-white/75' : mutedCls}`}>
-                        {!ethAvail ? 'Нет адаптера' : !ethOn ? 'Откл · ПКМ' : ethConn ? (ethernetStatus?.primary_speed || 'Подкл.') : 'Без кабеля'}
-                      </div>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={openEthPanel}
-                    title="Настройки проводного интернета (IP / DNS)"
-                    className={`p-0.5 rounded-md shrink-0 cursor-pointer transition ${
-                      ethOn && ethAvail ? 'hover:bg-black/20 text-white/90' : 'hover:bg-white/15 opacity-75'
-                    }`}
-                  >
-                    <ChevronRight className={`w-3.5 h-3.5 transition-transform ${ethOpen ? 'rotate-90' : ''}`} />
-                  </button>
-                </div>
-              );
-            })()}
-
-            {/* Native Luma OS Bluetooth Tile (LMB toggle · RMB or chevron -> device list & inline PIN) */}
-            {(() => {
-              const btOn = btStatus ? btStatus.enabled : hubBluetoothEnabled;
-              const btActiveDev = btStatus?.devices?.find((d) => d.connected);
-              const btOpen = ccConnectivityPicker === 'bluetooth';
-              const openBtList = (e: React.MouseEvent) => {
-                e.preventDefault();
-                e.stopPropagation();
-                setCcConnectivityPicker((p) => {
-                  const next = p === 'bluetooth' ? 'none' : 'bluetooth';
-                  if (next === 'bluetooth') void fetchBluetoothDevices();
-                  return next;
-                });
-              };
-              return (
-                <div
-                  role="button"
-                  tabIndex={0}
-                  onClick={() => void handleToggleBluetoothRadio(!btOn)}
-                  onContextMenu={openBtList}
-                  onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); void handleToggleBluetoothRadio(!btOn); } }}
-                  title="ЛКМ — вкл/выкл Bluetooth · ПКМ — список устройств"
-                  className={`p-2.5 rounded-xl border flex items-center justify-between gap-1.5 text-left transition cursor-pointer select-none ${
-                    btOpen
-                      ? 'bg-[var(--luma-accent)] border-sky-300 text-white font-semibold shadow-md'
-                      : btOn
-                      ? 'bg-[var(--luma-accent)] border-[var(--luma-accent)] text-white font-semibold'
-                      : btnCls
-                  }`}
-                >
-                  <div className="flex items-center gap-2 min-w-0">
-                    <Bluetooth className="w-3.5 h-3.5 shrink-0" />
-                    <div className="min-w-0">
-                      <div className="truncate leading-tight">{btActiveDev ? btActiveDev.name : 'Bluetooth'}</div>
-                      <div className={`text-[9px] font-mono truncate ${btOn ? 'text-white/75' : mutedCls}`}>
-                        {!btOn ? 'Выкл · ПКМ' : btActiveDev ? 'Подкл. · ПКМ' : 'Устр. · ПКМ'}
-                      </div>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={openBtList}
-                    title="Выбрать устройство Bluetooth (или ПКМ)"
-                    className={`p-0.5 rounded-md shrink-0 cursor-pointer transition ${
-                      btOn ? 'hover:bg-black/20 text-white/90' : 'hover:bg-white/15 opacity-75'
-                    }`}
-                  >
-                    <ChevronRight className={`w-3.5 h-3.5 transition-transform ${btOpen ? 'rotate-90' : ''}`} />
-                  </button>
-                </div>
-              );
-            })()}
-
-            {[
-              { label: isDark ? 'Тёмная' : 'Светлая', active: isDark, icon: isDark ? <Moon className="w-3.5 h-3.5" /> : <Sun className="w-3.5 h-3.5" />, run: () => { const nxt = isDark ? 'nothing_paper' : 'nothing_mono'; setThemeKey(nxt); triggerIslandPulse('Тема', nxt === 'nothing_paper' ? 'Светлая' : 'Тёмная', 'theme'); } },
-              {
-                label: designStyle === 'nova' ? 'Luma Nova' : designStyle === 'matrix' ? 'Luma Matrix' : 'Luma Glass',
-                active: designStyle !== 'matrix',
-                icon: <Sliders className="w-3.5 h-3.5" />,
-                run: () => {
-                  const nextStyle: DesignStyle = designStyle === 'matrix' ? 'glass' : designStyle === 'glass' ? 'nova' : 'matrix';
-                  setDesignStyle(nextStyle);
-                  if (nextStyle === 'nova') setStartMenuOpen(false);
-                  else setNovaPanelOpen(false);
-                },
-              },
-              { label: 'Luma Island', active: dynamicIslandEnabled, icon: <Disc3 className="w-3.5 h-3.5" />, run: handleToggleDynamicIsland },
-              { label: 'Экономия', active: powerProfile === 'saver', icon: <Leaf className="w-3.5 h-3.5" />, run: () => handleChangePowerProfile(powerProfile === 'saver' ? 'balanced' : 'saver') },
-              { label: 'Не беспокоить', active: dndEnabled, icon: <BellOff className="w-3.5 h-3.5" />, run: () => setDndEnabled((v) => { triggerIslandPulse(!v ? 'Не беспокоить: ВКЛ' : 'Не беспокоить: ВЫКЛ', undefined, 'dnd'); return !v; }) },
-              { label: `Сетка ${desktopCols}×10`, active: desktopEditMode, icon: <Grid className="w-3.5 h-3.5" />, run: () => setDesktopEditMode((v) => !v) },
-            ].map((t) => (
-              <button
-                key={t.label}
-                onClick={t.run}
-                className={`p-2.5 rounded-xl border flex items-center gap-2 text-left transition cursor-pointer ${
-                  t.active ? 'bg-[var(--luma-accent)] border-[var(--luma-accent)] text-white font-semibold' : btnCls
-                }`}
-              >
-                {t.icon}
-                <span className="truncate">{t.label}</span>
-              </button>
-            ))}
-          </div>
-
-          {/* Inline 100% Native Luma OS Wi-Fi / Ethernet / Bluetooth Picker (opened via RMB or tile chevron) */}
-          {ccConnectivityPicker === 'wifi' && (
-            <LumaWifiPickerPanel
-              isDark={isDark}
-              status={wifiStatus}
-              loading={wifiLoading}
-              onRefresh={(rescan) => void fetchWifiStatus(Boolean(rescan))}
-              onToggleRadio={(en) => void handleToggleWifi(en)}
-              onConnect={handleConnectWifi}
-              onDisconnect={handleDisconnectWifi}
-              onClose={() => setCcConnectivityPicker('none')}
-            />
-          )}
-
-          {ccConnectivityPicker === 'ethernet' && (
-            <LumaEthernetPanel
-              mode="compact"
-              isDark={isDark}
-              externalStatus={ethernetStatus}
-              onStatusChange={setEthernetStatus}
-              onNotify={(msg) => pushToast('Проводной интернет (LAN)', msg, 'info')}
-              onClose={() => setCcConnectivityPicker('none')}
-            />
-          )}
-
-          {ccConnectivityPicker === 'bluetooth' && (
-            <LumaBluetoothPickerPanel
-              isDark={isDark}
-              status={btStatus}
-              loading={btLoading}
-              onRefresh={(activeScan) => void fetchBluetoothDevices(Boolean(activeScan))}
-              onToggleRadio={(en) => void handleToggleBluetoothRadio(en)}
-              onDeviceAction={handleBluetoothDeviceAction}
-              onClose={() => setCcConnectivityPicker('none')}
-            />
-          )}
-
-          {/* Volume + Real Audio Output & Input Device Switcher */}
-          <div className="space-y-2">
-            <div className="flex items-center justify-between text-xs font-mono">
-              <span className={mutedCls}>ГРОМКОСТЬ</span>
-              <span>{isMuted ? 'MUTE' : `${volume}%`}</span>
-            </div>
-            <div className="flex items-center gap-2.5">
-              <button onClick={handleToggleMute} className={`p-1.5 rounded-lg border cursor-pointer ${btnCls}`}>
-                {isMuted || volume === 0 ? <VolumeX className="w-3.5 h-3.5 text-[var(--luma-accent)]" /> : <Volume2 className="w-3.5 h-3.5" />}
-              </button>
-              <input
-                type="range"
-                min={0}
-                max={100}
-                value={isMuted ? 0 : volume}
-                onChange={(e) => handleVolumeChange(Number(e.target.value))}
-                className="flex-1"
-              />
-            </div>
-
-            {/* Audio Output / Input Device Selectors directly inside Control Center */}
-            {(() => {
-              const outputs = audioDevices?.outputs || [];
-              const inputs = audioDevices?.inputs || [];
-              const activeOut = outputs.find((d) => d.is_default) || outputs[0];
-              const activeIn = inputs.find((d) => d.is_default) || inputs[0];
-              return (
-                <div className="space-y-1.5 pt-1 text-[11px]">
-                  <button
-                    onClick={() => setAudioPickerSection((s) => (s === 'output' ? 'none' : 'output'))}
-                    className={`w-full px-2.5 py-2 rounded-xl border flex items-center justify-between gap-2 text-left transition cursor-pointer ${
-                      audioPickerSection === 'output' ? 'border-[var(--luma-accent)] bg-[var(--luma-accent-soft)]' : btnCls
-                    }`}
-                  >
-                    <div className="flex items-center gap-2 min-w-0">
-                      <Headphones className="w-3.5 h-3.5 text-[var(--luma-accent)] shrink-0" />
-                      <div className="min-w-0">
-                        <div className={`text-[9px] font-mono uppercase ${mutedCls}`}>Вывод звука</div>
-                        <div className="font-semibold truncate">{activeOut?.name || 'Системный вывод'}</div>
-                      </div>
-                    </div>
-                    <ChevronDown
-                      className={`w-3.5 h-3.5 shrink-0 transition-transform ${
-                        audioPickerSection === 'output' ? 'rotate-180 text-[var(--luma-accent)]' : 'opacity-60'
-                      }`}
-                    />
-                  </button>
-
-                  {audioPickerSection === 'output' && (
-                    <div className={`p-1.5 rounded-xl border space-y-1 max-h-36 overflow-y-auto ${surfaceCls}`}>
-                      {outputs.length === 0 ? (
-                        <div className={`px-2 py-1.5 text-[10px] font-mono ${mutedCls}`}>Нет доступных устройств вывода</div>
-                      ) : (
-                        outputs.map((dev) => (
-                          <button
-                            key={dev.id}
-                            onClick={() => void handleSelectAudioDevice(dev)}
-                            className={`w-full px-2 py-1.5 rounded-lg flex items-center justify-between gap-2 text-left cursor-pointer transition ${
-                              dev.is_default
-                                ? 'bg-[var(--luma-accent)] text-white font-semibold'
-                                : isDark
-                                ? 'hover:bg-white/10'
-                                : 'hover:bg-zinc-900/10'
-                            }`}
-                          >
-                            <span className="truncate">{dev.name}</span>
-                            {dev.is_default && <Check className="w-3 h-3 shrink-0" />}
-                          </button>
-                        ))
-                      )}
-                    </div>
-                  )}
-
-                  <button
-                    onClick={() => setAudioPickerSection((s) => (s === 'input' ? 'none' : 'input'))}
-                    className={`w-full px-2.5 py-2 rounded-xl border flex items-center justify-between gap-2 text-left transition cursor-pointer ${
-                      audioPickerSection === 'input' ? 'border-[var(--luma-accent)] bg-[var(--luma-accent-soft)]' : btnCls
-                    }`}
-                  >
-                    <div className="flex items-center gap-2 min-w-0">
-                      <Mic className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                      <div className="min-w-0">
-                        <div className={`text-[9px] font-mono uppercase ${mutedCls}`}>Микрофон / Ввод</div>
-                        <div className="font-semibold truncate">{activeIn?.name || 'Системный микрофон'}</div>
-                      </div>
-                    </div>
-                    <ChevronDown
-                      className={`w-3.5 h-3.5 shrink-0 transition-transform ${
-                        audioPickerSection === 'input' ? 'rotate-180 text-[var(--luma-accent)]' : 'opacity-60'
-                      }`}
-                    />
-                  </button>
-
-                  {audioPickerSection === 'input' && (
-                    <div className={`p-1.5 rounded-xl border space-y-1 max-h-36 overflow-y-auto ${surfaceCls}`}>
-                      {inputs.length === 0 ? (
-                        <div className={`px-2 py-1.5 text-[10px] font-mono ${mutedCls}`}>Нет доступных микрофонов</div>
-                      ) : (
-                        inputs.map((dev) => (
-                          <button
-                            key={dev.id}
-                            onClick={() => void handleSelectAudioDevice(dev)}
-                            className={`w-full px-2 py-1.5 rounded-lg flex items-center justify-between gap-2 text-left cursor-pointer transition ${
-                              dev.is_default
-                                ? 'bg-[var(--luma-accent)] text-white font-semibold'
-                                : isDark
-                                ? 'hover:bg-white/10'
-                                : 'hover:bg-zinc-900/10'
-                            }`}
-                          >
-                            <span className="truncate">{dev.name}</span>
-                            {dev.is_default && <Check className="w-3 h-3 shrink-0" />}
-                          </button>
-                        ))
-                      )}
-                    </div>
-                  )}
-                </div>
-              );
-            })()}
-          </div>
-
-          <div className={`pt-3 border-t flex items-center justify-between gap-2 ${isDark ? 'border-white/10' : 'border-zinc-900/10'}`}>
-            <div className="min-w-0">
-              <div className="text-xs font-bold truncate">{displayTrackTitle}</div>
-              <div className={`text-[10px] truncate ${mutedCls}`}>{displayTrackArtist}</div>
-            </div>
-            <div className="flex items-center gap-1 shrink-0">
-              <button onClick={handlePrevTrack} className={`p-1.5 rounded-lg border cursor-pointer ${btnCls}`}>
-                <SkipBack className="w-3 h-3" />
-              </button>
-              <button onClick={handleToggleMediaPlay} className="p-1.5 rounded-lg bg-[var(--luma-accent)] text-white cursor-pointer">
-                {displayMediaPlaying ? <Pause className="w-3 h-3" /> : <Play className="w-3 h-3" />}
-              </button>
-              <button onClick={handleNextTrack} className={`p-1.5 rounded-lg border cursor-pointer ${btnCls}`}>
-                <SkipForward className="w-3 h-3" />
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <LumaAODOverlay
+        active={aodActive}
+        config={aodConfig}
+        batteryPercent={batteryLevel}
+        batteryCharging={isCharging}
+        notifCount={hubNotifications.filter((n) => n.unread).length}
+        mediaTitle={displayMediaPlaying ? displayTrackTitle : ''}
+        onWake={() => setAodActive(false)}
+      />
 
       {/* ==================== SUB-MODALS (ADD APP, EDIT APP, CUSTOM THEME, APP CONTEXT MENU, PROPERTIES) ==================== */}
       {addAppModalOpen && (
@@ -19253,43 +18824,29 @@ export default function App() {
         onPushToast={pushToast}
       />
 
-      {/* ==================== LUMA OS 1.7.5 (OXYGEN) — UNIFIED SYSTEM + PHONE CIRCLE TO SEARCH ==================== */}
+      {/* ==================== LUMA OS 1.7.5 (OXYGEN) — UNIFIED SYSTEM + PHONE LUMA SCREEN SEARCH ==================== */}
       <LumaLensSearchOverlay
         open={lensSearchOpen}
         isDark={isDark}
         initialImageSrc={lensInitialImage}
         initialSourceKind={lensInitialSourceKind}
         preferCachedScreen={lensPreferCached}
-        aiConfig={(() => {
-          const activeP = AI_PROVIDER_PRESETS.find((p) => p.id === aiConfig.provider) || AI_PROVIDER_PRESETS[0];
-          const providerKeys: Record<string, string> = {};
-          const providerModels: Record<string, string> = {};
-          const providerUrls: Record<string, string> = {};
-          AI_PROVIDER_PRESETS.forEach((p) => {
-            const k = (aiConfig.apiKeys?.[p.id] || '').trim();
-            if (k) providerKeys[p.id] = k;
-            const m = (aiConfig.models?.[p.id] || p.defaultModel || '').trim();
-            if (m) providerModels[p.id] = p.id === 'gemini' ? m.replace(/^(?:models\/)+/i, '') : m;
-            const u = (aiConfig.baseUrls?.[p.id] || p.defaultBaseUrl || '').trim();
-            if (u) providerUrls[p.id] = u;
-          });
-          return {
-            provider: aiConfig.provider,
-            baseUrl: (aiConfig.baseUrls?.[aiConfig.provider] || activeP.defaultBaseUrl || '').trim(),
-            apiKey: (aiConfig.apiKeys?.[aiConfig.provider] || '').trim(),
-            model: (aiConfig.models?.[aiConfig.provider] || activeP.defaultModel || '').trim(),
-            providerKeys,
-            providerModels,
-            providerUrls,
-          };
-        })()}
+        aiConfig={{
+          provider: 'luma_ai_20',
+          baseUrl: '',
+          apiKey: '',
+          model: 'luma-core-vision',
+          providerKeys: {},
+          providerModels: {},
+          providerUrls: {},
+        }}
         onClose={() => {
           setLensSearchOpen(false);
           setLensInitialImage(null);
           setLensPreferCached(false);
         }}
         onAskAI={(prompt) => {
-          openWindow('ai');
+          setAi20Open(true);
           window.setTimeout(() => {
             window.dispatchEvent(new CustomEvent('luma-ai-ask', { detail: { prompt } }));
           }, 120);
@@ -19894,7 +19451,7 @@ export default function App() {
         }}
       />
 
-      {/* ==================== LUMA OS 1.7.2 (OXYGEN): MODULAR WIDGET PANEL + KDE/WAYBAR SCROLL ACTIONS ==================== */}
+      {/* ==================== LUMA OS 1.7.2 (OXYGEN): MODULAR WIDGET PANEL + Luma Window Engine/WAYBAR SCROLL ACTIONS ==================== */}
       <LumaModularPanelBar
         config={modularPanelCfg}
         onChangeConfig={setModularPanelCfg}
@@ -19945,7 +19502,7 @@ export default function App() {
         onPushToast={pushToast}
       />
 
-      {/* ==================== LUMA OS 1.7.2 (OXYGEN): HARMONYOS FULL-SCREEN FILE TRANSFER WAVE ==================== */}
+      {/* ==================== LUMA OS 1.7.2 (OXYGEN): Luma OSFULL-SCREEN FILE TRANSFER WAVE ==================== */}
       <LumaHarmonyTransferWave isDark={isDark} onPushToast={pushToast} />
 
       {/* ==================== OXYGEN 1.7.1 AWAKENING ANIMATION & PLAYABLE MINI-GAMES (NEW + CLASSIC) ==================== */}

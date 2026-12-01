@@ -60,7 +60,7 @@ export const LumaFluorineVisualPanel: React.FC<FluorineVisualSettingsProps> = ({
           <Sparkles className="w-4 h-4 text-emerald-400" />
           <div>
             <div className="text-xs font-extrabold tracking-tight">Визуальный движок Fluorine 1.8</div>
-            <div className={`text-[10px] ${mutedCls}`}>Оптический блюр, блики Fluent Reveal и адаптивная палитра Material You (Monet)</div>
+            <div className={`text-[10px] ${mutedCls}`}>Оптический блюр, блики Luma Glass Reveal и адаптивная палитра Luma Adaptive Color</div>
           </div>
         </div>
         <span className="px-2 py-0.5 rounded-full text-[9px] font-mono font-bold bg-emerald-500/15 border border-emerald-400/35 text-emerald-400">
@@ -106,7 +106,7 @@ export const LumaFluorineVisualPanel: React.FC<FluorineVisualSettingsProps> = ({
         >
           <div className="space-y-0.5">
             <div className="font-bold flex items-center gap-1.5">
-              <Sparkles className="w-3.5 h-3.5 text-cyan-400" /> Блики граней (Fluent Reveal)
+              <Sparkles className="w-3.5 h-3.5 text-cyan-400" /> Блики граней (Luma Glass Reveal)
             </div>
             <div className={`text-[10px] leading-snug ${mutedCls}`}>
               Мягкий световой контур толстого стекла на краях окон, карточек, панели задач и виджетов под курсором.
@@ -118,12 +118,12 @@ export const LumaFluorineVisualPanel: React.FC<FluorineVisualSettingsProps> = ({
         </button>
       </div>
 
-      {/* Material You (Monet) Adaptive Palette Selector + Live Extracted Swatches */}
+      {/* Luma Adaptive Color Adaptive Palette Selector + Live Extracted Swatches */}
       <div className={`p-3 rounded-xl border space-y-2.5 ${isDark ? 'bg-black/25 border-white/10' : 'bg-slate-50 border-zinc-200'}`}>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 text-xs font-bold">
             <Palette className="w-3.5 h-3.5" style={{ color: pal.primary }} />
-            Адаптивная палитра Material You (Monet)
+            Адаптивная палитра Luma Adaptive Color
           </div>
           <div className="flex items-center gap-1">
             {(

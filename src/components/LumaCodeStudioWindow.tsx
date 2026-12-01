@@ -974,7 +974,7 @@ export const LumaCodeStudioWindow: React.FC<LumaCodeStudioWindowProps> = ({ isDa
         setAiSources(Array.isArray(d.sources) ? d.sources : []);
       }
     } catch {
-      setAiAnswer('Не удалось связаться с Luma AI 5.0 Nexus.');
+      setAiAnswer('Не удалось связаться с Luma AI 2.0.');
     } finally {
       setAiLoading(false);
     }
@@ -994,7 +994,7 @@ export const LumaCodeStudioWindow: React.FC<LumaCodeStudioWindowProps> = ({ isDa
         dragOver ? 'ring-2 ring-inset ring-cyan-400' : ''
       }`}
     >
-      {/* Floating Luma AI 5.0 Code Assistant Drawer */}
+      {/* Floating Luma AI 2.0 Code Assistant Drawer */}
       {aiDrawerOpen && (
         <div
           className={`absolute right-3 top-12 bottom-10 w-80 sm:w-96 z-40 rounded-2xl border shadow-2xl flex flex-col overflow-hidden backdrop-blur-2xl ${
@@ -1003,7 +1003,7 @@ export const LumaCodeStudioWindow: React.FC<LumaCodeStudioWindowProps> = ({ isDa
         >
           <div className="px-3.5 py-2.5 border-b border-white/10 flex items-center justify-between bg-gradient-to-r from-sky-500/15 to-indigo-500/15">
             <div className="flex items-center gap-1.5 text-xs font-black text-sky-400">
-              <Sparkles size={14} /> Luma AI 5.0 Nexus · Код
+              <Sparkles size={14} /> Luma AI 2.0 · Код
             </div>
             <button onClick={() => setAiDrawerOpen(false)} className="p-1 rounded hover:bg-white/10 cursor-pointer">
               <X size={14} />
@@ -1175,7 +1175,7 @@ export const LumaCodeStudioWindow: React.FC<LumaCodeStudioWindowProps> = ({ isDa
                 ? 'bg-gradient-to-r from-sky-500 to-indigo-500 text-white'
                 : 'bg-sky-500/15 hover:bg-sky-500/25 text-sky-400 border border-sky-400/35'
             }`}
-            title="Открыть помощника Luma AI 5.0 Nexus"
+            title="Открыть помощника Luma AI 2.0"
           >
             <Sparkles size={11} /> AI 5.0
           </button>

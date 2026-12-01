@@ -15,7 +15,7 @@ import (
 	"time"
 )
 
-// ==================== LUMA OS 1.7 (OXYGEN) — OXYGEN CONNECT FOR ANDROID (HARMONYOS SUPERHUB) ====================
+// ==================== LUMA OS 1.7 (OXYGEN) — LUMA CONNECT FOR ANDROID (Luma OSSUPERHUB) ====================
 // Zero-cable LAN Companion Server on 0.0.0.0:49218 + Real Scannable Offline QR Code SVG + Installable Android PWA!
 // Features:
 //   - Snap Photo from Android Camera -> Instant drop onto Luma OS Desktop / Shelf / Downloads/OxygenConnect
@@ -182,7 +182,7 @@ func touchOxygenDevice(r *http.Request, name string) {
 	if name == "" {
 		ua := r.UserAgent()
 		if strings.Contains(ua, "Android") {
-			name = "Android (Oxygen Connect)"
+			name = "Android (Luma Connect)"
 		} else {
 			name = "Мобильное устройство"
 		}
@@ -259,7 +259,7 @@ func registerOxygenConnectRoutes(mainMux *http.ServeMux, kernel *LumaKernel) {
 		_ = json.NewEncoder(w).Encode(getOxygenConnectStatusSnapshot())
 	})
 
-	// Real-time HarmonyOS Transfer Wave SSE stream for Luma OS Desktop
+	// Real-time Luma OSTransfer Wave SSE stream for Luma OS Desktop
 	mainMux.HandleFunc("/api/kernel/oxygen-connect/events", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-cache")
@@ -291,7 +291,7 @@ func registerOxygenConnectRoutes(mainMux *http.ServeMux, kernel *LumaKernel) {
 		}
 	})
 
-	// Send file from PC -> Android phone (triggers HarmonyOS Send Wave on PC & Receive Wave on Android!)
+	// Send file from PC -> Android phone (triggers Luma OSSend Wave on PC & Receive Wave on Android!)
 	mainMux.HandleFunc("/api/kernel/oxygen-connect/send-to-phone", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		if r.Method != http.MethodPost {
@@ -386,7 +386,7 @@ func registerOxygenConnectRoutes(mainMux *http.ServeMux, kernel *LumaKernel) {
 	lanMux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/manifest.json" {
 			w.Header().Set("Content-Type", "application/manifest+json; charset=utf-8")
-			_, _ = w.Write([]byte(`{"name":"Luma Oxygen Connect","short_name":"Oxygen","start_url":"/","display":"standalone","background_color":"#050b18","theme_color":"#06b6d4","icons":[{"src":"/icon.svg","sizes":"512x512","type":"image/svg+xml"}]}`))
+			_, _ = w.Write([]byte(`{"name":"Luma Connect","short_name":"Oxygen","start_url":"/","display":"standalone","background_color":"#050b18","theme_color":"#06b6d4","icons":[{"src":"/icon.svg","sizes":"512x512","type":"image/svg+xml"}]}`))
 			return
 		}
 		if r.URL.Path == "/icon.svg" {
@@ -427,7 +427,7 @@ func registerOxygenConnectRoutes(mainMux *http.ServeMux, kernel *LumaKernel) {
 		})
 	})
 
-	// Mobile Circle to Search: Live PC Screen Capture (Luma OS 1.7.2B — fast JPEG over Wi-Fi, ZERO double data-URI prefix!)
+	// Mobile Luma Screen Search: Live PC Screen Capture (Luma OS 1.7.2B — fast JPEG over Wi-Fi, ZERO double data-URI prefix!)
 	lanMux.HandleFunc("/api/screen-now", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
@@ -546,7 +546,7 @@ func registerOxygenConnectRoutes(mainMux *http.ServeMux, kernel *LumaKernel) {
 				Size: n,
 			})
 
-			// Trigger full-screen HarmonyOS Receive Ripple Wave on Luma OS Desktop!
+			// Trigger full-screen Luma OSReceive Ripple Wave on Luma OS Desktop!
 			publishOxygenTransferEvent(OxygenTransferEvent{
 				ID:         rec.ID,
 				Direction:  "receive",
@@ -947,7 +947,7 @@ func encodeQRVersion4L(data []byte) [][]bool {
 	return mat
 }
 
-// Embedded Oxygen Connect 1.7.1 Mobile PWA App — Ultra-Simple 1-Tap UI + HarmonyOS Center Ripple Wave + Faster Trackpad + Circle to Search!
+// Embedded Luma Connect 1.7.1 Mobile PWA App — Ultra-Simple 1-Tap UI + Luma OSCenter Ripple Wave + Faster Trackpad + Luma Screen Search!
 const oxygenConnectMobileHTML = `<!doctype html>
 <html lang="ru">
 <head>
@@ -955,7 +955,7 @@ const oxygenConnectMobileHTML = `<!doctype html>
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"/>
 <meta name="theme-color" content="#040a16"/>
 <link rel="manifest" href="/manifest.json"/>
-<title>Oxygen Connect · Luma OS 1.8.4 (Fluorine)</title>
+<title>Luma Connect · Luma OS 1.8.4 (Fluorine)</title>
 <style>
   :root{--accent:#06b6d4;--accent2:#38bdf8;--bg:#040a16;--card:rgba(14,25,46,.78);--border:rgba(125,211,252,.22)}
   *{box-sizing:border-box;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;-webkit-tap-highlight-color:transparent}
@@ -995,7 +995,7 @@ const oxygenConnectMobileHTML = `<!doctype html>
   .sheetBox{width:100%;max-width:520px;max-height:86vh;overflow-y:auto;background:#081326;border:1px solid rgba(125,211,252,.28);border-radius:26px;padding:16px;box-shadow:0 -12px 48px rgba(0,0,0,.6)}
   .incomingRow{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 12px;border-radius:14px;background:rgba(16,185,129,.12);border:1px solid rgba(52,211,153,.35);text-decoration:none;color:#ecfdf5;margin-top:6px;font-size:13px;font-weight:700}
 
-  /* HarmonyOS Full-Screen Center Ripple Wave Animation (Send & Receive!) */
+  /* Luma OSFull-Screen Center Ripple Wave Animation (Send & Receive!) */
   #hWave{position:fixed;inset:0;z-index:300;pointer-events:none;display:none;align-items:center;justify-content:center;overflow:hidden}
   #hWave.show{display:flex}
   .hw-flash{position:absolute;inset:0;opacity:0;animation:hwFlash 1.5s cubic-bezier(.16,1,.3,1) forwards}
@@ -1021,7 +1021,7 @@ const oxygenConnectMobileHTML = `<!doctype html>
     100%{transform:scale(.92);opacity:0}
   }
 
-  /* Full-Screen Circle to Search Modal on Phone */
+  /* Full-Screen Luma Screen Search Modal on Phone */
   #c2sModal{position:fixed;inset:0;z-index:160;background:#030814;display:flex;flex-direction:column}
   .c2sHead{display:flex;align-items:center;justify-content:space-between;padding:10px 14px;border-bottom:1px solid rgba(125,211,252,.18);background:rgba(7,16,32,.92)}
   .c2sStage{position:relative;flex:1;display:flex;align-items:center;justify-content:center;overflow:hidden;background:#020610;touch-action:none}
@@ -1036,7 +1036,7 @@ const oxygenConnectMobileHTML = `<!doctype html>
 <body>
 <div id="toast" class="toast"></div>
 
-<!-- HarmonyOS Full-Screen Center Wave Overlay -->
+<!-- Luma OSFull-Screen Center Wave Overlay -->
 <div id="hWave">
   <div id="hwFlash" class="hw-flash"></div>
   <div id="hwR1" class="hw-ring"></div>
@@ -1054,7 +1054,7 @@ const oxygenConnectMobileHTML = `<!doctype html>
   <div class="brand">
     <span id="connDot" class="dot off"></span>
     <div style="min-width:0">
-      <div id="pcName" class="title">Oxygen Connect</div>
+      <div id="pcName" class="title">Luma Connect</div>
       <div id="pcSub" class="sub">Подключение к Luma OS...</div>
     </div>
   </div>
@@ -1086,7 +1086,7 @@ const oxygenConnectMobileHTML = `<!doctype html>
   </label>
   <button class="tile t-circle" onclick="openCircleModal()">
     <span class="ico">🔍</span>
-    <span>Circle to Search</span>
+    <span>Luma Screen Search</span>
     <span class="hint">Обвести пальцем</span>
   </button>
   <button class="tile t-clip" onclick="openClipSheet()">
@@ -1174,10 +1174,10 @@ const oxygenConnectMobileHTML = `<!doctype html>
   </div>
 </div>
 
-<!-- Full-Screen Mobile Circle to Search Modal -->
+<!-- Full-Screen Mobile Luma Screen Search Modal -->
 <div id="c2sModal" class="hide">
   <div class="c2sHead">
-    <div style="font-weight:900;font-size:14px">🔍 Circle to Search</div>
+    <div style="font-weight:900;font-size:14px">🔍 Luma Screen Search</div>
     <div class="row">
       <label class="pill" style="cursor:pointer">📷 Фото<input type="file" accept="image/*" class="hide" onchange="loadCircleLocalImage(this.files[0]);this.value=''"/></label>
       <button class="pill" onclick="capturePcForCircle()">🖥 Экран ПК</button>
@@ -1224,7 +1224,7 @@ updateSensBtn();
 function toast(m){ const t=document.getElementById('toast'); t.textContent=m; t.style.display='block'; clearTimeout(window._tt); window._tt=setTimeout(()=>t.style.display='none',2200); }
 function savePin(){ PIN=document.getElementById('pinInput').value.trim(); localStorage.setItem('oxy_pin',PIN); ping(); }
 
-// HarmonyOS Full-Screen Center Ripple Wave on Phone!
+// Luma OSFull-Screen Center Ripple Wave on Phone!
 function triggerHarmonyWave(dir, title, sub){
   const el = document.getElementById('hWave');
   const flash = document.getElementById('hwFlash');
@@ -1416,7 +1416,7 @@ pad.addEventListener('touchend', e => {
   }
 });
 
-// ==================== MOBILE CIRCLE TO SEARCH (FINGER LASSO + LIVE PC SCREEN + MULTIMODAL VISION!) ====================
+// ==================== MOBILE LUMA SCREEN SEARCH (FINGER LASSO + LIVE PC SCREEN + MULTIMODAL VISION!) ====================
 let c2sPts = [], c2sDrawing = false;
 function openCircleModal(){
   document.getElementById('c2sModal').classList.remove('hide');
@@ -1566,7 +1566,7 @@ async function runCircleAnalysis(customQ){
   const bodyEl = document.getElementById('c2sBody');
   const badgeEl = document.getElementById('c2sBadge');
   resBox.classList.remove('hide');
-  badgeEl.textContent = '✨ Circle to Search...';
+  badgeEl.textContent = '✨ Luma Screen Search...';
   bodyEl.innerHTML = '<div style="opacity:.7">Анализирую выделенную область...</div>';
 
   try{
@@ -1576,7 +1576,7 @@ async function runCircleAnalysis(customQ){
       body:JSON.stringify({image_base64:cropB64, query:(customQ||'').trim(), source_device:'phone', stream:false})
     });
     c2sLastReply = d.reply || '';
-    badgeEl.textContent = (d.model || 'Circle to Search') + (d.elapsed_ms ? ' · ' + d.elapsed_ms + 'мс' : '');
+    badgeEl.textContent = (d.model || 'Luma Screen Search') + (d.elapsed_ms ? ' · ' + d.elapsed_ms + 'мс' : '');
     bodyEl.innerHTML = renderSimpleMarkdown(d.reply || 'Не удалось распознать фрагмент')
       + '<div class="row" style="margin-top:10px;gap:6px">'
       + '<button class="pill" style="flex:1" onclick="copyC2sReply()">📋 Копировать</button>'
@@ -1589,7 +1589,7 @@ async function runCircleAnalysis(customQ){
       + '</div>';
   }catch{
     badgeEl.textContent = 'Ошибка';
-    bodyEl.textContent = 'Не удалось связаться с Luma OS Circle to Search.';
+    bodyEl.textContent = 'Не удалось связаться с Luma OS Luma Screen Search.';
   }
 }
 function copyC2sReply(){
@@ -1601,7 +1601,7 @@ async function sendC2sToPc(){
   if (!c2sLastReply) return;
   try {
     await api('/api/clipboard', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:c2sLastReply})});
-    triggerHarmonyWave('send', 'Ответ Circle to Search на ПК!', c2sLastReply.slice(0, 60));
+    triggerHarmonyWave('send', 'Ответ Luma Screen Search на ПК!', c2sLastReply.slice(0, 60));
     toast('Отправлено в буфер ПК!');
   } catch { toast('Ошибка отправки'); }
 }

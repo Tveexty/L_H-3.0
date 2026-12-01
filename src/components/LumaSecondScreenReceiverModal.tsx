@@ -286,7 +286,7 @@ export const LumaSecondScreenReceiverModal: React.FC<LumaSecondScreenReceiverMod
           </div>
           <div className="min-w-0">
             <div className="text-[13px] font-extrabold tracking-tight flex items-center gap-2">
-              <span>Luma AirDisplay · Приёмник 2-го экрана</span>
+              <span>Luma Luma Display Link · Приёмник 2-го экрана</span>
               {(incomingActive || connectedHost) && (
                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 border border-emerald-400/35 text-emerald-200">
                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
@@ -448,7 +448,7 @@ export const LumaSecondScreenReceiverModal: React.FC<LumaSecondScreenReceiverMod
               draggable={false}
               onError={() =>
                 setRemoteError(
-                  `Не удалось подключиться к ${connectedHost}. Убедитесь, что на том ПК включена трансляция Luma AirDisplay и оба устройства в одной сети.`
+                  `Не удалось подключиться к ${connectedHost}. Убедитесь, что на том ПК включена трансляция Luma Luma Display Link и оба устройства в одной сети.`
                 )
               }
               onLoad={() => setRemoteError(null)}
@@ -645,7 +645,7 @@ export const LumaSecondScreenReceiverModal: React.FC<LumaSecondScreenReceiverMod
               <div className="flex items-center gap-2 text-[10.5px] text-white/50">
                 <Smartphone className="w-3.5 h-3.5 text-sky-300 shrink-0" />
                 <span>
-                  Подходит для Android, iPhone, iPad, Windows, macOS и Linux · Порт {status?.port || 49225}
+                  Подходит для Android, iPhone, iPad, Windows, Luma Desktop и Linux · Порт {status?.port || 49225}
                 </span>
               </div>
             </div>
@@ -679,7 +679,7 @@ export const LumaSecondScreenReceiverModal: React.FC<LumaSecondScreenReceiverMod
               </div>
               {peers.length === 0 ? (
                 <div className="rounded-2xl border border-white/10 bg-black/25 p-4 text-xs text-white/55 text-center">
-                  Других ПК с включённым Luma AirDisplay пока не видно. Включите трансляцию на втором компьютере или введите его IP ниже.
+                  Других ПК с включённым Luma Luma Display Link пока не видно. Включите трансляцию на втором компьютере или введите его IP ниже.
                 </div>
               ) : (
                 <div className="space-y-2 max-h-48 overflow-y-auto pr-1">

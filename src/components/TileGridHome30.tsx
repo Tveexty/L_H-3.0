@@ -223,7 +223,7 @@ export const TileGridHome30: React.FC<TileGridHome30Props> = ({
     { id: 'luma.ipc.jsonrpc', name: 'Шина JSON-RPC 2.0 • 127.0.0.1:49215 (LumaCoreDaemon.cs)', subsystem: 'IPC Bus', memMb: 2.3, status: 'Running' },
     { id: 'luma.audio.wasapi', name: 'Звуковой сервер CoreAudio WASAPI (AudioControllerWasapi.cs)', subsystem: 'Multimedia', memMb: 1.6, status: 'Running' },
     { id: 'luma.widgets.engine', name: 'Движок 12 живых виджетов (WidgetEngine.cs)', subsystem: 'Telemetry', memMb: 2.2, status: 'Running' },
-    { id: 'luma.island.daemon', name: 'Служба Dynamic Island & Уведомлений (DynamicIslandService.cs)', subsystem: 'Shell UI', memMb: 1.5, status: 'Running' },
+    { id: 'luma.island.daemon', name: 'Служба Luma Capsule & Уведомлений (DynamicIslandService.cs)', subsystem: 'Shell UI', memMb: 1.5, status: 'Running' },
     { id: 'luma.plugins.host', name: 'Песочница плагинов .NET 8 (PluginApiV3.cs)', subsystem: 'Sandbox', memMb: 1.9, status: 'Running' },
     { id: 'luma.shell.tiles', name: 'Композитор плиток Windows / Android (TileShellDashboardWindow.cs)', subsystem: 'Compositor', memMb: 3.2, status: 'Running' },
   ]);
@@ -1544,7 +1544,7 @@ export const TileGridHome30: React.FC<TileGridHome30Props> = ({
                     setTileShellStyle('android_tiles');
                     onPushNotification(
                       'Оболочка Luma C# (Android Style)',
-                      'Активирован плиточный интерфейс в стиле Android 15 (Material You Quick Tiles).',
+                      'Активирован плиточный интерфейс в стиле Android 15 (Luma Adaptive Color Quick Tiles).',
                       'success'
                     );
                   }}

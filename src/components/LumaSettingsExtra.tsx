@@ -399,7 +399,7 @@ export const KernelUIPanel: React.FC<{
           ['Оперативная память', liveSystem ? `${liveSystem.ram_used_gb.toFixed(1)} / ${liveSystem.ram_total_gb.toFixed(1)} ГБ (${liveSystem.ram_percent}%)` : '—'],
           ['Платформа / Архитектура', `${liveSystem?.os_name || 'Luma OS'} · ${liveSystem?.arch || 'amd64'}`],
           ['Ядро безопасности', 'LumaShield 3.2 · 340+ Rules + Anti-RAT + USB Shield'],
-          ['Шина ядра / ИИ', 'LumaCore 1.6.2 · TCP RPC :49215 · Oxygen Connect :49218 · Circle to Search'],
+          ['Шина ядра / ИИ', 'LumaCore 1.6.2 · TCP RPC :49215 · Luma Connect :49218 · Luma Screen Search'],
         ].map(([k, v]) => (
           <div key={k} className={`p-3.5 rounded-xl border space-y-1 ${surfaceCls}`}>
             <div className={`text-[10px] font-mono uppercase tracking-wider ${mutedCls}`}>{k}</div>

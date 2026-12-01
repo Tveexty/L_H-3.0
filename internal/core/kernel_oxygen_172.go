@@ -15,6 +15,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/Tveexty/L_H-3.0/internal/ai"
 )
 
 // ==================== LUMA OS 1.7.2 (OXYGEN · O-8) — BASE & PRO EDITIONS, PHOTO STUDIO, ====================
@@ -344,7 +346,7 @@ func getLiveMarketRates() ([]MarketRateItem, string) {
 	return items, fmt.Sprintf("%s · %s", source, time.Now().Format("15:04"))
 }
 
-// ==================== HARMONYOS SUPERDEVICE ECOSYSTEM GRAPH ====================
+// ==================== Luma OSSUPERDEVICE ECOSYSTEM GRAPH ====================
 
 type SuperDeviceNode struct {
 	ID          string `json:"id"`
@@ -361,7 +363,7 @@ type SuperDeviceNode struct {
 func buildSuperDeviceSnapshot(kernel *LumaKernel) map[string]interface{} {
 	nodes := make([]SuperDeviceNode, 0, 12)
 
-	// 1. Android Phone via Oxygen Connect
+	// 1. Android Phone via Luma Connect
 	oxy := getOxygenConnectStatusSnapshot()
 	phoneConnected := false
 	phoneName := "Смартфон Android"
@@ -370,7 +372,7 @@ func buildSuperDeviceSnapshot(kernel *LumaKernel) map[string]interface{} {
 		phoneConnected = true
 		phoneName = devs[0].Name
 		if strings.TrimSpace(phoneName) == "" {
-			phoneName = "Android · Oxygen Connect"
+			phoneName = "Android · Luma Connect"
 		}
 		phoneSub = fmt.Sprintf("Подключено (%s) · Файлы, Тачпад, Камера", devs[0].IP)
 	}
@@ -415,10 +417,10 @@ func buildSuperDeviceSnapshot(kernel *LumaKernel) map[string]interface{} {
 				ID:          fmt.Sprintf("display_%d", m.Index),
 				Kind:        "display",
 				Name:        fmt.Sprintf("Экран %d (%dx%d)", m.Index+1, m.Width, m.Height),
-				Subtitle:    "Расширенный рабочий стол · KWin Rules",
+				Subtitle:    "Расширенный рабочий стол · Luma Window Engine Rules",
 				Connected:   true,
 				Battery:     -1,
-				ActionHint:  "Настроить правила окон (KWin)",
+				ActionHint:  "Настроить правила окон (Luma Window Engine)",
 				AccentColor: "#8b5cf6",
 			})
 		}
@@ -454,20 +456,20 @@ func buildSuperDeviceSnapshot(kernel *LumaKernel) map[string]interface{} {
 		}
 	}
 
-	// 5. Luma Ai Nitrogen Local/Cloud Node
-	aiCfg := loadNitrogenBrainConfig()
-	aiModel := strings.TrimSpace(aiCfg.ModelName)
+	// 5. Luma AI 2.0 Local/Cloud Node
+	aiCfg := ai.LoadAI20Config()
+	aiModel := strings.TrimSpace(aiCfg.ActiveModel)
 	if aiModel == "" {
-		aiModel = "Luma Nitrogen Flash"
+		aiModel = "Luma AI 2.0 Core"
 	}
 	nodes = append(nodes, SuperDeviceNode{
-		ID:          "ai_nitrogen_node",
+		ID:          "luma_ai_20_node",
 		Kind:        "ai",
-		Name:        "Luma Ai Nitrogen",
-		Subtitle:    fmt.Sprintf("AI-узел · %s", aiModel),
-		Connected:   kernel.IsAIEnabled() && aiCfg.Enabled,
+		Name:        "Luma AI 2.0",
+		Subtitle:    fmt.Sprintf("Нейроузел · %s", aiModel),
+		Connected:   kernel.IsAIEnabled(),
 		Battery:     -1,
-		ActionHint:  "Чат, Код и Circle to Search Vision",
+		ActionHint:  "Системный ассистент, команды ОС и анализ экрана",
 		AccentColor: "#10b981",
 	})
 
@@ -622,7 +624,7 @@ func registerOxygen172Routes(mux *http.ServeMux, kernel *LumaKernel) {
 			return
 		}
 
-		// Optionally push straight to Oxygen Connect Phone with HarmonyOS Wave!
+		// Optionally push straight to Luma Connect Phone with Luma OSWave!
 		if req.SendToPhone {
 			addFileToOxygenOutbox(targetPath)
 		}
@@ -728,7 +730,7 @@ func registerOxygen172Routes(mux *http.ServeMux, kernel *LumaKernel) {
 		})
 	})
 
-	// 7. HarmonyOS SuperDevice Ecosystem Hub API
+	// 7. Luma OSSuperDevice Ecosystem Hub API
 	mux.HandleFunc("/api/kernel/superdevice/status", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		_ = json.NewEncoder(w).Encode(buildSuperDeviceSnapshot(kernel))
@@ -768,11 +770,11 @@ func registerOxygen172Routes(mux *http.ServeMux, kernel *LumaKernel) {
 				msg = fmt.Sprintf("Bluetooth-мост Суперустройства активирован для «%s»", req.Name)
 			}
 		case "phone":
-			msg = "Мост Oxygen Connect активен — готово к мгновенной передаче с волной Стиль ОС!"
+			msg = "Мост Luma Connect активен — готово к мгновенной передаче с волной Стиль ОС!"
 		case "display":
-			msg = "Открыты параметры экранов и KWin-правила окон"
+			msg = "Открыты параметры экранов и Luma Window Engine-правила окон"
 		case "ai":
-			msg = "Нейроузел Luma Ai Nitrogen подключён к Суперустройству"
+			msg = "Нейроузел Luma AI 2.0 подключён к Суперустройству"
 		}
 		_ = json.NewEncoder(w).Encode(map[string]interface{}{
 			"ok":      true,

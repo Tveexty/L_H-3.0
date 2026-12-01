@@ -398,7 +398,7 @@ func EvaluateSpotlightQuery(raw string, ratesFn func() map[string]float64) Spotl
 		return SpotlightEvalResult{OK: true, Matched: false, Kind: "none", Input: q}
 	}
 
-	// 1. Direct /ai prefix -> Luma AI Nitrogen
+	// 1. Direct /ai prefix -> Luma AI 2.0
 	low := strings.ToLower(q)
 	if strings.HasPrefix(low, "/ai ") || low == "/ai" || strings.HasPrefix(low, "/ии ") {
 		prompt := strings.TrimSpace(q[3:])
@@ -408,7 +408,7 @@ func EvaluateSpotlightQuery(raw string, ratesFn func() map[string]float64) Spotl
 			Kind:      "ai_prefix",
 			Input:     q,
 			Result:    prompt,
-			Formatted: "Спросить Luma AI Nitrogen",
+			Formatted: "Спросить Luma AI 2.0",
 			Detail:    "Прямой запрос к нейросети Luma AI (Enter для мгновенного ответа)",
 			AIPrompt:  prompt,
 		}
@@ -656,7 +656,7 @@ func quickSearchUserFiles(query string, limit int) []QuickFileHit {
 	return hits
 }
 
-// RegisterSpotlightRoutes mounts Luma OS 1.9 Spotlight evaluator and shallow file quick-search endpoints.
+// RegisterSpotlightRoutes mounts Luma OS 1.9 Luma Quick Search evaluator and shallow file quick-search endpoints.
 func RegisterSpotlightRoutes(mux *http.ServeMux, ratesFn func() map[string]float64) {
 	mux.HandleFunc("/api/kernel/spotlight/eval", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")

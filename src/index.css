@@ -170,7 +170,7 @@
   -webkit-backdrop-filter: blur(var(--luma-blur));
 }
 
-/* ==================== HARMONYOS / HUAWEI WIDGET & FOLDER SHAPES ==================== */
+/* ==================== Luma OS / LUMA WIDGET & FOLDER SHAPES ==================== */
 .luma-shape-squircle {
   border-radius: var(--luma-radius, 18px) !important;
 }
@@ -698,7 +698,7 @@ html[data-wp-paused="true"] .luma-live-wp-cybergrid {
   animation: lumaShimmerBar 1.4s ease-in-out infinite;
 }
 
-/* ==================== 1.2.2 DYNAMIC ISLAND 2.0 REACTIVE & AUDIO SPECTRUM ANIMATIONS ==================== */
+/* ==================== 1.2.2 LUMA CAPSULE 2.0 REACTIVE & AUDIO SPECTRUM ANIMATIONS ==================== */
 @keyframes lumaIslandPop {
   0% {
     transform: scale(0.92);
@@ -810,7 +810,7 @@ html[data-wp-paused="true"] .luma-live-wp-cybergrid {
   animation: lumaDeleteAppAnim 0.28s cubic-bezier(0.4, 0, 0.2, 1) forwards !important;
 }
 
-/* ==================== 1.5 (CARBON) LIVE WALLPAPERS & HARMONYOS 7 FLUID / SHATTER ANIMATIONS ==================== */
+/* ==================== 1.5 (CARBON) LIVE WALLPAPERS & Luma OS FLUID / SHATTER ANIMATIONS ==================== */
 .luma-live-wp-carbon {
   background: radial-gradient(circle at 18% 22%, rgba(34, 211, 238, 0.36), transparent 48%),
     radial-gradient(circle at 82% 76%, rgba(16, 185, 129, 0.28), transparent 52%),
@@ -898,7 +898,7 @@ html[data-anim="harmony7"] .luma-card-lift:hover {
   transform: translateY(-3px) scale(1.012);
 }
 
-/* ==================== 1.5.1 DYNAMIC ISLAND RUBBER-BAND ELASTIC NOTIFICATION ANIMATION ==================== */
+/* ==================== 1.5.1 LUMA CAPSULE RUBBER-BAND ELASTIC NOTIFICATION ANIMATION ==================== */
 @keyframes lumaIslandRubberExpand {
   0% {
     transform: scaleX(0.84) scaleY(1.06);
@@ -1403,13 +1403,13 @@ html[data-spring-physics="off"] .luma-noise-surface {
   animation: lumaHarmonyCard 3.05s var(--luma-fluid) forwards;
 }
 
-/* KWin Game Mode Compositor Auto-Off helper */
+/* Luma Window Engine Game Mode Compositor Auto-Off helper */
 html.luma-perf-no-blur [class*="backdrop-blur"] {
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
 }
 
-/* ==================== LUMA OS 1.8 (FLUORINE · F-9) OPTICAL GLASS, FLUENT REVEAL & MONET ==================== */
+/* ==================== LUMA OS 1.8 (FLUORINE · F-9) OPTICAL GLASS, LUMA GLASS REVEAL & LUMA ADAPTIVE ==================== */
 :root {
   --luma-monet-primary: #10b981;
   --luma-monet-primary-rgb: 16, 185, 129;
@@ -1473,7 +1473,7 @@ html[data-fluorine-blur="on"]:not([data-gpu-blur="off"]):not(.luma-perf-no-blur)
   z-index: 1;
 }
 
-/* Fluent Reveal / Specular Thick-Glass Edge Contour Highlight */
+/* Luma Glass Reveal / Specular Thick-Glass Edge Contour Highlight */
 html[data-fluent-reveal="on"] .luma-glass-edge::after {
   content: '';
   position: absolute;
@@ -1497,7 +1497,7 @@ html[data-fluent-reveal="on"] .luma-glass-edge::after {
   mask-composite: exclude;
 }
 
-/* Material You (Monet) Adaptive Accent Harmony — smooth 650ms transitions across shell */
+/* Luma Adaptive Color Adaptive Accent Luma — smooth 650ms transitions across shell */
 html[data-monet="on"] .luma-monet-accent {
   color: var(--luma-monet-primary);
   transition: color 0.65s cubic-bezier(0.22, 1, 0.36, 1);

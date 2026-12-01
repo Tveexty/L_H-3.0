@@ -65,7 +65,7 @@ const QUOTES_RU = [
   { text: 'Спокойный разум решает задачи в три раза быстрее.', author: 'Марк Аврелий' },
 ];
 
-// 1. Material You (Monet) Live Palette Widget
+// 1. Luma Adaptive Color Live Palette Widget
 const MonetPaletteWidget: React.FC<{ isDark: boolean; mutedCls: string; onShowToast?: (t: string, m?: string) => void }> = React.memo(({ mutedCls, onShowToast }) => {
   const [pal, setPal] = useState<MonetPalette>(() => getCurrentMonetPalette());
   const [copiedHex, setCopiedHex] = useState('');
@@ -82,7 +82,7 @@ const MonetPaletteWidget: React.FC<{ isDark: boolean; mutedCls: string; onShowTo
   const copyHex = (hex: string) => {
     navigator.clipboard?.writeText(hex).catch(() => {});
     setCopiedHex(hex);
-    onShowToast?.('Палитра Monet', `Цвет ${hex} скопирован`);
+    onShowToast?.('Палитра Luma Adaptive', `Цвет ${hex} скопирован`);
     window.setTimeout(() => setCopiedHex(''), 1200);
   };
 
@@ -91,7 +91,7 @@ const MonetPaletteWidget: React.FC<{ isDark: boolean; mutedCls: string; onShowTo
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 min-w-0">
           <Palette className="w-3.5 h-3.5 shrink-0" style={{ color: pal.primary }} />
-          <span className={`text-[10px] font-mono uppercase tracking-[0.14em] truncate ${mutedCls}`}>MONET · {pal.sourceLabel}</span>
+          <span className={`text-[10px] font-mono uppercase tracking-[0.14em] truncate ${mutedCls}`}>LUMA ADAPTIVE · {pal.sourceLabel}</span>
         </div>
         <span className="text-[10px] font-mono px-1.5 py-0.5 rounded-full border" style={{ borderColor: pal.border, background: pal.pillBg, color: pal.primary }}>
           LIVE

@@ -444,7 +444,7 @@ export const LumaOneUIGridBody: React.FC<LumaOneUIGridBodyProps> = (props) => {
     },
     {
       id: 'oxygen_connect',
-      label: 'Oxygen Connect',
+      label: 'Luma Connect',
       status: 'Android · QR',
       cat: 'widgets',
       active: false,
@@ -938,7 +938,7 @@ export const LumaOneUIGridBody: React.FC<LumaOneUIGridBodyProps> = (props) => {
               onBrightnessChange(Math.max(25, Math.min(100, brightness + (e.deltaY < 0 ? 5 : -5))));
             }}
             className="relative w-full h-full overflow-hidden flex flex-col items-center justify-between py-2.5 cursor-ns-resize touch-none"
-            title={`Яркость: ${brightness}% (вертикальный ползунок One UI 9.0)`}
+            title={`Яркость: ${brightness}% (вертикальный ползунок Luma Glass UI)`}
           >
             <div
               className="absolute inset-x-0 bottom-0 pointer-events-none transition-[height] duration-75"
@@ -1023,7 +1023,7 @@ export const LumaOneUIGridBody: React.FC<LumaOneUIGridBodyProps> = (props) => {
               onVolumeChange(Math.max(0, Math.min(100, (muted ? 0 : volume) + (e.deltaY < 0 ? 5 : -5))));
             }}
             className="relative w-full h-full overflow-hidden flex flex-col items-center justify-between py-2.5 cursor-ns-resize touch-none"
-            title={`Громкость: ${muted ? 'MUTE' : `${volume}%`} (вертикальный ползунок One UI 9.0)`}
+            title={`Громкость: ${muted ? 'MUTE' : `${volume}%`} (вертикальный ползунок Luma Glass UI)`}
           >
             <div
               className="absolute inset-x-0 bottom-0 pointer-events-none transition-[height] duration-75"
@@ -1312,7 +1312,7 @@ export const LumaOneUIGridBody: React.FC<LumaOneUIGridBodyProps> = (props) => {
         />
       )}
 
-      {/* ONE UI 9.0 FREE 4-COLUMN AUTO-REFLOW CSS GRID */}
+      {/* Luma Glass UI FREE 4-COLUMN AUTO-REFLOW CSS GRID */}
       <div className="grid grid-cols-4 auto-rows-[54px] grid-flow-dense gap-2">
         {panelState.blocks.map((blk, idx) => {
           const def = catalogMap.get(blk.id);
