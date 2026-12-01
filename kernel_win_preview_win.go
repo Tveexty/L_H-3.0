@@ -102,19 +102,24 @@ func startForegroundMRUTracker() {
 	mruStartedOnce.Do(func() {
 		go func() {
 			defer func() { _ = recover() }()
-			ticker := time.NewTicker(250 * time.Millisecond)
+			ticker := time.NewTicker(300 * time.Millisecond)
 			defer ticker.Stop()
 			tickNum := 0
+			var lastFgHwnd uintptr
+			var lastStampMs int64
 			for range ticker.C {
 				func() {
 					defer func() { _ = recover() }()
 					fg, _, _ := procPrevGetFg.Call()
-					if fg != 0 {
+					nowMs := time.Now().UnixMilli()
+					if fg != 0 && (fg != lastFgHwnd || nowMs-lastStampMs >= 1500) {
+						lastFgHwnd = fg
+						lastStampMs = nowMs
 						var pid uint32
 						_, _, _ = procPrevGetWinPID.Call(fg, uintptr(unsafe.Pointer(&pid)))
 						if pid != 0 {
 							winPreviewMu.Lock()
-							winMruLastMs[int(pid)] = time.Now().UnixMilli()
+							winMruLastMs[int(pid)] = nowMs
 							winPreviewMu.Unlock()
 						}
 					}

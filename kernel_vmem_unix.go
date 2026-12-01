@@ -81,12 +81,15 @@ func getVirtualMemoryStatus(kernel *LumaKernel, _ bool) VMemStatusResponse {
 		cfg.Drive = drives[0].Drive
 	}
 
+	pfDisabled := cfg.Disabled || cfg.PresetGB == -1
 	sizeCalc := cfg.PresetGB
-	if sizeCalc == 0 {
+	if pfDisabled {
+		sizeCalc = -1
+	} else if sizeCalc == 0 {
 		sizeCalc = int(math.Round(float64(swapTotalMB) / 1024.0))
-	}
-	if sizeCalc <= 0 {
-		sizeCalc = 4
+		if sizeCalc <= 0 {
+			sizeCalc = 4
+		}
 	}
 	tbw := calculateSsdTBWWear(sizeCalc, cfg.SsdRatedTBW, cfg.FixedMinMax, cfg.MemoryCompression, cfg.ClearPageFileAtShutdown, isSSD)
 
@@ -94,30 +97,39 @@ func getVirtualMemoryStatus(kernel *LumaKernel, _ bool) VMemStatusResponse {
 	needReboot := vmemNeedsReboot
 	vmemMu.RUnlock()
 
-	addedGB := float64(swapTotalMB) / 1024.0
-	if cfg.Enabled && cfg.PresetGB > 0 {
-		addedGB = float64(cfg.PresetGB)
-	}
-	curMinMB := swapTotalMB
-	curMaxMB := swapTotalMB
-	if cfg.Enabled && cfg.PresetGB > 0 {
-		curMinMB = cfg.PresetGB * 1024
-		curMaxMB = cfg.PresetGB * 1024
+	addedGB := 0.0
+	curMinMB := 0
+	curMaxMB := 0
+	curUsedMB := 0
+	curPath := ""
+	if !pfDisabled {
+		addedGB = float64(swapTotalMB) / 1024.0
+		curMinMB = swapTotalMB
+		curMaxMB = swapTotalMB
+		curUsedMB = swapUsedMB
+		curPath = swapPath
+		if cfg.Enabled && cfg.PresetGB > 0 {
+			addedGB = float64(cfg.PresetGB)
+			curMinMB = cfg.PresetGB * 1024
+			curMaxMB = cfg.PresetGB * 1024
+		}
 	}
 
 	return VMemStatusResponse{
 		OK:                       true,
 		Platform:                 runtime.GOOS,
 		IsAdmin:                  os.Geteuid() == 0,
+		PageFileDisabled:         pfDisabled,
 		PhysicalRAMTotalGB:       math.Round(snap.RAMTotalGB*10) / 10,
 		PhysicalRAMUsedGB:        math.Round(snap.RAMUsedGB*10) / 10,
 		CurrentPageFileMinMB:     curMinMB,
 		CurrentPageFileMaxMB:     curMaxMB,
-		CurrentPageFileUsedMB:    swapUsedMB,
-		CurrentPageFilePath:      swapPath,
-		IsFixedMinMax:            cfg.FixedMinMax,
+		CurrentPageFileUsedMB:    curUsedMB,
+		CurrentPageFilePath:      curPath,
+		IsFixedMinMax:            !pfDisabled && cfg.FixedMinMax,
 		MemoryCompressionEnabled: cfg.MemoryCompression,
 		ClearPageFileAtShutdown:  cfg.ClearPageFileAtShutdown,
+		DisablePagingExecutive:   cfg.DisablePagingExecutive,
 		Config:                   cfg,
 		Drives:                   drives,
 		TBW:                      tbw,
@@ -127,12 +139,17 @@ func getVirtualMemoryStatus(kernel *LumaKernel, _ bool) VMemStatusResponse {
 }
 
 func configureVirtualMemory(req VMemConfigureRequest, kernel *LumaKernel) map[string]interface{} {
-	if req.SizeGB != 0 && req.SizeGB != 2 && req.SizeGB != 4 && req.SizeGB != 6 {
-		return map[string]interface{}{"ok": false, "error": "Поддерживаются режимы: 0 (Авто), 2, 4 или 6 ГБ"}
+	sizeGB := req.SizeGB
+	if req.Disabled != nil && *req.Disabled {
+		sizeGB = -1
+	}
+	if !isAllowedVMemPreset(sizeGB) {
+		return map[string]interface{}{"ok": false, "error": "Поддерживаются режимы: Полностью отключить (-1), Авто (0), 2, 4, 6 или 8 ГБ"}
 	}
 	cfg := loadVMemConfig()
-	cfg.PresetGB = req.SizeGB
-	cfg.Enabled = req.SizeGB > 0
+	cfg.PresetGB = sizeGB
+	cfg.Disabled = sizeGB == -1
+	cfg.Enabled = sizeGB > 0
 	if strings.TrimSpace(req.Drive) != "" {
 		cfg.Drive = strings.TrimSpace(req.Drive)
 	}
@@ -149,17 +166,31 @@ func configureVirtualMemory(req VMemConfigureRequest, kernel *LumaKernel) map[st
 	} else {
 		cfg.ClearPageFileAtShutdown = false
 	}
+	if req.DisablePagingExecutive != nil {
+		cfg.DisablePagingExecutive = *req.DisablePagingExecutive
+	} else if sizeGB == -1 {
+		cfg.DisablePagingExecutive = true
+	}
 	if req.SsdRatedTBW >= 50 && req.SsdRatedTBW <= 10000 {
 		cfg.SsdRatedTBW = req.SsdRatedTBW
 	}
 	saveVMemConfig(cfg)
 
-	mb := req.SizeGB * 1024
+	var msg string
+	switch {
+	case sizeGB == -1:
+		msg = "Виртуальная память (файл подкачки) полностью отключена (0 МБ)."
+	case sizeGB == 0:
+		msg = "Включено автоматическое управление виртуальной памятью ОС."
+	default:
+		msg = fmt.Sprintf("Профиль виртуальной памяти Luma SwapBoost сохранён (%d ГБ · %d МБ).", sizeGB, sizeGB*1024)
+	}
+
 	return map[string]interface{}{
 		"ok":           true,
 		"applied":      true,
-		"needs_reboot": false,
-		"message":      fmt.Sprintf("Профиль виртуальной памяти Luma SwapBoost сохранён (%d ГБ · Min==Max=%d МБ · MemoryCompression=%v · ClearPageFileAtShutdown=0).", req.SizeGB, mb, cfg.MemoryCompression),
+		"needs_reboot": sizeGB == -1,
+		"message":      msg,
 		"status":       getVirtualMemoryStatus(kernel, true),
 	}
 }

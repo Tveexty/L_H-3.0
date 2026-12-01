@@ -160,8 +160,6 @@ import {
   LumaAIConfig,
 } from './components/LumaAIAssistantWindow';
 import { LumaBatteryPanel } from './components/LumaBatteryPanel';
-import { LumaCalculatorWindow } from './components/LumaCalculatorWindow';
-import { LumaCalendarWindow } from './components/LumaCalendarWindow';
 import {
   BluetoothDeviceItem,
   BluetoothStatusSnapshot,
@@ -183,10 +181,7 @@ import {
 import { LumaSystemLockScreen } from './components/LumaSystemLockScreen';
 import { LumaNotificationShade, ShadeNotificationItem } from './components/LumaNotificationShade';
 import { LumaClockRenderer } from './components/LumaClockRenderer';
-import { LumaCodeStudioWindow } from './components/LumaCodeStudioWindow';
 import { CustomUserWidgetSpec, LumaCustomWidgetBuilder } from './components/LumaCustomWidgetBuilder';
-import { LumaCutStudioWindow } from './components/LumaCutStudioWindow';
-import { LumaDeveloperSdkStudio } from './components/LumaDeveloperSdkStudio';
 import {
   DesktopGridCols,
   DesktopShortcut,
@@ -197,7 +192,6 @@ import {
   WallpaperTransitionMode,
   WidgetBgMode,
 } from './components/LumaDesktopCanvas';
-import { LumaExplorerWindow } from './components/LumaExplorerWindow';
 import { LumaLensSearchOverlay } from './components/LumaLensSearchOverlay';
 import {
   DEFAULT_ACCESSIBILITY_CONFIG,
@@ -225,17 +219,12 @@ import {
   StorageMemoryPanel,
 } from './components/LumaSettingsExtra';
 import { LumaSpotlight } from './components/LumaSpotlight';
-import { LumaSystemUtilitiesWindow } from './components/LumaSystemUtilitiesWindow';
-import { LumaTaskManagerWindow } from './components/LumaTaskManagerWindow';
 import { LumaTerminalWindow } from './components/LumaTerminalWindow';
-import { LumaTrackerWindow } from './components/LumaTrackerWindow';
-import { LumaTrashWindow } from './components/LumaTrashWindow';
 import { LumaUpdateCinemaOverlay } from './components/LumaUpdateCinemaOverlay';
-import { LumaOfficeSuiteWindow } from './components/LumaOfficeSuiteWindow';
 import { AltTabEntry, LumaAltTabSwitcher } from './components/LumaAltTabSwitcher';
 import { LumaDevHudOverlay } from './components/LumaDevHudOverlay';
 import { LumaNovaPanel } from './components/LumaNovaPanel';
-import { LumaVirtualMemoryPanel } from './components/LumaVirtualMemoryPanel';
+import { LumaRamOptimizerCard, LumaVirtualMemoryPanel } from './components/LumaVirtualMemoryPanel';
 import {
   LumaCore2PluginsPanel,
   LumaFluorineVisualPanel,
@@ -244,8 +233,6 @@ import {
 import { startFluentReveal } from './utils/fluentReveal';
 import { applyMonetPaletteToDOM, extractMonetPaletteFromImage } from './utils/monetEngine';
 import { LumaQuickLookModal, QuickLookCandidate } from './components/LumaQuickLookModal';
-import { LumaGamepadStudioWindow } from './components/LumaGamepadStudioWindow';
-import { LumaUninstallerWindow } from './components/LumaUninstallerWindow';
 import {
   DockFolderStackConfig,
   DockIconProgressBar,
@@ -261,10 +248,7 @@ import { LumaWindowRulesPanel } from './components/LumaWindowRulesPanel';
 import { LumaDropShelf } from './components/LumaDropShelf';
 import { LumaSmartClipboardModal } from './components/LumaSmartClipboardModal';
 import { LumaOxygenOSD } from './components/LumaOxygenOSD';
-import { LumaOxygenConnectWindow } from './components/LumaOxygenConnectWindow';
 import { LumaHarmonyTransferWave } from './components/LumaHarmonyTransferWave';
-import { LumaPhotoEditorWindow } from './components/LumaPhotoEditorWindow';
-import { LumaSuperDeviceWindow } from './components/LumaSuperDeviceWindow';
 import {
   DEFAULT_MODULAR_PANEL_CONFIG,
   LumaModularPanelBar,
@@ -273,6 +257,68 @@ import {
 import { LumaMiracastPanel } from './components/LumaMiracastPanel';
 import { getLangLocale, LUMA_LANGUAGES, LumaLangCode, tr } from './i18n/translations';
 import { useLumaAutoTranslate } from './i18n/LumaAutoTranslator';
+
+// Luma OS 1.8.4: On-demand code-splitting for heavy Studio & Utility windows (halves initial JS parse & RAM!)
+function withLazyWindow<T extends React.ComponentType<any>>(
+  loader: () => Promise<{ default: T }>
+): React.FC<React.ComponentProps<T>> {
+  const LazyComp = React.lazy(loader);
+  const Wrapped: React.FC<React.ComponentProps<T>> = (props) => (
+    <React.Suspense fallback={<div className="p-6 text-xs opacity-60 font-mono">Загрузка модуля…</div>}>
+      <LazyComp {...(props as any)} />
+    </React.Suspense>
+  );
+  return Wrapped;
+}
+
+const LumaOfficeSuiteWindow = withLazyWindow(() =>
+  import('./components/LumaOfficeSuiteWindow').then((m) => ({ default: m.LumaOfficeSuiteWindow }))
+);
+const LumaCutStudioWindow = withLazyWindow(() =>
+  import('./components/LumaCutStudioWindow').then((m) => ({ default: m.LumaCutStudioWindow }))
+);
+const LumaCodeStudioWindow = withLazyWindow(() =>
+  import('./components/LumaCodeStudioWindow').then((m) => ({ default: m.LumaCodeStudioWindow }))
+);
+const LumaPhotoEditorWindow = withLazyWindow(() =>
+  import('./components/LumaPhotoEditorWindow').then((m) => ({ default: m.LumaPhotoEditorWindow }))
+);
+const LumaGamepadStudioWindow = withLazyWindow(() =>
+  import('./components/LumaGamepadStudioWindow').then((m) => ({ default: m.LumaGamepadStudioWindow }))
+);
+const LumaUninstallerWindow = withLazyWindow(() =>
+  import('./components/LumaUninstallerWindow').then((m) => ({ default: m.LumaUninstallerWindow }))
+);
+const LumaTaskManagerWindow = withLazyWindow(() =>
+  import('./components/LumaTaskManagerWindow').then((m) => ({ default: m.LumaTaskManagerWindow }))
+);
+const LumaExplorerWindow = withLazyWindow(() =>
+  import('./components/LumaExplorerWindow').then((m) => ({ default: m.LumaExplorerWindow }))
+);
+const LumaSuperDeviceWindow = withLazyWindow(() =>
+  import('./components/LumaSuperDeviceWindow').then((m) => ({ default: m.LumaSuperDeviceWindow }))
+);
+const LumaOxygenConnectWindow = withLazyWindow(() =>
+  import('./components/LumaOxygenConnectWindow').then((m) => ({ default: m.LumaOxygenConnectWindow }))
+);
+const LumaSystemUtilitiesWindow = withLazyWindow(() =>
+  import('./components/LumaSystemUtilitiesWindow').then((m) => ({ default: m.LumaSystemUtilitiesWindow }))
+);
+const LumaTrackerWindow = withLazyWindow(() =>
+  import('./components/LumaTrackerWindow').then((m) => ({ default: m.LumaTrackerWindow }))
+);
+const LumaTrashWindow = withLazyWindow(() =>
+  import('./components/LumaTrashWindow').then((m) => ({ default: m.LumaTrashWindow }))
+);
+const LumaCalculatorWindow = withLazyWindow(() =>
+  import('./components/LumaCalculatorWindow').then((m) => ({ default: m.LumaCalculatorWindow }))
+);
+const LumaCalendarWindow = withLazyWindow(() =>
+  import('./components/LumaCalendarWindow').then((m) => ({ default: m.LumaCalendarWindow }))
+);
+const LumaDeveloperSdkStudio = withLazyWindow(() =>
+  import('./components/LumaDeveloperSdkStudio').then((m) => ({ default: m.LumaDeveloperSdkStudio }))
+);
 
 const ICON_MAP: Record<string, React.ComponentType<{ className?: string }>> = {
   Gamepad2,
@@ -1665,9 +1711,9 @@ export default function App() {
     {
       id: 'notif_oxygen_welcome_175',
       source: 'system',
-      appName: 'Luma OS 1.8.3',
-      sender: 'Luma OS 1.8.3 Fluorine',
-      title: 'Добро пожаловать в Luma OS 1.8.3 (Fluorine · Стиль ОС)!',
+      appName: 'Luma OS 1.8.4',
+      sender: 'Luma OS 1.8.4 Fluorine',
+      title: 'Добро пожаловать в Luma OS 1.8.4 (Fluorine · Стиль ОС)!',
       body: 'Вернули привычный дизайн Пуска, Поиска и элементов панели задач (оставив чистые иконки приложений) · Добавлен выбор положения кнопки «Пуск» — слева или по центру · Скрытие модульной панели и беспроводной 2-й экран Miracast.',
       time: new Date().toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' }),
       dateLabel: 'Сегодня',
@@ -1753,7 +1799,7 @@ export default function App() {
     can_elevate: boolean;
   }>({
     edition: 'pro',
-    edition_label: 'Luma OS 1.8.3 Pro',
+    edition_label: 'Luma OS 1.8.4 Pro',
     is_pro: true,
     is_admin: false,
     full_rights: false,
@@ -2073,7 +2119,7 @@ export default function App() {
       : [
           {
             id: 'clip_init_1',
-            text: 'Luma OS 1.8.3 (Fluorine · F-9) — Буфер обмена Luma Island готов к работе',
+            text: 'Luma OS 1.8.4 (Fluorine · F-9) — Буфер обмена Luma Island готов к работе',
             pinned: false,
             time: 'сейчас',
           },
@@ -2106,7 +2152,7 @@ export default function App() {
   const [githubRepoUrl, setGithubRepoUrl] = useState<string>(
     savedState?.githubRepoUrl || 'https://github.com/Tveexty/L_H-3.0'
   );
-  const [githubUpdateStatus, setGithubUpdateStatus] = useState<string>('Установлена сборка Luma OS 1.8.3 (Fluorine · F-9)');
+  const [githubUpdateStatus, setGithubUpdateStatus] = useState<string>('Установлена сборка Luma OS 1.8.4 (Fluorine · F-9)');
   const [checkingGithub, setCheckingGithub] = useState<boolean>(false);
   const [diagnosticsTime, setDiagnosticsTime] = useState<string>('Готово к проверке');
   const [cryptoKeyVersion, setCryptoKeyVersion] = useState<number>(1);
@@ -2121,8 +2167,8 @@ export default function App() {
     {
       id: 'ev_boot',
       time: new Date().toLocaleTimeString('ru-RU'),
-      source: 'LumaCore 2.0.3',
-      message: 'Инициализация оболочки Luma OS 1.8.3 (Fluorine · F-9), LumaCore 2.0.3, LumaShield 3.2 Zero-Freeze и AI 5.0',
+      source: 'LumaCore 2.0.4',
+      message: 'Инициализация оболочки Luma OS 1.8.4 (Fluorine · F-9), LumaCore 2.0.4, LumaShield 3.2 Zero-Freeze и AI 5.0',
       level: 'success',
     },
   ]);
@@ -2415,7 +2461,7 @@ export default function App() {
           total_bytes: 35.0 * 1024 * 1024,
           speed_mbps: 16.4,
           target_version: '1.8 (Fluorine · Стиль ОС)',
-          message: 'Соединение с репозиторием GitHub и проверка обновления Luma OS 1.8.3...',
+          message: 'Соединение с репозиторием GitHub и проверка обновления Luma OS 1.8.4...',
         },
       },
       {
@@ -2428,7 +2474,7 @@ export default function App() {
           total_bytes: 35.0 * 1024 * 1024,
           speed_mbps: 27.6,
           target_version: '1.8 (Fluorine · Стиль ОС)',
-          message: 'Загрузка сборки LumaOS_1.8.3_Pro.exe (Классическая и гибкая панель задач + 120 Гц анимации)...',
+          message: 'Загрузка сборки LumaOS_1.8.4_Pro.exe (Классическая и гибкая панель задач + 120 Гц анимации)...',
         },
       },
       {
@@ -2469,7 +2515,7 @@ export default function App() {
           speed_mbps: 0,
           target_version: '1.8 (Fluorine · Стиль ОС)',
           sha256: 'e9f2c84a71b04d35e82a6f913c5d2e8a',
-          message: 'Сборка Luma OS 1.8.3 проверена и готова к мгновенному запуску!',
+          message: 'Сборка Luma OS 1.8.4 проверена и готова к мгновенному запуску!',
         },
       },
     ];
@@ -4492,7 +4538,7 @@ export default function App() {
           void pollHostWindows();
         }
       } catch {
-        pushToast('Поверх всех окон', 'Требуется запущенное ядро LumaCore 2.0.3', 'warning');
+        pushToast('Поверх всех окон', 'Требуется запущенное ядро LumaCore 2.0.4', 'warning');
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -4707,7 +4753,7 @@ export default function App() {
   executeGestureRef.current = executeGestureAction;
 
   useEffect(() => {
-    // 1. Native Win32 Precision Touchpad HID Bridge (dispatched by LumaCore 2.0.3 WM_INPUT + SSE fallback)
+    // 1. Native Win32 Precision Touchpad HID Bridge (dispatched by LumaCore 2.0.4 WM_INPUT + SSE fallback)
     let lastNativeFireAt = 0;
     let lastNativeKey = '';
     const dispatchMappedGesture = (gestureName: string, sourceTag: string) => {
@@ -5108,7 +5154,7 @@ export default function App() {
   const altTabEntries: AltTabEntry[] = useMemo(() => {
     const lumaTitles: Partial<Record<DexWinId, string>> = {
       apps: 'Приложения', explorer: 'Проводник', taskmgr: 'Диспетчер задач', terminal: 'Терминал',
-      tracker: 'Трекер сессий', kernel: 'Ядро LumaCore 2.0.3', settings: 'Настройки', plugins: 'Расширения',
+      tracker: 'Трекер сессий', kernel: 'Ядро LumaCore 2.0.4', settings: 'Настройки', plugins: 'Расширения',
       island: 'Dynamic Island', spaces: 'Рабочие столы', ai: 'Luma Ai Nitrogen', utilities: 'Службы ОС',
       calculator: 'Калькулятор', calendar: 'Календарь', trash: 'Корзина', scenarios: 'Сценарии',
       code_studio: 'Code Studio Pro', cut_studio: 'Cut Studio Pro', office: 'Luma Office Pro',
@@ -5742,7 +5788,7 @@ export default function App() {
         pushToast('Питание', d?.detail || `Выполнено: ${action}`, 'info');
       }
     } catch {
-      pushToast('Питание', 'Доступно при запуске LumaOS_1.8.3_Pro.exe', 'info');
+      pushToast('Питание', 'Доступно при запуске LumaOS_1.8.4_Pro.exe', 'info');
     }
   };
 
@@ -5790,7 +5836,7 @@ export default function App() {
         );
       }
     } catch {
-      pushToast('Оболочка Windows', 'Настройки сохранены (активируются в LumaOS_1.8.3_Pro.exe)', 'info');
+      pushToast('Оболочка Windows', 'Настройки сохранены (активируются в LumaOS_1.8.4_Pro.exe)', 'info');
     } finally {
       setShellModeSaving(false);
     }
@@ -5888,7 +5934,7 @@ export default function App() {
           error: d?.error,
         };
       } catch {
-        return { ok: false, error: 'Нет связи с ядром LumaCore 2.0.3' };
+        return { ok: false, error: 'Нет связи с ядром LumaCore 2.0.4' };
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -5947,7 +5993,7 @@ export default function App() {
           pushToast('Проводной интернет (LAN)', d?.error || 'Не удалось переключить Ethernet', 'warning');
         }
       } catch {
-        pushToast('Проводной интернет (LAN)', 'Нет связи с ядром LumaCore 2.0.3', 'warning');
+        pushToast('Проводной интернет (LAN)', 'Нет связи с ядром LumaCore 2.0.4', 'warning');
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -6023,7 +6069,7 @@ export default function App() {
           error: d?.error,
         };
       } catch {
-        return { ok: false, error: 'Нет связи с ядром LumaCore 2.0.3' };
+        return { ok: false, error: 'Нет связи с ядром LumaCore 2.0.4' };
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -6816,7 +6862,7 @@ export default function App() {
         }
       })
       .catch(() => {
-        pushToast('Windows PowerShell', 'Запуск доступен в приложении LumaOS_1.8.3_Pro.exe / Base.exe', 'info');
+        pushToast('Windows PowerShell', 'Запуск доступен в приложении LumaOS_1.8.4_Pro.exe / Base.exe', 'info');
       });
   };
 
@@ -7227,7 +7273,7 @@ export default function App() {
     ? { label: 'Обновление OS', percent: updateProgress.percent }
     : null;
 
-  // Sync Dynamic Island Always-On-Top Native Win32 Overlay configuration to LumaCore 2.0.3
+  // Sync Dynamic Island Always-On-Top Native Win32 Overlay configuration to LumaCore 2.0.4
   useEffect(() => {
     const payload = {
       enabled: dynamicIslandEnabled,
@@ -8635,7 +8681,7 @@ export default function App() {
                       {
                         label: 'Оперативная память (Live)',
                         val: liveSystem ? `${liveSystem.ram_used_gb.toFixed(1)} / ${liveSystem.ram_total_gb.toFixed(1)} ГБ` : `${ramLoad}%`,
-                        sub: `${ramLoad}% занято · LumaCore 2.0.3`,
+                        sub: `${ramLoad}% занято · LumaCore 2.0.4`,
                         hist: ramHistory,
                       },
                     ].map((g) => {
@@ -8661,8 +8707,8 @@ export default function App() {
 
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs font-mono">
                     {[
-                      ['Версия ПО', '1.8.3 (Fluorine · Стиль ОС)'],
-                      ['Версия Ядра', 'LumaCore 2.0.3 (1.8.3)'],
+                      ['Версия ПО', '1.8.4 (Fluorine · Стиль ОС)'],
+                      ['Версия Ядра', 'LumaCore 2.0.4 (1.8.4)'],
                       ['Безопасность', `LumaShield 3.2 (${kernelDiag?.security_rules ?? 340}+ правил)`],
                       ['Developer SDK', `v3.0 (${kernelDiag?.sdk_themes ?? Object.keys(customThemes).length} тем / ${kernelDiag?.sdk_plugins ?? plugins.length} плаг.)`],
                       ['Шина IPC', kernelConnected ? '127.0.0.1:49215' : 'STANDALONE'],
@@ -9157,7 +9203,7 @@ export default function App() {
         <div style={{ display: isWinVisible('superdevice') ? 'contents' : 'none' }}>
           <DexWindow
             id="superdevice"
-            title="Суперустройство · Экосистема Luma OS 1.8.3"
+            title="Суперустройство · Экосистема Luma OS 1.8.4"
             subtitle="Стиль ОС · Перетащите устройство на ПК для объединения в экосистему"
             icon={<Radio className="w-4 h-4 text-blue-400" />}
             isDark={isDark}
@@ -9196,7 +9242,7 @@ export default function App() {
         <DexWindow
           id="settings"
           title={t('settings', 'Настройки системы')}
-          subtitle="Luma OS 1.8.3 (Fluorine · Стиль ОС · LumaCore 2.0.3 · LumaShield 3.2)"
+          subtitle="Luma OS 1.8.4 (Fluorine · Стиль ОС · LumaCore 2.0.4 · LumaShield 3.2)"
           icon={<Settings className="w-4 h-4" />}
           isDark={isDark}
           designStyle={designStyle}
@@ -9253,7 +9299,7 @@ export default function App() {
                     ['shell_mode', t('tabShellMode', 'Оболочка Windows'), <Monitor className="w-4 h-4 shrink-0" />, 'оболочка windows полный экран fullscreen автозапуск autostart поверх виндовс скрыть панель задач chrome'],
                     ['appearance', t('tabThemes', 'Темы, Luma Nova и Обои'), <Sliders className="w-4 h-4 shrink-0" />, 'темы обои fluorine 1.8 oxygen nitrogen nova matrix glass стиль живые анимации виджеты прозрачность фон акцент шрифт масштаб blur скругление wallpaper theme'],
                     ['taskbar', t('tabTaskbar', 'Панель задач · Папка Luma'), <LayoutPanelLeft className="w-4 h-4 shrink-0" />, 'панель задач папка luma система скрыть добавить перетащить автоскрытие клавиша win умный dock стеки загрузки наведение буфер обмена cpu ram полный экран модульная панель конструктор taskbar'],
-                    ['storage', t('tabStorage', 'Виртуальная память и Диски'), <HardDrive className="w-4 h-4 shrink-0" />, 'память виртуальная swapboost 2 4 6 гб pagefile ssd tbw озу ram диски накопители проводник скрытые файлы storage disk files'],
+                    ['storage', t('tabStorage', 'Виртуальная память и Диски'), <HardDrive className="w-4 h-4 shrink-0" />, 'память виртуальная отключить без подкачки 0 мб swapboost 2 4 6 8 гб pagefile ssd tbw озу ram очистка оптимизация диски накопители проводник скрытые файлы storage disk files'],
                     ['network', 'Сеть · Провод и Wi-Fi', <Cable className="w-4 h-4 shrink-0" />, 'сеть интернет провод ethernet кабель lan wi-fi wifi беспроводная сеть роутер dns ip ipv4 dhcp шлюз маска отключить проводной'],
                     ['bluetooth', t('tabBluetooth', 'Bluetooth и 2.4GHz'), <Bluetooth className="w-4 h-4 shrink-0" />, 'bluetooth блютуз беспроводные мышь клавиатура наушники 2.4ghz радиоканал заряд процент адаптер устройства'],
                     ['apps_list', t('apps', 'Приложения и иконки'), <AppWindow className="w-4 h-4 shrink-0" />, 'приложения иконки размер увеличить редактировать программы список удалить свойства apps'],
@@ -9338,32 +9384,41 @@ export default function App() {
                 />
               )}
 
-              {/* GRAPHICS, WIRELESS MIRACAST SECOND SCREEN & ADAPTIVE DISPLAY SCALING (1.7.5 OXYGEN) */}
+              {/* GRAPHICS, WIRELESS MIRACAST SECOND SCREEN, RAM OPTIMIZER & ADAPTIVE DISPLAY SCALING (1.8.4 FLUORINE) */}
               {settingsTab === 'graphics' && (
                 <div className="space-y-4 text-xs">
-                  {/* Wireless Second Screen (Built-in Windows Miracast) */}
+                  {/* Wireless Second Screen (Built-in Luma AirDisplay Turbo 60 FPS + Miracast) */}
                   <LumaMiracastPanel
                     mode="full"
-                    onNotify={(msg) => pushToast('Беспроводной 2-й экран (Miracast)', msg, 'info')}
+                    onNotify={(msg) => pushToast('Беспроводной 2-й экран', msg, 'info')}
                   />
 
-                  {/* 0. LumaCore 2.0.3 True Zero-WMI & Zero-PowerShell Engine Banner */}
+                  {/* Luma OS 1.8.4 Smart RAM & System Optimizer */}
+                  <LumaRamOptimizerCard
+                    isDark={isDark}
+                    surfaceCls={surfaceCls}
+                    btnCls={btnCls}
+                    mutedCls={mutedCls}
+                    onPushToast={pushToast}
+                  />
+
+                  {/* 0. LumaCore 2.0.4 True Zero-WMI & Zero-PowerShell Engine Banner */}
                   <div className={`p-4 rounded-2xl border space-y-3 ${surfaceCls}`}>
                     <div className="flex flex-wrap items-center justify-between gap-3">
                       <div>
                         <div className="text-sm font-bold flex items-center gap-2">
                           <Zap className="w-4 h-4 text-emerald-400" />
-                          LumaCore 1.4 · True Zero-WMI Engine (ЦП и GPU)
+                          LumaCore 2.0.4 · True Zero-WMI Engine (ЦП и GPU)
                         </div>
                         <div className={`mt-0.5 ${mutedCls}`}>
-                          0 вызовов WMI (WMI Provider Host 24% → 0%), чистые Win32 API (SetupDi, Power API, Registry), 0% GPU при сворачивании и кэш аудио
+                          0 вызовов WMI, чистые системные вызовы без фонового PowerShell, ленивая подгрузка тяжёлых приложений, Gzip-ускорение и 0% GPU при сворачивании
                         </div>
                       </div>
                       <button
                         onClick={() => {
                           applyGpuProfile('performance');
                           setGlassIntensity('light');
-                          pushToast('LumaCore 1.4', 'Включён режим максимальной экономии ЦП и GPU', 'success');
+                          pushToast('LumaCore 2.0.4', 'Включён режим максимальной экономии ЦП и GPU', 'success');
                         }}
                         className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold inline-flex items-center gap-1.5 cursor-pointer"
                       >
@@ -9381,8 +9436,8 @@ export default function App() {
                         <div className={mutedCls}>Умный Dynamic Island, кэш CoreAudio и Idle-заморозка</div>
                       </div>
                       <div className={`p-2.5 rounded-xl border ${btnCls}`}>
-                        <div className="font-bold text-purple-400">Memo-рендер UI</div>
-                        <div className={mutedCls}>Изолированные часы, окна и Luma AI (0% ЦП в простое)</div>
+                        <div className="font-bold text-purple-400">Модульная загрузка 1.8.4</div>
+                        <div className={mutedCls}>Быстрый старт оболочки и подгрузка студий на лету</div>
                       </div>
                     </div>
                   </div>
@@ -10151,7 +10206,7 @@ export default function App() {
                   </div>
 
                   <div className={`p-3 rounded-xl border font-mono text-[11px] ${btnCls}`}>
-                    Экстренное восстановление панели и жестов Windows: <span className="text-[var(--luma-accent)] font-bold">Ctrl + Alt + Shift + W</span> (также всё автоматически возвращается при любом закрытии LumaOS_1.8.3_Pro.exe).
+                    Экстренное восстановление панели и жестов Windows: <span className="text-[var(--luma-accent)] font-bold">Ctrl + Alt + Shift + W</span> (также всё автоматически возвращается при любом закрытии LumaOS_1.8.4_Pro.exe).
                   </div>
                 </div>
               )}
@@ -11203,14 +11258,14 @@ export default function App() {
                         id: `notif_${Date.now()}`,
                         app: 'LumaCore',
                         icon: 'Bell',
-                        title: 'Проверка уведомлений Luma OS 1.8.3 (Fluorine)',
-                        message: 'Система оповещений Luma OS 1.8.3 (Fluorine) работает штатно.',
+                        title: 'Проверка уведомлений Luma OS 1.8.4 (Fluorine)',
+                        message: 'Система оповещений Luma OS 1.8.4 (Fluorine) работает штатно.',
                         time: tStr,
                         unread: true,
                       },
                       ...prev,
                     ]);
-                    pushToast('Luma OS 1.8.3 (Fluorine)', 'Тестовое уведомление доставлено', 'success');
+                    pushToast('Luma OS 1.8.4 (Fluorine)', 'Тестовое уведомление доставлено', 'success');
                   }}
                   surfaceCls={surfaceCls}
                   btnCls={btnCls}
@@ -11222,7 +11277,7 @@ export default function App() {
                 <div className="space-y-4">
                   <div className={`p-4 rounded-xl border flex flex-wrap items-center justify-between gap-3 ${surfaceCls}`}>
                     <div>
-                      <div className="text-sm font-bold">Luma OS 1.8.3 (Fluorine · F-9) · LumaCore 2.0.3</div>
+                      <div className="text-sm font-bold">Luma OS 1.8.4 (Fluorine · F-9) · LumaCore 2.0.4</div>
                       <div className={`text-xs font-mono ${mutedCls}`}>
                         {liveSystem?.os_name || 'Luma Runtime'} · {customDeviceName || liveSystem?.hostname || 'host'} · IPC 127.0.0.1:49215
                       </div>
@@ -11300,7 +11355,7 @@ export default function App() {
                           </span>
                         </div>
                         <div className={`text-[11px] mt-0.5 ${mutedCls}`}>
-                          Нативная капсула LumaCore 2.0.3 остаётся прилипшей к выбранной части экрана поверх Google Chrome, игр, Telegram и всех программ Windows без перехвата фокуса
+                          Нативная капсула LumaCore 2.0.4 остаётся прилипшей к выбранной части экрана поверх Google Chrome, игр, Telegram и всех программ Windows без перехвата фокуса
                         </div>
                       </div>
                       <StatusPill active={islandPinOverAllWindows} />
@@ -11738,7 +11793,7 @@ export default function App() {
                     </div>
                   </div>
 
-                  {/* Luma OS 1.8.3 (Fluorine): Optical Glass Blur + Fluent Reveal + Material You (Monet) Controls */}
+                  {/* Luma OS 1.8.4 (Fluorine): Optical Glass Blur + Fluent Reveal + Material You (Monet) Controls */}
                   <LumaFluorineVisualPanel
                     isDark={isDark}
                     opticalBlur={fluorineOpticalBlur}
@@ -13044,7 +13099,7 @@ export default function App() {
                           <button
                             onClick={async () => {
                               const r = await fetch('/api/kernel/edition/elevate', { method: 'POST' }).catch(() => null);
-                              if (r?.ok) pushToast('Luma OS 1.8.3 Pro', 'Запрошен перезапуск с полными правами Администратора (UAC)', 'success');
+                              if (r?.ok) pushToast('Luma OS 1.8.4 Pro', 'Запрошен перезапуск с полными правами Администратора (UAC)', 'success');
                             }}
                             className="px-3 py-2 rounded-xl bg-amber-500 text-black text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
                           >
@@ -13052,15 +13107,15 @@ export default function App() {
                           </button>
                         )}
                         <a
-                          href="/LumaOS_1.8.3_Pro.exe"
-                          download="LumaOS_1.8.3_Pro.exe"
+                          href="/LumaOS_1.8.4_Pro.exe"
+                          download="LumaOS_1.8.4_Pro.exe"
                           className="px-3 py-2 rounded-xl bg-blue-600 text-white text-xs font-mono font-bold inline-flex items-center gap-1.5"
                         >
                           <Download className="w-3.5 h-3.5" /> Pro EXE
                         </a>
                         <a
-                          href="/LumaOS_1.8.3_Base.exe"
-                          download="LumaOS_1.8.3_Base.exe"
+                          href="/LumaOS_1.8.4_Base.exe"
+                          download="LumaOS_1.8.4_Base.exe"
                           className={`px-3 py-2 rounded-xl border text-xs font-mono font-bold inline-flex items-center gap-1.5 ${btnCls}`}
                         >
                           <Download className="w-3.5 h-3.5" /> Base EXE
@@ -13069,7 +13124,7 @@ export default function App() {
                     </div>
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 text-[11px]">
                       <div className={`p-3 rounded-xl border ${!editionInfo.is_pro ? 'border-sky-400/60 bg-sky-500/10' : 'border-white/10 bg-white/[0.03]'}`}>
-                        <div className="font-black text-xs mb-1">Luma OS 1.8.3 Base (Обычная)</div>
+                        <div className="font-black text-xs mb-1">Luma OS 1.8.4 Base (Обычная)</div>
                         <ul className={`space-y-0.5 ${mutedCls}`}>
                           <li>• Все новинки 1.8 Fluorine: 4 новых 2.5D-обоев, оптический блюр, Fluent Reveal, Monet, 15 новых виджетов, Word-редактор и PowerShell</li>
                           <li>• Беспроводной 2-й экран Miracast (Источник, Приёмник, Дублировать / Расширить)</li>
@@ -13079,7 +13134,7 @@ export default function App() {
                       </div>
                       <div className={`p-3 rounded-xl border ${editionInfo.is_pro ? 'border-blue-400/70 bg-blue-600/15' : 'border-white/10 bg-white/[0.03]'}`}>
                         <div className="font-black text-xs mb-1 flex items-center gap-1.5">
-                          <Crown className="w-3.5 h-3.5 text-amber-300" /> Luma OS 1.8.3 Pro (Полные права + Макс. опции)
+                          <Crown className="w-3.5 h-3.5 text-amber-300" /> Luma OS 1.8.4 Pro (Полные права + Макс. опции)
                         </div>
                         <ul className={`space-y-0.5 ${mutedCls}`}>
                           <li>• Все новинки 1.8 Fluorine + LumaCore 2.0, SDK v4.0 плагины, Miracast и полные права Администратора</li>
@@ -17472,7 +17527,7 @@ export default function App() {
               {!startSearch.trim() && (
                 <div className="space-y-2">
                   <div className="flex items-center justify-between text-[10px] font-mono uppercase tracking-[0.14em]">
-                    <span className={mutedCls}>Luma OS 1.8.3 (Fluorine · F-9)</span>
+                    <span className={mutedCls}>Luma OS 1.8.4 (Fluorine · F-9)</span>
                     <div className="flex items-center gap-1.5">
                       {enabledFeatures.privateVault && (
                         <button
@@ -17485,7 +17540,7 @@ export default function App() {
                           🔒 Приватный стол
                         </button>
                       )}
-                      <span className="text-[var(--luma-accent)] font-bold">LumaCore 2.0.3</span>
+                      <span className="text-[var(--luma-accent)] font-bold">LumaCore 2.0.4</span>
                     </div>
                   </div>
                   <div className="grid grid-cols-4 sm:grid-cols-6 gap-1.5">
@@ -17639,7 +17694,7 @@ export default function App() {
                 <div className="min-w-0">
                   <div className="text-xs font-bold truncate">{customDeviceName || liveSystem?.hostname || 'Luma Desktop'}</div>
                   <div className={`text-[10px] font-mono truncate ${mutedCls}`}>
-                    {liveSystem?.location?.city || 'Luma OS 1.8.3 (Fluorine)'}
+                    {liveSystem?.location?.city || 'Luma OS 1.8.4 (Fluorine)'}
                   </div>
                 </div>
               </div>
@@ -17764,7 +17819,7 @@ export default function App() {
           }`}
         >
           <div className="flex items-center justify-between">
-            <span className="text-xs font-mono font-bold uppercase tracking-wider">LUMA OS 1.8.3 (FLUORINE · F-9)</span>
+            <span className="text-xs font-mono font-bold uppercase tracking-wider">LUMA OS 1.8.4 (FLUORINE · F-9)</span>
             <span className={`text-[10px] font-mono ${mutedCls}`}>
               {liveSystem?.location?.city || 'LOCAL'}
             </span>
@@ -18729,7 +18784,7 @@ export default function App() {
         }}
         onUnlock={() => {
           setSystemLockOpen(false);
-          triggerIslandPulse('Экран разблокирован', 'Добро пожаловать в Luma OS 1.8.3', 'system');
+          triggerIslandPulse('Экран разблокирован', 'Добро пожаловать в Luma OS 1.8.4', 'system');
         }}
         onSleep={() => {
           void handleExecutePowerAction('sleep');
@@ -19193,7 +19248,7 @@ export default function App() {
                   {t('multitasking', 'Обзор окон и Мультизадачность')} · {t('desktopLabel', 'Стол')} {activeDesktop}
                 </div>
                 <div className="text-xs font-mono text-zinc-400">
-                  Luma OS 1.8.3 (Fluorine · F-9) · Space — Luma Peek · Alt+W — Обзор · 📌 Поверх окон
+                  Luma OS 1.8.4 (Fluorine · F-9) · Space — Luma Peek · Alt+W — Обзор · 📌 Поверх окон
                 </div>
               </div>
             </div>

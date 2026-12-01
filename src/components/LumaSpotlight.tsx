@@ -372,9 +372,9 @@ export const LumaSpotlight: React.FC<LumaSpotlightProps> = ({
       {
         id: 'set_storage',
         group: 'Настройки системы',
-        title: 'Виртуальная память (Luma SwapBoost 2/4/6 ГБ), Диски и Файлы',
-        subtitle: 'Фиксированный pagefile Min==Max для SSD, сжатие памяти, расчёт TBW и диски',
-        keywords: 'память диски файлы хранилище storage ram виртуальная память swapboost pagefile подкачка ssd tbw',
+        title: 'Виртуальная память (Полное отключение 0 МБ / SwapBoost), ОЗУ и Диски',
+        subtitle: 'Отключить виртуальную память в 1 клик, умная очистка ОЗУ, пресеты 2–8 ГБ и диски',
+        keywords: 'память диски файлы хранилище storage ram виртуальная память отключить подкачку без подкачки 0 мб swapboost pagefile подкачка ssd tbw оптимизация очистка озу',
         icon: <HardDrive className="w-4 h-4" />,
         run: () => openSetting('storage'),
       },

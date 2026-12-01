@@ -1223,11 +1223,21 @@ func executeAutonomousClauses(clauses []string, kernel *LumaKernel) ([]AI40Execu
 			}
 		}
 
-		// 10. Virtual Memory Luma SwapBoost Check / Configure
+		// 10. Virtual Memory Luma SwapBoost Check / Configure / Complete Disable (1.8.4)
 		if strings.Contains(low, "виртуальн") || strings.Contains(low, "swapboost") || strings.Contains(low, "подкачк") {
-			if (strings.Contains(low, "поставь") || strings.Contains(low, "включи") || strings.Contains(low, "настрой")) && (strings.Contains(low, "2") || strings.Contains(low, "4") || strings.Contains(low, "6")) {
+			if strings.Contains(low, "отключ") || strings.Contains(low, "выключ") || strings.Contains(low, "убер") || strings.Contains(low, "без подкач") {
+				dis := true
+				noPageExec := true
+				clr := false
+				res := configureVirtualMemory(VMemConfigureRequest{SizeGB: -1, Disabled: &dis, DisablePagingExecutive: &noPageExec, ClearPageFileAtShutdown: &clr}, kernel)
+				actions = append(actions, AI40ExecutedAction{ID: nextID(), Tool: "vmem.disable", Label: "Виртуальная память → Выкл (0 МБ)", Status: "done", Detail: "pagefile.sys отключён на всех дисках"})
+				actionNotes = append(actionNotes, fmt.Sprintf("🚫 **Виртуальная память полностью отключена (0 МБ)**: %v", res["message"]))
+				didAction = true
+			} else if (strings.Contains(low, "поставь") || strings.Contains(low, "включи") || strings.Contains(low, "настрой")) && (strings.Contains(low, "2") || strings.Contains(low, "4") || strings.Contains(low, "6") || strings.Contains(low, "8")) {
 				gb := 4
-				if strings.Contains(low, "6") {
+				if strings.Contains(low, "8") {
+					gb = 8
+				} else if strings.Contains(low, "6") {
 					gb = 6
 				} else if strings.Contains(low, "2") {
 					gb = 2
@@ -1241,8 +1251,13 @@ func executeAutonomousClauses(clauses []string, kernel *LumaKernel) ([]AI40Execu
 				didAction = true
 			} else {
 				st := getVirtualMemoryStatus(kernel, false)
-				actions = append(actions, AI40ExecutedAction{ID: nextID(), Tool: "vmem.status", Label: "Статус Luma SwapBoost", Status: "done", Detail: fmt.Sprintf("%d МБ · SSD score %d/100", st.CurrentPageFileMaxMB, st.TBW.SsdFriendlyScore)})
-				actionNotes = append(actionNotes, fmt.Sprintf("💾 **Luma SwapBoost**: ОЗУ %.1f ГБ + файл подкачки %d МБ (бережность к SSD: **%d/100**, ~%.2f ГБ/день, ресурс ~%.1f лет).", st.PhysicalRAMTotalGB, st.CurrentPageFileMaxMB, st.TBW.SsdFriendlyScore, st.TBW.DailyWriteGB, st.TBW.EstimatedYears))
+				if st.PageFileDisabled {
+					actions = append(actions, AI40ExecutedAction{ID: nextID(), Tool: "vmem.status", Label: "Виртуальная память отключена", Status: "done", Detail: "0 МБ · 100% в ОЗУ"})
+					actionNotes = append(actionNotes, fmt.Sprintf("💾 **Виртуальная память полностью отключена (0 МБ)** — вся работа идёт в ОЗУ (%.1f ГБ), износ SSD от подкачки: **0 ГБ/день**.", st.PhysicalRAMTotalGB))
+				} else {
+					actions = append(actions, AI40ExecutedAction{ID: nextID(), Tool: "vmem.status", Label: "Статус Luma SwapBoost", Status: "done", Detail: fmt.Sprintf("%d МБ · SSD score %d/100", st.CurrentPageFileMaxMB, st.TBW.SsdFriendlyScore)})
+					actionNotes = append(actionNotes, fmt.Sprintf("💾 **Luma SwapBoost**: ОЗУ %.1f ГБ + файл подкачки %d МБ (бережность к SSD: **%d/100**, ~%.2f ГБ/день, ресурс ~%.1f лет).", st.PhysicalRAMTotalGB, st.CurrentPageFileMaxMB, st.TBW.SsdFriendlyScore, st.TBW.DailyWriteGB, st.TBW.EstimatedYears))
+				}
 				didAction = true
 			}
 		}

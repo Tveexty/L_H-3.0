@@ -623,11 +623,38 @@ export function useLumaAutoTranslate(lang: LangCode) {
     if (lang === 'ru') return;
 
     let rafId = 0;
-    const observer = new MutationObserver(() => {
-      if (rafId) cancelAnimationFrame(rafId);
-      rafId = requestAnimationFrame(() => {
-        applyTranslationToSubtree(document.body, lang);
-      });
+    const dirtyTargets = new Set<Node>();
+
+    const observer = new MutationObserver((mutations) => {
+      for (let i = 0; i < mutations.length; i++) {
+        const m = mutations[i];
+        if (m.type === 'characterData') {
+          if (m.target.parentElement) dirtyTargets.add(m.target.parentElement);
+        } else if (m.addedNodes.length > 0) {
+          for (let j = 0; j < m.addedNodes.length; j++) {
+            dirtyTargets.add(m.addedNodes[j]);
+          }
+        } else if (m.target) {
+          dirtyTargets.add(m.target);
+        }
+      }
+      if (!rafId) {
+        rafId = requestAnimationFrame(() => {
+          rafId = 0;
+          if (dirtyTargets.size > 40) {
+            dirtyTargets.clear();
+            applyTranslationToSubtree(document.body, lang);
+            return;
+          }
+          const batch = Array.from(dirtyTargets);
+          dirtyTargets.clear();
+          for (let k = 0; k < batch.length; k++) {
+            if (batch[k].isConnected) {
+              applyTranslationToSubtree(batch[k], lang);
+            }
+          }
+        });
+      }
     });
 
     observer.observe(document.body, {
@@ -638,6 +665,7 @@ export function useLumaAutoTranslate(lang: LangCode) {
 
     return () => {
       if (rafId) cancelAnimationFrame(rafId);
+      dirtyTargets.clear();
       observer.disconnect();
     };
   }, [lang]);

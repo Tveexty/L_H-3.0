@@ -91,7 +91,22 @@ func listMonitorsOS() []MonitorInfo {
 	return out
 }
 
+var (
+	oxyProcNameMu    sync.RWMutex
+	oxyProcNameCache = map[uint32]string{}
+)
+
 func oxyReadProcessBaseName(pid uint32) string {
+	if pid == 0 {
+		return ""
+	}
+	oxyProcNameMu.RLock()
+	if cached, ok := oxyProcNameCache[pid]; ok && cached != "" {
+		oxyProcNameMu.RUnlock()
+		return cached
+	}
+	oxyProcNameMu.RUnlock()
+
 	const processQueryLimitedInfo = 0x1000
 	h, err := syscall.OpenProcess(processQueryLimitedInfo, false, pid)
 	if err != nil || h == 0 {
@@ -105,7 +120,16 @@ func oxyReadProcessBaseName(pid uint32) string {
 	if r == 0 || sz == 0 {
 		return ""
 	}
-	return filepath.Base(syscall.UTF16ToString(buf[:sz]))
+	name := filepath.Base(syscall.UTF16ToString(buf[:sz]))
+	if name != "" {
+		oxyProcNameMu.Lock()
+		if len(oxyProcNameCache) > 512 {
+			oxyProcNameCache = map[uint32]string{}
+		}
+		oxyProcNameCache[pid] = name
+		oxyProcNameMu.Unlock()
+	}
+	return name
 }
 
 func applyWindowRulesOS(rules []WindowRule) (int, []string, bool, bool, map[string]int) {

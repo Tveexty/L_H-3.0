@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"runtime/debug"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -341,36 +340,34 @@ func registerFluorine18Routes(mux *http.ServeMux, kernel *LumaKernel) {
 		}
 		var before, after runtime.MemStats
 		runtime.ReadMemStats(&before)
-		runtime.GC()
-		debug.FreeOSMemory()
+		optRes := runSystemOptimization184(SystemOptimizeRequest184{}, kernel)
 		runtime.ReadMemStats(&after)
 
-		fluorineMu.Lock()
-		fluorineDiagCache = nil
-		fluorineMu.Unlock()
-
-		runs := atomic.AddUint64(&fluorineOptRuns, 1)
-		freedKB := int64(0)
-		if before.Alloc > after.Alloc {
+		runs := atomic.LoadUint64(&fluorineOptRuns)
+		freedKB := optRes.FreedKernelKB
+		if freedKB == 0 && before.Alloc > after.Alloc {
 			freedKB = int64((before.Alloc - after.Alloc) / 1024)
 		}
 		broadcastFluorineEvent(PluginEventV4{
 			PluginID: "fluorine.memory.guard",
 			Event:    "memory.optimized",
 			Payload: map[string]interface{}{
-				"freed_kb": freedKB,
-				"runs":     runs,
+				"freed_kb":     freedKB,
+				"freed_ram_mb": optRes.FreedRAMMB,
+				"runs":         runs,
 			},
 		})
 		_ = json.NewEncoder(w).Encode(map[string]interface{}{
-			"ok":               true,
-			"engine":           "LumaCore " + KernelEngineVersion,
-			"before_alloc_mb":  float64(before.Alloc) / (1024.0 * 1024.0),
-			"after_alloc_mb":   float64(after.Alloc) / (1024.0 * 1024.0),
-			"freed_kb":         freedKB,
-			"goroutines":       runtime.NumGoroutine(),
+			"ok":                true,
+			"engine":            "LumaCore " + KernelEngineVersion,
+			"before_alloc_mb":   float64(before.Alloc) / (1024.0 * 1024.0),
+			"after_alloc_mb":    float64(after.Alloc) / (1024.0 * 1024.0),
+			"freed_kb":          freedKB,
+			"freed_ram_mb":      optRes.FreedRAMMB,
+			"trimmed_processes": optRes.TrimmedProcesses,
+			"goroutines":        runtime.NumGoroutine(),
 			"optimizations_run": runs,
-			"message":          fmt.Sprintf("Оптимизация LumaCore %s выполнена: кэши очищены, память освобождена (%d КБ).", KernelEngineVersion, freedKB),
+			"message":           optRes.Message,
 		})
 	})
 

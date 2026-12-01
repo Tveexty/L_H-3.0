@@ -126,16 +126,32 @@ export const LumaOxygenOSD: React.FC<LumaOxygenOSDProps> = ({
 
   // Real-time Win32 CapsLock / NumLock / Mic Mute / Recording / KWin DND polling + custom event trigger
   useEffect(() => {
+    let lastDnd: boolean | null = null;
+    let lastNoComp: boolean | null = null;
+    let isRecNow = false;
+
     const poll = async () => {
+      if (typeof document !== 'undefined' && document.hidden && !isRecNow) return;
       try {
         const r = await fetch('/api/kernel/osd/state');
         if (!r.ok) return;
         const d = await r.json();
         if (!d?.ok) return;
-        setRecording(Boolean(d.recording));
-        setRecSec(Number(d.recording_sec || 0));
-        setMicMuted(Boolean(d.mic_muted));
-        onWindowRulesRuntime?.(Boolean(d.active_dnd), Boolean(d.disable_compositor));
+        const nextRec = Boolean(d.recording);
+        const nextSec = Number(d.recording_sec || 0);
+        const nextMic = Boolean(d.mic_muted);
+        const nextDnd = Boolean(d.active_dnd);
+        const nextNoComp = Boolean(d.disable_compositor);
+        isRecNow = nextRec;
+
+        setRecording((prev) => (prev === nextRec ? prev : nextRec));
+        setRecSec((prev) => (prev === nextSec ? prev : nextSec));
+        setMicMuted((prev) => (prev === nextMic ? prev : nextMic));
+        if (lastDnd !== nextDnd || lastNoComp !== nextNoComp) {
+          lastDnd = nextDnd;
+          lastNoComp = nextNoComp;
+          onWindowRulesRuntime?.(nextDnd, nextNoComp);
+        }
 
         if (prevCapsRef.current !== null && prevCapsRef.current !== Boolean(d.caps_lock)) {
           showOsd({
@@ -171,7 +187,7 @@ export const LumaOxygenOSD: React.FC<LumaOxygenOSDProps> = ({
       }
     };
     void poll();
-    const id = window.setInterval(() => void poll(), 950);
+    const id = window.setInterval(() => void poll(), 1150);
 
     const onCustomOsd = (e: Event) => {
       const det = (e as CustomEvent<Omit<OxygenOsdBanner, 'id'>>).detail;
