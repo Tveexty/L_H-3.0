@@ -75,7 +75,7 @@ export const ONEUI_GRADIENT_PRESETS: {
   },
   {
     id: 'emerald_fluorine',
-    label: 'Fluorine F-9',
+    label: 'Fluorine F-10',
     preview: 'linear-gradient(135deg, #10b981, #06b6d4)',
     darkBg: 'linear-gradient(155deg, rgba(10, 26, 28, OP), rgba(11, 18, 26, OP))',
     lightBg: 'linear-gradient(155deg, rgba(240, 253, 250, OP), rgba(236, 254, 255, OP))',

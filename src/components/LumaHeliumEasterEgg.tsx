@@ -26,7 +26,7 @@ interface HeroCardProps {
 }
 
 /**
- * Flagship sculptural 2.5D Fluorine F-9 luminous cryo-emerald glass hero banner for Luma OS 1.8.4 (Fluorine · F-9).
+ * Flagship sculptural 2.5D Fluorine F-10 luminous cryo-emerald glass hero banner for Luma OS 1.9 (Fluorine · F-10).
  */
 export const LumaHeliumHeroCard: React.FC<HeroCardProps> = ({
   onTriggerEasterEgg,
@@ -87,11 +87,11 @@ export const LumaHeliumHeroCard: React.FC<HeroCardProps> = ({
           backgroundSize: 'cover',
           backgroundPosition: 'center',
         }}
-        title="Нажмите, чтобы открыть встроенные мини-игры Luma OS 1.8.4!"
+        title="Нажмите, чтобы открыть встроенные мини-игры Luma OS 1.9!"
       >
         <img
           src={fluorineHeroImg}
-          alt="Luma OS 1.8.4 Fluorine F-9 2.5D QHD"
+          alt="Luma OS 1.9 Fluorine F-10 2.5D QHD"
           loading="eager"
           decoding="sync"
           draggable={false}
@@ -150,7 +150,7 @@ export const LumaHeliumHeroCard: React.FC<HeroCardProps> = ({
           <div className="mt-1 inline-flex items-center gap-2 text-[11px] font-mono uppercase tracking-[0.34em] text-emerald-100/95">
             <span>FLUORINE</span>
             <span className="opacity-50">·</span>
-            <span className="text-cyan-200">F-9</span>
+            <span className="text-cyan-200">F-10</span>
           </div>
         </div>
 

@@ -255,10 +255,25 @@ import {
   ModularPanelConfig,
 } from './components/LumaModularPanelBar';
 import { LumaMiracastPanel } from './components/LumaMiracastPanel';
+import {
+  DepthWidgetsConfig,
+  loadDepthWidgetsConfig,
+  LumaDayCycleAndDepthSettingsCard,
+  LumaDayCycleAtmosphere,
+  LumaDepthWidgetsOverlay,
+  saveDepthWidgetsConfig,
+} from './components/LumaDepthWidgetsOverlay';
+import {
+  LumaWindowSnappingBar,
+  MultiSnapPresetId,
+  SavedSnapLayout,
+  SavedWindowPlacement,
+} from './components/LumaWindowSnappingBar';
+import { LumaWatchdogPanel } from './components/LumaWatchdogPanel';
 import { getLangLocale, LUMA_LANGUAGES, LumaLangCode, tr } from './i18n/translations';
 import { useLumaAutoTranslate } from './i18n/LumaAutoTranslator';
 
-// Luma OS 1.8.4: On-demand code-splitting for heavy Studio & Utility windows (halves initial JS parse & RAM!)
+// Luma OS 1.9: On-demand code-splitting for heavy Studio & Utility windows (halves initial JS parse & RAM!)
 function withLazyWindow<T extends React.ComponentType<any>>(
   loader: () => Promise<{ default: T }>
 ): React.FC<React.ComponentProps<T>> {
@@ -1278,10 +1293,16 @@ export default function App() {
   });
   const [monetRefreshTick, setMonetRefreshTick] = useState<number>(0);
 
-  // --- Luma OS 1.7.2 Oxygen: Smart Clipboard Modal + KWin Runtime Game/DND Overrides ---
+  // --- Luma OS 1.7.2 Oxygen & 1.9 Fluorine: Smart Clipboard Modal, Liquid Window Snapping & Dynamic Depth Widgets ---
   const [smartClipboardOpen, setSmartClipboardOpen] = useState<boolean>(false);
+  const [snapBarOpen, setSnapBarOpen] = useState<boolean>(false);
+  const [depthConfig, setDepthConfig] = useState<DepthWidgetsConfig>(() => loadDepthWidgetsConfig());
   const [kwinAutoDnd, setKwinAutoDnd] = useState<boolean>(false);
   const [kwinNoCompositor, setKwinNoCompositor] = useState<boolean>(false);
+
+  useEffect(() => {
+    saveDepthWidgetsConfig(depthConfig);
+  }, [depthConfig]);
 
   // --- Multitasking: Virtual Desktops, Task View Overview & Snap Layouts ---
   const [multitaskingOpen, setMultitaskingOpen] = useState<boolean>(false);
@@ -1711,9 +1732,9 @@ export default function App() {
     {
       id: 'notif_oxygen_welcome_175',
       source: 'system',
-      appName: 'Luma OS 1.8.4',
-      sender: 'Luma OS 1.8.4 Fluorine',
-      title: 'Добро пожаловать в Luma OS 1.8.4 (Fluorine · Стиль ОС)!',
+      appName: 'Luma OS 1.9',
+      sender: 'Luma OS 1.9 Fluorine',
+      title: 'Добро пожаловать в Luma OS 1.9 (Fluorine · Стиль ОС)!',
       body: 'Вернули привычный дизайн Пуска, Поиска и элементов панели задач (оставив чистые иконки приложений) · Добавлен выбор положения кнопки «Пуск» — слева или по центру · Скрытие модульной панели и беспроводной 2-й экран Miracast.',
       time: new Date().toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' }),
       dateLabel: 'Сегодня',
@@ -1799,7 +1820,7 @@ export default function App() {
     can_elevate: boolean;
   }>({
     edition: 'pro',
-    edition_label: 'Luma OS 1.8.4 Pro',
+    edition_label: 'Luma OS 1.9 Pro',
     is_pro: true,
     is_admin: false,
     full_rights: false,
@@ -2119,7 +2140,7 @@ export default function App() {
       : [
           {
             id: 'clip_init_1',
-            text: 'Luma OS 1.8.4 (Fluorine · F-9) — Буфер обмена Luma Island готов к работе',
+            text: 'Luma OS 1.9 (Fluorine · F-10) — Буфер обмена Luma Island готов к работе',
             pinned: false,
             time: 'сейчас',
           },
@@ -2152,7 +2173,7 @@ export default function App() {
   const [githubRepoUrl, setGithubRepoUrl] = useState<string>(
     savedState?.githubRepoUrl || 'https://github.com/Tveexty/L_H-3.0'
   );
-  const [githubUpdateStatus, setGithubUpdateStatus] = useState<string>('Установлена сборка Luma OS 1.8.4 (Fluorine · F-9)');
+  const [githubUpdateStatus, setGithubUpdateStatus] = useState<string>('Установлена сборка Luma OS 1.9 (Fluorine · F-10)');
   const [checkingGithub, setCheckingGithub] = useState<boolean>(false);
   const [diagnosticsTime, setDiagnosticsTime] = useState<string>('Готово к проверке');
   const [cryptoKeyVersion, setCryptoKeyVersion] = useState<number>(1);
@@ -2167,8 +2188,8 @@ export default function App() {
     {
       id: 'ev_boot',
       time: new Date().toLocaleTimeString('ru-RU'),
-      source: 'LumaCore 2.0.4',
-      message: 'Инициализация оболочки Luma OS 1.8.4 (Fluorine · F-9), LumaCore 2.0.4, LumaShield 3.2 Zero-Freeze и AI 5.0',
+      source: 'LumaCore 2.1.0',
+      message: 'Инициализация оболочки Luma OS 1.9 (Fluorine · F-10), LumaCore 2.1.0, LumaShield 3.2 Zero-Freeze и AI 5.0',
       level: 'success',
     },
   ]);
@@ -2461,7 +2482,7 @@ export default function App() {
           total_bytes: 35.0 * 1024 * 1024,
           speed_mbps: 16.4,
           target_version: '1.8 (Fluorine · Стиль ОС)',
-          message: 'Соединение с репозиторием GitHub и проверка обновления Luma OS 1.8.4...',
+          message: 'Соединение с репозиторием GitHub и проверка обновления Luma OS 1.9...',
         },
       },
       {
@@ -2474,7 +2495,7 @@ export default function App() {
           total_bytes: 35.0 * 1024 * 1024,
           speed_mbps: 27.6,
           target_version: '1.8 (Fluorine · Стиль ОС)',
-          message: 'Загрузка сборки LumaOS_1.8.4_Pro.exe (Классическая и гибкая панель задач + 120 Гц анимации)...',
+          message: 'Загрузка сборки LumaOS_1.9_Pro.exe (Классическая и гибкая панель задач + 120 Гц анимации)...',
         },
       },
       {
@@ -2515,7 +2536,7 @@ export default function App() {
           speed_mbps: 0,
           target_version: '1.8 (Fluorine · Стиль ОС)',
           sha256: 'e9f2c84a71b04d35e82a6f913c5d2e8a',
-          message: 'Сборка Luma OS 1.8.4 проверена и готова к мгновенному запуску!',
+          message: 'Сборка Luma OS 1.9 проверена и готова к мгновенному запуску!',
         },
       },
     ];
@@ -2845,27 +2866,85 @@ export default function App() {
     return () => document.removeEventListener('fullscreenchange', onFsChange);
   }, []);
 
-  // --- Clipboard History Manager (Synced with Host OS via /api/kernel/clipboard) ---
+  // --- Clipboard History Manager (Synced with Host OS via /api/kernel/clipboard & 1.9 persistent history) ---
+  const syncClipboardFromBackend = useCallback(async () => {
+    try {
+      const r = await fetch('/api/kernel/clipboard/history');
+      if (r.ok) {
+        const d = await r.json();
+        if (Array.isArray(d?.items) && d.items.length > 0) {
+          setClipboardHistory(
+            d.items.slice(0, 30).map((it: any) => ({
+              id: String(it.id || `clip_${Date.now()}`),
+              text: String(it.text || ''),
+              pinned: Boolean(it.pinned),
+              time: String(it.time || 'сейчас'),
+              source: it.source ? String(it.source) : undefined,
+              imageData: it.imageData ? String(it.imageData) : undefined,
+              ocrText: it.ocrText ? String(it.ocrText) : undefined,
+            }))
+          );
+        }
+      }
+    } catch {
+      /* offline */
+    }
+  }, []);
+
+  const postClipboardBackend = useCallback((payload: Record<string, unknown>) => {
+    void fetch('/api/kernel/clipboard/history', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (Array.isArray(d?.items)) {
+          setClipboardHistory(
+            d.items.slice(0, 30).map((it: any) => ({
+              id: String(it.id || `clip_${Date.now()}`),
+              text: String(it.text || ''),
+              pinned: Boolean(it.pinned),
+              time: String(it.time || 'сейчас'),
+              source: it.source ? String(it.source) : undefined,
+              imageData: it.imageData ? String(it.imageData) : undefined,
+              ocrText: it.ocrText ? String(it.ocrText) : undefined,
+            }))
+          );
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    void syncClipboardFromBackend();
+  }, [syncClipboardFromBackend]);
+
+  useEffect(() => {
+    if (smartClipboardOpen) void syncClipboardFromBackend();
+  }, [smartClipboardOpen, syncClipboardFromBackend]);
+
   const pushClipboardText = (rawText: string) => {
     const text = rawText.trim();
     if (!text) return;
     lastOsClipRef.current = text;
     const tStr = new Date().toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
+    const nextItem: ClipboardEntry = {
+      id: `clip_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+      text,
+      pinned: false,
+      time: tStr,
+    };
     setClipboardHistory((prev) => {
       const existing = prev.find((c) => c.text === text);
       if (existing) {
         return [{ ...existing, time: tStr }, ...prev.filter((c) => c.id !== existing.id)];
       }
-      const next: ClipboardEntry = {
-        id: `clip_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
-        text,
-        pinned: false,
-        time: tStr,
-      };
       const pinned = prev.filter((c) => c.pinned);
-      const unpinned = prev.filter((c) => !c.pinned).slice(0, 24);
-      return [next, ...pinned, ...unpinned];
+      const unpinned = prev.filter((c) => !c.pinned).slice(0, Math.max(0, 29 - pinned.length));
+      return [nextItem, ...pinned, ...unpinned];
     });
+    postClipboardBackend({ action: 'add', text, item: nextItem });
   };
 
   const copyTextToClipboard = async (text: string) => {
@@ -2916,9 +2995,139 @@ export default function App() {
         setSmartClipboardOpen((v) => !v);
       }
     };
+    const onWinVClipboard = () => {
+      setSmartClipboardOpen((v) => !v);
+    };
+    const onOpenSnapBar = () => {
+      setSnapBarOpen(true);
+    };
+    const onLockSafeRecovery = () => {
+      setSystemLockOpen(false);
+      pushToast('Safe Recovery', 'Кастомный экран блокировки выгружен — активирован стандартный Windows LogonUI.', 'warning');
+    };
     window.addEventListener('keydown', onSmartClipKey);
-    return () => window.removeEventListener('keydown', onSmartClipKey);
+    window.addEventListener('luma-win-v-clipboard', onWinVClipboard);
+    window.addEventListener('luma-open-snap-bar', onOpenSnapBar);
+    window.addEventListener('luma-lock-emergency-recovery', onLockSafeRecovery);
+    return () => {
+      window.removeEventListener('keydown', onSmartClipKey);
+      window.removeEventListener('luma-win-v-clipboard', onWinVClipboard);
+      window.removeEventListener('luma-open-snap-bar', onOpenSnapBar);
+      window.removeEventListener('luma-lock-emergency-recovery', onLockSafeRecovery);
+    };
   }, []);
+
+  // Luma OS 1.9: Lightweight Go Watchdog UI Heartbeat (every 4s so supervisor detects any WebView2 freeze)
+  useEffect(() => {
+    const ping = () => {
+      void fetch('/api/kernel/watchdog/heartbeat', { method: 'POST' }).catch(() => {});
+    };
+    ping();
+    const id = window.setInterval(ping, 4000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  // Luma OS 1.9: Liquid Window Snapping Multi-Window Presets & Saved Layouts
+  const activeOpenWindowIds = useMemo(() => {
+    return (Object.keys(windows) as DexWinId[])
+      .filter((id) => windows[id]?.open && !windows[id]?.minimized)
+      .sort((a, b) => (windows[b]?.z || 0) - (windows[a]?.z || 0));
+  }, [windows]);
+
+  const applyMultiSnapPreset = (preset: MultiSnapPresetId) => {
+    const zonesByPreset: Record<MultiSnapPresetId, SnapZone[]> = {
+      split_50_50: ['left', 'right'],
+      split_60_40: ['left60', 'right40'],
+      three_columns: ['col1', 'col2', 'col3'],
+      main_plus_two: ['left60', 'side_tr', 'side_br'],
+    };
+    const zones = zonesByPreset[preset];
+    let targetIds = [...activeOpenWindowIds];
+    if (targetIds.length === 0) {
+      openWindow('explorer');
+      openWindow('settings');
+      targetIds = ['explorer', 'settings'];
+    }
+    const nextCmds: Partial<Record<DexWinId, { zone: SnapZone; seq: number }>> = {};
+    targetIds.slice(0, zones.length).forEach((wid, idx) => {
+      snapSeqRef.current += 1;
+      nextCmds[wid] = { zone: zones[idx], seq: snapSeqRef.current };
+    });
+    setSnapCommands((prev) => ({ ...prev, ...nextCmds }));
+    pushToast('Liquid Window Snapping', `Раскладка применена к окнам (${Math.min(targetIds.length, zones.length)})`, 'success');
+  };
+
+  const saveCurrentWindowLayout = async (name: string) => {
+    const placements: SavedWindowPlacement[] = activeOpenWindowIds.map((wid, idx) => {
+      let x = 80 + idx * 36;
+      let y = 64 + idx * 28;
+      let w = 880;
+      let h = 580;
+      let maximized = false;
+      try {
+        const raw = localStorage.getItem(`luma_win_rect_${wid}`);
+        if (raw) {
+          const p = JSON.parse(raw);
+          if (typeof p.x === 'number') x = p.x;
+          if (typeof p.y === 'number') y = p.y;
+          if (typeof p.w === 'number') w = p.w;
+          if (typeof p.h === 'number') h = p.h;
+          maximized = Boolean(p.maximized);
+        }
+      } catch {
+        /* fallback */
+      }
+      return { window_id: wid, x, y, w, h, maximized };
+    });
+    await fetch('/api/kernel/snap/layouts', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'save', name, windows: placements }),
+    });
+  };
+
+  const restoreSavedWindowLayout = (layout: SavedSnapLayout) => {
+    for (const item of layout.windows) {
+      const wid = item.window_id as DexWinId;
+      if (INITIAL_WINDOWS[wid]) {
+        openWindow(wid);
+        window.setTimeout(() => {
+          window.dispatchEvent(
+            new CustomEvent('luma-snap-restore-rect', {
+              detail: {
+                id: wid,
+                x: item.x,
+                y: item.y,
+                w: item.w,
+                h: item.h,
+                maximized: item.maximized,
+              },
+            })
+          );
+        }, 60);
+      }
+    }
+  };
+
+  const cycleDesktopWallpaper = useCallback(() => {
+    const builtInWallpapers = [
+      '/luma-fluorine-hero.jpg',
+      '/luma-fluorine-prism.jpg',
+      '/luma-fluorine-liquid.jpg',
+      '/luma-fluorine-aurora.jpg',
+      '/luma-oxygen-hero.jpg',
+      '/luma-nitrogen-hero.jpg',
+      '/luma-nitrogen-aurora.jpg',
+      '/luma-nitrogen-glacier.jpg',
+      '/luma-carbon-hero.jpg',
+      '/luma-boron-hero.jpg',
+    ];
+    const curIdx = builtInWallpapers.indexOf(wallpaperImageUrl);
+    const nextUrl = builtInWallpapers[(curIdx + 1) % builtInWallpapers.length];
+    setLiveWallpaper('');
+    setWallpaperImageUrl(nextUrl);
+    pushToast('Обои рабочего стола', 'Переключено на следующие обои Luma OS', 'success');
+  }, [wallpaperImageUrl]);
 
   const readOsClipboardNow = async (silent = false) => {
     try {
@@ -3526,6 +3735,12 @@ export default function App() {
         setKbdPopoverOpen(false);
         return;
       }
+      const isAltSpace =
+        e.altKey &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.shiftKey &&
+        (e.code === 'Space' || e.key === ' ' || e.keyCode === 32);
       const isAltR =
         e.altKey &&
         !e.ctrlKey &&
@@ -3535,7 +3750,7 @@ export default function App() {
         (e.ctrlKey || e.metaKey) &&
         !e.altKey &&
         (e.code === 'KeyK' || e.keyCode === 75 || keyLow === 'k' || keyLow === 'л');
-      if (isAltR || isCtrlK) {
+      if (isAltSpace || isAltR || isCtrlK) {
         e.preventDefault();
         e.stopPropagation();
         toggleSpotlightSafe();
@@ -3556,7 +3771,8 @@ export default function App() {
         return;
       }
       if (e.key === 'Escape') {
-        if (notifShadeOpen) setNotifShadeOpen(false);
+        if (snapBarOpen) setSnapBarOpen(false);
+        else if (notifShadeOpen) setNotifShadeOpen(false);
         else if (rollbackConfirm) setRollbackConfirm(null);
         else if (multitaskingOpen) setMultitaskingOpen(false);
         else if (taskbarCtxMenu) setTaskbarCtxMenu(null);
@@ -4538,7 +4754,7 @@ export default function App() {
           void pollHostWindows();
         }
       } catch {
-        pushToast('Поверх всех окон', 'Требуется запущенное ядро LumaCore 2.0.4', 'warning');
+        pushToast('Поверх всех окон', 'Требуется запущенное ядро LumaCore 2.1.0', 'warning');
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -4753,7 +4969,7 @@ export default function App() {
   executeGestureRef.current = executeGestureAction;
 
   useEffect(() => {
-    // 1. Native Win32 Precision Touchpad HID Bridge (dispatched by LumaCore 2.0.4 WM_INPUT + SSE fallback)
+    // 1. Native Win32 Precision Touchpad HID Bridge (dispatched by LumaCore 2.1.0 WM_INPUT + SSE fallback)
     let lastNativeFireAt = 0;
     let lastNativeKey = '';
     const dispatchMappedGesture = (gestureName: string, sourceTag: string) => {
@@ -5154,7 +5370,7 @@ export default function App() {
   const altTabEntries: AltTabEntry[] = useMemo(() => {
     const lumaTitles: Partial<Record<DexWinId, string>> = {
       apps: 'Приложения', explorer: 'Проводник', taskmgr: 'Диспетчер задач', terminal: 'Терминал',
-      tracker: 'Трекер сессий', kernel: 'Ядро LumaCore 2.0.4', settings: 'Настройки', plugins: 'Расширения',
+      tracker: 'Трекер сессий', kernel: 'Ядро LumaCore 2.1.0', settings: 'Настройки', plugins: 'Расширения',
       island: 'Dynamic Island', spaces: 'Рабочие столы', ai: 'Luma Ai Nitrogen', utilities: 'Службы ОС',
       calculator: 'Калькулятор', calendar: 'Календарь', trash: 'Корзина', scenarios: 'Сценарии',
       code_studio: 'Code Studio Pro', cut_studio: 'Cut Studio Pro', office: 'Luma Office Pro',
@@ -5788,7 +6004,7 @@ export default function App() {
         pushToast('Питание', d?.detail || `Выполнено: ${action}`, 'info');
       }
     } catch {
-      pushToast('Питание', 'Доступно при запуске LumaOS_1.8.4_Pro.exe', 'info');
+      pushToast('Питание', 'Доступно при запуске LumaOS_1.9_Pro.exe', 'info');
     }
   };
 
@@ -5836,7 +6052,7 @@ export default function App() {
         );
       }
     } catch {
-      pushToast('Оболочка Windows', 'Настройки сохранены (активируются в LumaOS_1.8.4_Pro.exe)', 'info');
+      pushToast('Оболочка Windows', 'Настройки сохранены (активируются в LumaOS_1.9_Pro.exe)', 'info');
     } finally {
       setShellModeSaving(false);
     }
@@ -5934,7 +6150,7 @@ export default function App() {
           error: d?.error,
         };
       } catch {
-        return { ok: false, error: 'Нет связи с ядром LumaCore 2.0.4' };
+        return { ok: false, error: 'Нет связи с ядром LumaCore 2.1.0' };
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -5993,7 +6209,7 @@ export default function App() {
           pushToast('Проводной интернет (LAN)', d?.error || 'Не удалось переключить Ethernet', 'warning');
         }
       } catch {
-        pushToast('Проводной интернет (LAN)', 'Нет связи с ядром LumaCore 2.0.4', 'warning');
+        pushToast('Проводной интернет (LAN)', 'Нет связи с ядром LumaCore 2.1.0', 'warning');
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -6069,7 +6285,7 @@ export default function App() {
           error: d?.error,
         };
       } catch {
-        return { ok: false, error: 'Нет связи с ядром LumaCore 2.0.4' };
+        return { ok: false, error: 'Нет связи с ядром LumaCore 2.1.0' };
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -6796,7 +7012,7 @@ export default function App() {
     ? liveSystem!.media.is_playing
     : mediaPlaying;
 
-  // ==================== LUMA OS 1.8 (FLUORINE · F-9) VISUAL ENGINE & POWERSHELL LAUNCHER ====================
+  // ==================== LUMA OS 1.8 (FLUORINE · F-10) VISUAL ENGINE & POWERSHELL LAUNCHER ====================
   useEffect(() => {
     document.documentElement.setAttribute('data-fluorine-blur', fluorineOpticalBlur ? 'on' : 'off');
     try {
@@ -6862,7 +7078,7 @@ export default function App() {
         }
       })
       .catch(() => {
-        pushToast('Windows PowerShell', 'Запуск доступен в приложении LumaOS_1.8.4_Pro.exe / Base.exe', 'info');
+        pushToast('Windows PowerShell', 'Запуск доступен в приложении LumaOS_1.9_Pro.exe / Base.exe', 'info');
       });
   };
 
@@ -7273,7 +7489,7 @@ export default function App() {
     ? { label: 'Обновление OS', percent: updateProgress.percent }
     : null;
 
-  // Sync Dynamic Island Always-On-Top Native Win32 Overlay configuration to LumaCore 2.0.4
+  // Sync Dynamic Island Always-On-Top Native Win32 Overlay configuration to LumaCore 2.1.0
   useEffect(() => {
     const payload = {
       enabled: dynamicIslandEnabled,
@@ -7543,6 +7759,20 @@ export default function App() {
           else setNovaPanelOpen(false);
           pushToast('Стиль оболочки', `Выбран стиль: ${next === 'nova' ? 'Luma Nova' : next === 'glass' ? 'Стекло' : 'Классика'}`, 'info');
         }}
+        dayCycleOverlay={
+          <LumaDayCycleAtmosphere
+            mode={depthConfig.dayCycleMode}
+            intensity={depthConfig.dayCycleIntensity}
+          />
+        }
+      />
+
+      {/* ==================== LAYER 1.2: LUMA OS 1.9 LIQUID GLASS DEPTH WIDGETS ==================== */}
+      <LumaDepthWidgetsOverlay
+        config={depthConfig}
+        onChangeConfig={setDepthConfig}
+        isDark={isDark}
+        liveSystem={liveSystem}
       />
 
       {/* ==================== LAYER 1.5: TEAR-OFF DESKTOP TASKBAR TOOL TILES (1.7.5) ==================== */}
@@ -8681,7 +8911,7 @@ export default function App() {
                       {
                         label: 'Оперативная память (Live)',
                         val: liveSystem ? `${liveSystem.ram_used_gb.toFixed(1)} / ${liveSystem.ram_total_gb.toFixed(1)} ГБ` : `${ramLoad}%`,
-                        sub: `${ramLoad}% занято · LumaCore 2.0.4`,
+                        sub: `${ramLoad}% занято · LumaCore 2.1.0`,
                         hist: ramHistory,
                       },
                     ].map((g) => {
@@ -8707,8 +8937,8 @@ export default function App() {
 
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs font-mono">
                     {[
-                      ['Версия ПО', '1.8.4 (Fluorine · Стиль ОС)'],
-                      ['Версия Ядра', 'LumaCore 2.0.4 (1.8.4)'],
+                      ['Версия ПО', '1.9 (Fluorine · F-10)'],
+                      ['Версия Ядра', 'LumaCore 2.1.0 (1.9)'],
                       ['Безопасность', `LumaShield 3.2 (${kernelDiag?.security_rules ?? 340}+ правил)`],
                       ['Developer SDK', `v3.0 (${kernelDiag?.sdk_themes ?? Object.keys(customThemes).length} тем / ${kernelDiag?.sdk_plugins ?? plugins.length} плаг.)`],
                       ['Шина IPC', kernelConnected ? '127.0.0.1:49215' : 'STANDALONE'],
@@ -9203,7 +9433,7 @@ export default function App() {
         <div style={{ display: isWinVisible('superdevice') ? 'contents' : 'none' }}>
           <DexWindow
             id="superdevice"
-            title="Суперустройство · Экосистема Luma OS 1.8.4"
+            title="Суперустройство · Экосистема Luma OS 1.9"
             subtitle="Стиль ОС · Перетащите устройство на ПК для объединения в экосистему"
             icon={<Radio className="w-4 h-4 text-blue-400" />}
             isDark={isDark}
@@ -9242,7 +9472,7 @@ export default function App() {
         <DexWindow
           id="settings"
           title={t('settings', 'Настройки системы')}
-          subtitle="Luma OS 1.8.4 (Fluorine · Стиль ОС · LumaCore 2.0.4 · LumaShield 3.2)"
+          subtitle="Luma OS 1.9 (Fluorine · Стиль ОС · LumaCore 2.1.0 · LumaShield 3.2)"
           icon={<Settings className="w-4 h-4" />}
           isDark={isDark}
           designStyle={designStyle}
@@ -9393,7 +9623,7 @@ export default function App() {
                     onNotify={(msg) => pushToast('Беспроводной 2-й экран', msg, 'info')}
                   />
 
-                  {/* Luma OS 1.8.4 Smart RAM & System Optimizer */}
+                  {/* Luma OS 1.9 Smart RAM & System Optimizer */}
                   <LumaRamOptimizerCard
                     isDark={isDark}
                     surfaceCls={surfaceCls}
@@ -9402,13 +9632,13 @@ export default function App() {
                     onPushToast={pushToast}
                   />
 
-                  {/* 0. LumaCore 2.0.4 True Zero-WMI & Zero-PowerShell Engine Banner */}
+                  {/* 0. LumaCore 2.1.0 True Zero-WMI & Zero-PowerShell Engine Banner */}
                   <div className={`p-4 rounded-2xl border space-y-3 ${surfaceCls}`}>
                     <div className="flex flex-wrap items-center justify-between gap-3">
                       <div>
                         <div className="text-sm font-bold flex items-center gap-2">
                           <Zap className="w-4 h-4 text-emerald-400" />
-                          LumaCore 2.0.4 · True Zero-WMI Engine (ЦП и GPU)
+                          LumaCore 2.1.0 · True Zero-WMI Engine (ЦП и GPU)
                         </div>
                         <div className={`mt-0.5 ${mutedCls}`}>
                           0 вызовов WMI, чистые системные вызовы без фонового PowerShell, ленивая подгрузка тяжёлых приложений, Gzip-ускорение и 0% GPU при сворачивании
@@ -9418,7 +9648,7 @@ export default function App() {
                         onClick={() => {
                           applyGpuProfile('performance');
                           setGlassIntensity('light');
-                          pushToast('LumaCore 2.0.4', 'Включён режим максимальной экономии ЦП и GPU', 'success');
+                          pushToast('LumaCore 2.1.0', 'Включён режим максимальной экономии ЦП и GPU', 'success');
                         }}
                         className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold inline-flex items-center gap-1.5 cursor-pointer"
                       >
@@ -9436,7 +9666,7 @@ export default function App() {
                         <div className={mutedCls}>Умный Dynamic Island, кэш CoreAudio и Idle-заморозка</div>
                       </div>
                       <div className={`p-2.5 rounded-xl border ${btnCls}`}>
-                        <div className="font-bold text-purple-400">Модульная загрузка 1.8.4</div>
+                        <div className="font-bold text-purple-400">Модульная загрузка 1.9</div>
                         <div className={mutedCls}>Быстрый старт оболочки и подгрузка студий на лету</div>
                       </div>
                     </div>
@@ -9605,16 +9835,25 @@ export default function App() {
                 </div>
               )}
 
-              {/* SECURITY CORE & ZERO-CONFLICT LOCAL ANTIVIRUS */}
+              {/* SECURITY CORE, ZERO-CONFLICT ANTIVIRUS, WATCHDOG & SAFE RECOVERY (1.9) */}
               {settingsTab === 'security' && (
-                <LumaSecurityPanel
-                  isDark={isDark}
-                  surfaceCls={surfaceCls}
-                  btnCls={btnCls}
-                  mutedCls={mutedCls}
-                  onPushToast={pushToast}
-                  onOpenWindowsDefender={() => void handleOpenWindowsApplet('defender', 'Windows Defender')}
-                />
+                <div className="space-y-4">
+                  <LumaWatchdogPanel
+                    isDark={isDark}
+                    surfaceCls={surfaceCls}
+                    btnCls={btnCls}
+                    mutedCls={mutedCls}
+                    onPushToast={pushToast}
+                  />
+                  <LumaSecurityPanel
+                    isDark={isDark}
+                    surfaceCls={surfaceCls}
+                    btnCls={btnCls}
+                    mutedCls={mutedCls}
+                    onPushToast={pushToast}
+                    onOpenWindowsDefender={() => void handleOpenWindowsApplet('defender', 'Windows Defender')}
+                  />
+                </div>
               )}
 
               {/* UNIFIED POWER, BATTERY, 2.4GHz/BT WIRELESS DEVICES & BRIGHTNESS PANEL */}
@@ -10206,7 +10445,7 @@ export default function App() {
                   </div>
 
                   <div className={`p-3 rounded-xl border font-mono text-[11px] ${btnCls}`}>
-                    Экстренное восстановление панели и жестов Windows: <span className="text-[var(--luma-accent)] font-bold">Ctrl + Alt + Shift + W</span> (также всё автоматически возвращается при любом закрытии LumaOS_1.8.4_Pro.exe).
+                    Экстренное восстановление панели и жестов Windows: <span className="text-[var(--luma-accent)] font-bold">Ctrl + Alt + Shift + W</span> (также всё автоматически возвращается при любом закрытии LumaOS_1.9_Pro.exe).
                   </div>
                 </div>
               )}
@@ -11258,14 +11497,14 @@ export default function App() {
                         id: `notif_${Date.now()}`,
                         app: 'LumaCore',
                         icon: 'Bell',
-                        title: 'Проверка уведомлений Luma OS 1.8.4 (Fluorine)',
-                        message: 'Система оповещений Luma OS 1.8.4 (Fluorine) работает штатно.',
+                        title: 'Проверка уведомлений Luma OS 1.9 (Fluorine)',
+                        message: 'Система оповещений Luma OS 1.9 (Fluorine) работает штатно.',
                         time: tStr,
                         unread: true,
                       },
                       ...prev,
                     ]);
-                    pushToast('Luma OS 1.8.4 (Fluorine)', 'Тестовое уведомление доставлено', 'success');
+                    pushToast('Luma OS 1.9 (Fluorine)', 'Тестовое уведомление доставлено', 'success');
                   }}
                   surfaceCls={surfaceCls}
                   btnCls={btnCls}
@@ -11277,7 +11516,7 @@ export default function App() {
                 <div className="space-y-4">
                   <div className={`p-4 rounded-xl border flex flex-wrap items-center justify-between gap-3 ${surfaceCls}`}>
                     <div>
-                      <div className="text-sm font-bold">Luma OS 1.8.4 (Fluorine · F-9) · LumaCore 2.0.4</div>
+                      <div className="text-sm font-bold">Luma OS 1.9 (Fluorine · F-10) · LumaCore 2.1.0</div>
                       <div className={`text-xs font-mono ${mutedCls}`}>
                         {liveSystem?.os_name || 'Luma Runtime'} · {customDeviceName || liveSystem?.hostname || 'host'} · IPC 127.0.0.1:49215
                       </div>
@@ -11355,7 +11594,7 @@ export default function App() {
                           </span>
                         </div>
                         <div className={`text-[11px] mt-0.5 ${mutedCls}`}>
-                          Нативная капсула LumaCore 2.0.4 остаётся прилипшей к выбранной части экрана поверх Google Chrome, игр, Telegram и всех программ Windows без перехвата фокуса
+                          Нативная капсула LumaCore 2.1.0 остаётся прилипшей к выбранной части экрана поверх Google Chrome, игр, Telegram и всех программ Windows без перехвата фокуса
                         </div>
                       </div>
                       <StatusPill active={islandPinOverAllWindows} />
@@ -11793,7 +12032,7 @@ export default function App() {
                     </div>
                   </div>
 
-                  {/* Luma OS 1.8.4 (Fluorine): Optical Glass Blur + Fluent Reveal + Material You (Monet) Controls */}
+                  {/* Luma OS 1.9 (Fluorine): Optical Glass Blur + Fluent Reveal + Material You (Monet) Controls */}
                   <LumaFluorineVisualPanel
                     isDark={isDark}
                     opticalBlur={fluorineOpticalBlur}
@@ -12014,7 +12253,7 @@ export default function App() {
                       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
                         {(
                           [
-                            ['fluorine', 'Fluorine F-9 Cryo-Prism (1.8 Live)', 'luma-live-wp-fluorine'],
+                            ['fluorine', 'Fluorine F-10 Cryo-Prism (1.8 Live)', 'luma-live-wp-fluorine'],
                             ['nitrogen', 'Nitrogen N-7 Cryo (1.6 Live)', 'luma-live-wp-nitrogen'],
                             ['aurora-ice', 'Arctic Aurora Ice (1.6 Live)', 'luma-live-wp-aurora-ice'],
                             ['carbon', 'Carbon Fiber Pulse (1.5 Live)', 'luma-live-wp-carbon'],
@@ -12047,6 +12286,16 @@ export default function App() {
                         ))}
                       </div>
                     </div>
+
+                    {/* Luma OS 1.9: Dynamic Day Cycle & Liquid Glass Depth Widgets */}
+                    <LumaDayCycleAndDepthSettingsCard
+                      config={depthConfig}
+                      onChangeConfig={setDepthConfig}
+                      isDark={isDark}
+                      surfaceCls={surfaceCls}
+                      btnCls={btnCls}
+                      mutedCls={mutedCls}
+                    />
 
                     {/* Luma OS 1.4 Boron: Global Widget Transparency & Background Customizer */}
                     <div className={`p-3.5 rounded-2xl border space-y-3 text-xs ${btnCls}`}>
@@ -13099,7 +13348,7 @@ export default function App() {
                           <button
                             onClick={async () => {
                               const r = await fetch('/api/kernel/edition/elevate', { method: 'POST' }).catch(() => null);
-                              if (r?.ok) pushToast('Luma OS 1.8.4 Pro', 'Запрошен перезапуск с полными правами Администратора (UAC)', 'success');
+                              if (r?.ok) pushToast('Luma OS 1.9 Pro', 'Запрошен перезапуск с полными правами Администратора (UAC)', 'success');
                             }}
                             className="px-3 py-2 rounded-xl bg-amber-500 text-black text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
                           >
@@ -13107,15 +13356,15 @@ export default function App() {
                           </button>
                         )}
                         <a
-                          href="/LumaOS_1.8.4_Pro.exe"
-                          download="LumaOS_1.8.4_Pro.exe"
+                          href="/LumaOS_1.9_Pro.exe"
+                          download="LumaOS_1.9_Pro.exe"
                           className="px-3 py-2 rounded-xl bg-blue-600 text-white text-xs font-mono font-bold inline-flex items-center gap-1.5"
                         >
                           <Download className="w-3.5 h-3.5" /> Pro EXE
                         </a>
                         <a
-                          href="/LumaOS_1.8.4_Base.exe"
-                          download="LumaOS_1.8.4_Base.exe"
+                          href="/LumaOS_1.9_Base.exe"
+                          download="LumaOS_1.9_Base.exe"
                           className={`px-3 py-2 rounded-xl border text-xs font-mono font-bold inline-flex items-center gap-1.5 ${btnCls}`}
                         >
                           <Download className="w-3.5 h-3.5" /> Base EXE
@@ -13124,7 +13373,7 @@ export default function App() {
                     </div>
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 text-[11px]">
                       <div className={`p-3 rounded-xl border ${!editionInfo.is_pro ? 'border-sky-400/60 bg-sky-500/10' : 'border-white/10 bg-white/[0.03]'}`}>
-                        <div className="font-black text-xs mb-1">Luma OS 1.8.4 Base (Обычная)</div>
+                        <div className="font-black text-xs mb-1">Luma OS 1.9 Base (Обычная)</div>
                         <ul className={`space-y-0.5 ${mutedCls}`}>
                           <li>• Все новинки 1.8 Fluorine: 4 новых 2.5D-обоев, оптический блюр, Fluent Reveal, Monet, 15 новых виджетов, Word-редактор и PowerShell</li>
                           <li>• Беспроводной 2-й экран Miracast (Источник, Приёмник, Дублировать / Расширить)</li>
@@ -13134,7 +13383,7 @@ export default function App() {
                       </div>
                       <div className={`p-3 rounded-xl border ${editionInfo.is_pro ? 'border-blue-400/70 bg-blue-600/15' : 'border-white/10 bg-white/[0.03]'}`}>
                         <div className="font-black text-xs mb-1 flex items-center gap-1.5">
-                          <Crown className="w-3.5 h-3.5 text-amber-300" /> Luma OS 1.8.4 Pro (Полные права + Макс. опции)
+                          <Crown className="w-3.5 h-3.5 text-amber-300" /> Luma OS 1.9 Pro (Полные права + Макс. опции)
                         </div>
                         <ul className={`space-y-0.5 ${mutedCls}`}>
                           <li>• Все новинки 1.8 Fluorine + LumaCore 2.0, SDK v4.0 плагины, Miracast и полные права Администратора</li>
@@ -14428,7 +14677,7 @@ export default function App() {
 
             <button
               onClick={() => setSpotlightOpen(true)}
-              title="Поиск Luma (Alt+R)"
+              title="Luma Spotlight (Alt+Space)"
               className={`w-9 h-9 ${isPixel ? 'rounded-full' : 'rounded-xl'} border flex items-center justify-center transition cursor-pointer ${btnCls}`}
             >
               <Search className="w-3.5 h-3.5 text-[var(--luma-accent)]" />
@@ -14717,7 +14966,7 @@ export default function App() {
                     label: 'Умный буфер обмена',
                   });
                 }}
-                title={`Умный буфер обмена (${clipboardHistory.length}) · Ctrl+Shift+V · ПКМ — меню`}
+                title={`Умный буфер обмена (${clipboardHistory.length}) · Win+V / Ctrl+Shift+V · ПКМ — меню`}
                 className={`w-9 h-9 ${isPixel ? 'rounded-full' : 'rounded-xl'} border flex items-center justify-center cursor-pointer ${btnCls}`}
               >
                 <Clipboard className="w-3.5 h-3.5" />
@@ -15041,13 +15290,13 @@ export default function App() {
                   {...makeDragHandlers(true)}
                   onClick={() => runTaskbarElementAction('search')}
                   onContextMenu={openElCtxMenu}
-                  title="Выполнить и поиск (Alt+R · перетащите по панели или на стол · ПКМ — меню)"
+                  title="Luma Spotlight (Alt+Space · перетащите по панели или на стол · ПКМ — меню)"
                   className={`h-8 px-2.5 rounded-full border flex items-center gap-1.5 text-xs transition cursor-grab active:cursor-grabbing shrink-0 ${dropIndicatorCls} ${
                     isBeingDragged ? 'opacity-50' : ''
                   } ${btnCls}`}
                 >
                   <Search className="w-3.5 h-3.5 text-[var(--luma-accent)]" />
-                  <span className="hidden sm:inline font-mono text-[11px]">Alt+R</span>
+                  <span className="hidden sm:inline font-mono text-[11px]">Alt+Space</span>
                 </button>
               );
             }
@@ -15629,7 +15878,7 @@ export default function App() {
                   {...makeDragHandlers(true)}
                   onClick={() => runTaskbarElementAction('clipboard')}
                   onContextMenu={openElCtxMenu}
-                  title={`Умный буфер обмена (${clipboardHistory.length}) · Ctrl+Shift+V · перетащите по панели или на стол · ПКМ — меню`}
+                  title={`Умный буфер обмена (${clipboardHistory.length}) · Win+V / Ctrl+Shift+V · перетащите по панели или на стол · ПКМ — меню`}
                   className={`w-8 h-8 ${isPixel ? 'rounded-full' : 'rounded-xl'} border flex items-center justify-center cursor-grab active:cursor-grabbing shrink-0 ${dropIndicatorCls} ${
                     isBeingDragged ? 'opacity-50' : ''
                   } ${btnCls}`}
@@ -15899,11 +16148,11 @@ export default function App() {
             )}
             <button
               onClick={() => setSpotlightOpen(true)}
-              title="Поиск по ПК и системе (Alt+R)"
+              title="Luma Spotlight (Alt+Space)"
               className={`h-8 px-2.5 rounded-xl border flex items-center gap-1.5 text-xs cursor-pointer ${btnCls}`}
             >
               <Search className="w-3.5 h-3.5 text-[var(--luma-accent)]" />
-              <span className="hidden sm:inline font-mono text-[11px]">Alt+R</span>
+              <span className="hidden sm:inline font-mono text-[11px]">Alt+Space</span>
             </button>
             {enabledFeatures.privateVault && (
               <button
@@ -17527,7 +17776,7 @@ export default function App() {
               {!startSearch.trim() && (
                 <div className="space-y-2">
                   <div className="flex items-center justify-between text-[10px] font-mono uppercase tracking-[0.14em]">
-                    <span className={mutedCls}>Luma OS 1.8.4 (Fluorine · F-9)</span>
+                    <span className={mutedCls}>Luma OS 1.9 (Fluorine · F-10)</span>
                     <div className="flex items-center gap-1.5">
                       {enabledFeatures.privateVault && (
                         <button
@@ -17540,7 +17789,7 @@ export default function App() {
                           🔒 Приватный стол
                         </button>
                       )}
-                      <span className="text-[var(--luma-accent)] font-bold">LumaCore 2.0.4</span>
+                      <span className="text-[var(--luma-accent)] font-bold">LumaCore 2.1.0</span>
                     </div>
                   </div>
                   <div className="grid grid-cols-4 sm:grid-cols-6 gap-1.5">
@@ -17694,7 +17943,7 @@ export default function App() {
                 <div className="min-w-0">
                   <div className="text-xs font-bold truncate">{customDeviceName || liveSystem?.hostname || 'Luma Desktop'}</div>
                   <div className={`text-[10px] font-mono truncate ${mutedCls}`}>
-                    {liveSystem?.location?.city || 'Luma OS 1.8.4 (Fluorine)'}
+                    {liveSystem?.location?.city || 'Luma OS 1.9 (Fluorine)'}
                   </div>
                 </div>
               </div>
@@ -17819,7 +18068,7 @@ export default function App() {
           }`}
         >
           <div className="flex items-center justify-between">
-            <span className="text-xs font-mono font-bold uppercase tracking-wider">LUMA OS 1.8.4 (FLUORINE · F-9)</span>
+            <span className="text-xs font-mono font-bold uppercase tracking-wider">LUMA OS 1.9 (FLUORINE · F-10)</span>
             <span className={`text-[10px] font-mono ${mutedCls}`}>
               {liveSystem?.location?.city || 'LOCAL'}
             </span>
@@ -18543,6 +18792,11 @@ export default function App() {
         onToggleTheme={() => setThemeKey(isDark ? 'nothing_paper' : 'nothing_mono')}
         onPowerAction={handleExecutePowerAction}
         onLaunchPowerShell={handleLaunchPowerShell}
+        onCycleWallpaper={cycleDesktopWallpaper}
+        onOpenClipboard={() => setSmartClipboardOpen(true)}
+        onOpenShelf={() => window.dispatchEvent(new CustomEvent('luma-toggle-shelf'))}
+        onOpenSnapBar={() => setSnapBarOpen(true)}
+        onPushToast={pushToast}
       />
 
       {/* ==================== TOP-RIGHT CORNER HOVER HOT-ZONE FOR CARBON CONTROL HUB (TAB / CORNER HOVER) ==================== */}
@@ -18784,7 +19038,7 @@ export default function App() {
         }}
         onUnlock={() => {
           setSystemLockOpen(false);
-          triggerIslandPulse('Экран разблокирован', 'Добро пожаловать в Luma OS 1.8.4', 'system');
+          triggerIslandPulse('Экран разблокирован', 'Добро пожаловать в Luma OS 1.9', 'system');
         }}
         onSleep={() => {
           void handleExecutePowerAction('sleep');
@@ -19248,7 +19502,7 @@ export default function App() {
                   {t('multitasking', 'Обзор окон и Мультизадачность')} · {t('desktopLabel', 'Стол')} {activeDesktop}
                 </div>
                 <div className="text-xs font-mono text-zinc-400">
-                  Luma OS 1.8.4 (Fluorine · F-9) · Space — Luma Peek · Alt+W — Обзор · 📌 Поверх окон
+                  Luma OS 1.9 (Fluorine · F-10) · Space — Luma Peek · Alt+W — Обзор · 📌 Поверх окон
                 </div>
               </div>
             </div>
@@ -19566,18 +19820,25 @@ export default function App() {
         onCopyToClipboard={(txt) => void copyTextToClipboard(txt)}
       />
 
-      {/* ==================== LUMA OS 1.7 (OXYGEN): SMART CLIPBOARD WITH CATEGORIES, COLOR SWATCHES & AUTO-OCR ==================== */}
+      {/* ==================== LUMA OS 1.9 (FLUORINE): SMART CLIPBOARD (WIN + V, 30 ITEMS) & LIQUID WINDOW SNAPPING ==================== */}
       <LumaSmartClipboardModal
         open={smartClipboardOpen}
         isDark={isDark}
         entries={clipboardHistory}
         onClose={() => setSmartClipboardOpen(false)}
         onPastePlain={(txt, simulate) => void pastePlainFromSmartClipboard(txt, Boolean(simulate))}
-        onTogglePin={(id) =>
-          setClipboardHistory((prev) => prev.map((c) => (c.id === id ? { ...c, pinned: !c.pinned } : c)))
-        }
-        onDelete={(id) => setClipboardHistory((prev) => prev.filter((c) => c.id !== id))}
-        onClearUnpinned={() => setClipboardHistory((prev) => prev.filter((c) => c.pinned))}
+        onTogglePin={(id) => {
+          setClipboardHistory((prev) => prev.map((c) => (c.id === id ? { ...c, pinned: !c.pinned } : c)));
+          postClipboardBackend({ action: 'pin', id });
+        }}
+        onDelete={(id) => {
+          setClipboardHistory((prev) => prev.filter((c) => c.id !== id));
+          postClipboardBackend({ action: 'delete', id });
+        }}
+        onClearUnpinned={() => {
+          setClipboardHistory((prev) => prev.filter((c) => c.pinned));
+          postClipboardBackend({ action: 'clear_unpinned' });
+        }}
         onAddEntry={(entry) => {
           const tStr = new Date().toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
           const next: ClipboardEntry = {
@@ -19589,11 +19850,24 @@ export default function App() {
             imageData: entry.imageData,
             ocrText: entry.ocrText,
           };
-          setClipboardHistory((prev) => [next, ...prev.slice(0, 49)]);
+          setClipboardHistory((prev) => [next, ...prev.slice(0, 29)]);
+          postClipboardBackend({ action: 'add', item: next });
         }}
-        onUpdateOCRText={(id, ocrText) =>
-          setClipboardHistory((prev) => prev.map((c) => (c.id === id ? { ...c, ocrText } : c)))
-        }
+        onUpdateOCRText={(id, ocrText) => {
+          setClipboardHistory((prev) => prev.map((c) => (c.id === id ? { ...c, ocrText } : c)));
+          postClipboardBackend({ action: 'ocr_update', id, ocr_text: ocrText });
+        }}
+        onPushToast={pushToast}
+      />
+
+      <LumaWindowSnappingBar
+        open={snapBarOpen}
+        onClose={() => setSnapBarOpen(false)}
+        isDark={isDark}
+        openWindowIds={activeOpenWindowIds}
+        onApplyPreset={applyMultiSnapPreset}
+        onSaveCurrentLayout={saveCurrentWindowLayout}
+        onRestoreLayout={restoreSavedWindowLayout}
         onPushToast={pushToast}
       />
 

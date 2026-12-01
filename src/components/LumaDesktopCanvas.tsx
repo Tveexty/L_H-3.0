@@ -416,6 +416,7 @@ export interface LumaDesktopCanvasProps {
   onOpenLensSearch?: () => void;
   onTakeScreenshot?: () => void;
   onCycleShellStyle?: () => void;
+  dayCycleOverlay?: React.ReactNode;
 }
 
 export const LumaDesktopCanvas: React.FC<LumaDesktopCanvasProps> = React.memo(({
@@ -494,6 +495,7 @@ export const LumaDesktopCanvas: React.FC<LumaDesktopCanvasProps> = React.memo(({
   onOpenLensSearch,
   onTakeScreenshot,
   onCycleShellStyle,
+  dayCycleOverlay,
 }) => {
   const totalRows = 10;
   const totalCells = gridCols * totalRows;
@@ -4859,6 +4861,9 @@ export const LumaDesktopCanvas: React.FC<LumaDesktopCanvasProps> = React.memo(({
           />
         </>
       )}
+
+      {/* Luma OS 1.9: Dynamic Day Cycle atmospheric light overlay over any static/live wallpaper */}
+      {dayCycleOverlay}
 
       {/* Subtle transparent texture overlay (Dots / Grid / Matte) over ANY theme */}
       {patternOverlayCls && <div className={`pointer-events-none absolute inset-0 ${patternOverlayCls}`} />}

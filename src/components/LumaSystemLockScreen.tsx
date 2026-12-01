@@ -184,6 +184,37 @@ export const LumaSystemLockScreen: React.FC<LumaSystemLockScreenProps> = ({
     }, 120);
   }, [open]);
 
+  // Luma OS 1.9: Emergency Safe Recovery (Ctrl + Alt + Shift + Backspace) -> immediately unloads custom Lock Screen & launches Windows LogonUI.exe
+  useEffect(() => {
+    if (!open) return;
+    const triggerEmergency = (source: string) => {
+      fetch('/api/kernel/lock/emergency-recovery', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ reason: source }),
+      }).catch(() => {});
+      setPassword('');
+      onUnlock();
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.ctrlKey && e.altKey && e.shiftKey && e.key === 'Backspace') {
+        e.preventDefault();
+        e.stopPropagation();
+        triggerEmergency('ui_ctrl_alt_shift_backspace');
+      }
+    };
+    const onNativeRecovery = () => {
+      setPassword('');
+      onUnlock();
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    window.addEventListener('luma-lock-emergency-recovery', onNativeRecovery);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown, true);
+      window.removeEventListener('luma-lock-emergency-recovery', onNativeRecovery);
+    };
+  }, [open, onUnlock]);
+
   // Fetch lightweight weather for the lock screen widget if coordinates exist
   useEffect(() => {
     if (!open || !widgets.includes('weather')) return;
@@ -335,7 +366,7 @@ export const LumaSystemLockScreen: React.FC<LumaSystemLockScreenProps> = ({
       <div className="relative z-10 flex items-center justify-between px-7 pt-5">
         <div className={`inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full border backdrop-blur-xl text-xs font-semibold ${cardGlass}`}>
           <Lock size={13} style={{ color: safeAccent }} />
-          <span>Luma OS 1.8.4 · Экран блокировки</span>
+          <span>Luma OS 1.9 · Экран блокировки</span>
         </div>
 
         <div className="flex items-center gap-2">
@@ -684,11 +715,11 @@ export const LumaSystemLockScreen: React.FC<LumaSystemLockScreenProps> = ({
       )}
 
       {/* BOTTOM POWER & SYSTEM ACTIONS */}
-      <div className="relative z-10 flex items-center justify-between px-7 pb-5 text-xs">
+      <div className="relative z-10 flex flex-wrap items-center justify-between gap-2 px-7 pb-5 text-xs">
         <div className={`text-[11px] font-medium ${subText}`}>
           {userInfo.windows_auth_ready
-            ? 'Проверка пароля выполняется напрямую через службу входа Windows'
-            : 'Нажмите Enter или «Разблокировать»'}
+            ? 'Проверка пароля выполняется напрямую через службу входа Windows · Аварийный выход: Ctrl+Alt+Shift+⌫'
+            : 'Нажмите Enter или «Разблокировать» · Safe Recovery: Ctrl+Alt+Shift+⌫'}
         </div>
         <div className="flex items-center gap-2">
           {onSleep && (
@@ -701,6 +732,22 @@ export const LumaSystemLockScreen: React.FC<LumaSystemLockScreenProps> = ({
               <Moon size={13} /> Сон
             </button>
           )}
+          <button
+            type="button"
+            onClick={() => {
+              fetch('/api/kernel/lock/emergency-recovery', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ reason: 'lock_screen_button' }),
+              }).catch(() => {});
+              setPassword('');
+              onUnlock();
+            }}
+            className="px-3 py-1.5 rounded-full border border-amber-400/45 bg-amber-500/20 text-amber-200 backdrop-blur-xl text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition hover:bg-amber-500/30"
+            title="Аварийная выгрузка кастомного экрана блокировки и мгновенный переход на стандартный LogonUI.exe (Ctrl+Alt+Shift+Backspace)"
+          >
+            <KeyRound size={13} /> Safe Recovery (LogonUI)
+          </button>
           <button
             type="button"
             onClick={() => {

@@ -408,9 +408,58 @@ export const LumaDropShelf: React.FC<LumaDropShelfProps> = ({ isDark, onPushToas
             ))}
           </div>
 
-          {/* Batch Take-All Actions */}
+          {/* Batch Take-All Actions (Luma Shelf 1.9 — Dropover Batch Drag + Windows CF_HDROP Copy) */}
           {items.length > 0 && (
-            <div className="p-3 border-t border-white/10 space-y-1.5">
+            <div className="p-3 border-t border-white/10 space-y-2">
+              <div
+                draggable
+                onDragStart={(e) => {
+                  const joined = items.map((i) => i.path || i.content || i.name).join('\n');
+                  e.dataTransfer.setData('text/plain', joined);
+                  const urls = items.filter((i) => i.kind === 'url' && i.content).map((i) => i.content as string);
+                  if (urls.length > 0) e.dataTransfer.setData('text/uri-list', urls.join('\n'));
+                }}
+                className={`px-3 py-2 rounded-xl border border-dashed text-center text-[11px] font-extrabold cursor-grab active:cursor-grabbing transition ${
+                  isDark
+                    ? 'border-cyan-400/50 bg-cyan-500/12 text-cyan-200 hover:bg-cyan-500/20'
+                    : 'border-cyan-500/50 bg-cyan-50 text-cyan-800 hover:bg-cyan-100'
+                }`}
+                title="Потяните эту плашку, чтобы перетащить все элементы полки одним движением"
+              >
+                ✋ Перетащить пачкой ({items.length}) одним движением
+              </div>
+              <button
+                disabled={busy}
+                onClick={async () => {
+                  const paths = items.map((i) => i.path).filter((p): p is string => Boolean(p && p.trim()));
+                  if (paths.length > 0) {
+                    setBusy(true);
+                    try {
+                      const r = await fetch('/api/kernel/shelf/batch-copy', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ paths }),
+                      });
+                      const d = await r.json();
+                      if (d?.ok) {
+                        onPushToast('Luma Shelf 1.9', d.message || `Скопировано пачкой (${paths.length}) — нажмите Ctrl+V`, 'success');
+                        return;
+                      }
+                    } catch {
+                      /* fallback to text copy */
+                    } finally {
+                      setBusy(false);
+                    }
+                  }
+                  const joined = items.map((i) => i.path || i.content || i.name).join('\n');
+                  onCopyToClipboard?.(joined);
+                  onPushToast('Luma Shelf 1.9', `Скопированы все элементы (${items.length}) в буфер`, 'info');
+                }}
+                className="w-full px-2.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+              >
+                <ClipboardCopy className="w-3.5 h-3.5" />
+                Копировать пачкой в Windows (Ctrl+V)
+              </button>
               <div className="grid grid-cols-2 gap-1.5">
                 <button
                   disabled={busy}
@@ -418,7 +467,7 @@ export const LumaDropShelf: React.FC<LumaDropShelfProps> = ({ isDark, onPushToas
                   className="px-2.5 py-2 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 text-white text-[11px] font-extrabold inline-flex items-center justify-center gap-1 cursor-pointer disabled:opacity-50"
                 >
                   <PackageCheck className="w-3.5 h-3.5" />
-                  Забрать пачкой
+                  Забрать в папку
                 </button>
                 <button
                   disabled={busy}

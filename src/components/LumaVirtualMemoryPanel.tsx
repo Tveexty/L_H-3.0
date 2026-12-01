@@ -148,11 +148,11 @@ export const LumaRamOptimizerCard: React.FC<LumaRamOptimizerCardProps> = ({
       const d = await r.json();
       if (d?.ok) {
         setLastBanner(d.message || 'Оптимизация успешно выполнена');
-        onPushToast('Оптимизация 1.8.4', d.message || 'Память и кэши очищены', 'success');
+        onPushToast('Оптимизация 1.9', d.message || 'Память и кэши очищены', 'success');
         void fetchOptStatus();
       }
     } catch {
-      onPushToast('Оптимизация 1.8.4', 'Нет связи с ядром LumaCore 2.0.4', 'warning');
+      onPushToast('Оптимизация 1.9', 'Нет связи с ядром LumaCore 2.1.0', 'warning');
     } finally {
       setRunning(false);
     }
@@ -179,7 +179,7 @@ export const LumaRamOptimizerCard: React.FC<LumaRamOptimizerCardProps> = ({
         <div>
           <div className="text-sm font-extrabold flex items-center gap-2">
             <Gauge className="w-4 h-4 text-emerald-400" />
-            Умная оптимизация ОЗУ и отклика системы · 1.8.4
+            Умная оптимизация ОЗУ и отклика системы · 1.9
           </div>
           <div className={`text-xs ${mutedCls}`}>
             Безопасное освобождение неиспользуемых страниц памяти фоновых процессов без закрытия окон и игр
@@ -407,7 +407,7 @@ export const LumaVirtualMemoryPanel: React.FC<LumaVirtualMemoryPanelProps> = ({
         onPushToast('Виртуальная память', d?.error || 'Не удалось применить настройки', 'warning');
       }
     } catch {
-      onPushToast('Виртуальная память', 'Нет связи с ядром LumaCore 2.0.4', 'warning');
+      onPushToast('Виртуальная память', 'Нет связи с ядром LumaCore 2.1.0', 'warning');
     } finally {
       setApplying(false);
     }
@@ -772,7 +772,7 @@ export const LumaVirtualMemoryPanel: React.FC<LumaVirtualMemoryPanelProps> = ({
         </div>
       </div>
 
-      {/* Built-in Luma OS 1.8.4 Smart RAM & System Optimizer Card */}
+      {/* Built-in Luma OS 1.9 Smart RAM & System Optimizer Card */}
       <LumaRamOptimizerCard
         isDark={isDark}
         surfaceCls={surfaceCls}

@@ -8,23 +8,30 @@ import {
   Bluetooth,
   Calculator,
   Calendar,
+  Clipboard,
   Code2,
+  Copy,
   CornerDownLeft,
   Cpu,
   Disc3,
   Download,
   ExternalLink,
+  FileText,
   FolderOpen,
   Gamepad2,
   Globe,
   HardDrive,
+  Image,
   Keyboard,
+  Layers,
+  LayoutGrid,
   Lock,
   Monitor,
   MousePointer2,
   Palette,
   Power,
   Puzzle,
+  RefreshCw,
   Rocket,
   Search,
   Settings,
@@ -41,13 +48,14 @@ import { AppItem, InstalledAppInfo } from '../data/launcherData';
 
 export interface SpotlightResult {
   id: string;
-  group: 'Приложения' | 'Настройки системы' | 'Службы и утилиты' | 'Поиск в Интернете' | 'Выполнить';
+  group: 'Выполнить' | 'Приложения' | 'Документы' | 'Настройки системы' | 'Службы и утилиты' | 'Поиск в Интернете';
   title: string;
   subtitle: string;
   badge?: string;
   keywords: string;
   icon?: React.ReactNode;
   iconUrl?: string;
+  keepOpen?: boolean;
   run: () => void;
 }
 
@@ -104,9 +112,33 @@ interface LumaSpotlightProps {
   onToggleTheme: () => void;
   onPowerAction: (action: 'lock' | 'sleep' | 'recycle_bin') => void;
   onLaunchPowerShell?: (admin?: boolean, command?: string) => void;
+  onCycleWallpaper?: () => void;
+  onOpenClipboard?: () => void;
+  onOpenShelf?: () => void;
+  onOpenSnapBar?: () => void;
+  onPushToast?: (title: string, msg: string, level?: 'info' | 'success' | 'warning') => void;
 }
 
-// Module-level cache so Alt+R opens in 0ms without re-scanning Start Menu every time
+interface SpotlightInstantEval {
+  matched: boolean;
+  kind: 'math' | 'currency' | 'unit' | 'ai_prefix' | 'none';
+  result: string;
+  formatted: string;
+  detail: string;
+  copy_value: string;
+  ai_prompt?: string;
+}
+
+interface QuickFileSearchHit {
+  name: string;
+  path: string;
+  is_dir: boolean;
+  ext: string;
+  group: string;
+  size: number;
+}
+
+// Module-level cache so Alt+Space / Alt+R opens in 0ms without re-scanning Start Menu every time
 let cachedInstalledApps: InstalledAppInfo[] | null = null;
 let installedAppsPromise: Promise<InstalledAppInfo[]> | null = null;
 
@@ -154,6 +186,11 @@ export const LumaSpotlight: React.FC<LumaSpotlightProps> = ({
   onToggleTheme,
   onPowerAction,
   onLaunchPowerShell,
+  onCycleWallpaper,
+  onOpenClipboard,
+  onOpenShelf,
+  onOpenSnapBar,
+  onPushToast,
 }) => {
   const [query, setQuery] = useState('');
   const [selectedIndex, setSelectedIndex] = useState(0);
@@ -165,7 +202,54 @@ export const LumaSpotlight: React.FC<LumaSpotlightProps> = ({
     sources: { title: string; url: string; provider: string }[];
     actions?: { label: string }[];
   } | null>(null);
+  const [instantEval, setInstantEval] = useState<SpotlightInstantEval | null>(null);
+  const [fileHits, setFileHits] = useState<QuickFileSearchHit[]>([]);
   const inputRef = useRef<HTMLInputElement>(null);
+
+  // Luma OS 1.9: Instant backend Math / Currency / Unit evaluator + shallow Document search
+  useEffect(() => {
+    if (!open) return;
+    const trimmed = query.trim();
+    if (!trimmed) {
+      setInstantEval(null);
+      setFileHits([]);
+      return;
+    }
+    let alive = true;
+    const evalTimer = window.setTimeout(() => {
+      fetch(`/api/kernel/spotlight/eval?q=${encodeURIComponent(trimmed)}`)
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => {
+          if (!alive) return;
+          if (d?.ok && d?.matched) setInstantEval(d as SpotlightInstantEval);
+          else setInstantEval(null);
+        })
+        .catch(() => {
+          if (alive) setInstantEval(null);
+        });
+    }, 65);
+
+    const fileTimer =
+      trimmed.length >= 2 && !trimmed.toLowerCase().startsWith('/ai')
+        ? window.setTimeout(() => {
+            fetch(`/api/kernel/fs/quicksearch?q=${encodeURIComponent(trimmed)}`)
+              .then((r) => (r.ok ? r.json() : null))
+              .then((d) => {
+                if (!alive) return;
+                setFileHits(Array.isArray(d?.files) ? (d.files as QuickFileSearchHit[]).slice(0, 6) : []);
+              })
+              .catch(() => {
+                if (alive) setFileHits([]);
+              });
+          }, 180)
+        : null;
+
+    return () => {
+      alive = false;
+      window.clearTimeout(evalTimer);
+      if (fileTimer !== null) window.clearTimeout(fileTimer);
+    };
+  }, [open, query]);
 
   const askSpotlightAI38 = async (qText?: string) => {
     const prompt = (qText ?? query).trim();
@@ -745,10 +829,120 @@ export const LumaSpotlight: React.FC<LumaSpotlightProps> = ({
         icon: <ShieldCheck className="w-4 h-4 text-amber-400" />,
         run: () => launchPowerShell(true),
       },
+      {
+        id: 'svc_clean_ram',
+        group: 'Службы и утилиты',
+        title: 'Очистить ОЗУ и системный кэш',
+        subtitle: 'Освободить неиспользуемую память и временный кэш через ядро LumaCore',
+        badge: 'RAM',
+        keywords: 'очистить озу рам память кэш оптимизация ram clean cache boost clear',
+        icon: <Sparkles className="w-4 h-4 text-emerald-400" />,
+        run: () => {
+          void fetch('/api/kernel/optimize/run', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ mode: 'balanced' }),
+          })
+            .then((r) => (r.ok ? r.json() : null))
+            .then((d) => {
+              const freed = typeof d?.freed_mb === 'number' ? d.freed_mb : 0;
+              onPushToast?.(
+                'Очистка ОЗУ завершена',
+                freed > 0 ? `Освобождено ~${freed} МБ памяти и кэша.` : 'Оптимизация системного кэша выполнена.',
+                'success'
+              );
+            })
+            .catch(() => {
+              onPushToast?.('Очистка ОЗУ', 'Команда очистки отправлена ядру LumaCore.', 'info');
+            });
+        },
+      },
+      {
+        id: 'svc_restart_shell',
+        group: 'Службы и утилиты',
+        title: 'Перезагрузить оболочку Luma OS',
+        subtitle: 'Мягкий перезапуск интерфейса Luma OS через фоновый Watchdog (1–2 сек)',
+        badge: 'SHELL',
+        keywords: 'перезагрузить оболочку рестарт restart shell watchdog перезапуск luma',
+        icon: <RefreshCw className="w-4 h-4 text-sky-400" />,
+        run: () => {
+          onPushToast?.('Перезапуск оболочки', 'Luma Watchdog мягко перезапускает интерфейс…', 'info');
+          void fetch('/api/kernel/watchdog/restart', { method: 'POST' }).catch(() => {
+            window.location.reload();
+          });
+        },
+      },
+      {
+        id: 'svc_next_wallpaper',
+        group: 'Службы и утилиты',
+        title: 'Сменить обои рабочего стола',
+        subtitle: 'Мгновенно переключить фон на следующие обои из коллекции Luma OS',
+        badge: 'WALL',
+        keywords: 'сменить обои следующие обои фон wallpaper next background',
+        icon: <Image className="w-4 h-4 text-violet-400" />,
+        run: () => {
+          if (onCycleWallpaper) onCycleWallpaper();
+          else if (onOpenSettingsTab) onOpenSettingsTab('wallpaper');
+          else onOpenWindow('settings');
+        },
+      },
+      {
+        id: 'svc_smart_clipboard',
+        group: 'Службы и утилиты',
+        title: 'Умный буфер обмена (Win + V)',
+        subtitle: 'История до 30 элементов: текст, ссылки, HEX-цвета и скриншоты с закреплением',
+        badge: 'WIN+V',
+        keywords: 'буфер обмена clipboard история скриншоты скопированное win+v paste',
+        icon: <Clipboard className="w-4 h-4 text-cyan-400" />,
+        run: () => onOpenClipboard?.(),
+      },
+      {
+        id: 'svc_drop_shelf',
+        group: 'Службы и утилиты',
+        title: 'Полка Luma Shelf (пакетный перенос)',
+        subtitle: 'Временный карман для файлов, картинок и текста с копированием пачкой в Windows',
+        badge: 'SHELF',
+        keywords: 'полка shelf dropover карман файлы перетащить пачкой drag drop',
+        icon: <Layers className="w-4 h-4 text-amber-400" />,
+        run: () => onOpenShelf?.(),
+      },
+      {
+        id: 'svc_snap_layouts',
+        group: 'Службы и утилиты',
+        title: 'Умный тайлинг окон и раскладки (Liquid Snap)',
+        subtitle: 'Пресеты 50/50, 60/40, 3 колонки, Основное + 2 и сохранённые рабочие раскладки',
+        badge: 'SNAP',
+        keywords: 'тайлинг окна раскладки snap layout 50/50 60/40 колонки сетка окон',
+        icon: <LayoutGrid className="w-4 h-4 text-indigo-400" />,
+        run: () => onOpenSnapBar?.(),
+      },
+      {
+        id: 'svc_watchdog_recovery',
+        group: 'Службы и утилиты',
+        title: 'Watchdog и Safe Recovery экрана блокировки',
+        subtitle: 'Авто-перезапуск оболочки при сбое и аварийный возврат в Windows LogonUI',
+        badge: 'GUARD',
+        keywords: 'watchdog safe recovery блокировка logonui сбой страховка восстановление',
+        icon: <ShieldCheck className="w-4 h-4 text-emerald-400" />,
+        run: () => {
+          if (onOpenSettingsTab) onOpenSettingsTab('security');
+          else onOpenWindow('settings');
+        },
+      },
     ];
 
     return [...appItems, ...settingsItems, ...serviceItems];
-  }, [apps, installedApps, iconMap, isDark]);
+  }, [apps, installedApps, iconMap, isDark, onCycleWallpaper, onOpenClipboard, onOpenShelf, onOpenSnapBar, onPushToast]);
+
+  const copyEvalResult = (val: string, label: string) => {
+    void navigator.clipboard?.writeText(val).catch(() => {});
+    void fetch('/api/kernel/clipboard/history', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'add', type: 'text', text: val, source: 'Luma Spotlight' }),
+    }).catch(() => {});
+    onPushToast?.('Скопировано в буфер', `${label}: ${val}`, 'success');
+  };
 
   const results = useMemo<SpotlightResult[]>(() => {
     const raw = query.trim();
@@ -775,6 +969,74 @@ export const LumaSpotlight: React.FC<LumaSpotlightProps> = ({
       .map((x) => x.item);
 
     const out: SpotlightResult[] = [...scored];
+
+    // Luma OS 1.9: /ai prefix -> direct Luma AI Nitrogen / Nexus invocation
+    const aiPrefixMatch = raw.match(/^\/ai(?:\s+(.*))?$/i);
+    if (aiPrefixMatch) {
+      const prompt = (aiPrefixMatch[1] || '').trim();
+      out.unshift({
+        id: `ai_prefix_${q}`,
+        group: 'Выполнить',
+        title: prompt ? `Luma AI Nitrogen: «${prompt}»` : 'Задать вопрос Luma AI Nitrogen (/ai <вопрос>)',
+        subtitle: prompt
+          ? 'Нажмите Enter для мгновенного ответа прямо в Spotlight'
+          : 'Введите запрос после /ai — например: /ai как ускорить Windows',
+        badge: 'AI',
+        keywords: q,
+        icon: <Sparkles className="w-4 h-4 text-sky-400" />,
+        keepOpen: true,
+        run: () => {
+          if (prompt) void askSpotlightAI38(prompt);
+          else onOpenWindow('ai');
+        },
+      });
+    }
+
+    // Luma OS 1.9: Instant Calculator / Currency / Unit converter top action
+    if (instantEval?.matched && instantEval.kind !== 'ai_prefix') {
+      const badgeLabel =
+        instantEval.kind === 'math' ? 'CALC' : instantEval.kind === 'currency' ? 'FX' : 'UNIT';
+      out.unshift({
+        id: `eval_${instantEval.kind}_${q}`,
+        group: 'Выполнить',
+        title: instantEval.formatted || instantEval.result,
+        subtitle: `${instantEval.detail} · Enter — скопировать результат`,
+        badge: badgeLabel,
+        keywords: q,
+        icon: <Calculator className="w-4 h-4 text-emerald-400" />,
+        run: () => copyEvalResult(instantEval.copy_value || instantEval.result, instantEval.detail),
+      });
+    }
+
+    // Luma OS 1.9: Shallow Document & File Quick-Search hits
+    for (const fh of fileHits) {
+      out.push({
+        id: `doc_${fh.path}`,
+        group: 'Документы',
+        title: fh.name,
+        subtitle: `${fh.group} · ${fh.path}`,
+        badge: fh.is_dir ? 'DIR' : (fh.ext || 'FILE').replace(/^\./, '').toUpperCase().slice(0, 5),
+        keywords: `${fh.name} ${fh.path}`.toLowerCase(),
+        icon: fh.is_dir ? (
+          <FolderOpen className="w-4 h-4 text-amber-400" />
+        ) : (
+          <FileText className="w-4 h-4 text-sky-400" />
+        ),
+        run: () => {
+          void fetch('/api/kernel/launch', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              id: `doc_${Date.now()}`,
+              name: fh.name,
+              target: fh.path,
+              path: fh.path,
+              type: 'file',
+            }),
+          }).catch(() => {});
+        },
+      });
+    }
 
     // Direct PowerShell instant match (e.g. "powershell", "ps", "pwsh", "повершелл", or "powershell ipconfig")
     const psMatch = raw.match(/^(?:powershell(?:\.exe)?|pwsh(?:\.exe)?|ps|повершелл?|пауэршелл?)(?:\s+(.+))?$/i);
@@ -840,7 +1102,7 @@ export const LumaSpotlight: React.FC<LumaSpotlightProps> = ({
         group: 'Поиск в Интернете',
         title: `Искать «${raw}» в Google`,
         subtitle:
-          scored.length === 0
+          scored.length === 0 && fileHits.length === 0 && !instantEval?.matched
             ? 'Локально ничего не найдено — мгновенный поиск в Интернете'
             : 'Открыть результаты поиска в Google',
         badge: 'WEB',
@@ -870,11 +1132,38 @@ export const LumaSpotlight: React.FC<LumaSpotlightProps> = ({
       },
     ];
 
-    if (scored.length === 0 && !psMatch) {
+    if (scored.length === 0 && fileHits.length === 0 && !psMatch && !instantEval?.matched && !aiPrefixMatch) {
       return [...out, ...webItems];
     }
     return [...out, webItems[0]];
-  }, [catalog, query]);
+  }, [catalog, query, instantEval, fileHits]);
+
+  const { orderedFlat, sections } = useMemo(() => {
+    const groupedOrder: SpotlightResult['group'][] = [
+      'Выполнить',
+      'Приложения',
+      'Документы',
+      'Настройки системы',
+      'Службы и утилиты',
+      'Поиск в Интернете',
+    ];
+    const flat: SpotlightResult[] = [];
+    const secs: { group: SpotlightResult['group']; items: { item: SpotlightResult; flatIdx: number }[] }[] = [];
+    for (const grp of groupedOrder) {
+      const itemsInGrp = results.filter((r) => r.group === grp);
+      if (itemsInGrp.length > 0) {
+        secs.push({
+          group: grp,
+          items: itemsInGrp.map((item) => {
+            const flatIdx = flat.length;
+            flat.push(item);
+            return { item, flatIdx };
+          }),
+        });
+      }
+    }
+    return { orderedFlat: flat, sections: secs };
+  }, [results]);
 
   useEffect(() => {
     setSelectedIndex(0);
@@ -890,69 +1179,44 @@ export const LumaSpotlight: React.FC<LumaSpotlightProps> = ({
       }
       if (e.key === 'ArrowDown') {
         e.preventDefault();
-        setSelectedIndex((i) => (results.length ? (i + 1) % results.length : 0));
+        setSelectedIndex((i) => (orderedFlat.length ? (i + 1) % orderedFlat.length : 0));
       } else if (e.key === 'ArrowUp') {
         e.preventDefault();
-        setSelectedIndex((i) => (results.length ? (i - 1 + results.length) % results.length : 0));
-      } else if (e.key === 'Enter' && results[selectedIndex]) {
+        setSelectedIndex((i) => (orderedFlat.length ? (i - 1 + orderedFlat.length) % orderedFlat.length : 0));
+      } else if (e.key === 'Enter' && orderedFlat[selectedIndex]) {
         e.preventDefault();
-        const act = results[selectedIndex];
-        onClose();
+        const act = orderedFlat[selectedIndex];
+        if (!act.keepOpen) onClose();
         act.run();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, results, selectedIndex, onClose]);
+  }, [open, orderedFlat, selectedIndex, onClose]);
 
   if (!open) return null;
 
-  const groupedOrder: SpotlightResult['group'][] = [
-    'Выполнить',
-    'Приложения',
-    'Настройки системы',
-    'Службы и утилиты',
-    'Поиск в Интернете',
-  ];
-
-  // Build flat index map matching rendered group order
-  const orderedFlat: SpotlightResult[] = [];
-  const sections: { group: SpotlightResult['group']; items: { item: SpotlightResult; flatIdx: number }[] }[] = [];
-  for (const grp of groupedOrder) {
-    const itemsInGrp = results.filter((r) => r.group === grp);
-    if (itemsInGrp.length > 0) {
-      sections.push({
-        group: grp,
-        items: itemsInGrp.map((item) => {
-          const flatIdx = orderedFlat.length;
-          orderedFlat.push(item);
-          return { item, flatIdx };
-        }),
-      });
-    }
-  }
-
   return (
     <div
-      className="fixed inset-0 z-[110] flex items-start justify-center pt-[13vh] px-4 bg-black/45 backdrop-blur-sm"
+      className="fixed inset-0 z-[110] flex items-start justify-center pt-[12vh] px-4 bg-black/45 backdrop-blur-sm"
       onMouseDown={onClose}
     >
       <div
         onMouseDown={(e) => e.stopPropagation()}
-        className={`w-full max-w-[620px] rounded-2xl border shadow-2xl overflow-hidden luma-animate-in luma-optical-glass luma-glass-edge ${
+        className={`w-full max-w-[650px] rounded-[26px] border shadow-2xl overflow-hidden luma-animate-in luma-optical-glass luma-glass-edge ${
           isDark
             ? 'bg-[#101218]/92 border-white/15 text-zinc-100'
             : 'bg-white/94 border-zinc-900/15 text-zinc-900'
         }`}
       >
-        {/* Clean Minimal Search Bar */}
+        {/* Clean Liquid Glass Search Bar */}
         <div className="flex items-center gap-3 px-4 py-3.5">
           <Search className="w-5 h-5 text-[var(--luma-accent)] shrink-0" />
           <input
             ref={inputRef}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Поиск приложений, настроек, служб или в Интернете..."
+            placeholder="Программы, документы, 1250 * 0.85, 100 USD to EUR или /ai..."
             className="flex-1 bg-transparent text-[15px] font-medium outline-none placeholder:opacity-50"
             autoComplete="off"
             spellCheck={false}
@@ -960,18 +1224,20 @@ export const LumaSpotlight: React.FC<LumaSpotlightProps> = ({
           {query && (
             <>
               <button
-                onClick={() => void askSpotlightAI38()}
+                onClick={() => void askSpotlightAI38(query.replace(/^\/ai\s*/i, ''))}
                 disabled={aiLoading}
-                className="px-2.5 py-1 rounded-lg bg-gradient-to-r from-sky-500 to-indigo-500 hover:brightness-110 text-white text-[11px] font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer disabled:opacity-60"
-                title="Спросить Luma AI 5.0 Nexus (думает, действует, ищет по всему интернету)"
+                className="px-2.5 py-1 rounded-xl bg-gradient-to-r from-sky-500 to-indigo-500 hover:brightness-110 text-white text-[11px] font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer disabled:opacity-60"
+                title="Спросить Luma AI Nitrogen / Nexus"
               >
                 <Sparkles className="w-3 h-3" />
-                {aiLoading ? 'AI…' : 'AI 5.0'}
+                {aiLoading ? 'AI…' : 'AI'}
               </button>
               <button
                 onClick={() => {
                   setQuery('');
                   setAiResult(null);
+                  setInstantEval(null);
+                  setFileHits([]);
                 }}
                 className="p-1 rounded-lg opacity-60 hover:opacity-100 cursor-pointer"
                 title="Очистить"
@@ -981,15 +1247,55 @@ export const LumaSpotlight: React.FC<LumaSpotlightProps> = ({
             </>
           )}
           <kbd
-            className={`px-2 py-0.5 rounded-md border text-[10px] font-mono opacity-65 shrink-0 ${
+            className={`px-2 py-0.5 rounded-lg border text-[10px] font-mono opacity-75 shrink-0 ${
               isDark ? 'border-white/15 bg-white/5' : 'border-zinc-300 bg-zinc-100'
             }`}
           >
-            Alt+R
+            Alt+Space
           </kbd>
         </div>
 
-        {/* Inline Luma AI 3.8 FlashLite Verified Answer Box */}
+        {/* Luma OS 1.9 Instant Calculator / Currency / Unit Hero Banner */}
+        {instantEval && instantEval.matched && instantEval.kind !== 'ai_prefix' && (
+          <div
+            onClick={() => {
+              copyEvalResult(instantEval.copy_value || instantEval.result, instantEval.detail);
+              onClose();
+            }}
+            className={`mx-3 mb-2.5 px-4 py-3 rounded-2xl border flex items-center justify-between gap-3 cursor-pointer transition ${
+              isDark
+                ? 'bg-gradient-to-r from-emerald-500/15 via-sky-500/12 to-indigo-500/15 border-emerald-400/25 hover:border-emerald-400/50'
+                : 'bg-gradient-to-r from-emerald-50 via-sky-50 to-indigo-50 border-emerald-300 hover:border-emerald-400'
+            }`}
+            title="Нажмите, чтобы скопировать результат в буфер обмена"
+          >
+            <div className="min-w-0">
+              <div className="text-[10px] font-mono uppercase tracking-[0.14em] opacity-65">
+                {instantEval.detail}
+              </div>
+              <div className="text-xl font-black tracking-tight truncate mt-0.5">
+                {instantEval.formatted || instantEval.result}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                copyEvalResult(instantEval.copy_value || instantEval.result, instantEval.detail);
+              }}
+              className={`px-3 py-1.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 shrink-0 transition cursor-pointer ${
+                isDark
+                  ? 'bg-white/10 hover:bg-white/20 text-white'
+                  : 'bg-white hover:bg-zinc-100 text-zinc-900 border border-zinc-200'
+              }`}
+            >
+              <Copy className="w-3.5 h-3.5" />
+              Копировать
+            </button>
+          </div>
+        )}
+
+        {/* Inline Luma AI Nitrogen / Nexus Verified Answer Box */}
         {(aiLoading || aiResult) && (
           <div
             className={`px-4 py-3 border-t space-y-2 ${
@@ -999,7 +1305,7 @@ export const LumaSpotlight: React.FC<LumaSpotlightProps> = ({
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-1.5 text-[11px] font-black text-sky-400">
                 <Sparkles className="w-3.5 h-3.5" />
-                <span>{aiResult?.model || 'Luma AI 5.0 Nexus · Весь интернет и Агент'}</span>
+                <span>{aiResult?.model || 'Luma AI Nitrogen / 5.0 Nexus'}</span>
               </div>
               <button
                 onClick={() => setAiResult(null)}
@@ -1010,7 +1316,7 @@ export const LumaSpotlight: React.FC<LumaSpotlightProps> = ({
             </div>
             {aiLoading ? (
               <div className="text-xs opacity-80 animate-pulse">
-                Поиск фактов (Wikipedia · DDG · MDN · GitHub · ЦБ РФ · Погода · LumaCore)…
+                Luma AI анализирует запрос (Wikipedia · DDG · MDN · ЦБ РФ · Погода · LumaCore)…
               </div>
             ) : aiResult ? (
               <>
@@ -1045,15 +1351,15 @@ export const LumaSpotlight: React.FC<LumaSpotlightProps> = ({
           </div>
         )}
 
-        {/* Empty state: ultra-clean minimal subtle footer only */}
+        {/* Empty state: ultra-clean minimal subtle footer + quick command hints */}
         {!query.trim() ? (
           <div
-            className={`px-4 py-2 border-t flex items-center justify-between text-[11px] font-mono ${
+            className={`px-4 py-2.5 border-t flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono ${
               isDark ? 'border-white/[0.07] bg-white/[0.02] text-zinc-400' : 'border-zinc-900/[0.07] bg-black/[0.02] text-zinc-500'
             }`}
           >
-            <span>Приложения ПК · Настройки · Luma AI 5.0 · Поиск в Интернете</span>
-            <span>ESC — закрыть</span>
+            <span>1250 * 0.85 · 100 USD to EUR · /ai вопрос · Очистить ОЗУ</span>
+            <span>Alt+Space / ESC</span>
           </div>
         ) : (
           <>
@@ -1075,7 +1381,7 @@ export const LumaSpotlight: React.FC<LumaSpotlightProps> = ({
                         key={item.id}
                         onMouseEnter={() => setSelectedIndex(flatIdx)}
                         onClick={() => {
-                          onClose();
+                          if (!item.keepOpen) onClose();
                           item.run();
                         }}
                         className={`w-full px-3 py-2.5 rounded-xl flex items-center gap-3 text-left transition cursor-pointer ${
@@ -1135,7 +1441,7 @@ export const LumaSpotlight: React.FC<LumaSpotlightProps> = ({
                 isDark ? 'border-white/[0.07] bg-white/[0.02] text-zinc-400' : 'border-zinc-900/[0.07] bg-black/[0.02] text-zinc-500'
               }`}
             >
-              <span>↑↓ выбор · Enter — открыть</span>
+              <span>↑↓ выбор · Enter — выполнить</span>
               <span>Найдено: {orderedFlat.length}</span>
             </div>
           </>

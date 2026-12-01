@@ -168,9 +168,14 @@ export const LumaSmartClipboardModal: React.FC<LumaSmartClipboardModalProps> = (
               <Sparkles className="w-5 h-5" />
             </div>
             <div>
-              <div className="text-sm font-extrabold">Умный буфер обмена Oxygen (Paste / Raycast)</div>
+              <div className="text-sm font-extrabold flex items-center gap-2">
+                <span>Luma Smart Clipboard · Умный буфер обмена</span>
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-cyan-500/20 border border-cyan-400/35 text-cyan-300">
+                  Win + V · до 30 записей
+                </span>
+              </div>
               <div className="text-[11px] opacity-65">
-                Категории · Цвета HEX/RGB · Авто-OCR картинок · Закрепление · Вставка без форматирования (Ctrl+Shift+V)
+                Авто-захват текста, ссылок, HEX-цветов и скриншотов Windows · Поиск · Закрепление · Вставка без форматирования
               </div>
             </div>
           </div>

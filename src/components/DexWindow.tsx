@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Columns2, Maximize2, Minimize2, Minus, MoreHorizontal, Pin, X } from 'lucide-react';
+import { Columns2, LayoutGrid, Maximize2, Minimize2, Minus, MoreHorizontal, Pin, X } from 'lucide-react';
 
 export type TaskbarPosition = 'bottom' | 'left' | 'right' | 'top';
 export type DesignStyle = 'matrix' | 'glass' | 'nova';
@@ -16,6 +16,13 @@ export type SnapZone =
   | 'br'
   | 'left23'
   | 'right13'
+  | 'left60'
+  | 'right40'
+  | 'col1'
+  | 'col2'
+  | 'col3'
+  | 'side_tr'
+  | 'side_br'
   | 'center'
   | 'maximize';
 
@@ -110,6 +117,9 @@ export const DexWindow: React.FC<DexWindowProps> = React.memo(({
     const halfH = Math.floor((availH - gap) / 2);
     const twoThirdW = Math.floor((availW - gap) * 0.65);
     const oneThirdW = availW - gap - twoThirdW;
+    const w60 = Math.floor((availW - gap) * 0.6);
+    const w40 = availW - gap - w60;
+    const colW = Math.floor((availW - gap * 2) / 3);
 
     switch (zone) {
       case 'left':
@@ -132,6 +142,20 @@ export const DexWindow: React.FC<DexWindowProps> = React.memo(({
         return { x: padLeft, y: padTop, w: twoThirdW, h: availH };
       case 'right13':
         return { x: padLeft + twoThirdW + gap, y: padTop, w: oneThirdW, h: availH };
+      case 'left60':
+        return { x: padLeft, y: padTop, w: w60, h: availH };
+      case 'right40':
+        return { x: padLeft + w60 + gap, y: padTop, w: w40, h: availH };
+      case 'col1':
+        return { x: padLeft, y: padTop, w: colW, h: availH };
+      case 'col2':
+        return { x: padLeft + colW + gap, y: padTop, w: colW, h: availH };
+      case 'col3':
+        return { x: padLeft + (colW + gap) * 2, y: padTop, w: availW - (colW + gap) * 2, h: availH };
+      case 'side_tr':
+        return { x: padLeft + w60 + gap, y: padTop, w: w40, h: halfH };
+      case 'side_br':
+        return { x: padLeft + w60 + gap, y: padTop + halfH + gap, w: w40, h: availH - halfH - gap };
       case 'center': {
         const cw = Math.min(Math.max(minWidth, initialWidth), availW - 40);
         const ch = Math.min(Math.max(minHeight, initialHeight), availH - 40);
@@ -227,6 +251,20 @@ export const DexWindow: React.FC<DexWindowProps> = React.memo(({
     applySnap(snapCommand.zone);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [snapCommand]);
+
+  // Luma OS 1.9: Restore exact saved window coordinates from Liquid Window Snapping layouts
+  useEffect(() => {
+    const onRestoreRect = (e: Event) => {
+      const detail = (e as CustomEvent)?.detail;
+      if (!detail || detail.window_id !== id) return;
+      setMaximized(Boolean(detail.maximized));
+      if (!detail.maximized && detail.w > 200 && detail.h > 150) {
+        setRect({ x: detail.x, y: detail.y, w: detail.w, h: detail.h });
+      }
+    };
+    window.addEventListener('luma-snap-restore-rect', onRestoreRect);
+    return () => window.removeEventListener('luma-snap-restore-rect', onRestoreRect);
+  }, [id]);
 
   const dragRef = useRef<{
     mode: 'drag' | 'resize';
@@ -490,8 +528,8 @@ export const DexWindow: React.FC<DexWindowProps> = React.memo(({
 
   return (
     <>
-      {/* Aero Edge Snap Ghost Preview */}
-      {previewRect && (
+      {/* Liquid Glass Magnetic Snap Preview (1.9) */}
+      {previewRect && snapPreviewZone && (
         <div
           style={{
             position: 'fixed',
@@ -501,9 +539,30 @@ export const DexWindow: React.FC<DexWindowProps> = React.memo(({
             height: previewRect.h,
             zIndex: zIndex - 1,
             borderColor: 'var(--luma-accent)',
+            backdropFilter: 'blur(20px) saturate(170%)',
           }}
-          className="pointer-events-none rounded-2xl border-2 bg-[var(--luma-accent)]/15 backdrop-blur-md transition-all duration-200 shadow-2xl"
-        />
+          className="pointer-events-none rounded-[24px] border-2 bg-[var(--luma-accent)]/18 transition-all duration-200 shadow-[0_24px_80px_rgba(0,0,0,0.45)] flex items-center justify-center"
+        >
+          <span className="px-3.5 py-1.5 rounded-full bg-black/50 border border-white/20 text-white text-xs font-extrabold tracking-wide shadow-lg backdrop-blur-xl">
+            {snapPreviewZone === 'left'
+              ? 'Левая 50%'
+              : snapPreviewZone === 'right'
+              ? 'Правая 50%'
+              : snapPreviewZone === 'maximize'
+              ? 'Полный экран'
+              : snapPreviewZone === 'bottom'
+              ? 'Нижняя половина'
+              : snapPreviewZone === 'tl'
+              ? 'Верхний левый угол'
+              : snapPreviewZone === 'tr'
+              ? 'Верхний правый угол'
+              : snapPreviewZone === 'bl'
+              ? 'Нижний левый угол'
+              : snapPreviewZone === 'br'
+              ? 'Нижний правый угол'
+              : 'Магнитная зона'}
+          </span>
+        </div>
       )}
 
       <div
@@ -747,8 +806,9 @@ export const DexWindow: React.FC<DexWindowProps> = React.memo(({
                     : 'bg-white/95 border-zinc-300 text-zinc-900'
                 }`}
               >
-                <div className="text-[10px] font-mono uppercase tracking-widest text-zinc-500 mb-2">
-                  Snap Layouts · Мультизадачность
+                <div className="text-[10px] font-mono uppercase tracking-widest text-zinc-500 mb-2 flex items-center justify-between">
+                  <span>Liquid Snap · 1.9</span>
+                  <span className="text-[9px] opacity-70">Магнитные зоны</span>
                 </div>
                 <div className="grid grid-cols-3 gap-2">
                   {/* 50 / 50 */}
@@ -765,17 +825,55 @@ export const DexWindow: React.FC<DexWindowProps> = React.memo(({
                     />
                   </div>
 
-                  {/* 65 / 35 */}
-                  <div className={`p-1.5 rounded-xl border grid grid-cols-3 gap-1 h-12 ${isDark ? 'border-white/10 bg-white/[0.03]' : 'border-zinc-200 bg-zinc-50'}`}>
+                  {/* 60 / 40 */}
+                  <div className={`p-1.5 rounded-xl border grid grid-cols-5 gap-1 h-12 ${isDark ? 'border-white/10 bg-white/[0.03]' : 'border-zinc-200 bg-zinc-50'}`}>
                     <button
-                      onClick={() => applySnap('left23')}
-                      title="Левые 2/3 экрана"
-                      className={`col-span-2 rounded-md transition cursor-pointer ${isDark ? 'bg-white/15 hover:bg-[var(--luma-accent)]' : 'bg-zinc-300 hover:bg-[var(--luma-accent)]'}`}
+                      onClick={() => applySnap('left60')}
+                      title="Основная зона (60%)"
+                      className={`col-span-3 rounded-md transition cursor-pointer ${isDark ? 'bg-white/15 hover:bg-[var(--luma-accent)]' : 'bg-zinc-300 hover:bg-[var(--luma-accent)]'}`}
                     />
                     <button
-                      onClick={() => applySnap('right13')}
-                      title="Правая 1/3 экрана"
+                      onClick={() => applySnap('right40')}
+                      title="Правая панель (40%)"
+                      className={`col-span-2 rounded-md transition cursor-pointer ${isDark ? 'bg-white/15 hover:bg-[var(--luma-accent)]' : 'bg-zinc-300 hover:bg-[var(--luma-accent)]'}`}
+                    />
+                  </div>
+
+                  {/* 3 Columns */}
+                  <div className={`p-1.5 rounded-xl border grid grid-cols-3 gap-1 h-12 ${isDark ? 'border-white/10 bg-white/[0.03]' : 'border-zinc-200 bg-zinc-50'}`}>
+                    <button
+                      onClick={() => applySnap('col1')}
+                      title="Колонка 1/3"
                       className={`rounded-md transition cursor-pointer ${isDark ? 'bg-white/15 hover:bg-[var(--luma-accent)]' : 'bg-zinc-300 hover:bg-[var(--luma-accent)]'}`}
+                    />
+                    <button
+                      onClick={() => applySnap('col2')}
+                      title="Колонка 2/3 (центр)"
+                      className={`rounded-md transition cursor-pointer ${isDark ? 'bg-white/15 hover:bg-[var(--luma-accent)]' : 'bg-zinc-300 hover:bg-[var(--luma-accent)]'}`}
+                    />
+                    <button
+                      onClick={() => applySnap('col3')}
+                      title="Колонка 3/3"
+                      className={`rounded-md transition cursor-pointer ${isDark ? 'bg-white/15 hover:bg-[var(--luma-accent)]' : 'bg-zinc-300 hover:bg-[var(--luma-accent)]'}`}
+                    />
+                  </div>
+
+                  {/* Main 60% + 2 Stacked */}
+                  <div className={`p-1.5 rounded-xl border grid grid-cols-5 grid-rows-2 gap-1 h-12 ${isDark ? 'border-white/10 bg-white/[0.03]' : 'border-zinc-200 bg-zinc-50'}`}>
+                    <button
+                      onClick={() => applySnap('left60')}
+                      title="Основное окно (60%)"
+                      className={`col-span-3 row-span-2 rounded-md transition cursor-pointer ${isDark ? 'bg-white/15 hover:bg-[var(--luma-accent)]' : 'bg-zinc-300 hover:bg-[var(--luma-accent)]'}`}
+                    />
+                    <button
+                      onClick={() => applySnap('side_tr')}
+                      title="Боковое верхнее (40%)"
+                      className={`col-span-2 rounded-sm transition cursor-pointer ${isDark ? 'bg-white/15 hover:bg-[var(--luma-accent)]' : 'bg-zinc-300 hover:bg-[var(--luma-accent)]'}`}
+                    />
+                    <button
+                      onClick={() => applySnap('side_br')}
+                      title="Боковое нижнее (40%)"
+                      className={`col-span-2 rounded-sm transition cursor-pointer ${isDark ? 'bg-white/15 hover:bg-[var(--luma-accent)]' : 'bg-zinc-300 hover:bg-[var(--luma-accent)]'}`}
                     />
                   </div>
 
@@ -791,38 +889,38 @@ export const DexWindow: React.FC<DexWindowProps> = React.memo(({
                     ))}
                   </div>
 
-                  {/* Top / Bottom */}
-                  <div className={`p-1.5 rounded-xl border grid grid-rows-2 gap-1 h-12 ${isDark ? 'border-white/10 bg-white/[0.03]' : 'border-zinc-200 bg-zinc-50'}`}>
+                  {/* Fullscreen/Max & Center */}
+                  <div className={`p-1.5 rounded-xl border grid grid-cols-2 gap-1 h-12 ${isDark ? 'border-white/10 bg-white/[0.03]' : 'border-zinc-200 bg-zinc-50'}`}>
                     <button
-                      onClick={() => applySnap('top')}
-                      title="Верхняя половина"
-                      className={`rounded-md transition cursor-pointer ${isDark ? 'bg-white/15 hover:bg-[var(--luma-accent)]' : 'bg-zinc-300 hover:bg-[var(--luma-accent)]'}`}
-                    />
+                      onClick={() => applySnap('center')}
+                      title="По центру"
+                      className={`rounded-md flex items-center justify-center transition cursor-pointer ${isDark ? 'bg-white/15 hover:bg-[var(--luma-accent)]' : 'bg-zinc-300 hover:bg-[var(--luma-accent)]'}`}
+                    >
+                      <span className="w-3 h-2 rounded-[2px] border border-current opacity-70" />
+                    </button>
                     <button
-                      onClick={() => applySnap('bottom')}
-                      title="Нижняя половина"
-                      className={`rounded-md transition cursor-pointer ${isDark ? 'bg-white/15 hover:bg-[var(--luma-accent)]' : 'bg-zinc-300 hover:bg-[var(--luma-accent)]'}`}
-                    />
+                      onClick={() => applySnap('maximize')}
+                      title="Во весь экран"
+                      className={`rounded-md flex items-center justify-center transition cursor-pointer ${isDark ? 'bg-white/15 hover:bg-[var(--luma-accent)]' : 'bg-zinc-300 hover:bg-[var(--luma-accent)]'}`}
+                    >
+                      <span className="w-3.5 h-3 rounded-[2px] bg-current opacity-40" />
+                    </button>
                   </div>
-
-                  {/* Center */}
-                  <button
-                    onClick={() => applySnap('center')}
-                    title="По центру"
-                    className={`p-2 rounded-xl border h-12 flex items-center justify-center transition cursor-pointer ${isDark ? 'border-white/10 bg-white/[0.03] hover:border-[var(--luma-accent)]' : 'border-zinc-200 bg-zinc-50 hover:border-[var(--luma-accent)]'}`}
-                  >
-                    <span className={`w-7 h-5 rounded-md ${isDark ? 'bg-white/20' : 'bg-zinc-300'}`} />
-                  </button>
-
-                  {/* Fullscreen/Max */}
-                  <button
-                    onClick={() => applySnap('maximize')}
-                    title="Во весь экран"
-                    className={`p-1.5 rounded-xl border h-12 flex items-center justify-center transition cursor-pointer ${isDark ? 'border-white/10 bg-white/[0.03] hover:border-[var(--luma-accent)]' : 'border-zinc-200 bg-zinc-50 hover:border-[var(--luma-accent)]'}`}
-                  >
-                    <span className={`w-full h-full rounded-md ${isDark ? 'bg-white/20' : 'bg-zinc-300'}`} />
-                  </button>
                 </div>
+                <button
+                  onClick={() => {
+                    setSnapMenuOpen(false);
+                    window.dispatchEvent(new CustomEvent('luma-open-snap-bar'));
+                  }}
+                  className={`mt-2.5 w-full py-1.5 px-2.5 rounded-xl text-[11px] font-bold flex items-center justify-center gap-1.5 border transition cursor-pointer ${
+                    isDark
+                      ? 'bg-[var(--luma-accent)]/15 border-[var(--luma-accent)]/35 text-sky-300 hover:bg-[var(--luma-accent)]/25'
+                      : 'bg-sky-50 border-sky-200 text-sky-700 hover:bg-sky-100'
+                  }`}
+                >
+                  <LayoutGrid className="w-3.5 h-3.5" />
+                  Все раскладки и сохранение (1.9)
+                </button>
               </div>
             )}
           </div>

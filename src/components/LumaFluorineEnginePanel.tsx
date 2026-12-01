@@ -64,7 +64,7 @@ export const LumaFluorineVisualPanel: React.FC<FluorineVisualSettingsProps> = ({
           </div>
         </div>
         <span className="px-2 py-0.5 rounded-full text-[9px] font-mono font-bold bg-emerald-500/15 border border-emerald-400/35 text-emerald-400">
-          FLUORINE · F-9
+          FLUORINE · F-10
         </span>
       </div>
 
@@ -279,7 +279,7 @@ export const LumaCore2PluginsPanel: React.FC<{ isDark: boolean; onToast?: (title
           action: 'install',
           plugin: {
             name: newName.trim(),
-            description: newDesc.trim() || 'Пользовательский плагин Luma OS 1.8.4',
+            description: newDesc.trim() || 'Пользовательский плагин Luma OS 1.9',
             category: 'automation',
             author: 'Пользователь',
           },
