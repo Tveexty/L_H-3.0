@@ -90,6 +90,7 @@ import { SmartContextMenu } from './SmartContextMenu';
 import type { QuickLookCandidate } from './LumaQuickLookModal';
 import { EXTRA_WIDGET_18_TYPES, LumaExtraWidget18Renderer } from './LumaExtraWidgets18';
 import { LumaNebulaFlowWallpaper } from './LumaNebulaFlowWallpaper';
+import { LumaDesktopIcon3D } from './LumaDesktopIcon3D';
 
 export { DESKTOP_WIDGET_CATALOG };
 export type { WidgetShape };
@@ -5508,38 +5509,48 @@ export const LumaDesktopCanvas: React.FC<LumaDesktopCanvasProps> = React.memo(({
                   width: `${Math.max(34, Math.min(72, iconSizePx))}px`,
                   height: `${Math.max(34, Math.min(72, iconSizePx))}px`,
                 }}
-                className={`relative shrink-0 ${isFolder && sc.shape ? folderShapeCls : isPixel ? 'rounded-full' : 'rounded-[14px]'} border flex items-center justify-center transition ${
-                  isDark
-                    ? 'bg-black/40 border-white/[0.12] group-hover:border-[var(--luma-accent-border)] text-zinc-100'
-                    : 'bg-white/75 border-zinc-900/[0.15] group-hover:border-[var(--luma-accent-border)] text-zinc-900 shadow-xs'
-                }`}
+                className={`relative shrink-0 ${isFolder && sc.shape ? folderShapeCls : isPixel ? 'rounded-full' : 'rounded-[28%]'} flex items-center justify-center transition-all duration-200`}
               >
                 {(() => {
                   const normalizeIcon = (u?: string) =>
                     u ? (u.startsWith('/api/kernel/app-icon?') && !u.includes('v=17') ? `${u}&v=17` : u) : undefined;
+                  // System icons use our crisp new 3D Luma Liquid Glass icons directly!
+                  // Installed Windows apps & custom files use real native EXE icons inside a 3D Liquid Glass chassis!
                   const rawResolved =
                     sc.iconUrl ||
                     (sc.kind === 'app'
                       ? apps.find((a) => a.id === sc.target)?.iconUrl ||
                         `/api/kernel/app-icon?name=${encodeURIComponent(sc.target || sc.label)}&v=17`
-                      : sc.kind === 'system'
-                      ? ({
-                          explorer: '/api/kernel/app-icon?name=explorer&v=17',
-                          taskmgr: '/api/kernel/app-icon?name=taskmgr&v=17',
-                          terminal: '/api/kernel/app-icon?name=cmd&v=17',
-                          calculator: '/api/kernel/app-icon?name=calc&v=17',
-                        } as Record<string, string>)[sc.target]
                       : sc.kind === 'file' || sc.kind === 'command'
                       ? `/api/kernel/app-icon?name=${encodeURIComponent(sc.target || sc.label)}&v=17`
                       : undefined);
                   const resolvedIconUrl = normalizeIcon(rawResolved);
-                  const fallbackIcon = renderShortcutIcon(
-                    sc.icon,
-                    iconSizePx >= 58 ? 'w-6 h-6' : iconSizePx >= 48 ? 'w-5 h-5' : 'w-4 h-4'
+                  const shapeCls = isFolder && sc.shape ? folderShapeCls : isPixel ? 'rounded-full' : 'rounded-[28%]';
+                  const fallbackIcon3D = (
+                    <LumaDesktopIcon3D
+                      kind={sc.kind}
+                      target={sc.target}
+                      iconName={sc.icon}
+                      label={sc.label}
+                      sizePx={iconSizePx}
+                      isDark={isDark}
+                      shapeClass={shapeCls}
+                    />
                   );
                   if (isFolder && folderEntries.length > 0) {
                     return (
-                      <div className="grid grid-cols-2 gap-[2px] p-1.5">
+                      <div
+                        className={`w-full h-full ${shapeCls} grid grid-cols-2 gap-[3px] p-2 relative overflow-hidden transition-transform duration-200 group-hover:scale-[1.06]`}
+                        style={{
+                          background: isDark
+                            ? 'linear-gradient(145deg, rgba(56,189,248,0.28), rgba(15,23,42,0.72))'
+                            : 'linear-gradient(145deg, rgba(255,255,255,0.88), rgba(203,213,225,0.72))',
+                          border: '1px solid rgba(255,255,255,0.36)',
+                          boxShadow:
+                            '0 12px 24px -8px rgba(14,165,233,0.4), inset 0 1.5px 1.5px rgba(255,255,255,0.58), inset 0 -2px 5px rgba(0,0,0,0.28)',
+                          backdropFilter: 'blur(18px)',
+                        }}
+                      >
                         {folderEntries.slice(0, 4).map((fe) => {
                           const feSrc = normalizeIcon(
                             fe.iconUrl ||
@@ -5548,7 +5559,7 @@ export const LumaDesktopCanvas: React.FC<LumaDesktopCanvasProps> = React.memo(({
                                 : undefined)
                           );
                           return (
-                            <span key={fe.id} className="relative flex items-center justify-center opacity-90">
+                            <span key={fe.id} className="relative flex items-center justify-center rounded-md bg-white/10">
                               <span className="flex items-center justify-center">
                                 {renderShortcutIcon(fe.icon, iconSizePx >= 54 ? 'w-3.5 h-3.5' : 'w-2.5 h-2.5')}
                               </span>
@@ -5558,7 +5569,7 @@ export const LumaDesktopCanvas: React.FC<LumaDesktopCanvasProps> = React.memo(({
                                   alt={fe.label}
                                   draggable={false}
                                   loading="lazy"
-                                  className="absolute inset-0 m-auto w-3.5 h-3.5 object-contain rounded-[2px] pointer-events-none select-none"
+                                  className="absolute inset-0 m-auto w-3.5 h-3.5 object-contain rounded-[3px] pointer-events-none select-none"
                                   onLoad={(e) => {
                                     const prev = e.currentTarget.previousElementSibling as HTMLElement | null;
                                     if (prev) prev.style.opacity = '0';
@@ -5582,14 +5593,26 @@ export const LumaDesktopCanvas: React.FC<LumaDesktopCanvasProps> = React.memo(({
                   }
                   if (resolvedIconUrl) {
                     return (
-                      <span className="relative flex items-center justify-center w-full h-full">
-                        <span className="flex items-center justify-center">{fallbackIcon}</span>
+                      <span
+                        className={`relative flex items-center justify-center w-full h-full ${shapeCls} overflow-hidden transition-transform duration-200 group-hover:scale-[1.06] group-hover:-translate-y-0.5`}
+                        style={{
+                          background: isDark
+                            ? 'linear-gradient(145deg, rgba(255,255,255,0.18) 0%, rgba(15,23,42,0.58) 100%)'
+                            : 'linear-gradient(145deg, rgba(255,255,255,0.92) 0%, rgba(226,232,240,0.75) 100%)',
+                          border: '1px solid rgba(255,255,255,0.38)',
+                          boxShadow: isDark
+                            ? '0 12px 24px -6px rgba(0,0,0,0.58), inset 0 1.5px 1.5px rgba(255,255,255,0.52), inset 0 -2px 5px rgba(0,0,0,0.34)'
+                            : '0 10px 20px -6px rgba(15,23,42,0.22), inset 0 1.5px 1.5px rgba(255,255,255,0.88)',
+                          backdropFilter: 'blur(16px)',
+                        }}
+                      >
+                        <span className="w-full h-full flex items-center justify-center">{fallbackIcon3D}</span>
                         <img
                           src={resolvedIconUrl}
                           alt={sc.label}
                           draggable={false}
                           loading="lazy"
-                          className="absolute inset-0 m-auto w-[68%] h-[68%] object-contain rounded pointer-events-none select-none"
+                          className="absolute inset-0 m-auto w-[68%] h-[68%] object-contain rounded-lg pointer-events-none select-none drop-shadow-[0_4px_8px_rgba(0,0,0,0.4)]"
                           onLoad={(e) => {
                             const prev = e.currentTarget.previousElementSibling as HTMLElement | null;
                             if (prev) prev.style.opacity = '0';
@@ -5604,10 +5627,18 @@ export const LumaDesktopCanvas: React.FC<LumaDesktopCanvasProps> = React.memo(({
                             img.style.display = 'none';
                           }}
                         />
+                        <span
+                          aria-hidden="true"
+                          className="pointer-events-none absolute -top-[28%] -left-[18%] w-[136%] h-[62%] rounded-[50%]"
+                          style={{
+                            background:
+                              'linear-gradient(180deg, rgba(255,255,255,0.42) 0%, rgba(255,255,255,0) 100%)',
+                          }}
+                        />
                       </span>
                     );
                   }
-                  return fallbackIcon;
+                  return fallbackIcon3D;
                 })()}
                 {badge && (
                   <span className="absolute -bottom-1 -right-1 px-1 py-[1px] rounded text-[7px] font-mono font-bold bg-[var(--luma-accent)] text-white leading-none">

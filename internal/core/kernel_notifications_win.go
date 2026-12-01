@@ -475,11 +475,7 @@ func (b *OSNotificationBridge) startWinLiveUIAToastWatcher() {
 	}()
 }
 
-// Engine 3 intentionally disabled in Luma OS 1.6.2b:
-// Calling WinRT UserNotificationListener.RequestAccessAsync() periodically from an unpackaged process
-// triggers Windows 11 SystemSettings.exe popups. Engines 1 (WPN DB/WAL) & 2 (COM UIA) run 100% silently.
-func (b *OSNotificationBridge) startWinActionCenterFallbackPoller() {
-}
+// Engine 3 (WinRT UserNotificationListener) is implemented in kernel_notifications_winrt_win.go.
 
 func (b *OSNotificationBridge) winScanLiveToastBanners(uia, trueCond uintptr) {
 	notifEnumMu.Lock()

@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   BatteryCharging,
+  Bell,
   BellOff,
   Bluetooth,
   Camera,
@@ -9,6 +10,7 @@ import {
   ChevronRight,
   Eye,
   Lock,
+  Trash2,
   MapPin,
   Mic,
   Moon,
@@ -181,6 +183,97 @@ export const LumaControlCenter20: React.FC<LumaControlCenter20Props> = (props) =
 
   const [inlineWifiList, setInlineWifiList] = useState<{ ssid: string; signal: number; connected?: boolean }[]>([]);
   const [inlineBtList, setInlineBtList] = useState<{ name: string; connected?: boolean }[]>([]);
+
+  interface LiveWinNotif {
+    id: string;
+    win_notif_id?: number;
+    app: string;
+    app_key: string;
+    app_aumid?: string;
+    app_icon?: string;
+    avatar_url?: string;
+    sender: string;
+    title: string;
+    body: string;
+    time: string;
+  }
+  const [liveNotifs, setLiveNotifs] = useState<LiveWinNotif[]>([]);
+  const [winrtStatus, setWinrtStatus] = useState<string>('allowed');
+  const [expandedNotifIds, setExpandedNotifIds] = useState<Record<string, boolean>>({});
+
+  // Subscribe to real-time SSE stream from LumaCore WinRT UserNotificationListener + WPN DB + UIA!
+  useEffect(() => {
+    if (!open) return;
+    let alive = true;
+    const fetchInitial = async () => {
+      try {
+        const r = await fetch('/api/kernel/notifications/live');
+        if (r.ok && alive) {
+          const d = await r.json();
+          if (Array.isArray(d?.notifications)) setLiveNotifs(d.notifications);
+          if (d?.diagnostics?.winrt_access_status) setWinrtStatus(String(d.diagnostics.winrt_access_status));
+        }
+      } catch {
+        /* offline */
+      }
+    };
+    void fetchInitial();
+
+    let es: EventSource | null = null;
+    try {
+      es = new EventSource('/api/kernel/notifications/stream');
+      es.onmessage = (ev) => {
+        if (!alive) return;
+        try {
+          const d = JSON.parse(ev.data);
+          if (Array.isArray(d?.notifications)) setLiveNotifs(d.notifications);
+          if (d?.diagnostics?.winrt_access_status) setWinrtStatus(String(d.diagnostics.winrt_access_status));
+        } catch {
+          /* ignore */
+        }
+      };
+    } catch {
+      /* fallback polling */
+    }
+    const pollId = window.setInterval(() => {
+      if (!es || es.readyState === EventSource.CLOSED) void fetchInitial();
+    }, 2000);
+    return () => {
+      alive = false;
+      window.clearInterval(pollId);
+      if (es) es.close();
+    };
+  }, [open]);
+
+  const handleFocusNotifApp = (n: LiveWinNotif) => {
+    void fetch('/api/kernel/notifications/focus', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        id: n.id,
+        app: n.app,
+        app_key: n.app_key,
+        app_aumid: n.app_aumid || '',
+        title: n.title || n.sender,
+      }),
+    }).catch(() => {});
+    props.onPushToast(n.app || 'Уведомление', `Переход в ${n.app || 'приложение'}`, 'info');
+  };
+
+  const handleDismissNotif = (e: React.MouseEvent, n: LiveWinNotif) => {
+    e.stopPropagation();
+    setLiveNotifs((prev) => prev.filter((x) => x.id !== n.id));
+    void fetch('/api/kernel/notifications/dismiss', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: n.id, win_notif_id: n.win_notif_id || 0 }),
+    }).catch(() => {});
+  };
+
+  const handleClearAllNotifs = () => {
+    setLiveNotifs([]);
+    void fetch('/api/kernel/notifications/clear', { method: 'POST' }).catch(() => {});
+  };
 
   useEffect(() => {
     try {
@@ -378,13 +471,17 @@ export const LumaControlCenter20: React.FC<LumaControlCenter20Props> = (props) =
   return (
     <div
       style={{
-        backdropFilter: `blur(${visual.blurPx}px) saturate(185%)`,
+        backdropFilter: `blur(${Math.max(24, visual.blurPx)}px) saturate(195%)`,
+        WebkitBackdropFilter: `blur(${Math.max(24, visual.blurPx)}px) saturate(195%)`,
         borderRadius: `${visual.radiusPx}px`,
+        boxShadow: isDark
+          ? '0 28px 90px rgba(0,0,0,0.68), inset 0 1.5px 1.5px rgba(255,255,255,0.26), inset 0 -1px 4px rgba(56,189,248,0.12)'
+          : '0 24px 70px rgba(15,23,42,0.22), inset 0 1.5px 1.5px rgba(255,255,255,0.92)',
       }}
-      className={`fixed right-3 top-11 z-[515] w-[372px] max-w-[calc(100vw-24px)] max-h-[calc(100vh-110px)] overflow-y-auto border shadow-[0_26px_90px_rgba(0,0,0,0.62)] p-4 space-y-3.5 select-none luma-animate-in ${
+      className={`fixed right-3 bottom-16 z-[9200] w-[404px] max-w-[calc(100vw-24px)] max-h-[min(640px,calc(100vh-116px))] overflow-y-auto border p-4 space-y-3 select-none luma-animate-in ${
         isDark
-          ? 'bg-[#14161c]/94 border-white/[0.12] text-zinc-100'
-          : 'bg-white/96 border-zinc-900/12 text-zinc-900'
+          ? 'bg-[#0b1222]/84 border-white/[0.16] text-zinc-100'
+          : 'bg-white/88 border-slate-900/12 text-zinc-900'
       }`}
       onMouseDown={(e) => e.stopPropagation()}
       onClick={(e) => e.stopPropagation()}
@@ -958,6 +1055,146 @@ export const LumaControlCenter20: React.FC<LumaControlCenter20Props> = (props) =
             </div>
           );
         })}
+      </div>
+
+      {/* Native Windows Notifications Live Card (WinRT UserNotificationListener + WPN + UIA · Luma Liquid Glass) */}
+      <div
+        className={`rounded-[22px] border p-3 space-y-2 ${
+          isDark
+            ? 'bg-black/38 border-white/[0.12] shadow-[inset_0_1px_1px_rgba(255,255,255,0.16)]'
+            : 'bg-slate-100/85 border-slate-200 shadow-[inset_0_1px_1px_rgba(255,255,255,0.9)]'
+        }`}
+      >
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="w-6 h-6 rounded-xl bg-sky-500/20 text-sky-400 flex items-center justify-center shrink-0">
+              <Bell className="w-3.5 h-3.5" />
+            </span>
+            <span className="text-[12.5px] font-extrabold truncate">Уведомления Windows</span>
+            <span
+              className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${
+                liveNotifs.length > 0
+                  ? 'bg-sky-500 text-white'
+                  : isDark
+                  ? 'bg-white/10 text-zinc-400'
+                  : 'bg-slate-200 text-slate-600'
+              }`}
+            >
+              {liveNotifs.length}
+            </span>
+          </div>
+          <div className="flex items-center gap-1 shrink-0">
+            {winrtStatus === 'denied' && (
+              <button
+                type="button"
+                onClick={() => {
+                  void fetch('/api/kernel/notifications/request-access', { method: 'POST' }).catch(() => {});
+                  props.onPushToast('Уведомления Windows', 'Запрошен доступ к Windows UserNotificationListener', 'info');
+                }}
+                className="px-2 py-0.5 rounded-lg bg-amber-500/20 text-amber-400 text-[10px] font-bold cursor-pointer hover:bg-amber-500/30"
+              >
+                Разрешить
+              </button>
+            )}
+            {liveNotifs.length > 0 && (
+              <button
+                type="button"
+                onClick={handleClearAllNotifs}
+                title="Очистить все уведомления в Luma OS и Windows"
+                className={`px-2 py-0.5 rounded-lg text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer ${
+                  isDark ? 'bg-white/10 hover:bg-rose-500/25 hover:text-rose-300' : 'bg-slate-200 hover:bg-rose-100 hover:text-rose-700'
+                }`}
+              >
+                <Trash2 className="w-2.5 h-2.5" /> Очистить
+              </button>
+            )}
+          </div>
+        </div>
+
+        {liveNotifs.length === 0 ? (
+          <div className="text-[11px] opacity-60 text-center py-2.5">
+            Нет новых уведомлений · Перехват Telegram, браузеров и Windows активен (Live)
+          </div>
+        ) : (
+          <div className="space-y-1.5 max-h-[210px] overflow-y-auto pr-0.5">
+            {liveNotifs.slice(0, 12).map((n) => {
+              const expanded = Boolean(expandedNotifIds[n.id]);
+              const badgeColor =
+                n.app_key === 'telegram'
+                  ? 'bg-sky-500/22 text-sky-400 border-sky-400/35'
+                  : n.app_key === 'discord'
+                  ? 'bg-indigo-500/22 text-indigo-400 border-indigo-400/35'
+                  : n.app_key === 'whatsapp'
+                  ? 'bg-emerald-500/22 text-emerald-400 border-emerald-400/35'
+                  : n.app_key === 'browser'
+                  ? 'bg-amber-500/22 text-amber-400 border-amber-400/35'
+                  : isDark
+                  ? 'bg-white/10 text-zinc-300 border-white/15'
+                  : 'bg-slate-200 text-slate-700 border-slate-300';
+              const iconSrc = n.app_icon || n.avatar_url;
+              return (
+                <div
+                  key={n.id}
+                  onClick={() => handleFocusNotifApp(n)}
+                  title="Нажмите, чтобы открыть окно приложения"
+                  className={`group rounded-2xl border p-2.5 transition cursor-pointer ${
+                    isDark
+                      ? 'bg-white/[0.05] hover:bg-white/[0.11] border-white/[0.08]'
+                      : 'bg-white hover:bg-sky-50/70 border-slate-200/90'
+                  }`}
+                >
+                  <div className="flex items-start gap-2.5">
+                    {iconSrc ? (
+                      <img
+                        src={iconSrc}
+                        alt={n.app}
+                        className="w-8 h-8 rounded-xl object-cover shrink-0 border border-white/15"
+                      />
+                    ) : (
+                      <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-sky-500 to-indigo-600 text-white font-black text-xs flex items-center justify-center shrink-0">
+                        {(n.app || 'W').slice(0, 1).toUpperCase()}
+                      </div>
+                    )}
+                    <div className="min-w-0 flex-1 space-y-0.5">
+                      <div className="flex items-center justify-between gap-1.5">
+                        <span className={`px-1.5 py-0.2 rounded-md border text-[9.5px] font-bold truncate max-w-[140px] ${badgeColor}`}>
+                          {n.app || 'Windows'}
+                        </span>
+                        <span className="text-[10px] font-mono opacity-55 shrink-0">{n.time}</span>
+                      </div>
+                      <div className="text-[12px] font-extrabold truncate">{n.sender || n.title}</div>
+                      {n.body && (
+                        <div
+                          onClick={(e) => {
+                            if (n.body.length > 75) {
+                              e.stopPropagation();
+                              setExpandedNotifIds((prev) => ({ ...prev, [n.id]: !prev[n.id] }));
+                            }
+                          }}
+                          className={`text-[11px] opacity-80 leading-snug whitespace-pre-line ${
+                            expanded ? '' : 'line-clamp-2'
+                          }`}
+                        >
+                          {n.body}
+                        </div>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={(e) => handleDismissNotif(e, n)}
+                      title="Удалить уведомление (также удаляется в Windows)"
+                      className={`p-1 rounded-lg opacity-55 hover:opacity-100 shrink-0 cursor-pointer transition ${
+                        isDark ? 'hover:bg-white/15 text-zinc-300' : 'hover:bg-slate-200 text-slate-600'
+                      }`}
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       {/* Slide-out Catalog of Hidden Blocks (+ Добавить блок) */}

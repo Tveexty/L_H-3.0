@@ -18,10 +18,12 @@ import {
   Play,
   Plus,
   ScanFace,
+  ShieldAlert,
   ShieldCheck,
   SkipBack,
   SkipForward,
   Sliders,
+  Smartphone,
   Sparkles,
   Unlock,
   Volume2,
@@ -98,6 +100,12 @@ export const LumaSystemLockScreen: React.FC<LumaSystemLockScreenProps> = ({
   const [faceIdEnrolled, setFaceIdEnrolled] = useState(false);
   const [faceIdScanning, setFaceIdScanning] = useState(false);
   const [faceIdMsg, setFaceIdMsg] = useState('');
+  const [phoneGuardRequired, setPhoneGuardRequired] = useState(false);
+  const [phoneLockdown, setPhoneLockdown] = useState(false);
+  const [phoneLockdownReason, setPhoneLockdownReason] = useState('');
+  const [phoneChallengeStatus, setPhoneChallengeStatus] = useState<'idle' | 'pending' | 'approved' | 'denied' | 'expired'>('idle');
+  const [phoneDeviceName, setPhoneDeviceName] = useState('Смартфон Luma Connect');
+  const sentChallengeRef = useRef(false);
   const faceVideoRef = useRef<HTMLVideoElement | null>(null);
   const faceCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const faceStreamRef = useRef<MediaStream | null>(null);
@@ -261,6 +269,18 @@ export const LumaSystemLockScreen: React.FC<LumaSystemLockScreenProps> = ({
       const data = await res.json().catch(() => ({}));
       const simPct = Math.round(Math.max(0, Math.min(1, Number(data?.similarity || 0))) * 100);
       if (data?.verified) {
+        if (phoneLockdown) {
+          setFaceIdMsg('');
+          setErrorMsg('Доступ полностью заблокирован владельцем со смартфона!');
+          setShake(true);
+          window.setTimeout(() => setShake(false), 450);
+          return;
+        }
+        if (phoneGuardRequired && phoneChallengeStatus !== 'approved') {
+          setFaceIdMsg(`Лицо подтверждено (${simPct}%) — ожидаем «Да» на смартфоне!`);
+          void requestPhoneUnlock('faceid');
+          return;
+        }
         setFaceIdMsg(`Лицо подтверждено (${simPct}%)`);
         setUnlockingAnim(true);
         window.setTimeout(() => {
@@ -282,6 +302,69 @@ export const LumaSystemLockScreen: React.FC<LumaSystemLockScreenProps> = ({
       setFaceIdScanning(false);
     }
   };
+
+  // Ecosystem Phone Unlock Guard ("Это вы? Да / Нет"):
+  // PC cannot unlock while enabled until paired smartphone taps "Да"; tapping "Нет" engages full Lockdown!
+  const requestPhoneUnlock = async (method: string) => {
+    try {
+      setPhoneChallengeStatus('pending');
+      await fetch('/api/kernel/connect2/unlock-challenge', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ method }),
+      });
+    } catch {
+      /* offline */
+    }
+  };
+
+  useEffect(() => {
+    if (!open) {
+      sentChallengeRef.current = false;
+      return;
+    }
+    let alive = true;
+    const poll = async () => {
+      try {
+        const r = await fetch('/api/kernel/connect2/unlock-challenge/status');
+        if (!r.ok || !alive) return;
+        const d = await r.json();
+        const reqGuard = Boolean(d?.require_phone_unlock);
+        const lockDown = Boolean(d?.lockdown_active);
+        setPhoneGuardRequired(reqGuard);
+        setPhoneLockdown(lockDown);
+        if (d?.lockdown_reason) setPhoneLockdownReason(String(d.lockdown_reason));
+        if (d?.device_name) setPhoneDeviceName(String(d.device_name));
+
+        const st = d?.challenge?.status as 'pending' | 'approved' | 'denied' | 'expired' | undefined;
+        if (st) setPhoneChallengeStatus(st);
+
+        if (reqGuard && !lockDown && !sentChallengeRef.current && st !== 'pending') {
+          sentChallengeRef.current = true;
+          void requestPhoneUnlock('lockscreen');
+        }
+
+        // Phone owner tapped "Да" -> IMMEDIATELY unlock PC!
+        if ((reqGuard || sentChallengeRef.current) && st === 'approved' && !lockDown) {
+          sentChallengeRef.current = false;
+          setUnlockingAnim(true);
+          window.setTimeout(() => {
+            setPassword('');
+            onUnlock();
+          }, 260);
+        }
+      } catch {
+        /* ignore */
+      }
+    };
+    void poll();
+    const id = window.setInterval(() => void poll(), 1100);
+    return () => {
+      alive = false;
+      window.clearInterval(id);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
 
   // Luma OS 2.0: Emergency Safe Recovery (Ctrl + Alt + Shift + Backspace) -> immediately unloads custom Lock Screen & launches Windows LogonUI.exe
   useEffect(() => {
@@ -358,6 +441,19 @@ export const LumaSystemLockScreen: React.FC<LumaSystemLockScreenProps> = ({
   const handleSubmitUnlock = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     if (verifying) return;
+    if (phoneLockdown) {
+      setErrorMsg('Доступ полностью заблокирован владельцем со смартфона! Нажмите «Да» на телефоне.');
+      setShake(true);
+      window.setTimeout(() => setShake(false), 450);
+      return;
+    }
+    if (phoneGuardRequired && phoneChallengeStatus !== 'approved') {
+      void requestPhoneUnlock('pin');
+      setErrorMsg('Подтвердите вход «Да» во всплывающем окне «Это вы?» на смартфоне!');
+      setShake(true);
+      window.setTimeout(() => setShake(false), 450);
+      return;
+    }
     setVerifying(true);
     setErrorMsg('');
     try {
@@ -555,6 +651,49 @@ export const LumaSystemLockScreen: React.FC<LumaSystemLockScreenProps> = ({
               </button>
             )}
           </div>
+
+          {phoneLockdown && (
+            <div className="rounded-2xl border border-rose-500/60 bg-rose-600/25 p-3 space-y-2 text-rose-100">
+              <div className="text-xs font-black flex items-center gap-1.5 text-rose-200">
+                <ShieldAlert size={16} className="shrink-0" />
+                <span>ПОЛНАЯ БЛОКИРОВКА ДОСТУПА</span>
+              </div>
+              <div className="text-[11px] leading-snug opacity-90">
+                {phoneLockdownReason || `Владелец нажал «Нет» на смартфоне (${phoneDeviceName}). Вход с этого ПК заблокирован.`}
+              </div>
+              <button
+                type="button"
+                onClick={() => void requestPhoneUnlock('lockdown_retry')}
+                className="w-full py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-white text-[11px] font-bold cursor-pointer transition"
+              >
+                Отправить повторный запрос «Это вы?» на смартфон
+              </button>
+            </div>
+          )}
+
+          {!phoneLockdown && phoneGuardRequired && (
+            <div className="rounded-2xl border border-sky-400/45 bg-sky-500/18 p-3 space-y-2 text-sky-100">
+              <div className="text-xs font-extrabold flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5">
+                  <Smartphone size={15} className="text-sky-300 animate-pulse" />
+                  Подтвердите вход на смартфоне
+                </span>
+                <span className="text-[10px] font-mono px-1.5 py-0.5 rounded-full bg-sky-400/20 text-sky-200">
+                  {phoneChallengeStatus === 'pending' ? 'Ожидание…' : phoneChallengeStatus}
+                </span>
+              </div>
+              <div className="text-[11px] opacity-85 leading-snug">
+                Откройте смартфон ({phoneDeviceName}) и выберите <b>«Да»</b> во всплывающем окне <b>«Это вы?»</b>, чтобы разблокировать ПК.
+              </div>
+              <button
+                type="button"
+                onClick={() => void requestPhoneUnlock('resend')}
+                className="w-full py-1.5 rounded-xl bg-sky-500/30 hover:bg-sky-500/45 text-white text-[11px] font-bold cursor-pointer transition"
+              >
+                Повторно отправить запрос на телефон
+              </button>
+            </div>
+          )}
 
           {faceIdMsg && (
             <div className="text-[11px] font-semibold text-sky-300 bg-sky-500/15 border border-sky-400/30 rounded-xl px-3 py-1.5 flex items-center gap-2">

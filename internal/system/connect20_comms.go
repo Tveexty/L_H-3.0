@@ -1,8 +1,10 @@
 package system
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -12,10 +14,13 @@ import (
 	"time"
 )
 
-// ==================== LUMA OS 2.0: LUMA CONNECT 2.0 ECOSYSTEM (CALLS, SMS, NOTIFS, PAIRING) ====================
-// Full bidirectional phone ecosystem hub: LAN/QR/USB pairing, 60-120 FPS screen control metadata,
-// PC Calls (incoming/outgoing/accept/reject/hangup + Dialer + Contacts + History),
-// SMS with SIM selector & 1-click 2FA code extraction, and Notification quick-reply.
+// ==================== LUMA OS 2.0: LUMA CONNECT 2.0 ECOSYSTEM ====================
+// Full bidirectional phone ecosystem hub:
+//   - LAN/QR/USB pairing + native Android APK (LumaConnect_2.0.apk) with GitHub OTA updates
+//   - REAL live Android MediaProjection phone screen stream (POST JPEG frames -> live PC MJPEG/IMG mirror)
+//   - Remote Phone Control input queue (tap/swipe/back/home/recents/text)
+//   - Phone Unlock Guard ("Это вы? Да / Нет") with Full Security Lockdown on "Нет"
+//   - PC Calls, SMS + 2FA OTP extraction, Shared Clipboard
 
 type PhoneContact struct {
 	ID     string `json:"id"`
@@ -25,14 +30,14 @@ type PhoneContact struct {
 }
 
 type PhoneCallRecord struct {
-	ID         string `json:"id"`
-	Contact    string `json:"contact"`
-	Phone      string `json:"phone"`
-	Direction  string `json:"direction"` // incoming | outgoing | missed
-	Status     string `json:"status"`    // ringing | active | ended | rejected
-	Duration   string `json:"duration"`
-	Time       string `json:"time"`
-	SIM        int    `json:"sim"`
+	ID        string `json:"id"`
+	Contact   string `json:"contact"`
+	Phone     string `json:"phone"`
+	Direction string `json:"direction"` // incoming | outgoing | missed
+	Status    string `json:"status"`    // ringing | active | ended | rejected
+	Duration  string `json:"duration"`
+	Time      string `json:"time"`
+	SIM       int    `json:"sim"`
 }
 
 type PhoneSMSMessage struct {
@@ -46,28 +51,71 @@ type PhoneSMSMessage struct {
 	OTPCode   string `json:"otp_code,omitempty"`
 }
 
+type UnlockChallenge struct {
+	ID           string `json:"id"`
+	PCName       string `json:"pc_name"`
+	Method       string `json:"method"` // lockscreen | faceid | pin | manual
+	Status       string `json:"status"` // pending | approved | denied | expired
+	CreatedAtMs  int64  `json:"created_at_ms"`
+	ExpiresAtMs  int64  `json:"expires_at_ms"`
+	ResolvedAtMs int64  `json:"resolved_at_ms,omitempty"`
+	ResolvedBy   string `json:"resolved_by,omitempty"`
+}
+
+type PhoneRemoteInput struct {
+	Kind string  `json:"kind"` // tap | swipe | back | home | recents | text | screenshot
+	X    float64 `json:"x,omitempty"`
+	Y    float64 `json:"y,omitempty"`
+	X2   float64 `json:"x2,omitempty"`
+	Y2   float64 `json:"y2,omitempty"`
+	Text string  `json:"text,omitempty"`
+	Ts   int64   `json:"ts"`
+}
+
 type Connect20State struct {
-	Paired          bool              `json:"paired"`
-	DeviceName      string            `json:"device_name"`
-	DeviceIP        string            `json:"device_ip"`
-	ConnectionMode  string            `json:"connection_mode"` // wifi_mdns | usb_direct | offline
-	BatteryPercent  int               `json:"battery_percent"`
-	NetworkLabel    string            `json:"network_label"`
-	MirrorFPS       int               `json:"mirror_fps"`
-	MirrorCodec     string            `json:"mirror_codec"` // H.265 | H.264
-	PhoneScreenOff  bool              `json:"phone_screen_off"`
-	ActiveCall      *PhoneCallRecord  `json:"active_call,omitempty"`
-	Contacts        []PhoneContact    `json:"contacts"`
-	CallHistory     []PhoneCallRecord `json:"call_history"`
-	Messages        []PhoneSMSMessage `json:"messages"`
-	SharedClipboard string            `json:"shared_clipboard"`
+	Paired                bool              `json:"paired"`
+	DeviceName            string            `json:"device_name"`
+	DeviceIP              string            `json:"device_ip"`
+	ConnectionMode        string            `json:"connection_mode"` // wifi_mdns | usb_direct | offline
+	BatteryPercent        int               `json:"battery_percent"`
+	NetworkLabel          string            `json:"network_label"`
+	MirrorFPS             int               `json:"mirror_fps"`
+	MirrorCodec           string            `json:"mirror_codec"` // H.265 | H.264 | MJPEG
+	PhoneScreenOff        bool              `json:"phone_screen_off"`
+	LiveMirrorActive      bool              `json:"live_mirror_active"`
+	LastPhoneFrameMs      int64             `json:"last_phone_frame_ms,omitempty"`
+	RequirePhoneUnlock    bool              `json:"require_phone_unlock"`
+	LockdownActive        bool              `json:"lockdown_active"`
+	LockdownReason        string            `json:"lockdown_reason,omitempty"`
+	ActiveUnlockChallenge *UnlockChallenge  `json:"active_unlock_challenge,omitempty"`
+	APKVersion            string            `json:"apk_version"`
+	APKGitHubURL          string            `json:"apk_github_url"`
+	ActiveCall            *PhoneCallRecord  `json:"active_call,omitempty"`
+	Contacts              []PhoneContact    `json:"contacts"`
+	CallHistory           []PhoneCallRecord `json:"call_history"`
+	Messages              []PhoneSMSMessage `json:"messages"`
+	SharedClipboard       string            `json:"shared_clipboard"`
 }
 
 var (
-	c20Mu    sync.RWMutex
-	c20State *Connect20State
-	reOTP    = regexp.MustCompile(`\b(\d{4,8})\b`)
+	c20Mu          sync.RWMutex
+	c20State       *Connect20State
+	reOTP          = regexp.MustCompile(`\b(\d{4,8})\b`)
+	c20LockOSFn    func()
+	phoneFrameMu   sync.RWMutex
+	phoneFrameJPEG []byte
+	phoneFrameTime time.Time
+	phoneFrameSeq  uint64
+	phoneInputMu   sync.Mutex
+	phoneInputs    []PhoneRemoteInput
 )
+
+// SetConnect20LockOSHandler registers an optional OS LockWorkStation callback when phone denies unlock.
+func SetConnect20LockOSHandler(fn func()) {
+	c20Mu.Lock()
+	c20LockOSFn = fn
+	c20Mu.Unlock()
+}
 
 func extractOTPCode(text string) string {
 	low := strings.ToLower(text)
@@ -101,8 +149,10 @@ func loadConnect20Locked() *Connect20State {
 		ConnectionMode: "wifi_mdns",
 		BatteryPercent: 84,
 		NetworkLabel:   "5G · Wi-Fi 6",
-		MirrorFPS:      120,
-		MirrorCodec:    "H.265",
+		MirrorFPS:      60,
+		MirrorCodec:    "MJPEG",
+		APKVersion:     "2.0.0",
+		APKGitHubURL:   "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/LumaConnect_Android/LumaConnect_2.0.apk",
 		Contacts: []PhoneContact{
 			{ID: "cnt_1", Name: "Александр (Работа)", Phone: "+7 999 120-44-10", Avatar: "А"},
 			{ID: "cnt_2", Name: "Мария", Phone: "+7 916 555-82-19", Avatar: "М"},
@@ -120,6 +170,8 @@ func loadConnect20Locked() *Connect20State {
 	if b, err := os.ReadFile(connect20Path()); err == nil {
 		_ = json.Unmarshal(b, st)
 	}
+	st.APKVersion = "2.0.0"
+	st.APKGitHubURL = "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/LumaConnect_Android/LumaConnect_2.0.apk"
 	c20State = st
 	return c20State
 }
@@ -133,15 +185,359 @@ func saveConnect20Locked() {
 	}
 }
 
-// RegisterConnect20Routes mounts Luma Connect 2.0 Calls, SMS, Pairing & Mirror controls.
-func RegisterConnect20Routes(mux *http.ServeMux) {
-	mux.HandleFunc("/api/kernel/connect2/status", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		c20Mu.Lock()
-		st := *loadConnect20Locked()
-		c20Mu.Unlock()
-		_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "connect": st})
+func snapshotConnect20Locked() Connect20State {
+	st := loadConnect20Locked()
+	// Expire stale pending challenges (>2 min)
+	if st.ActiveUnlockChallenge != nil && st.ActiveUnlockChallenge.Status == "pending" && time.Now().UnixMilli() > st.ActiveUnlockChallenge.ExpiresAtMs {
+		st.ActiveUnlockChallenge.Status = "expired"
+	}
+	phoneFrameMu.RLock()
+	lastT := phoneFrameTime
+	hasFrame := len(phoneFrameJPEG) > 0
+	phoneFrameMu.RUnlock()
+	st.LiveMirrorActive = hasFrame && time.Since(lastT) < 6*time.Second
+	if hasFrame {
+		st.LastPhoneFrameMs = lastT.UnixMilli()
+	}
+	return *st
+}
+
+// ==================== SHARED HTTP HANDLERS (BOTH 127.0.0.1:49216 AND LAN 0.0.0.0:49218) ====================
+
+func HandleConnect20Status(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	c20Mu.Lock()
+	cp := snapshotConnect20Locked()
+	c20Mu.Unlock()
+	_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "connect": cp})
+}
+
+func HandleConnect20Settings(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	if r.Method != http.MethodPost {
+		w.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
+	var req struct {
+		RequirePhoneUnlock *bool  `json:"require_phone_unlock"`
+		LockdownActive     *bool  `json:"lockdown_active"`
+		LockdownReason     string `json:"lockdown_reason"`
+		PhoneScreenOff     *bool  `json:"phone_screen_off"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	c20Mu.Lock()
+	st := loadConnect20Locked()
+	if req.RequirePhoneUnlock != nil {
+		st.RequirePhoneUnlock = *req.RequirePhoneUnlock
+	}
+	if req.LockdownActive != nil {
+		st.LockdownActive = *req.LockdownActive
+		if !st.LockdownActive {
+			st.LockdownReason = ""
+		} else if req.LockdownReason != "" {
+			st.LockdownReason = req.LockdownReason
+		}
+	}
+	if req.PhoneScreenOff != nil {
+		st.PhoneScreenOff = *req.PhoneScreenOff
+	}
+	saveConnect20Locked()
+	cp := snapshotConnect20Locked()
+	c20Mu.Unlock()
+	_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "connect": cp})
+}
+
+func HandleConnect20UnlockChallengeCreate(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	if r.Method != http.MethodPost {
+		w.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
+	var req struct {
+		Method string `json:"method"`
+		PCName string `json:"pc_name"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&req)
+	if strings.TrimSpace(req.Method) == "" {
+		req.Method = "lockscreen"
+	}
+	pcName := strings.TrimSpace(req.PCName)
+	if pcName == "" {
+		if h, err := os.Hostname(); err == nil && h != "" {
+			pcName = h
+		} else {
+			pcName = "Luma OS PC"
+		}
+	}
+	now := time.Now()
+	ch := &UnlockChallenge{
+		ID:          fmt.Sprintf("uch_%d", now.UnixNano()),
+		PCName:      pcName,
+		Method:      req.Method,
+		Status:      "pending",
+		CreatedAtMs: now.UnixMilli(),
+		ExpiresAtMs: now.Add(2 * time.Minute).UnixMilli(),
+	}
+	c20Mu.Lock()
+	st := loadConnect20Locked()
+	st.ActiveUnlockChallenge = ch
+	saveConnect20Locked()
+	cp := snapshotConnect20Locked()
+	c20Mu.Unlock()
+	_ = json.NewEncoder(w).Encode(map[string]interface{}{
+		"ok":        true,
+		"challenge": ch,
+		"connect":   cp,
 	})
+}
+
+func HandleConnect20UnlockChallengeStatus(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	c20Mu.Lock()
+	cp := snapshotConnect20Locked()
+	c20Mu.Unlock()
+	_ = json.NewEncoder(w).Encode(map[string]interface{}{
+		"ok":                   true,
+		"require_phone_unlock": cp.RequirePhoneUnlock,
+		"lockdown_active":      cp.LockdownActive,
+		"lockdown_reason":      cp.LockdownReason,
+		"paired":               cp.Paired,
+		"device_name":          cp.DeviceName,
+		"challenge":            cp.ActiveUnlockChallenge,
+	})
+}
+
+func HandleConnect20UnlockChallengeRespond(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	if r.Method != http.MethodPost {
+		w.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
+	var req struct {
+		ChallengeID string `json:"challenge_id"`
+		Decision    string `json:"decision"` // approve | deny
+		DeviceName  string `json:"device_name"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	dec := strings.ToLower(strings.TrimSpace(req.Decision))
+	if dec != "approve" && dec != "deny" {
+		w.WriteHeader(http.StatusBadRequest)
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": "decision must be approve or deny"})
+		return
+	}
+
+	c20Mu.Lock()
+	st := loadConnect20Locked()
+	lockFn := c20LockOSFn
+	if req.DeviceName != "" {
+		st.DeviceName = req.DeviceName
+		st.Paired = true
+	}
+	if st.ActiveUnlockChallenge == nil {
+		st.ActiveUnlockChallenge = &UnlockChallenge{
+			ID:          req.ChallengeID,
+			PCName:      "Luma OS PC",
+			Method:      "phone",
+			CreatedAtMs: time.Now().UnixMilli(),
+			ExpiresAtMs: time.Now().Add(2 * time.Minute).UnixMilli(),
+		}
+	}
+	st.ActiveUnlockChallenge.ResolvedAtMs = time.Now().UnixMilli()
+	st.ActiveUnlockChallenge.ResolvedBy = st.DeviceName
+	if dec == "approve" {
+		st.ActiveUnlockChallenge.Status = "approved"
+		st.LockdownActive = false
+		st.LockdownReason = ""
+	} else {
+		st.ActiveUnlockChallenge.Status = "denied"
+		st.LockdownActive = true
+		st.LockdownReason = fmt.Sprintf("Доступ заблокирован владельцем (%s · %s)", st.DeviceName, time.Now().Format("15:04:05"))
+	}
+	saveConnect20Locked()
+	cp := snapshotConnect20Locked()
+	c20Mu.Unlock()
+
+	if dec == "deny" && lockFn != nil {
+		go lockFn()
+	}
+
+	_ = json.NewEncoder(w).Encode(map[string]interface{}{
+		"ok":              true,
+		"decision":        dec,
+		"lockdown_active": cp.LockdownActive,
+		"challenge":       cp.ActiveUnlockChallenge,
+	})
+}
+
+// HandleConnect20PhoneFrame receives live JPEG screen frames from the Android APK (MediaProjection).
+func HandleConnect20PhoneFrame(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	if r.Method != http.MethodPost {
+		w.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
+	var jpg []byte
+	ct := strings.ToLower(r.Header.Get("Content-Type"))
+	if strings.Contains(ct, "application/json") {
+		var req struct {
+			FrameBase64 string `json:"frame_base64"`
+			DeviceName  string `json:"device_name"`
+			Battery     int    `json:"battery_percent"`
+		}
+		if err := json.NewDecoder(io.LimitReader(r.Body, 4*1024*1024)).Decode(&req); err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		raw := req.FrameBase64
+		if idx := strings.Index(raw, ","); idx >= 0 {
+			raw = raw[idx+1:]
+		}
+		dec, err := base64.StdEncoding.DecodeString(strings.TrimSpace(raw))
+		if err != nil || len(dec) < 100 {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		jpg = dec
+		c20Mu.Lock()
+		st := loadConnect20Locked()
+		st.Paired = true
+		if req.DeviceName != "" {
+			st.DeviceName = req.DeviceName
+		}
+		if req.Battery > 0 {
+			st.BatteryPercent = req.Battery
+		}
+		c20Mu.Unlock()
+	} else {
+		body, err := io.ReadAll(io.LimitReader(r.Body, 4*1024*1024))
+		if err != nil || len(body) < 100 {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		jpg = body
+		if devName := strings.TrimSpace(r.Header.Get("X-Luma-Device")); devName != "" {
+			c20Mu.Lock()
+			st := loadConnect20Locked()
+			st.Paired = true
+			st.DeviceName = devName
+			c20Mu.Unlock()
+		}
+	}
+
+	phoneFrameMu.Lock()
+	phoneFrameJPEG = jpg
+	phoneFrameTime = time.Now()
+	phoneFrameSeq++
+	seq := phoneFrameSeq
+	phoneFrameMu.Unlock()
+
+	_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "seq": seq, "bytes": len(jpg)})
+}
+
+func HandleConnect20PhoneScreenJPG(w http.ResponseWriter, r *http.Request) {
+	phoneFrameMu.RLock()
+	jpg := phoneFrameJPEG
+	ts := phoneFrameTime
+	phoneFrameMu.RUnlock()
+	if len(jpg) == 0 || time.Since(ts) > 15*time.Second {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	w.Header().Set("Content-Type", "image/jpeg")
+	w.Header().Set("Cache-Control", "no-store")
+	_, _ = w.Write(jpg)
+}
+
+func HandleConnect20PhoneStreamMJPEG(w http.ResponseWriter, r *http.Request) {
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		HandleConnect20PhoneScreenJPG(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", "multipart/x-mixed-replace; boundary=lumaframe")
+	w.Header().Set("Cache-Control", "no-store")
+	ctx := r.Context()
+	var lastSeq uint64
+	ticker := time.NewTicker(33 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			phoneFrameMu.RLock()
+			seq := phoneFrameSeq
+			jpg := phoneFrameJPEG
+			phoneFrameMu.RUnlock()
+			if seq == 0 || seq == lastSeq || len(jpg) == 0 {
+				continue
+			}
+			lastSeq = seq
+			if _, err := fmt.Fprintf(w, "--lumaframe\r\nContent-Type: image/jpeg\r\nContent-Length: %d\r\n\r\n", len(jpg)); err != nil {
+				return
+			}
+			if _, err := w.Write(jpg); err != nil {
+				return
+			}
+			if _, err := w.Write([]byte("\r\n")); err != nil {
+				return
+			}
+			flusher.Flush()
+		}
+	}
+}
+
+func HandleConnect20PhoneInput(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	if r.Method != http.MethodPost {
+		w.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
+	var inp PhoneRemoteInput
+	if err := json.NewDecoder(r.Body).Decode(&inp); err != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	inp.Ts = time.Now().UnixMilli()
+	phoneInputMu.Lock()
+	phoneInputs = append(phoneInputs, inp)
+	if len(phoneInputs) > 40 {
+		phoneInputs = phoneInputs[len(phoneInputs)-40:]
+	}
+	phoneInputMu.Unlock()
+	_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true})
+}
+
+func HandleConnect20PhoneInputPoll(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	phoneInputMu.Lock()
+	out := phoneInputs
+	phoneInputs = nil
+	phoneInputMu.Unlock()
+	if out == nil {
+		out = []PhoneRemoteInput{}
+	}
+	_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "inputs": out})
+}
+
+// RegisterConnect20Routes mounts Luma Connect 2.0 Calls, SMS, Pairing, Live Screen Mirror & Unlock Guard routes.
+func RegisterConnect20Routes(mux *http.ServeMux) {
+	mux.HandleFunc("/api/kernel/connect2/status", HandleConnect20Status)
+	mux.HandleFunc("/api/kernel/connect2/settings", HandleConnect20Settings)
+	mux.HandleFunc("/api/kernel/connect2/unlock-challenge", HandleConnect20UnlockChallengeCreate)
+	mux.HandleFunc("/api/kernel/connect2/unlock-challenge/status", HandleConnect20UnlockChallengeStatus)
+	mux.HandleFunc("/api/kernel/connect2/unlock-challenge/respond", HandleConnect20UnlockChallengeRespond)
+	mux.HandleFunc("/api/kernel/connect2/phone-frame", HandleConnect20PhoneFrame)
+	mux.HandleFunc("/api/kernel/connect2/phone-screen.jpg", HandleConnect20PhoneScreenJPG)
+	mux.HandleFunc("/api/kernel/connect2/phone-stream.mjpeg", HandleConnect20PhoneStreamMJPEG)
+	mux.HandleFunc("/api/kernel/connect2/phone-input", HandleConnect20PhoneInput)
+	mux.HandleFunc("/api/kernel/connect2/phone-input/poll", HandleConnect20PhoneInputPoll)
 
 	mux.HandleFunc("/api/kernel/connect2/pair", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
@@ -184,7 +580,7 @@ func RegisterConnect20Routes(mux *http.ServeMux) {
 			}
 		}
 		saveConnect20Locked()
-		cp := *st
+		cp := snapshotConnect20Locked()
 		c20Mu.Unlock()
 		_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "connect": cp})
 	})
@@ -252,7 +648,7 @@ func RegisterConnect20Routes(mux *http.ServeMux) {
 				Time:      "Сейчас",
 				SIM:       req.SIM,
 			}
-		case "accept":
+		case "accept", "answer":
 			if st.ActiveCall != nil {
 				st.ActiveCall.Status = "active"
 			}
@@ -273,7 +669,7 @@ func RegisterConnect20Routes(mux *http.ServeMux) {
 			}
 		}
 		saveConnect20Locked()
-		cp := *st
+		cp := snapshotConnect20Locked()
 		c20Mu.Unlock()
 		_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "connect": cp})
 	})
@@ -319,11 +715,11 @@ func RegisterConnect20Routes(mux *http.ServeMux) {
 		c20Mu.Lock()
 		st := loadConnect20Locked()
 		st.Messages = append([]PhoneSMSMessage{msg}, st.Messages...)
-		if len(st.Messages) > 60 {
-			st.Messages = st.Messages[:60]
+		if len(st.Messages) > 80 {
+			st.Messages = st.Messages[:80]
 		}
 		saveConnect20Locked()
-		cp := *st
+		cp := snapshotConnect20Locked()
 		c20Mu.Unlock()
 		_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "message": msg, "connect": cp})
 	})

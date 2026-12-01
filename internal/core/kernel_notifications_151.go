@@ -29,8 +29,11 @@ import (
 
 type OSNotificationItem struct {
 	ID          string `json:"id"`
+	WinNotifID  uint32 `json:"win_notif_id,omitempty"` // Native Windows UserNotification.Id for dedup & RemoveNotification(id)
 	App         string `json:"app"`
 	AppKey      string `json:"app_key"` // telegram | discord | whatsapp | vk | viber | steam | slack | teams | mail | browser | system | message
+	AppAUMID    string `json:"app_aumid,omitempty"`
+	AppIcon     string `json:"app_icon,omitempty"` // Base64 PNG logo from AppInfo.DisplayInfo.GetLogo
 	Sender      string `json:"sender"`
 	Chat        string `json:"chat,omitempty"`
 	Title       string `json:"title"`
@@ -38,7 +41,7 @@ type OSNotificationItem struct {
 	AvatarURL   string `json:"avatar_url,omitempty"`
 	Direction   string `json:"direction"` // incoming
 	Level       string `json:"level"`     // info | ok | warn | danger
-	Source      string `json:"source"`    // wpn_db | live_toast_uia | winrt_center | manual
+	Source      string `json:"source"`    // winrt_listener | wpn_db | live_toast_uia | manual
 	Time        string `json:"time"`      // HH:MM
 	DateLabel   string `json:"date_label"` // DD.MM.YYYY
 	Timestamp   int64  `json:"timestamp"`    // Unix ms (real arrival / display time)
@@ -46,14 +49,16 @@ type OSNotificationItem struct {
 }
 
 type OSNotificationDiagnostics struct {
-	WPNDBFound         bool     `json:"wpn_db_found"`
-	WPNWALFound        bool     `json:"wpn_wal_found"`
-	WPNWALBytes        int64    `json:"wpn_wal_bytes"`
-	WPNDBBytes         int64    `json:"wpn_db_bytes"`
-	UIAListenerActive  bool     `json:"uia_listener_active"`
-	RunningMessengers  []string `json:"running_messengers"`
-	DeliveredCount     int      `json:"delivered_count"`
-	LastScanUnix       int64    `json:"last_scan_unix"`
+	WPNDBFound        bool     `json:"wpn_db_found"`
+	WPNWALFound       bool     `json:"wpn_wal_found"`
+	WPNWALBytes       int64    `json:"wpn_wal_bytes"`
+	WPNDBBytes        int64    `json:"wpn_db_bytes"`
+	UIAListenerActive bool     `json:"uia_listener_active"`
+	WinRTAccessStatus string   `json:"winrt_access_status"` // allowed | denied | unspecified | unavailable
+	WinRTActive       bool     `json:"winrt_active"`
+	RunningMessengers []string `json:"running_messengers"`
+	DeliveredCount    int      `json:"delivered_count"`
+	LastScanUnix      int64    `json:"last_scan_unix"`
 }
 
 type OSNotificationBridge struct {
@@ -61,6 +66,10 @@ type OSNotificationBridge struct {
 	probe           *platformProbe
 	items           []OSNotificationItem
 	seenHashes      map[string]int64 // fingerprint -> last arrival/delivery unix ms
+	seenWinIDs      map[uint32]bool  // dedup by Windows UserNotification.Id
+	dismissedWinIDs map[uint32]bool  // user-dismissed Windows Toast IDs
+	sseSubs         map[int]chan struct{}
+	sseNextID       int
 	lastDeliveredAt int64
 	lastDBFP        string
 	lastWALFP       string
@@ -71,18 +80,21 @@ type OSNotificationBridge struct {
 
 func NewOSNotificationBridge(probe *platformProbe) *OSNotificationBridge {
 	b := &OSNotificationBridge{
-		probe:      probe,
-		items:      []OSNotificationItem{},
-		seenHashes: map[string]int64{},
+		probe:           probe,
+		items:           []OSNotificationItem{},
+		seenHashes:      map[string]int64{},
+		seenWinIDs:      map[uint32]bool{},
+		dismissedWinIDs: map[uint32]bool{},
+		sseSubs:         map[int]chan struct{}{},
 		activeSources: []string{
 			"LumaCore Real-Time Notification Engine",
 		},
 	}
 	if runtime.GOOS == "windows" {
 		b.activeSources = append([]string{
-			"Windows WPN DB + WAL Full-Hash Share-Safe XML Reader",
+			"WinRT Windows.UI.Notifications.Management.UserNotificationListener",
+			"Windows WPN DB + WAL Share-Safe XML Reader",
 			"Win32 COM UIAutomation Live Toast & Messenger Popup Spy",
-			"Windows Action Center Live Sync Bridge",
 		}, b.activeSources...)
 	}
 	b.scanWPNDatabase(true)
@@ -92,6 +104,34 @@ func NewOSNotificationBridge(probe *platformProbe) *OSNotificationBridge {
 		b.startWinActionCenterFallbackPoller()
 	}
 	return b
+}
+
+func (b *OSNotificationBridge) SubscribeSSE() (int, chan struct{}) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.sseNextID++
+	id := b.sseNextID
+	ch := make(chan struct{}, 8)
+	b.sseSubs[id] = ch
+	return id, ch
+}
+
+func (b *OSNotificationBridge) UnsubscribeSSE(id int) {
+	b.mu.Lock()
+	if ch, ok := b.sseSubs[id]; ok {
+		delete(b.sseSubs, id)
+		close(ch)
+	}
+	b.mu.Unlock()
+}
+
+func (b *OSNotificationBridge) notifySSELocked() {
+	for _, ch := range b.sseSubs {
+		select {
+		case ch <- struct{}{}:
+		default:
+		}
+	}
 }
 
 func (b *OSNotificationBridge) nextMonotonicMsLocked() int64 {
@@ -144,13 +184,50 @@ func (b *OSNotificationBridge) Diagnostics() OSNotificationDiagnostics {
 	b.mu.Unlock()
 	d.RunningMessengers = winGetRunningMessengers()
 	d.UIAListenerActive = winIsUIAActive()
+	d.WinRTAccessStatus, d.WinRTActive = winGetWinRTListenerStatus()
 	return d
+}
+
+func (b *OSNotificationBridge) Dismiss(id string, winNotifID uint32) bool {
+	b.mu.Lock()
+	removed := false
+	resolvedWinID := winNotifID
+	next := make([]OSNotificationItem, 0, len(b.items))
+	for _, it := range b.items {
+		if (id != "" && it.ID == id) || (winNotifID > 0 && it.WinNotifID == winNotifID) {
+			removed = true
+			if it.WinNotifID > 0 {
+				resolvedWinID = it.WinNotifID
+				b.dismissedWinIDs[it.WinNotifID] = true
+			}
+			continue
+		}
+		next = append(next, it)
+	}
+	if winNotifID > 0 {
+		b.dismissedWinIDs[winNotifID] = true
+	}
+	b.items = next
+	b.notifySSELocked()
+	b.mu.Unlock()
+
+	if resolvedWinID > 0 {
+		winRemoveOSNotification(resolvedWinID)
+	}
+	return removed || resolvedWinID > 0
 }
 
 func (b *OSNotificationBridge) Clear() {
 	b.mu.Lock()
-	defer b.mu.Unlock()
+	for _, it := range b.items {
+		if it.WinNotifID > 0 {
+			b.dismissedWinIDs[it.WinNotifID] = true
+		}
+	}
 	b.items = []OSNotificationItem{}
+	b.notifySSELocked()
+	b.mu.Unlock()
+	winClearOSNotifications()
 }
 
 func (b *OSNotificationBridge) pushUniqueRealMessage(it OSNotificationItem) {
@@ -161,15 +238,31 @@ func (b *OSNotificationBridge) pushUniqueRealMessage(it OSNotificationItem) {
 
 	b.mu.Lock()
 	defer b.mu.Unlock()
+
+	if it.WinNotifID > 0 {
+		if b.dismissedWinIDs[it.WinNotifID] || b.seenWinIDs[it.WinNotifID] {
+			return
+		}
+	}
+
 	if prevMs, exists := b.seenHashes[fp]; exists {
-		// Suppress exact duplicate across WPN/UIA/WinRT engines within 18 seconds,
+		// Suppress exact duplicate across WinRT/WPN/UIA engines within 18 seconds,
 		// or identical WPN DB historical timestamp!
 		if it.Timestamp > 0 && prevMs == it.Timestamp {
+			if it.WinNotifID > 0 {
+				b.seenWinIDs[it.WinNotifID] = true
+			}
 			return
 		}
 		if nowMs-prevMs < 18000 && (it.Timestamp == 0 || it.Timestamp-prevMs < 18000) {
+			if it.WinNotifID > 0 {
+				b.seenWinIDs[it.WinNotifID] = true
+			}
 			return
 		}
+	}
+	if it.WinNotifID > 0 {
+		b.seenWinIDs[it.WinNotifID] = true
 	}
 	if it.Timestamp > 0 {
 		b.seenHashes[fp] = it.Timestamp
@@ -199,6 +292,7 @@ func (b *OSNotificationBridge) pushUniqueRealMessage(it OSNotificationItem) {
 	if len(b.items) > 150 {
 		b.items = b.items[:150]
 	}
+	b.notifySSELocked()
 }
 
 func (b *OSNotificationBridge) PushManual(app, title, body, level string) OSNotificationItem {
@@ -255,6 +349,7 @@ func (b *OSNotificationBridge) PushManualRich(app, senderIn, chatIn, title, body
 	if len(b.items) > 150 {
 		b.items = b.items[:150]
 	}
+	b.notifySSELocked()
 	b.mu.Unlock()
 	return it
 }

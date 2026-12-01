@@ -2711,6 +2711,124 @@ func Run(edition string, distFS fs.FS, srcFS fs.FS) {
 		})
 	})
 
+	// 1b. Luma OS 2.0 Native Windows Notifications Live API + SSE Stream + App Focus + Windows RemoveNotification(id)
+	mux.HandleFunc("/api/kernel/notifications/live", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		list := osNotifBridge.List(0)
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{
+			"ok":            true,
+			"count":         len(list),
+			"sources":       osNotifBridge.Sources(),
+			"diagnostics":   osNotifBridge.Diagnostics(),
+			"notifications": list,
+		})
+	})
+
+	mux.HandleFunc("/api/kernel/notifications/stream", func(w http.ResponseWriter, r *http.Request) {
+		flusher, ok := w.(http.Flusher)
+		if !ok {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-cache, no-store")
+		w.Header().Set("Connection", "keep-alive")
+
+		sendSnapshot := func() bool {
+			payload, err := json.Marshal(map[string]interface{}{
+				"ok":            true,
+				"notifications": osNotifBridge.List(0),
+				"diagnostics":   osNotifBridge.Diagnostics(),
+			})
+			if err != nil {
+				return false
+			}
+			if _, err := fmt.Fprintf(w, "data: %s\n\n", payload); err != nil {
+				return false
+			}
+			flusher.Flush()
+			return true
+		}
+
+		if !sendSnapshot() {
+			return
+		}
+		subID, ch := osNotifBridge.SubscribeSSE()
+		defer osNotifBridge.UnsubscribeSSE(subID)
+
+		keepalive := time.NewTicker(15 * time.Second)
+		defer keepalive.Stop()
+		ctx := r.Context()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case _, open := <-ch:
+				if !open || !sendSnapshot() {
+					return
+				}
+			case <-keepalive.C:
+				if _, err := fmt.Fprint(w, ": ping\n\n"); err != nil {
+					return
+				}
+				flusher.Flush()
+			}
+		}
+	})
+
+	mux.HandleFunc("/api/kernel/notifications/focus", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		if r.Method != http.MethodPost {
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
+		var req struct {
+			ID       string `json:"id"`
+			App      string `json:"app"`
+			AppKey   string `json:"app_key"`
+			AppAUMID string `json:"app_aumid"`
+			Title    string `json:"title"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		focused := winFocusNotificationApp(req.App, req.AppKey, req.AppAUMID, req.Title)
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "focused": focused})
+	})
+
+	mux.HandleFunc("/api/kernel/notifications/dismiss", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		if r.Method != http.MethodPost {
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
+		var req struct {
+			ID         string `json:"id"`
+			WinNotifID uint32 `json:"win_notif_id"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		removed := osNotifBridge.Dismiss(req.ID, req.WinNotifID)
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{
+			"ok":            true,
+			"removed":       removed,
+			"notifications": osNotifBridge.List(0),
+		})
+	})
+
+	mux.HandleFunc("/api/kernel/notifications/clear", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		if r.Method != http.MethodPost {
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
+		osNotifBridge.Clear()
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "notifications": []OSNotificationItem{}})
+	})
+
+	mux.HandleFunc("/api/kernel/notifications/request-access", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		winRequestNotificationAccess()
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "diagnostics": osNotifBridge.Diagnostics()})
+	})
+
 	// 2. Native Office Studio Import & Export API (.pptx / .docx / .xlsx / .odp / .odt / .ods / .csv / .md / .html / .rtf / .txt / .json)
 	mux.HandleFunc("/api/kernel/office/import", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
@@ -3382,6 +3500,60 @@ func Run(edition string, distFS fs.FS, srcFS fs.FS) {
 		return out
 	}
 
+	system.SetPrivacyHardwareProvider(system.PrivacyHardwareProvider{
+		GetBluetooth: func() system.SensorChannelState {
+			bt := discoverAllBluetoothDevicesNative(kernel.probe, false)
+			devs := make([]string, 0, len(bt.Devices))
+			apps := make([]system.SensorAppUsage, 0, len(bt.Devices))
+			for _, d := range bt.Devices {
+				if d.Connected {
+					devs = append(devs, d.Name)
+					apps = append(apps, system.SensorAppUsage{Name: d.Name, Exe: "Bluetooth"})
+				}
+			}
+			summary := "Bluetooth выключен"
+			if bt.Enabled {
+				if len(devs) > 0 {
+					summary = fmt.Sprintf("Подключено: %s", strings.Join(devs, ", "))
+				} else {
+					summary = "Включён · Нет активных подключений"
+				}
+			}
+			return system.SensorChannelState{
+				Active:  bt.Enabled && len(devs) > 0,
+				Apps:    apps,
+				Devices: devs,
+				Summary: summary,
+			}
+		},
+		GetWiFi: func() system.SensorChannelState {
+			wf := getWifiStatusNative(false)
+			devs := []string{}
+			apps := []system.SensorAppUsage{}
+			summary := "Wi-Fi выключен"
+			if wf.Enabled {
+				if wf.Connected && wf.ActiveSSID != "" {
+					devs = append(devs, fmt.Sprintf("%s (%d%%)", wf.ActiveSSID, wf.Signal))
+					if wf.InterfaceName != "" {
+						apps = append(apps, system.SensorAppUsage{Name: wf.ActiveSSID, Exe: wf.InterfaceName})
+					}
+					summary = fmt.Sprintf("Подключено: %s · %d%%", wf.ActiveSSID, wf.Signal)
+				} else {
+					summary = "Включён · Не подключено к сети"
+				}
+			}
+			return system.SensorChannelState{
+				Active:  wf.Enabled && wf.Connected,
+				Apps:    apps,
+				Devices: devs,
+				Summary: summary,
+			}
+		},
+	})
+	system.SetConnect20LockOSHandler(func() {
+		_ = kernel.probe.ExecutePowerAction("lock")
+	})
+
 	ai.RegisterLumaAI20Routes(mux, getCachedCurrencyRates)
 	system.RegisterMultiMonitorRoutes(mux)
 	system.RegisterDisplayHardwareRoutes(mux)
@@ -3393,6 +3565,8 @@ func Run(edition string, distFS fs.FS, srcFS fs.FS) {
 	system.RegisterNotesRoutes(mux)
 	system.RegisterCustomHotkeysRoutes(mux)
 	system.RegisterConnect20Routes(mux)
+	mux.HandleFunc("/LumaConnect_2.0.apk", serveLumaConnectAPK)
+	mux.HandleFunc("/api/kernel/connect2/apk", serveLumaConnectAPK)
 	RegisterLumaCore30PreloadRoutes(mux)
 	StartLumaCore30Warmup(kernel)
 
@@ -3598,3 +3772,36 @@ func Run(edition string, distFS fs.FS, srcFS fs.FS) {
 		log.Fatalf("Luma OS HTTP server error: %v", err)
 	}
 }
+
+func serveLumaConnectAPK(w http.ResponseWriter, r *http.Request) {
+	candidates := []string{
+		"LumaConnect_2.0.apk",
+		filepath.Join("LumaConnect_Android", "LumaConnect_2.0.apk"),
+	}
+	if exePath, err := os.Executable(); err == nil {
+		exeDir := filepath.Dir(exePath)
+		candidates = append(candidates,
+			filepath.Join(exeDir, "LumaConnect_2.0.apk"),
+			filepath.Join(exeDir, "LumaConnect_Android", "LumaConnect_2.0.apk"),
+		)
+	}
+	for _, p := range candidates {
+		if st, err := os.Stat(p); err == nil && !st.IsDir() {
+			w.Header().Set("Content-Type", "application/vnd.android.package-archive")
+			w.Header().Set("Content-Disposition", `attachment; filename="LumaConnect_2.0.apk"`)
+			http.ServeFile(w, r, p)
+			return
+		}
+	}
+	if embeddedDist != nil {
+		if data, err := fs.ReadFile(embeddedDist, "dist/LumaConnect_2.0.apk"); err == nil && len(data) > 0 {
+			w.Header().Set("Content-Type", "application/vnd.android.package-archive")
+			w.Header().Set("Content-Disposition", `attachment; filename="LumaConnect_2.0.apk"`)
+			w.Header().Set("Content-Length", strconv.Itoa(len(data)))
+			_, _ = w.Write(data)
+			return
+		}
+	}
+	http.Redirect(w, r, "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/LumaConnect_Android/LumaConnect_2.0.apk", http.StatusFound)
+}
+

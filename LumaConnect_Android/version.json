@@ -1,0 +1,7 @@
+{
+  "versionCode": 200,
+  "versionName": "2.0.0",
+  "apkUrl": "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/LumaConnect_Android/LumaConnect_2.0.apk",
+  "repo": "Tveexty/L_H-3.0",
+  "releaseNotes": "Luma Connect 2.0: Живой экран ПК на телефоне, трансляция экрана смартфона на ПК (MediaProjection), защита разблокировки ПК («Это вы? Да / Нет») и автообновление через GitHub."
+}

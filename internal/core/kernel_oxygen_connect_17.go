@@ -2,6 +2,7 @@ package core
 
 import (
 	"crypto/rand"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -13,6 +14,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/Tveexty/L_H-3.0/internal/system"
 )
 
 // ==================== LUMA OS 1.7 (OXYGEN) — LUMA CONNECT FOR ANDROID (Luma OSSUPERHUB) ====================
@@ -705,6 +708,122 @@ func registerOxygenConnectRoutes(mainMux *http.ServeMux, kernel *LumaKernel) {
 		}
 		_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true})
 	})
+
+	// ==================== LUMA CONNECT 2.0 LAN ECOSYSTEM ENDPOINTS (ANDROID APK + WEB COMPANION) ====================
+	lanMux.HandleFunc("/api/connect2/status", func(w http.ResponseWriter, r *http.Request) {
+		if !checkOxygenPIN(r) {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		touchOxygenDevice(r, r.Header.Get("X-Luma-Device"))
+		system.HandleConnect20Status(w, r)
+	})
+	lanMux.HandleFunc("/api/connect2/unlock-challenge/status", func(w http.ResponseWriter, r *http.Request) {
+		if !checkOxygenPIN(r) {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		touchOxygenDevice(r, r.Header.Get("X-Luma-Device"))
+		system.HandleConnect20UnlockChallengeStatus(w, r)
+	})
+	lanMux.HandleFunc("/api/connect2/unlock-challenge/respond", func(w http.ResponseWriter, r *http.Request) {
+		if !checkOxygenPIN(r) {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		touchOxygenDevice(r, r.Header.Get("X-Luma-Device"))
+		system.HandleConnect20UnlockChallengeRespond(w, r)
+	})
+	lanMux.HandleFunc("/api/connect2/phone-frame", func(w http.ResponseWriter, r *http.Request) {
+		if !checkOxygenPIN(r) {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		touchOxygenDevice(r, r.Header.Get("X-Luma-Device"))
+		system.HandleConnect20PhoneFrame(w, r)
+	})
+	lanMux.HandleFunc("/api/connect2/phone-input/poll", func(w http.ResponseWriter, r *http.Request) {
+		if !checkOxygenPIN(r) {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		system.HandleConnect20PhoneInputPoll(w, r)
+	})
+
+	// Live PC Screen single JPEG frame for Android APK live view
+	lanMux.HandleFunc("/api/pc/screen.jpg", func(w http.ResponseWriter, r *http.Request) {
+		if !checkOxygenPIN(r) {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		dataURI, _, _, err := captureFullScreenJPEG(1280, 72)
+		if err != nil || dataURI == "" {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		raw := dataURI
+		if idx := strings.Index(raw, ","); idx >= 0 {
+			raw = raw[idx+1:]
+		}
+		jpg, decErr := base64.StdEncoding.DecodeString(strings.TrimSpace(raw))
+		if decErr != nil || len(jpg) == 0 {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		w.Header().Set("Content-Type", "image/jpeg")
+		w.Header().Set("Cache-Control", "no-store")
+		_, _ = w.Write(jpg)
+	})
+
+	// Live PC Screen MJPEG stream for Android APK (smooth real-time screen viewing on phone!)
+	lanMux.HandleFunc("/api/pc/stream.mjpeg", func(w http.ResponseWriter, r *http.Request) {
+		if !checkOxygenPIN(r) {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		flusher, ok := w.(http.Flusher)
+		if !ok {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", "multipart/x-mixed-replace; boundary=lumapcframe")
+		w.Header().Set("Cache-Control", "no-store")
+		ctx := r.Context()
+		ticker := time.NewTicker(90 * time.Millisecond)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				dataURI, _, _, err := captureFullScreenJPEG(1280, 68)
+				if err != nil || dataURI == "" {
+					continue
+				}
+				raw := dataURI
+				if idx := strings.Index(raw, ","); idx >= 0 {
+					raw = raw[idx+1:]
+				}
+				jpg, decErr := base64.StdEncoding.DecodeString(strings.TrimSpace(raw))
+				if decErr != nil || len(jpg) == 0 {
+					continue
+				}
+				if _, err := fmt.Fprintf(w, "--lumapcframe\r\nContent-Type: image/jpeg\r\nContent-Length: %d\r\n\r\n", len(jpg)); err != nil {
+					return
+				}
+				if _, err := w.Write(jpg); err != nil {
+					return
+				}
+				if _, err := w.Write([]byte("\r\n")); err != nil {
+					return
+				}
+				flusher.Flush()
+			}
+		}
+	})
+
+	// Serve LumaConnect_2.0.apk directly over LAN (local disk -> embedded binary -> GitHub)
+	lanMux.HandleFunc("/api/download/apk", serveLumaConnectAPK)
 
 	go func() {
 		defer func() { _ = recover() }()
@@ -1620,6 +1739,60 @@ c2sCanvas.addEventListener('mouseup', () => { if(!c2sDrawing)return; c2sDrawing=
 
 ping();
 setInterval(ping, 3500);
+
+// ==================== LUMA CONNECT 2.0: PHONE UNLOCK GUARD ("Это вы? Да / Нет") ====================
+(function(){
+  const modal = document.createElement('div');
+  modal.id = 'lumaUnlockModal';
+  modal.style.cssText = 'display:none;position:fixed;inset:0;z-index:99999;background:rgba(3,7,18,0.78);backdrop-filter:blur(22px);-webkit-backdrop-filter:blur(22px);align-items:center;justify-content:center;padding:20px;';
+  modal.innerHTML = '<div style="width:100%;max-width:360px;border-radius:28px;border:1px solid rgba(125,211,252,0.38);background:linear-gradient(155deg,rgba(15,23,42,0.92),rgba(8,15,32,0.96));box-shadow:0 30px 90px rgba(0,0,0,0.75),inset 0 1px 0 rgba(255,255,255,0.22);padding:24px;color:#fff;text-align:center;font-family:system-ui,sans-serif">'
+    + '<div style="width:56px;height:56px;margin:0 auto 14px;border-radius:18px;background:linear-gradient(135deg,#0ea5e9,#6366f1);display:flex;align-items:center;justify-content:center;font-size:26px;box-shadow:0 12px 30px rgba(14,165,233,0.4)">🔐</div>'
+    + '<div style="font-size:18px;font-weight:800;margin-bottom:6px">Это вы?</div>'
+    + '<div id="lumaUnlockPC" style="font-size:13px;color:#94a3b8;line-height:1.45;margin-bottom:20px">Компьютер пытается разблокироваться</div>'
+    + '<div style="display:flex;gap:10px">'
+    + '<button id="lumaUnlockNo" style="flex:1;padding:13px 10px;border-radius:16px;border:1px solid rgba(244,63,94,0.45);background:rgba(244,63,94,0.2);color:#fda4af;font-weight:800;font-size:14px;cursor:pointer">Нет · Блокировать</button>'
+    + '<button id="lumaUnlockYes" style="flex:1;padding:13px 10px;border-radius:16px;border:none;background:linear-gradient(135deg,#10b981,#059669);color:#fff;font-weight:800;font-size:14px;cursor:pointer;box-shadow:0 8px 24px rgba(16,185,129,0.4)">Да · Войти</button>'
+    + '</div></div>';
+  document.body.appendChild(modal);
+
+  let activeChallengeId = '';
+  let dismissedId = '';
+
+  async function respondUnlock(decision) {
+    if (!activeChallengeId) return;
+    const cid = activeChallengeId;
+    dismissedId = cid;
+    modal.style.display = 'none';
+    try {
+      await api('/api/connect2/unlock-challenge/respond', {
+        method: 'POST',
+        headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({ challenge_id: cid, decision, device_name: 'Смартфон Luma Connect' })
+      });
+      toast(decision === 'approve' ? 'ПК разблокирован!' : 'Доступ к ПК полностью заблокирован!');
+    } catch {}
+  }
+
+  document.getElementById('lumaUnlockYes').onclick = () => respondUnlock('approve');
+  document.getElementById('lumaUnlockNo').onclick = () => respondUnlock('deny');
+
+  async function pollUnlock() {
+    try {
+      const d = await api('/api/connect2/unlock-challenge/status');
+      const ch = d && d.challenge;
+      if (ch && ch.status === 'pending' && ch.id && ch.id !== dismissedId) {
+        activeChallengeId = ch.id;
+        const pcEl = document.getElementById('lumaUnlockPC');
+        if (pcEl) pcEl.textContent = 'Попытка разблокировки ПК «' + (ch.pc_name || 'Luma PC') + '». Разрешить вход?';
+        modal.style.display = 'flex';
+        if (navigator.vibrate) navigator.vibrate([120, 60, 120]);
+      } else if (!ch || ch.status !== 'pending') {
+        modal.style.display = 'none';
+      }
+    } catch {}
+  }
+  setInterval(pollUnlock, 1200);
+})();
 </script>
 </body>
 </html>`

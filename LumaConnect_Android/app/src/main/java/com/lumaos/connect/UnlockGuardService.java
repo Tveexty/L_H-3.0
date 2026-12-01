@@ -1,0 +1,196 @@
+package com.lumaos.connect;
+
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.app.Service;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.ServiceInfo;
+import android.os.Build;
+import android.os.IBinder;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
+
+import org.json.JSONObject;
+
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
+import java.net.HttpURLConnection;
+import java.net.URL;
+
+/**
+ * Persistent background Unlock Guard Service ("Это вы? Да / Нет").
+ * Polls the paired Luma OS 2.0 PC every 1.2 seconds; the moment the PC attempts to unlock,
+ * immediately vibrates, shows a high-priority heads-up notification with Да/Нет buttons,
+ * AND pops up UnlockPromptActivity right on the smartphone!
+ */
+public class UnlockGuardService extends Service {
+    public static final String ACTION_START = "com.lumaos.connect.START_GUARD";
+    public static final String ACTION_STOP = "com.lumaos.connect.STOP_GUARD";
+
+    private static final String CH_PERSISTENT = "luma_unlock_guard_bg";
+    private static final String CH_ALERTS = "luma_unlock_alerts";
+    private static final int NOTIF_BG_ID = 2002;
+    public static final int NOTIF_PROMPT_ID = 2003;
+
+    public static volatile boolean isRunning = false;
+    private volatile boolean alive = false;
+    private String lastShownChallengeId = "";
+
+    @Override
+    public IBinder onBind(Intent intent) {
+        return null;
+    }
+
+    @Override
+    public int onStartCommand(Intent intent, int flags, int startId) {
+        if (intent != null && ACTION_STOP.equals(intent.getAction())) {
+            alive = false;
+            stopSelf();
+            return START_NOT_STICKY;
+        }
+        startGuardForeground();
+        if (!alive) {
+            alive = true;
+            isRunning = true;
+            new Thread(this::pollLoop, "LumaUnlockGuardPoll").start();
+        }
+        return START_STICKY;
+    }
+
+    private void startGuardForeground() {
+        NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+        if (Build.VERSION.SDK_INT >= 26) {
+            NotificationChannel bg = new NotificationChannel(CH_PERSISTENT, "Защита разблокировки ПК", NotificationManager.IMPORTANCE_MIN);
+            nm.createNotificationChannel(bg);
+            NotificationChannel hi = new NotificationChannel(CH_ALERTS, "Запросы входа в Luma OS", NotificationManager.IMPORTANCE_HIGH);
+            hi.enableVibration(true);
+            nm.createNotificationChannel(hi);
+        }
+        Intent openApp = new Intent(this, MainActivity.class);
+        PendingIntent pi = PendingIntent.getActivity(this, 0, openApp, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        Notification.Builder nb = Build.VERSION.SDK_INT >= 26
+                ? new Notification.Builder(this, CH_PERSISTENT)
+                : new Notification.Builder(this);
+        Notification n = nb
+                .setSmallIcon(android.R.drawable.ic_lock_lock)
+                .setContentTitle("Luma Connect 2.0 · Защита ПК активна")
+                .setContentText("Ожидание запросов разблокировки («Это вы?»)")
+                .setContentIntent(pi)
+                .setOngoing(true)
+                .build();
+        if (Build.VERSION.SDK_INT >= 29) {
+            startForeground(NOTIF_BG_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
+        } else {
+            startForeground(NOTIF_BG_ID, n);
+        }
+    }
+
+    private void pollLoop() {
+        while (alive) {
+            try {
+                SharedPreferences prefs = getSharedPreferences("luma_connect_20", MODE_PRIVATE);
+                String ip = prefs.getString("pc_ip", "");
+                String pin = prefs.getString("pc_pin", "");
+                if (ip != null && !ip.isEmpty() && pin != null && !pin.isEmpty()) {
+                    String baseUrl = ip.startsWith("http") ? ip : ("http://" + ip + ":49218");
+                    HttpURLConnection conn = (HttpURLConnection) new URL(baseUrl + "/api/connect2/unlock-challenge/status?pin=" + pin).openConnection();
+                    conn.setConnectTimeout(2500);
+                    conn.setReadTimeout(2500);
+                    conn.setRequestProperty("X-Oxygen-PIN", pin);
+                    conn.setRequestProperty("X-Luma-Device", Build.MODEL);
+                    if (conn.getResponseCode() == 200) {
+                        BufferedReader br = new BufferedReader(new InputStreamReader(conn.getInputStream(), "UTF-8"));
+                        StringBuilder sb = new StringBuilder();
+                        String line;
+                        while ((line = br.readLine()) != null) sb.append(line);
+                        br.close();
+                        JSONObject root = new JSONObject(sb.toString());
+                        JSONObject ch = root.optJSONObject("challenge");
+                        if (ch != null && "pending".equals(ch.optString("status"))) {
+                            String cid = ch.optString("id", "");
+                            String pcName = ch.optString("pc_name", "Luma OS PC");
+                            if (!cid.isEmpty() && !cid.equals(lastShownChallengeId)) {
+                                lastShownChallengeId = cid;
+                                triggerUnlockPrompt(baseUrl, pin, cid, pcName);
+                            }
+                        }
+                    }
+                    conn.disconnect();
+                }
+            } catch (Throwable ignored) {}
+            try {
+                Thread.sleep(1200);
+            } catch (InterruptedException ignored) {
+                break;
+            }
+        }
+    }
+
+    private void triggerUnlockPrompt(String baseUrl, String pin, String challengeId, String pcName) {
+        try {
+            Vibrator vib = (Vibrator) getSystemService(Context.VIBRATOR_SERVICE);
+            if (vib != null) {
+                if (Build.VERSION.SDK_INT >= 26) {
+                    vib.vibrate(VibrationEffect.createWaveform(new long[]{0, 140, 80, 180}, -1));
+                } else {
+                    vib.vibrate(new long[]{0, 140, 80, 180}, -1);
+                }
+            }
+        } catch (Throwable ignored) {}
+
+        // 1. Launch clean translucent Liquid Glass dialog popup
+        Intent dialogIntent = new Intent(this, UnlockPromptActivity.class);
+        dialogIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        dialogIntent.putExtra("base_url", baseUrl);
+        dialogIntent.putExtra("pin", pin);
+        dialogIntent.putExtra("challenge_id", challengeId);
+        dialogIntent.putExtra("pc_name", pcName);
+        try {
+            startActivity(dialogIntent);
+        } catch (Throwable ignored) {}
+
+        // 2. Also show high-priority heads-up notification with instant Да / Нет actions!
+        PendingIntent fullScreenPi = PendingIntent.getActivity(this, 10, dialogIntent, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+
+        Intent yesInt = new Intent(this, UnlockActionReceiver.class);
+        yesInt.putExtra("decision", "approve");
+        yesInt.putExtra("base_url", baseUrl);
+        yesInt.putExtra("pin", pin);
+        yesInt.putExtra("challenge_id", challengeId);
+        PendingIntent yesPi = PendingIntent.getBroadcast(this, 11, yesInt, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+
+        Intent noInt = new Intent(this, UnlockActionReceiver.class);
+        noInt.putExtra("decision", "deny");
+        noInt.putExtra("base_url", baseUrl);
+        noInt.putExtra("pin", pin);
+        noInt.putExtra("challenge_id", challengeId);
+        PendingIntent noPi = PendingIntent.getBroadcast(this, 12, noInt, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+
+        NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+        Notification.Builder nb = Build.VERSION.SDK_INT >= 26
+                ? new Notification.Builder(this, CH_ALERTS)
+                : new Notification.Builder(this).setPriority(Notification.PRIORITY_HIGH);
+        Notification alert = nb
+                .setSmallIcon(android.R.drawable.ic_lock_idle_lock)
+                .setContentTitle("Это вы? Разблокировка " + pcName)
+                .setContentText("Нажмите «Да», чтобы разблокировать ПК, или «Нет», чтобы заблокировать доступ.")
+                .setAutoCancel(true)
+                .setContentIntent(fullScreenPi)
+                .setFullScreenIntent(fullScreenPi, true)
+                .addAction(android.R.drawable.ic_menu_send, "Да · Войти", yesPi)
+                .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Нет · Блокировать", noPi)
+                .build();
+        nm.notify(NOTIF_PROMPT_ID, alert);
+    }
+
+    @Override
+    public void onDestroy() {
+        alive = false;
+        isRunning = false;
+        super.onDestroy();
+    }
+}

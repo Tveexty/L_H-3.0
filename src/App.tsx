@@ -181,7 +181,6 @@ import {
 import { EthernetStatusSnapshot, LumaEthernetPanel } from './components/LumaEthernetPanel';
 import {
   CarbonNotificationItem,
-  LumaCarbonControlHub,
   SystemFeaturesMap,
 } from './components/LumaCarbonControlHub';
 import {
@@ -4530,9 +4529,9 @@ export default function App() {
       const tag = target?.tagName?.toLowerCase() || '';
       if (tag === 'input' || tag === 'textarea' || tag === 'select' || target?.isContentEditable) return;
       e.preventDefault();
-      setCarbonHubOpen((v) => !v);
+      setControlCenterOpen((v) => !v);
       setStartMenuOpen(false);
-      setControlCenterOpen(false);
+      setCarbonHubOpen(false);
     };
     window.addEventListener('keydown', onTabToggle);
     return () => window.removeEventListener('keydown', onTabToggle);
@@ -5187,7 +5186,7 @@ export default function App() {
         setGamingBoost((v) => !v);
         setPowerProfile('performance');
       } else if (action === 'open_hub') {
-        setCarbonHubOpen((v) => !v);
+        setControlCenterOpen((v) => !v);
       } else if (action === 'open_vault') {
         setVaultOpen(true);
       } else if (action === 'open_spotlight') {
@@ -5461,7 +5460,7 @@ export default function App() {
         setActiveDesktop((d) => (d >= 4 ? 1 : d + 1));
         break;
       case 'control_center':
-        setCarbonHubOpen((v) => !v);
+        setControlCenterOpen((v) => !v);
         break;
       case 'ai_assistant':
         openWindow('ai');
@@ -15657,6 +15656,29 @@ export default function App() {
                 isDark ? 'bg-white/20 hover:bg-white/40' : 'bg-zinc-500/40 hover:bg-zinc-600'
               }`}
             />
+
+            <button
+              type="button"
+              onClick={() => {
+                setAi20Open((v) => !v);
+                setStartMenuOpen(false);
+                setControlCenterOpen(false);
+                setCalendarNotifOpen(false);
+              }}
+              title="Luma AI 2.0 — системный ассистент (Alt+A)"
+              className={`relative w-9 h-9 rounded-full flex items-center justify-center shrink-0 cursor-pointer transition hover:scale-110 active:scale-95 ${
+                ai20Open ? 'ring-2 ring-white/85 scale-105' : ''
+              }`}
+              style={{
+                background:
+                  'conic-gradient(from 135deg, #38bdf8, #818cf8, #e879f9, #fb7185, #38bdf8)',
+                boxShadow: '0 0 18px rgba(56, 189, 248, 0.5), inset 0 1px 1px rgba(255,255,255,0.65)',
+              }}
+            >
+              <span className="w-6 h-6 rounded-full bg-slate-950/70 backdrop-blur-md flex items-center justify-center border border-white/25">
+                <Sparkles className="w-3.5 h-3.5 text-sky-200" />
+              </span>
+            </button>
           </div>
         </aside>
       ) : (
@@ -16385,11 +16407,11 @@ export default function App() {
                   {...makeDragHandlers(true)}
                   onClick={() => runTaskbarElementAction('control_hub')}
                   onContextMenu={openElCtxMenu}
-                  title="Панель управления Стиль ОС (Tab · перетащите по панели или на стол · ПКМ — меню)"
+                  title="Панель управления Luma OS 2.0 (Tab · перетащите по панели или на стол · ПКМ — меню)"
                   className={`h-8 px-2 ${isPixel ? 'rounded-full' : 'rounded-xl'} border flex items-center gap-1 text-[10px] font-mono font-bold cursor-grab active:cursor-grabbing transition shrink-0 ${dropIndicatorCls} ${
                     isBeingDragged ? 'opacity-50' : ''
                   } ${
-                    carbonHubOpen ? 'bg-[var(--luma-accent)] border-[var(--luma-accent)] text-white' : btnCls
+                    controlCenterOpen ? 'bg-[var(--luma-accent)] border-[var(--luma-accent)] text-white' : btnCls
                   }`}
                 >
                   <Sliders className="w-3 h-3" />
@@ -16687,33 +16709,7 @@ export default function App() {
             return null;
           })}
 
-          {/* Far-right Circular Gradient Luma AI 2.0 Orb (matching reference taskbar) */}
-          {aiEnabled && (
-            <button
-              type="button"
-              onClick={() => {
-                setAi20Open((v) => !v);
-                setStartMenuOpen(false);
-                setControlCenterOpen(false);
-                setCalendarNotifOpen(false);
-              }}
-              title="Luma AI 2.0 — системный ассистент (Alt+A)"
-              className={`relative w-8 h-8 rounded-full flex items-center justify-center shrink-0 cursor-pointer transition hover:scale-110 active:scale-95 shadow-lg ${
-                ai20Open ? 'ring-2 ring-white/80 scale-105' : ''
-              }`}
-              style={{
-                background:
-                  'conic-gradient(from 135deg, #38bdf8, #818cf8, #e879f9, #fb7185, #38bdf8)',
-                boxShadow: '0 0 18px rgba(56, 189, 248, 0.45)',
-              }}
-            >
-              <span className="w-5 h-5 rounded-full bg-slate-950/65 backdrop-blur-sm flex items-center justify-center">
-                <span className="w-2.5 h-2.5 rounded-full bg-gradient-to-tr from-sky-300 via-white to-fuchsia-300" />
-              </span>
-            </button>
-          )}
-
-          {/* Far-right Show Desktop Strip */}
+          {/* Show Desktop Strip (placed just left of far-right Luma AI 2.0) */}
           {!dualTaskbarMode && (
             <button
               onClick={showDesktop}
@@ -16723,6 +16719,45 @@ export default function App() {
               }`}
             />
           )}
+
+          {/* Absolute Far-Right Corner: Luma AI 2.0 3D Liquid Glass Orb */}
+          <button
+            type="button"
+            onClick={() => {
+              setAi20Open((v) => !v);
+              setStartMenuOpen(false);
+              setControlCenterOpen(false);
+              setCalendarNotifOpen(false);
+            }}
+            title="Luma AI 2.0 — системный ассистент (Alt+A)"
+            className={`relative h-9 px-2.5 rounded-full flex items-center gap-1.5 shrink-0 cursor-pointer transition-all hover:scale-105 active:scale-95 shadow-lg ${
+              ai20Open ? 'ring-2 ring-white/85 scale-105' : ''
+            }`}
+            style={{
+              background:
+                'linear-gradient(135deg, rgba(56,189,248,0.34), rgba(129,140,248,0.32), rgba(232,121,249,0.34))',
+              border: '1px solid rgba(255,255,255,0.32)',
+              boxShadow:
+                '0 0 20px rgba(56, 189, 248, 0.42), inset 0 1px 1px rgba(255,255,255,0.58)',
+              backdropFilter: 'blur(16px) saturate(180%)',
+            }}
+          >
+            <span
+              className="w-6 h-6 rounded-full flex items-center justify-center shrink-0"
+              style={{
+                background:
+                  'conic-gradient(from 135deg, #38bdf8, #818cf8, #e879f9, #fb7185, #38bdf8)',
+                boxShadow: '0 0 12px rgba(129, 140, 248, 0.55)',
+              }}
+            >
+              <span className="w-4 h-4 rounded-full bg-slate-950/75 flex items-center justify-center">
+                <Sparkles className="w-2.5 h-2.5 text-sky-200" />
+              </span>
+            </span>
+            <span className="text-[11px] font-black tracking-wide text-white drop-shadow-[0_1px_4px_rgba(0,0,0,0.45)]">
+              AI
+            </span>
+          </button>
         </footer>
       )}
 
@@ -16842,13 +16877,13 @@ export default function App() {
             </button>
             <button
               onClick={() => {
-                setCarbonHubOpen((v) => !v);
-                setControlCenterOpen(false);
+                setControlCenterOpen((v) => !v);
+                setCarbonHubOpen(false);
                 setNotifShadeOpen(false);
               }}
-              title="Панель управления Carbon + Центр уведомлений (Tab)"
+              title="Панель управления Luma OS 2.0 + Уведомления (Tab)"
               className={`h-8 px-2.5 rounded-xl border flex items-center gap-1.5 text-[11px] font-mono font-bold cursor-pointer ${
-                carbonHubOpen ? 'bg-cyan-500 border-cyan-400 text-black' : btnCls
+                controlCenterOpen ? 'bg-cyan-500 border-cyan-400 text-black' : btnCls
               }`}
             >
               <Sliders className="w-3.5 h-3.5" />
@@ -16868,6 +16903,28 @@ export default function App() {
                 locale={locale}
                 mutedCls={mutedCls}
               />
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setAi20Open((v) => !v);
+                setStartMenuOpen(false);
+                setControlCenterOpen(false);
+                setCalendarNotifOpen(false);
+              }}
+              title="Luma AI 2.0 — системный ассистент (Alt+A)"
+              className={`h-8 px-2.5 rounded-full flex items-center gap-1.5 shrink-0 cursor-pointer transition-all hover:scale-105 active:scale-95 ${
+                ai20Open ? 'ring-2 ring-white/85' : ''
+              }`}
+              style={{
+                background:
+                  'linear-gradient(135deg, rgba(56,189,248,0.34), rgba(129,140,248,0.32), rgba(232,121,249,0.34))',
+                border: '1px solid rgba(255,255,255,0.32)',
+                boxShadow: '0 0 16px rgba(56, 189, 248, 0.38)',
+              }}
+            >
+              <Sparkles className="w-3.5 h-3.5 text-sky-200" />
+              <span className="text-[11px] font-black text-white">AI</span>
             </button>
           </div>
         </header>
@@ -18607,7 +18664,7 @@ export default function App() {
         onOpenWindow={(w) => openWindow(w as DexWinId)}
         onOpenSettingsTab={(tab) => openWindow('settings', tab as SettingsTabId)}
         onOpenVault={() => setVaultOpen(true)}
-        onOpenControlHub={() => setCarbonHubOpen(true)}
+        onOpenControlHub={() => setControlCenterOpen(true)}
         onOpenCustomWidgetBuilder={() => setCustomWidgetModal({ open: true, spec: null })}
         onRunCommand={handleRunTerminalCommand}
         onShowDesktop={showDesktop}
@@ -18628,227 +18685,9 @@ export default function App() {
         onPushToast={pushToast}
       />
 
-      {/* ==================== TOP-RIGHT CORNER HOVER HOT-ZONE FOR CARBON CONTROL HUB (TAB / CORNER HOVER) ==================== */}
-      {!isNova && <div
-        onMouseEnter={() => {
-          if (cornerHoverTimerRef.current) window.clearTimeout(cornerHoverTimerRef.current);
-          cornerHoverTimerRef.current = window.setTimeout(() => {
-            setCarbonHubOpen(true);
-            setStartMenuOpen(false);
-            setControlCenterOpen(false);
-          }, 160);
-        }}
-        onMouseLeave={() => {
-          if (cornerHoverTimerRef.current) {
-            window.clearTimeout(cornerHoverTimerRef.current);
-            cornerHoverTimerRef.current = null;
-          }
-        }}
-        onClick={() => setCarbonHubOpen((v) => !v)}
-        title="Наведите сюда или нажмите Tab — Панель управления Carbon + Центр уведомлений"
-        className="fixed top-0 right-0 w-9 h-9 z-[942] cursor-pointer group flex items-start justify-end p-1.5"
-      >
-        <span className="w-2 h-2 rounded-full bg-cyan-400/50 group-hover:bg-cyan-400 group-hover:scale-125 transition shadow-[0_0_8px_#22d3ee]" />
-      </div>}
+      {/* Legacy 1.9 CarbonControlHub removed — unified lower-screen LumaControlCenter20 handles all Control Center & Live Windows Notifications */}
 
-      {/* ==================== FLAGSHIP TOP-RIGHT CARBON CONTROL HUB (1/4×1/2 EDITABLE) + NOTIFICATION CENTER ==================== */}
-      <LumaCarbonControlHub
-        open={carbonHubOpen}
-        isDark={isDark}
-        onClose={() => setCarbonHubOpen(false)}
-        wifiConnected={Boolean(wifiStatus?.connected)}
-        wifiEnabled={wifiStatus ? wifiStatus.enabled : true}
-        wifiName={wifiStatus?.active_ssid || (wifiStatus?.enabled === false ? 'Выкл' : 'Wi-Fi')}
-        wifiStatus={wifiStatus}
-        wifiLoading={wifiLoading}
-        onToggleWifi={(en) => void handleToggleWifi(en)}
-        onRefreshWifi={(rescan) => void fetchWifiStatus(Boolean(rescan))}
-        onConnectWifi={handleConnectWifi}
-        onDisconnectWifi={handleDisconnectWifi}
-        ethernetStatus={ethernetStatus}
-        onToggleEthernet={(en) => void handleToggleEthernet(en)}
-        onRefreshEthernet={() => void fetchEthernetStatus()}
-        onEthernetStatusChange={setEthernetStatus}
-        bluetoothEnabled={btStatus ? btStatus.enabled : hubBluetoothEnabled}
-        bluetoothStatus={btStatus}
-        bluetoothLoading={btLoading}
-        onToggleBluetooth={(en) => void handleToggleBluetoothRadio(en)}
-        onRefreshBluetooth={(activeScan) => void fetchBluetoothDevices(Boolean(activeScan))}
-        onBluetoothDeviceAction={handleBluetoothDeviceAction}
-        dnd={dndEnabled}
-        onToggleDnd={() => setDndEnabled((v) => !v)}
-        volume={volume}
-        muted={isMuted}
-        onVolumeChange={(v) => {
-          setVolume(v);
-          setIsMuted(v === 0);
-          void fetch('/api/kernel/audio', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ volume: v, mute: v === 0 }),
-          }).catch(() => {});
-        }}
-        onToggleMute={handleToggleMute}
-        brightness={screenBrightness}
-        onBrightnessChange={handleHardwareBrightnessChange}
-        onToggleTheme={() => setThemeKey(isDark ? 'nothing_paper' : 'nothing_mono')}
-        dynamicIslandEnabled={dynamicIslandEnabled}
-        onToggleIsland={handleToggleDynamicIsland}
-        dualTaskbarMode={dualTaskbarMode}
-        onToggleDualTaskbar={() => {
-          setDualTaskbarMode((v) => {
-            const next = !v;
-            if (next) setTaskbarPosition('bottom');
-            return next;
-          });
-        }}
-        powerPlan={powerProfile === 'saver' ? 'powersaver' : powerProfile}
-        onTogglePowerSaver={() => {
-          const next: PowerProfile = powerProfile === 'saver' ? 'balanced' : 'saver';
-          setPowerProfile(next);
-          void fetch('/api/kernel/power-plan', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ plan: next === 'saver' ? 'powersaver' : next }),
-          }).catch(() => {});
-        }}
-        onSetPowerPlan={(plan) => {
-          const mapped: PowerProfile = plan === 'saver' ? 'saver' : plan === 'performance' ? 'performance' : 'balanced';
-          setPowerProfile(mapped);
-          void fetch('/api/kernel/power-plan', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ plan: mapped === 'saver' ? 'powersaver' : mapped }),
-          }).catch(() => {});
-          pushToast('План питания', mapped === 'performance' ? 'Макс. производительность' : mapped === 'saver' ? 'Энергосбережение' : 'Сбалансированный', 'info');
-        }}
-        nightLightLevel={nightLightLevel}
-        onNightLightChange={setNightLightLevel}
-        gamingBoost={gamingBoost}
-        onToggleGamingBoost={() => {
-          setGamingBoost((prev) => {
-            const next = !prev;
-            if (next) {
-              setPowerProfile('performance');
-              void fetch('/api/kernel/optimize', { method: 'POST' }).catch(() => {});
-              pushToast('Игровой режим', 'CPU/RAM оптимизированы, включён приоритет производительности', 'success');
-              triggerIslandPulse('Игровой режим: ВКЛ', 'CPU + RAM Boost', 'system');
-            } else {
-              setPowerProfile('balanced');
-              pushToast('Игровой режим', 'Возврат в сбалансированный режим', 'info');
-            }
-            return next;
-          });
-        }}
-        micMuted={micMuted}
-        onToggleMicMute={() => {
-          setMicMuted((m) => {
-            const next = !m;
-            void fetch('/api/kernel/audio/mic-mute', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ muted: next }),
-            }).catch(() => {});
-            triggerIslandPulse(next ? 'Микрофон выключен' : 'Микрофон активен', undefined, 'audio');
-            return next;
-          });
-        }}
-        audioOutputs={audioDevices?.outputs || []}
-        audioInputs={audioDevices?.inputs || []}
-        activeAudioOutputId={audioDevices?.outputs?.find((d) => d.is_default)?.id}
-        activeAudioInputId={audioDevices?.inputs?.find((d) => d.is_default)?.id}
-        onSwitchAudioDevice={(id, kind) => {
-          const list = kind === 'output' ? audioDevices?.outputs || [] : audioDevices?.inputs || [];
-          const found = list.find((d) => d.id === id);
-          if (found) void handleSelectAudioDevice(found);
-        }}
-        mediaSessions={liveMediaSessionsList}
-        onMediaAction={(action, sourceApp) => {
-          const mapped = action === 'playpause' ? 'play_pause' : action;
-          const isSeek = mapped === 'seek_back' || mapped === 'seek_forward' || mapped.startsWith('seek_to:');
-          const found = sourceApp
-            ? liveMediaSessionsList.find((s) => s.source_app === sourceApp || s.id === sourceApp)
-            : selectedOsSession || liveMediaSessionsList[0];
-          if (sourceApp || isSeek || found) {
-            void handleControlSpecificPlayer(found?.source_app || sourceApp || '', mapped, found?.display_name);
-          } else {
-            void fetch('/api/kernel/media', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ action: mapped }),
-            }).catch(() => {});
-          }
-        }}
-        onPickAccentColor={(hex) => {
-          setCustomAccentOverride(hex);
-          pushToast('Акцентный цвет', `Применён цвет ${hex}`, 'success');
-        }}
-        wirelessDevices={wirelessBatteries}
-        onRefreshWireless={() => {
-          void fetch('/api/kernel/wireless/batteries?refresh=1')
-            .then((r) => (r.ok ? r.json() : null))
-            .then((d) => {
-              if (Array.isArray(d?.devices)) setWirelessBatteries(d.devices);
-            })
-            .catch(() => {});
-        }}
-        trashCount={trashCount}
-        enabledFeatures={enabledFeatures}
-        onToggleFeature={(key) => {
-          setEnabledFeatures((prev) => {
-            const nextVal = !prev[key];
-            if (key === 'ai') setAiEnabled(nextVal);
-            if (key === 'dynamicIsland') setDynamicIslandEnabled(nextVal);
-            return { ...prev, [key]: nextVal };
-          });
-        }}
-        isPro={editionInfo.is_pro}
-        isAdmin={editionInfo.is_admin}
-        onOpenLens={() => setLensSearchOpen(true)}
-        onLaunchPowerShell={handleLaunchPowerShell}
-        themeAccentHex={customAccentOverride || currentTheme.accentHex}
-        liveCpuPercent={liveSystem?.cpu_percent || 0}
-        liveRamPercent={liveSystem?.ram_percent || 0}
-        liveGpuName={liveSystem?.gpu_name || 'GPU'}
-        onLockScreen={() => setSystemLockOpen(true)}
-        onOpenWindow={(w) => {
-          if (w === 'security') openWindow('settings', 'security');
-          else if (w === 'window_rules') openWindow('settings', 'window_rules');
-          else openWindow(w as DexWinId);
-        }}
-        onOpenVault={() => setVaultOpen(true)}
-        onOpenMouseSettings={() => openWindow('settings', 'mouse_dpi')}
-        notifications={hubNotifications}
-        onClearNotifications={() => {
-          setHubNotifications([]);
-          void fetch('/api/kernel/notifications/os', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ action: 'clear' }),
-          }).catch(() => {});
-        }}
-        onDismissNotification={(id) => setHubNotifications((prev) => prev.filter((n) => n.id !== id))}
-        onAddNotification={(n) => {
-          const now = Date.now();
-          setHubNotifications((prev) => [
-            {
-              ...n,
-              id: `hn_${now}_${Math.random().toString(36).slice(2, 5)}`,
-              time: new Date(now).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' }),
-              dateLabel: 'Сегодня',
-              timestamp: now,
-              unread: true,
-            },
-            ...prev.slice(0, 119),
-          ]);
-          if (!dndEnabled) {
-            triggerIslandPulse(`${n.sender}: ${n.title}`, n.body, n.source);
-          }
-        }}
-        onOpenFullShade={() => setNotifShadeOpen(true)}
-      />
-
-      {/* ==================== LUMA OS 1.8.1: SYSTEM-STYLE LOCK SCREEN (WIN + L REPLACEMENT + REAL WINDOWS PASSWORD + WIDGETS) ==================== */}
+      {/* ==================== LUMA OS 2.0: SYSTEM-STYLE LOCK SCREEN (WIN + L + FACE ID v2 + PHONE UNLOCK GUARD) ==================== */}
       <LumaSystemLockScreen
         open={systemLockOpen}
         isDark={isDark}
@@ -19756,9 +19595,9 @@ export default function App() {
       {/* ==================== OXYGEN 1.7.1 AWAKENING ANIMATION & PLAYABLE MINI-GAMES (NEW + CLASSIC) ==================== */}
       <LumaHeliumEasterEggModal open={easterEggOpen} onClose={() => setEasterEggOpen(false)} />
 
-      {/* ==================== LUMA OS 1.4 BORON CINEMATIC UPDATE OVERLAY (REAL OTA + DEMO PREVIEW) ==================== */}
+      {/* ==================== LUMA OS 2.0 3D LIQUID GLASS UPDATE OVERLAY (DROPLET & WAVE) ==================== */}
       <LumaUpdateCinemaOverlay
-        open={Boolean(updateCinemaDemo) || (updateProgress.running && !updateCinemaDismissed)}
+        open={Boolean(updateCinemaDemo) || ((updateProgress.running || updateProgress.stage === 'restarting') && !updateCinemaDismissed)}
         progress={updateCinemaDemo || updateProgress}
         previewMode={Boolean(updateCinemaDemo)}
         onClose={() => {
@@ -19948,7 +19787,7 @@ export default function App() {
             <div className={`p-3 rounded-xl border border-emerald-500/35 bg-emerald-500/10 text-[11px] flex items-start gap-2`}>
               <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
               <span>
-                Текущая сборка <b>1.3</b> будет автоматически сохранена в <code>%APPDATA%/LumaOS/versions</code>, а все ваши виджеты, папки, обои и настройки останутся на месте.
+                Текущая сборка <b>2.0</b> будет автоматически сохранена в <code>%APPDATA%/LumaOS/versions</code>, а все ваши виджеты, папки, обои и настройки останутся на месте.
               </span>
             </div>
 
@@ -19967,83 +19806,6 @@ export default function App() {
                 Выполнить откат на v{rollbackConfirm.version}
               </button>
             </div>
-          </div>
-        </div>
-      )}
-
-      {/* ==================== CINEMATIC ANIMATED OTA UPDATE & ROLLBACK OVERLAY ==================== */}
-      {(updateProgress.running || updateProgress.stage === 'restarting') && (
-        <div className="fixed inset-0 z-[130] bg-black/85 backdrop-blur-xl flex items-center justify-center p-6 text-white">
-          <div className="w-full max-w-md flex flex-col items-center text-center space-y-6">
-            {/* Dual Orbital Spinning Rings */}
-            <div className="relative w-32 h-32 flex items-center justify-center">
-              <div
-                className="absolute inset-0 rounded-full border-2 border-transparent border-t-[var(--luma-accent)] border-r-[var(--luma-accent)]/50 luma-orbit-spin"
-                style={{ animationDuration: '2.2s' }}
-              />
-              <div
-                className="absolute inset-3 rounded-full border-2 border-transparent border-b-cyan-400 border-l-violet-400/60 luma-orbit-spin"
-                style={{ animationDuration: '3.4s', animationDirection: 'reverse' }}
-              />
-              <div className="w-20 h-20 rounded-full bg-white/[0.06] border border-white/15 flex flex-col items-center justify-center shadow-2xl">
-                <span className="text-xl font-mono font-black tabular-nums">{updateProgress.percent}%</span>
-                <span className="text-[9px] font-mono uppercase tracking-widest text-zinc-400">HORIZON</span>
-              </div>
-            </div>
-
-            <div className="space-y-1">
-              <div className="text-lg font-extrabold tracking-tight">
-                Установка Luma OS {updateProgress.target_version || '2.0'}
-              </div>
-              <div className="text-xs font-mono text-zinc-300">
-                {updateProgress.message || 'Подготовка обновления...'}
-              </div>
-              {updateProgress.speed_mbps > 0 && (
-                <div className="text-[11px] font-mono text-cyan-300">
-                  Скорость загрузки: {updateProgress.speed_mbps.toFixed(1)} МБ/с
-                </div>
-              )}
-            </div>
-
-            {/* Shimmer Progress Bar */}
-            <div className="w-full space-y-2">
-              <div className="h-2.5 w-full rounded-full bg-white/10 overflow-hidden border border-white/15">
-                <div
-                  className="h-full rounded-full luma-shimmer-bar transition-all duration-300"
-                  style={{ width: `${Math.max(6, updateProgress.percent)}%` }}
-                />
-              </div>
-
-              {/* 4-Stage Pipeline Indicator */}
-              <div className="grid grid-cols-4 gap-1.5 text-[10px] font-mono pt-1">
-                {(
-                  [
-                    { key: 'connect', label: 'Связь', done: updateProgress.percent >= 10 },
-                    { key: 'download', label: 'Загрузка', done: updateProgress.percent >= 75 || updateProgress.stage === 'verifying' || updateProgress.stage === 'restarting' },
-                    { key: 'verify', label: 'SHA-256', done: updateProgress.stage === 'restarting' || updateProgress.stage === 'done' },
-                    { key: 'restart', label: 'Запуск', done: updateProgress.stage === 'restarting' || updateProgress.stage === 'done' },
-                  ]
-                ).map((st) => (
-                  <div
-                    key={st.key}
-                    className={`py-1 px-1.5 rounded-lg border text-center transition ${
-                      st.done
-                        ? 'border-emerald-400/50 bg-emerald-500/20 text-emerald-300 font-bold'
-                        : 'border-white/10 bg-white/[0.04] text-zinc-400'
-                    }`}
-                  >
-                    {st.done ? '✓ ' : ''}
-                    {st.label}
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            {updateProgress.sha256 && (
-              <div className="text-[10px] font-mono text-zinc-500 break-all max-w-full">
-                SHA-256: {updateProgress.sha256}
-              </div>
-            )}
           </div>
         </div>
       )}
