@@ -3,8 +3,6 @@
 package system
 
 import (
-	"os"
-	"strings"
 	"syscall"
 	"unsafe"
 )
@@ -58,115 +56,20 @@ func readLivePhysicalRAMGBNative(snapFn HostSnapshotFunc) (totalGB float64, used
 }
 
 func trimSelfWorkingSetNative() {
-	hSelf, _, _ := procOptGetCurrentProcess.Call()
-	if hSelf != 0 {
-		_, _, _ = procOptK32EmptyWorkingSet.Call(hSelf)
-	}
+	// Intentionally a safe no-op: Go runtime's debug.FreeOSMemory() already returns unused heap spans
+	// via VirtualFree(MEM_DECOMMIT) without forcing destructive K32EmptyWorkingSet page-fault storms!
 }
 
-// isSkipTrimProcess184 skips critical kernel/audio/display/messenger/browser/Qt processes so Telegram, browsers & games NEVER crash or stutter.
+// isSkipTrimProcess184 kept for backwards compatibility; Luma OS 2.0.0 NEVER evicts working sets of external Windows processes.
 func isSkipTrimProcess184(exeLow string) bool {
-	switch exeLow {
-	case "", "system", "registry", "smss.exe", "csrss.exe", "wininit.exe", "services.exe",
-		"lsass.exe", "winlogon.exe", "dwm.exe", "audiodg.exe", "fontdrvhost.exe", "sihost.exe",
-		"ntoskrnl.exe", "memcompression", "explorer.exe", "shellexperiencehost.exe",
-		// Protect messengers, Qt/ANGLE apps, browsers, and launchers from working-set eviction crashes
-		"telegram.exe", "ayugram.exe", "kotatogram.exe", "unigram.exe",
-		"discord.exe", "whatsapp.exe", "viber.exe", "slack.exe", "teams.exe",
-		"steam.exe", "steamwebhelper.exe", "epicgameslauncher.exe",
-		"chrome.exe", "msedge.exe", "msedgewebview2.exe", "firefox.exe", "opera.exe", "brave.exe", "browser.exe",
-		"code.exe", "obs64.exe", "spotify.exe", "vlc.exe":
-		return true
-	}
-	if strings.HasPrefix(exeLow, "lumaos_") || strings.Contains(exeLow, "telegram") {
-		return true
-	}
-	return false
+	return true
 }
 
-// trimWorkingSetsNative safely trims cold pages from Luma OS and background user processes via Win32 K32EmptyWorkingSet.
+// trimWorkingSetsNative safely releases only Luma OS's own Go heap memory (handled via runtime.GC + debug.FreeOSMemory)
+// and NEVER calls K32EmptyWorkingSet on third-party Windows apps (prevents memory-read & out-of-memory crashes across browsers, games, and messengers).
 func trimWorkingSetsNative(includeApps bool) (trimmedCount int, approxFreedMB int) {
-	// Identify current foreground window PID so active game/app is NEVER touched!
-	var fgPID uint32
-	if fg, _, _ := procOptGetFg.Call(); fg != 0 {
-		_, _, _ = procOptGetWinPID.Call(fg, uintptr(unsafe.Pointer(&fgPID)))
-	}
-	selfPID := uint32(os.Getpid())
-
-	// Always trim Luma OS's own idle pages first
-	hSelf, _, _ := procOptGetCurrentProcess.Call()
-	var freedBytes uint64
-	if hSelf != 0 {
-		var before, after optProcMemCounters
-		before.CB = uint32(unsafe.Sizeof(before))
-		after.CB = uint32(unsafe.Sizeof(after))
-		_, _, _ = procOptK32GetProcMemInfo.Call(hSelf, uintptr(unsafe.Pointer(&before)), uintptr(before.CB))
-		if ok, _, _ := procOptK32EmptyWorkingSet.Call(hSelf); ok != 0 {
-			trimmedCount++
-			_, _, _ = procOptK32GetProcMemInfo.Call(hSelf, uintptr(unsafe.Pointer(&after)), uintptr(after.CB))
-			if before.WorkingSetSize > after.WorkingSetSize {
-				freedBytes += uint64(before.WorkingSetSize - after.WorkingSetSize)
-			}
-		}
-	}
-
-	if !includeApps {
-		return trimmedCount, int(freedBytes / (1024 * 1024))
-	}
-
-	const (
-		snapProcess               = uintptr(0x00000002)
-		processQueryLimitedInfo   = uintptr(0x1000)
-		processSetQuota           = uintptr(0x0100)
-	)
-	hSnap, _, _ := procOptCreateToolhelp32.Call(snapProcess, 0)
-	if hSnap == 0 || hSnap == ^uintptr(0) {
-		return trimmedCount, int(freedBytes / (1024 * 1024))
-	}
-	defer procOptCloseHandle.Call(hSnap)
-
-	type optWinProcessEntry32W struct {
-		Size              uint32
-		Usage             uint32
-		ProcessID         uint32
-		DefaultHeapID     uintptr
-		ModuleID          uint32
-		Threads           uint32
-		ParentProcessID   uint32
-		PriorityClassBase int32
-		Flags             uint32
-		ExeFile           [260]uint16
-	}
-	var pe optWinProcessEntry32W
-	pe.Size = uint32(unsafe.Sizeof(pe))
-	r, _, _ := procOptProcess32FirstW.Call(hSnap, uintptr(unsafe.Pointer(&pe)))
-	for r != 0 {
-		pid := pe.ProcessID
-		exe := strings.ToLower(strings.TrimSpace(syscall.UTF16ToString(pe.ExeFile[:])))
-		if pid > 4 && pid != selfPID && pid != fgPID && !isSkipTrimProcess184(exe) {
-			hProc, _, _ := procOptOpenProcess.Call(processQueryLimitedInfo|processSetQuota, 0, uintptr(pid))
-			if hProc != 0 {
-				var before, after optProcMemCounters
-				before.CB = uint32(unsafe.Sizeof(before))
-				after.CB = uint32(unsafe.Sizeof(after))
-				_, _, _ = procOptK32GetProcMemInfo.Call(hProc, uintptr(unsafe.Pointer(&before)), uintptr(before.CB))
-				// Only trim background processes holding > 25 MB working set
-				if before.WorkingSetSize > 25*1024*1024 {
-					if ok, _, _ := procOptK32EmptyWorkingSet.Call(hProc); ok != 0 {
-						trimmedCount++
-						_, _, _ = procOptK32GetProcMemInfo.Call(hProc, uintptr(unsafe.Pointer(&after)), uintptr(after.CB))
-						if before.WorkingSetSize > after.WorkingSetSize {
-							freedBytes += uint64(before.WorkingSetSize - after.WorkingSetSize)
-						}
-					}
-				}
-				procOptCloseHandle.Call(hProc)
-			}
-		}
-		r, _, _ = procOptProcess32NextW.Call(hSnap, uintptr(unsafe.Pointer(&pe)))
-	}
-
-	return trimmedCount, int(freedBytes / (1024 * 1024))
+	_ = includeApps
+	return 0, 0
 }
 
 func flushDNSCacheFastNative() bool {

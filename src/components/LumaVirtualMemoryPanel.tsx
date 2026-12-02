@@ -486,7 +486,13 @@ export const LumaVirtualMemoryPanel: React.FC<LumaVirtualMemoryPanelProps> = ({
             <div className={`text-[11px] ${mutedCls}`}>
               Убирает <span className="font-mono">pagefile.sys</span> со всех дисков, освобождает гигабайты места на SSD и исключает любые обращения к диску для подкачки.
             </div>
-            {isDisabledSelected && physGB < 8 && (
+            {isCurrentlyDisabled && (
+              <div className="text-[11px] text-rose-300 font-semibold flex items-center gap-1.5 pt-0.5">
+                <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
+                Файл подкачки сейчас отключён (0 МБ). Если Windows или приложения выдают ошибки памяти — включите «Авто ОС» ниже и перезагрузите ПК!
+              </div>
+            )}
+            {!isCurrentlyDisabled && isDisabledSelected && physGB < 8 && (
               <div className="text-[11px] text-amber-400 font-semibold flex items-center gap-1.5 pt-0.5">
                 <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
                 На ПК обнаружено {physGB} ГБ ОЗУ — при полном отключении подкачки следите за свободной памятью в тяжёлых играх.
@@ -497,14 +503,14 @@ export const LumaVirtualMemoryPanel: React.FC<LumaVirtualMemoryPanelProps> = ({
           <button
             type="button"
             disabled={applying}
-            onClick={() => void applyVirtualMemoryConfig(isCurrentlyDisabled && isDisabledSelected ? 0 : -1)}
+            onClick={() => void applyVirtualMemoryConfig(isCurrentlyDisabled ? 0 : -1)}
             className={`px-3.5 py-2 rounded-xl text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition disabled:opacity-50 ${
-              isCurrentlyDisabled && isDisabledSelected
-                ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
+              isCurrentlyDisabled
+                ? 'bg-emerald-600 hover:bg-emerald-500 text-white shadow-lg shadow-emerald-600/25'
                 : 'bg-rose-600 hover:bg-rose-500 text-white shadow-lg shadow-rose-600/25'
             }`}
           >
-            {isCurrentlyDisabled && isDisabledSelected ? (
+            {isCurrentlyDisabled ? (
               <>
                 <CheckCircle2 className="w-3.5 h-3.5" />
                 Включить обратно (Авто ОС)

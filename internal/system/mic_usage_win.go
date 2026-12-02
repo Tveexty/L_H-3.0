@@ -230,9 +230,13 @@ func detectPrivacySensorsNative() (mic SensorChannelState, cam SensorChannelStat
 }
 
 func isPhantomMicProcess(exe string) bool {
-	switch strings.ToLower(strings.TrimSpace(exe)) {
+	low := strings.ToLower(strings.TrimSpace(exe))
+	if strings.HasPrefix(low, "lumaos_") {
+		return true
+	}
+	switch low {
 	case "audiodg.exe", "svchost.exe", "shellexperiencehost.exe", "searchhost.exe",
-		"lumaos_2.0_pro.exe", "lumaos_2.0_base.exe", "msedgewebview2.exe",
+		"msedgewebview2.exe",
 		"nvidia broadcast.exe", "nvcontainer.exe", "razerappengine.exe", "steelseriesgg.exe":
 		return true
 	}

@@ -283,15 +283,63 @@ import { LumaWatchdogPanel } from './components/LumaWatchdogPanel';
 import { getLangLocale, LUMA_LANGUAGES, LumaLangCode, tr } from './i18n/translations';
 import { useLumaAutoTranslate } from './i18n/LumaAutoTranslator';
 
-// Luma OS 2.0 (LumaCore 3.0): Instant lazy-loaded Studio & Utility windows with RAM pre-warming
+// Luma OS 2.0.0 (LumaCore 3.0): Crash-proof lazy-loaded Studio & Utility windows with auto-retry + ErrorBoundary
+class LumaWindowErrorBoundary extends React.Component<
+  { children: React.ReactNode },
+  { hasError: boolean; message: string; retryKey: number }
+> {
+  constructor(props: { children: React.ReactNode }) {
+    super(props);
+    this.state = { hasError: false, message: '', retryKey: 0 };
+  }
+  static getDerivedStateFromError(error: Error) {
+    return { hasError: true, message: error?.message || 'Ошибка загрузки модуля' };
+  }
+  componentDidCatch(error: Error) {
+    console.error('[LumaWindowErrorBoundary]', error);
+  }
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="p-6 flex flex-col items-center justify-center text-center gap-3 min-h-[180px]">
+          <div className="text-sm font-bold text-rose-400">Модуль временно не загрузился</div>
+          <div className="text-xs opacity-70 max-w-sm break-words font-mono">{this.state.message}</div>
+          <button
+            type="button"
+            onClick={() => this.setState((s) => ({ hasError: false, message: '', retryKey: s.retryKey + 1 }))}
+            className="px-3.5 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold cursor-pointer"
+          >
+            Повторить открытие
+          </button>
+        </div>
+      );
+    }
+    return <React.Fragment key={this.state.retryKey}>{this.props.children}</React.Fragment>;
+  }
+}
+
 function withLazyWindow<T extends React.ComponentType<any>>(
   loader: () => Promise<{ default: T }>
 ): React.FC<React.ComponentProps<T>> {
-  const LazyComp = React.lazy(loader);
+  const resilientLoader = async (): Promise<{ default: T }> => {
+    let lastErr: unknown;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        return await loader();
+      } catch (err) {
+        lastErr = err;
+        await new Promise((r) => setTimeout(r, 180 * (attempt + 1)));
+      }
+    }
+    throw lastErr;
+  };
+  const LazyComp = React.lazy(resilientLoader);
   const Wrapped: React.FC<React.ComponentProps<T>> = (props) => (
-    <React.Suspense fallback={<div className="p-6 text-xs opacity-60 font-mono">Загрузка модуля…</div>}>
-      <LazyComp {...(props as any)} />
-    </React.Suspense>
+    <LumaWindowErrorBoundary>
+      <React.Suspense fallback={<div className="p-6 text-xs opacity-60 font-mono">Загрузка модуля…</div>}>
+        <LazyComp {...(props as any)} />
+      </React.Suspense>
+    </LumaWindowErrorBoundary>
   );
   return Wrapped;
 }
@@ -6520,7 +6568,7 @@ export default function App() {
         pushToast('Питание', d?.error || `Не удалось выполнить: ${action}`, 'warning');
       }
     } catch {
-      pushToast('Питание', 'Доступно при запуске LumaOS_2.0_Pro.exe', 'info');
+      pushToast('Питание', 'Доступно при запуске LumaOS_2.0.0_Pro.exe', 'info');
     }
   };
 

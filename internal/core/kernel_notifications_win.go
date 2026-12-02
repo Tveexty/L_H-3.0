@@ -69,7 +69,14 @@ var (
 	iidIUIAutomation = comGUID{0x30cbe57d, 0xd9d0, 0x452a, [8]byte{0xab, 0x13, 0x7a, 0xc5, 0xac, 0x48, 0x25, 0xee}}
 )
 
+var (
+	wpnMetaMu       sync.Mutex
+	wpnLastMetaByP  = map[string]string{}
+	wpnLastHashByP  = map[string]string{}
+)
+
 // winReadFileShareSafe reads up to maxBytes from the end of a file even while WpnUserService holds it open.
+// Zero-allocation fast path: checks FileSize + LastWriteTime first so unchanged files allocate 0 bytes!
 func winReadFileShareSafe(path string, maxBytes int64) ([]byte, int64, string, error) {
 	pPtr, err := syscall.UTF16PtrFromString(path)
 	if err != nil {
@@ -97,6 +104,15 @@ func winReadFileShareSafe(path string, maxBytes int64) ([]byte, int64, string, e
 	if size <= 0 {
 		return nil, 0, "", nil
 	}
+	metaKey := fmt.Sprintf("%d:%d:%d", size, fi.LastWriteTime.HighDateTime, fi.LastWriteTime.LowDateTime)
+	wpnMetaMu.Lock()
+	if prevMeta, ok := wpnLastMetaByP[path]; ok && prevMeta == metaKey {
+		prevHash := wpnLastHashByP[path]
+		wpnMetaMu.Unlock()
+		return nil, size, prevHash, nil
+	}
+	wpnMetaMu.Unlock()
+
 	readLen := size
 	var offset int64 = 0
 	if readLen > maxBytes {
@@ -125,9 +141,15 @@ func winReadFileShareSafe(path string, maxBytes int64) ([]byte, int64, string, e
 	}
 	data := buf[:total]
 	hSum := sha256.New()
-	_, _ = fmt.Fprintf(hSum, "%d:%d:%d:", size, fi.LastWriteTime.HighDateTime, fi.LastWriteTime.LowDateTime)
+	_, _ = fmt.Fprintf(hSum, "%s:", metaKey)
 	hSum.Write(data)
-	return data, size, hex.EncodeToString(hSum.Sum(nil)[:16]), nil
+	fp := hex.EncodeToString(hSum.Sum(nil)[:16])
+
+	wpnMetaMu.Lock()
+	wpnLastMetaByP[path] = metaKey
+	wpnLastHashByP[path] = fp
+	wpnMetaMu.Unlock()
+	return data, size, fp, nil
 }
 
 func winProcessBaseName(pid uint32) string {

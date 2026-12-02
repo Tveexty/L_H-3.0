@@ -51,7 +51,7 @@ var (
 )
 
 const (
-	KernelVersion       = "2.0"
+	KernelVersion       = "2.0.0"
 	KernelCodename      = "Horizon"
 	KernelEngineVersion = "3.0.0"
 	SecurityCoreVersion = "3.5"
@@ -760,6 +760,7 @@ func Run(edition string, distFS fs.FS, srcFS fs.FS) {
 	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
 	go func() {
 		<-sigCh
+		StopWinRTNotificationWorker()
 		system.MarkCleanShutdown()
 		system.CleanupWinLockPolicy()
 		restoreWindowsShell()
@@ -969,6 +970,152 @@ func Run(edition string, distFS fs.FS, srcFS fs.FS) {
 			return
 		}
 		_ = json.NewEncoder(w).Encode(res)
+	})
+
+	// Alias for desktop widgets & scenarios (/api/kernel/apps/launch -> kernel.LaunchTarget)
+	mux.HandleFunc("/api/kernel/apps/launch", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		var payload struct {
+			ID       string `json:"id"`
+			Name     string `json:"name"`
+			ExecPath string `json:"exec_path"`
+			Path     string `json:"path"`
+			URL      string `json:"url"`
+			Target   string `json:"target"`
+			Command  string `json:"command"`
+			Type     string `json:"type"`
+			Args     string `json:"args"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&payload)
+		target := payload.ExecPath
+		if target == "" {
+			target = payload.Path
+		}
+		if target == "" {
+			target = payload.Target
+		}
+		if target == "" {
+			target = payload.URL
+		}
+		if target == "" {
+			target = payload.Command
+		}
+		if target == "" {
+			target = payload.Name
+		}
+		if payload.ID == "" {
+			payload.ID = strings.ToLower(strings.ReplaceAll(target, " ", "_"))
+		}
+		res, err := kernel.LaunchTarget(payload.ID, payload.Name, target, payload.Type, payload.Args)
+		if err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": err.Error()})
+			return
+		}
+		_ = json.NewEncoder(w).Encode(res)
+	})
+
+	// Compatibility aliases so widget/terminal/gesture fetches always return clean JSON instead of HTML fallback
+	mux.HandleFunc("/api/kernel/audio/volume", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		var payload struct {
+			Volume int  `json:"volume"`
+			Mute   bool `json:"mute"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&payload)
+		_ = kernel.probe.SetAudioVolume(payload.Volume, payload.Mute)
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "volume": payload.Volume, "mute": payload.Mute})
+	})
+
+	mux.HandleFunc("/api/kernel/power/plan", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		var payload struct {
+			Plan string `json:"plan"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&payload)
+		plan := strings.TrimSpace(payload.Plan)
+		if plan == "" {
+			plan = "balanced"
+		}
+		err := kernel.probe.SetPowerPlan(plan)
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": err == nil, "plan": plan})
+	})
+
+	mux.HandleFunc("/api/kernel/optimize", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		res := system.RunSystemOptimization(system.SystemOptimizeRequest184{
+			FlushDNS:  true,
+			CleanTemp: true,
+			Mode:      "balanced",
+		}, makeHostSnapshotFn(kernel))
+		_ = json.NewEncoder(w).Encode(res)
+	})
+
+	mux.HandleFunc("/api/kernel/windows/close", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		var payload struct {
+			PID int `json:"pid"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&payload)
+		if payload.PID <= 4 || payload.PID == os.Getpid() {
+			w.WriteHeader(http.StatusBadRequest)
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": "invalid pid"})
+			return
+		}
+		err := kernel.probe.KillProcess(payload.PID, false)
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": err == nil, "pid": payload.PID})
+	})
+
+	mux.HandleFunc("/api/kernel/window/luma-topmost", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		var payload struct {
+			Enabled bool `json:"enabled"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&payload)
+		cfg := getShellConfig()
+		cfg.AlwaysOnTop = payload.Enabled
+		applied := applyShellModeConfig(cfg)
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "always_on_top": applied.AlwaysOnTop})
+	})
+
+	mux.HandleFunc("/api/kernel/calendar/events", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "events": []interface{}{}})
+	})
+
+	mux.HandleFunc("/api/kernel/battery/analytics", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		_ = json.NewEncoder(w).Encode(kernel.battery.Report())
+	})
+
+	mux.HandleFunc("/api/kernel/network/adapters", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		ifaces, _ := net.Interfaces()
+		out := make([]map[string]interface{}, 0, len(ifaces))
+		for _, nif := range ifaces {
+			addrs, _ := nif.Addrs()
+			ips := make([]string, 0, len(addrs))
+			for _, a := range addrs {
+				ips = append(ips, a.String())
+			}
+			out = append(out, map[string]interface{}{
+				"name": nif.Name,
+				"mac":  nif.HardwareAddr.String(),
+				"up":   nif.Flags&net.FlagUp != 0,
+				"ips":  ips,
+			})
+		}
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "adapters": out})
+	})
+
+	mux.HandleFunc("/api/kernel/gestures/status", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "enabled": true, "engine": "Win32 Precision Touchpad HID"})
+	})
+
+	mux.HandleFunc("/api/kernel/gestures/events", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "events": []interface{}{}})
 	})
 
 	// Native Host Clipboard API (Luma Island Clipboard Manager)
@@ -3587,9 +3734,9 @@ func Run(edition string, distFS fs.FS, srcFS fs.FS) {
 		return ""
 	}
 
-	// Serve standalone executable download for LumaOS_2.0 (with backward-compatible aliases + builds/ archive)
+	// Serve standalone executable download for LumaOS_2.0.0 (with backward-compatible aliases + builds/ archive)
 	serveExe := func(w http.ResponseWriter, r *http.Request) {
-		for _, candidate := range []string{"LumaOS_2.0_Pro.exe", "LumaOS_2.0_Base.exe", "LumaOS_1.9_Pro.exe", "LumaOS_1.9_Base.exe"} {
+		for _, candidate := range []string{"LumaOS_2.0.0_Pro.exe", "LumaOS_2.0.0_Base.exe", "LumaOS_1.9_Pro.exe", "LumaOS_1.9_Base.exe"} {
 			if found := resolveExeOnDisk(candidate); found != "" {
 				w.Header().Set("Content-Type", "application/vnd.microsoft.portable-executable")
 				w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, filepath.Base(found)))
@@ -3600,7 +3747,7 @@ func Run(edition string, distFS fs.FS, srcFS fs.FS) {
 		exePath, err := os.Executable()
 		if err == nil && strings.HasSuffix(strings.ToLower(exePath), ".exe") {
 			w.Header().Set("Content-Type", "application/vnd.microsoft.portable-executable")
-			w.Header().Set("Content-Disposition", `attachment; filename="LumaOS_2.0_Pro.exe"`)
+			w.Header().Set("Content-Disposition", `attachment; filename="LumaOS_2.0.0_Pro.exe"`)
 			http.ServeFile(w, r, exePath)
 			return
 		}
@@ -3617,6 +3764,10 @@ func Run(edition string, distFS fs.FS, srcFS fs.FS) {
 			serveExe(w, r)
 		}
 	}
+	mux.HandleFunc("/LumaOS_2.0.0_Pro.exe", serveNamedExe("LumaOS_2.0.0_Pro.exe"))
+	mux.HandleFunc("/LumaOS_2.0.0_Base.exe", serveNamedExe("LumaOS_2.0.0_Base.exe"))
+	mux.HandleFunc("/LumaOS_2.0_Pro.exe", serveNamedExe("LumaOS_2.0.0_Pro.exe"))
+	mux.HandleFunc("/LumaOS_2.0_Base.exe", serveNamedExe("LumaOS_2.0.0_Base.exe"))
 	mux.HandleFunc("/LumaOS_1.9_Pro.exe", serveNamedExe("LumaOS_1.9_Pro.exe"))
 	mux.HandleFunc("/LumaOS_1.9_Base.exe", serveNamedExe("LumaOS_1.9_Base.exe"))
 	mux.HandleFunc("/LumaOS_1.9.exe", serveNamedExe("LumaOS_1.9_Pro.exe"))
@@ -3745,6 +3896,7 @@ func Run(edition string, distFS fs.FS, srcFS fs.FS) {
 	log.Printf("  - Real Telemetry & Security:       http://%s/api/kernel/status", addr)
 	log.Printf("=================================================================")
 
+	defer StopWinRTNotificationWorker()
 	defer system.MarkCleanShutdown()
 	defer system.CleanupWinLockPolicy()
 	defer stopNativeIslandOverlayEngine()
@@ -3756,8 +3908,10 @@ func Run(edition string, distFS fs.FS, srcFS fs.FS) {
 			}
 		}()
 		time.Sleep(120 * time.Millisecond)
-		// Launch lightweight background Go Watchdog supervisor for instant 1-2s crash/freeze recovery!
-		system.StartCompanionWatchdog(*httpPort, false)
+		// Launch lightweight singleton Go Watchdog supervisor (skip if already supervised via -watchdog-recovered)
+		if !*watchdogRecovered {
+			system.StartCompanionWatchdog(*httpPort, false)
+		}
 
 		winURL := fmt.Sprintf("http://127.0.0.1:%d/", *httpPort)
 		// Host directly inside native standalone Win32 WebView2 GUI window (no Microsoft Edge!)

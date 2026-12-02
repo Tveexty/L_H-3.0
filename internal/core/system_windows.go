@@ -3012,7 +3012,7 @@ public class LumaAudioEnum {
 }
 
 // SetDefaultAudioDevice switches the real Windows default output (playback) or input (microphone) endpoint
-// via the native Windows IPolicyConfig COM interface (no third-party tools needed).
+// via the native Windows IPolicyConfig / IPolicyConfigVista COM interfaces (no third-party tools needed).
 func (p *platformProbe) SetDefaultAudioDevice(deviceID, kind string) error {
 	cleanID := strings.TrimSpace(deviceID)
 	if cleanID == "" || strings.ContainsAny(cleanID, "'\";`$&|<>") {
@@ -3038,14 +3038,44 @@ interface IPolicyConfigLuma {
   int SetDefaultEndpoint([MarshalAs(UnmanagedType.LPWStr)] string wszDeviceId, int eRole);
   int SetEndpointVisibility(string id, int bVisible);
 }
+
+[Guid("568b9108-44bf-40b4-9006-86afe5b5a620"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IPolicyConfigVistaLuma {
+  int GetMixFormat(string id, IntPtr fmt);
+  int GetDeviceFormat(string id, int def, IntPtr fmt);
+  int SetDeviceFormat(string id, IntPtr epFmt, IntPtr mixFmt);
+  int GetProcessingPeriod(string id, int def, IntPtr defPer, IntPtr minPer);
+  int SetProcessingPeriod(string id, IntPtr per);
+  int GetShareMode(string id, IntPtr mode);
+  int SetShareMode(string id, IntPtr mode);
+  int GetPropertyValue(string id, ref IntPtr key, out IntPtr val);
+  int SetPropertyValue(string id, ref IntPtr key, ref IntPtr val);
+  int SetDefaultEndpoint([MarshalAs(UnmanagedType.LPWStr)] string wszDeviceId, int eRole);
+  int SetEndpointVisibility(string id, int bVisible);
+}
+
 [ComImport, Guid("870af99c-171d-4f9e-af0d-e63df40c2bc9")] class PolicyConfigClientLuma {}
 
 public class LumaAudioSwitch {
   public static void SetDefault(string id) {
-    var cfg = (IPolicyConfigLuma)(new PolicyConfigClientLuma());
-    cfg.SetDefaultEndpoint(id, 0);
-    cfg.SetDefaultEndpoint(id, 1);
-    cfg.SetDefaultEndpoint(id, 2);
+    object raw = new PolicyConfigClientLuma();
+    try {
+      var cfg = raw as IPolicyConfigLuma;
+      if (cfg != null) {
+        cfg.SetDefaultEndpoint(id, 0);
+        cfg.SetDefaultEndpoint(id, 1);
+        cfg.SetDefaultEndpoint(id, 2);
+        return;
+      }
+      var vista = raw as IPolicyConfigVistaLuma;
+      if (vista != null) {
+        vista.SetDefaultEndpoint(id, 0);
+        vista.SetDefaultEndpoint(id, 1);
+        vista.SetDefaultEndpoint(id, 2);
+      }
+    } finally {
+      if (raw != null && Marshal.IsComObject(raw)) Marshal.FinalReleaseComObject(raw);
+    }
   }
 }
 "@

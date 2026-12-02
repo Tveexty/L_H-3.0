@@ -51,7 +51,7 @@ type WatchdogStatus struct {
 
 var (
 	wdMu              sync.RWMutex
-	wdConfig          = WatchdogConfig{Enabled: true, AutoRestartOnCrash: true, AutoRestartOnFreeze: true, FreezeTimeoutSec: 22}
+	wdConfig          = WatchdogConfig{Enabled: true, AutoRestartOnCrash: true, AutoRestartOnFreeze: false, FreezeTimeoutSec: 60}
 	wdMonitorPID      int
 	wdRecoveredFlag   bool
 	wdLastHeartbeatMs int64
@@ -78,25 +78,44 @@ func watchdogLogPath() string {
 	return filepath.Join(watchdogDir(), "watchdog_log.json")
 }
 
+func watchdogPidFilePath() string {
+	return filepath.Join(watchdogDir(), "watchdog_supervisor.pid")
+}
+
 func watchdogCleanExitFlagPath(pid int) string {
 	return filepath.Join(watchdogDir(), fmt.Sprintf("clean_exit_%d.flag", pid))
+}
+
+func isWatchdogSupervisorAlreadyRunning() (bool, int) {
+	raw, err := os.ReadFile(watchdogPidFilePath())
+	if err != nil {
+		return false, 0
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(string(raw)))
+	if err != nil || pid <= 0 || pid == os.Getpid() {
+		return false, 0
+	}
+	if isProcessAliveNative(pid) {
+		return true, pid
+	}
+	return false, 0
 }
 
 func loadWatchdogConfig() WatchdogConfig {
 	cfg := WatchdogConfig{
 		Enabled:             true,
 		AutoRestartOnCrash:  true,
-		AutoRestartOnFreeze: true,
-		FreezeTimeoutSec:    22,
+		AutoRestartOnFreeze: false,
+		FreezeTimeoutSec:    60,
 	}
 	if raw, err := os.ReadFile(watchdogConfigPath()); err == nil {
 		_ = json.Unmarshal(raw, &cfg)
 	}
-	if cfg.FreezeTimeoutSec < 10 {
-		cfg.FreezeTimeoutSec = 10
+	if cfg.FreezeTimeoutSec < 25 {
+		cfg.FreezeTimeoutSec = 60
 	}
-	if cfg.FreezeTimeoutSec > 120 {
-		cfg.FreezeTimeoutSec = 120
+	if cfg.FreezeTimeoutSec > 180 {
+		cfg.FreezeTimeoutSec = 180
 	}
 	wdMu.Lock()
 	wdConfig = cfg
@@ -218,6 +237,13 @@ func StartCompanionWatchdog(httpPort int, headless bool) {
 	if headless || !cfg.Enabled {
 		return
 	}
+	// Singleton guard: NEVER spawn a second Watchdog supervisor if one is already alive!
+	if running, existPID := isWatchdogSupervisorAlreadyRunning(); running {
+		wdMu.Lock()
+		wdMonitorPID = existPID
+		wdMu.Unlock()
+		return
+	}
 	exePath, err := os.Executable()
 	if err != nil || strings.TrimSpace(exePath) == "" {
 		return
@@ -235,11 +261,23 @@ func StartCompanionWatchdog(httpPort int, headless bool) {
 }
 
 // RunWatchdogMonitorLoop executes when the binary is launched with `-watchdog-monitor`.
-// It monitors targetPID & httpPort and safely restarts Luma OS within 1–2 seconds on crash or freeze.
+// It monitors targetPID & httpPort and safely restarts Luma OS within 1–2 seconds on crash.
 func RunWatchdogMonitorLoop(targetPID int, httpPort int, exePath string) {
 	if targetPID <= 0 || strings.TrimSpace(exePath) == "" {
 		return
 	}
+	// Singleton supervisor lock: exit immediately if another Watchdog supervisor is already active!
+	if running, _ := isWatchdogSupervisorAlreadyRunning(); running {
+		return
+	}
+	myPID := os.Getpid()
+	_ = os.WriteFile(watchdogPidFilePath(), []byte(strconv.Itoa(myPID)), 0o600)
+	defer func() {
+		if raw, err := os.ReadFile(watchdogPidFilePath()); err == nil && strings.TrimSpace(string(raw)) == strconv.Itoa(myPID) {
+			_ = os.Remove(watchdogPidFilePath())
+		}
+	}()
+
 	client := &http.Client{Timeout: 2500 * time.Millisecond}
 	pingURL := fmt.Sprintf("http://127.0.0.1:%d/api/kernel/watchdog/ping", httpPort)
 

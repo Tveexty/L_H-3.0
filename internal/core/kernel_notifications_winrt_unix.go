@@ -10,4 +10,6 @@ func winClearOSNotifications() {}
 
 func winRequestNotificationAccess() {}
 
+func StopWinRTNotificationWorker() {}
+
 func winFocusNotificationApp(appName, appKey, aumid, title string) bool { return false }

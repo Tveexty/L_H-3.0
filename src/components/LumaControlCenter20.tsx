@@ -9,6 +9,7 @@ import {
   Check,
   ChevronRight,
   Eye,
+  Headphones,
   Lock,
   Trash2,
   MapPin,
@@ -21,6 +22,7 @@ import {
   Plane,
   Play,
   Plus,
+  RefreshCw,
   RotateCcw,
   Scan,
   Share2,
@@ -28,6 +30,7 @@ import {
   SkipBack,
   SkipForward,
   Smartphone,
+  Speaker,
   Sun,
   Video,
   Volume2,
@@ -183,6 +186,69 @@ export const LumaControlCenter20: React.FC<LumaControlCenter20Props> = (props) =
 
   const [inlineWifiList, setInlineWifiList] = useState<{ ssid: string; signal: number; connected?: boolean }[]>([]);
   const [inlineBtList, setInlineBtList] = useState<{ name: string; connected?: boolean }[]>([]);
+
+  interface AudioEndpointItem {
+    id: string;
+    name: string;
+    kind: 'output' | 'input';
+    is_default?: boolean;
+    form_factor?: string;
+    status?: string;
+  }
+  const [audioOutputs, setAudioOutputs] = useState<AudioEndpointItem[]>([]);
+  const [audioInputs, setAudioInputs] = useState<AudioEndpointItem[]>([]);
+  const [audioLoading, setAudioLoading] = useState(false);
+  const [audioSwitchingId, setAudioSwitchingId] = useState<string | null>(null);
+  const [audioPickerExpanded, setAudioPickerExpanded] = useState(false);
+
+  const loadAudioDevices = async (forceRefresh = false) => {
+    setAudioLoading(true);
+    try {
+      const r = await fetch(`/api/kernel/audio/devices${forceRefresh ? '?refresh=1' : ''}`);
+      if (r.ok) {
+        const d = await r.json();
+        if (Array.isArray(d?.outputs)) setAudioOutputs(d.outputs);
+        if (Array.isArray(d?.inputs)) setAudioInputs(d.inputs);
+      }
+    } catch {
+      /* offline */
+    } finally {
+      setAudioLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!open) return;
+    void loadAudioDevices(false);
+  }, [open]);
+
+  const handleSelectAudioDevice = async (dev: AudioEndpointItem) => {
+    if (!dev.id || audioSwitchingId) return;
+    setAudioSwitchingId(dev.id);
+    try {
+      const r = await fetch('/api/kernel/audio/default', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: dev.id, kind: dev.kind }),
+      });
+      if (r.ok) {
+        const d = await r.json();
+        if (Array.isArray(d?.devices?.outputs)) setAudioOutputs(d.devices.outputs);
+        if (Array.isArray(d?.devices?.inputs)) setAudioInputs(d.devices.inputs);
+        props.onPushToast(
+          dev.kind === 'input' ? 'Ввод звука (Микрофон)' : 'Вывод звука',
+          `Активное устройство: ${dev.name}`,
+          'success'
+        );
+      } else {
+        props.onPushToast('Звук', `Не удалось переключить на «${dev.name}»`, 'warning');
+      }
+    } catch {
+      props.onPushToast('Звук', 'Нет связи с аудиоподсистемой LumaCore', 'warning');
+    } finally {
+      setAudioSwitchingId(null);
+    }
+  };
 
   interface LiveWinNotif {
     id: string;
@@ -1011,6 +1077,168 @@ export const LumaControlCenter20: React.FC<LumaControlCenter20Props> = (props) =
             </div>
           );
         })}
+
+        {/* Audio Output (Speakers/Headphones) & Input (Microphone) Selector Card */}
+        {(() => {
+          const activeOut = audioOutputs.find((d) => d.is_default) || audioOutputs[0];
+          const activeIn = audioInputs.find((d) => d.is_default) || audioInputs[0];
+          return (
+            <div
+              className={`rounded-[20px] border transition ${
+                isDark
+                  ? 'bg-black/42 border-white/[0.10] shadow-[inset_0_1px_1px_rgba(255,255,255,0.12)]'
+                  : 'bg-zinc-100/90 border-zinc-200'
+              }`}
+            >
+              <div className="flex items-center gap-2 px-3 py-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAudioPickerExpanded((v) => !v);
+                    if (!audioPickerExpanded && audioOutputs.length === 0 && audioInputs.length === 0) {
+                      void loadAudioDevices(true);
+                    }
+                  }}
+                  className="flex-1 min-w-0 flex items-center gap-2.5 text-left cursor-pointer"
+                  title="Выбрать устройство вывода (динамики/наушники) и ввода (микрофон)"
+                >
+                  <span className="w-7 h-7 rounded-xl bg-sky-500/20 text-sky-400 flex items-center justify-center shrink-0">
+                    {activeOut?.form_factor === 'headphones' || activeOut?.form_factor === 'headset' ? (
+                      <Headphones className="w-3.5 h-3.5" />
+                    ) : (
+                      <Speaker className="w-3.5 h-3.5" />
+                    )}
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-[11px] font-extrabold leading-tight flex items-center gap-1.5">
+                      <span>Ввод и вывод звука</span>
+                      <span className="text-[9.5px] font-mono opacity-60">
+                        ({audioOutputs.length} выв · {audioInputs.length} вв)
+                      </span>
+                    </div>
+                    <div className="text-[10px] opacity-65 truncate">
+                      {activeOut?.name || 'Устройство вывода'} · {activeIn?.name || 'Микрофон'}
+                    </div>
+                  </div>
+                  <ChevronRight
+                    className={`w-3.5 h-3.5 opacity-60 shrink-0 transition-transform ${
+                      audioPickerExpanded ? 'rotate-90' : ''
+                    }`}
+                  />
+                </button>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    void loadAudioDevices(true);
+                  }}
+                  title="Обновить список аудиоустройств Windows"
+                  className={`p-1.5 rounded-xl cursor-pointer transition ${
+                    isDark ? 'hover:bg-white/10 text-zinc-300' : 'hover:bg-black/5 text-zinc-700'
+                  }`}
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${audioLoading ? 'animate-spin text-sky-400' : ''}`} />
+                </button>
+              </div>
+
+              {audioPickerExpanded && (
+                <div
+                  className={`px-3 pb-3 pt-1.5 space-y-2.5 border-t ${
+                    isDark ? 'border-white/[0.08]' : 'border-zinc-200/80'
+                  }`}
+                >
+                  {/* Playback / Output Devices */}
+                  <div className="space-y-1">
+                    <div className="text-[10px] font-mono uppercase tracking-wider opacity-65 flex items-center gap-1.5 px-1">
+                      <Volume2 className="w-3 h-3 text-sky-400" />
+                      <span>Вывод звука (Динамики / Наушники)</span>
+                    </div>
+                    {audioOutputs.length === 0 ? (
+                      <div className="text-[11px] opacity-55 px-2 py-1">
+                        {audioLoading ? 'Поиск устройств вывода…' : 'Нет доступных устройств вывода'}
+                      </div>
+                    ) : (
+                      <div className="space-y-1 max-h-28 overflow-y-auto pr-0.5">
+                        {audioOutputs.map((dev) => {
+                          const isBusy = audioSwitchingId === dev.id;
+                          return (
+                            <button
+                              key={dev.id}
+                              type="button"
+                              disabled={Boolean(audioSwitchingId)}
+                              onClick={() => void handleSelectAudioDevice(dev)}
+                              className={`w-full px-2.5 py-1.5 rounded-xl flex items-center justify-between gap-2 text-left text-[11.5px] transition cursor-pointer disabled:opacity-60 ${
+                                dev.is_default
+                                  ? 'bg-sky-500/22 border border-sky-400/40 text-sky-300 font-bold'
+                                  : isDark
+                                  ? 'bg-white/[0.04] hover:bg-white/[0.10] border border-transparent text-zinc-200'
+                                  : 'bg-white/75 hover:bg-white border border-zinc-200/70 text-zinc-800'
+                              }`}
+                            >
+                              <span className="flex items-center gap-2 min-w-0">
+                                {dev.form_factor === 'headphones' || dev.form_factor === 'headset' ? (
+                                  <Headphones className="w-3.5 h-3.5 shrink-0 opacity-80" />
+                                ) : (
+                                  <Speaker className="w-3.5 h-3.5 shrink-0 opacity-80" />
+                                )}
+                                <span className="truncate">{dev.name}</span>
+                              </span>
+                              <span className="shrink-0 text-[10px] font-mono">
+                                {isBusy ? '…' : dev.is_default ? <Check className="w-3.5 h-3.5 text-sky-400" /> : ''}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Capture / Input Devices (Microphones) */}
+                  <div className="space-y-1">
+                    <div className="text-[10px] font-mono uppercase tracking-wider opacity-65 flex items-center gap-1.5 px-1">
+                      <Mic className="w-3 h-3 text-emerald-400" />
+                      <span>Ввод звука (Микрофон)</span>
+                    </div>
+                    {audioInputs.length === 0 ? (
+                      <div className="text-[11px] opacity-55 px-2 py-1">
+                        {audioLoading ? 'Поиск микрофонов…' : 'Нет доступных устройств ввода'}
+                      </div>
+                    ) : (
+                      <div className="space-y-1 max-h-28 overflow-y-auto pr-0.5">
+                        {audioInputs.map((dev) => {
+                          const isBusy = audioSwitchingId === dev.id;
+                          return (
+                            <button
+                              key={dev.id}
+                              type="button"
+                              disabled={Boolean(audioSwitchingId)}
+                              onClick={() => void handleSelectAudioDevice(dev)}
+                              className={`w-full px-2.5 py-1.5 rounded-xl flex items-center justify-between gap-2 text-left text-[11.5px] transition cursor-pointer disabled:opacity-60 ${
+                                dev.is_default
+                                  ? 'bg-emerald-500/22 border border-emerald-400/40 text-emerald-300 font-bold'
+                                  : isDark
+                                  ? 'bg-white/[0.04] hover:bg-white/[0.10] border border-transparent text-zinc-200'
+                                  : 'bg-white/75 hover:bg-white border border-zinc-200/70 text-zinc-800'
+                              }`}
+                            >
+                              <span className="flex items-center gap-2 min-w-0">
+                                <Mic className="w-3.5 h-3.5 shrink-0 opacity-80" />
+                                <span className="truncate">{dev.name}</span>
+                              </span>
+                              <span className="shrink-0 text-[10px] font-mono">
+                                {isBusy ? '…' : dev.is_default ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : ''}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+          );
+        })()}
       </div>
 
       {/* 5-Column Grid of Circular Quick Toggles with Labels */}

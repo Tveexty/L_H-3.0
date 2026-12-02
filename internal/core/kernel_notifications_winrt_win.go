@@ -7,7 +7,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -15,30 +17,75 @@ import (
 	"unsafe"
 )
 
-// ==================== LUMA OS 2.0: NATIVE WINRT UserNotificationListener BRIDGE ====================
-// Uses official Windows.UI.Notifications.Management.UserNotificationListener API:
-//   - Requests access via RequestAccessAsync() once at startup (and on user demand)
-//   - Subscribes to NotificationChanged + polls GetNotificationsAsync(NotificationKinds.Toast) every 400ms
-//   - Extracts notification.Id, AppInfo.DisplayInfo.DisplayName, AppInfo.DisplayInfo.GetLogo(48x48),
-//     ToastGeneric GetTextElements()[0] (Title/Sender) and [1..] (Message Body)
-//   - Supports live RemoveNotification(id) & ClearNotifications() synchronized with Windows Action Center
-//   - Supports native Win32 window focusing when user clicks a notification card in Control Center!
+// ==================== LUMA OS 2.0.0: SAFE ZERO-LEAK WINRT UserNotificationListener BRIDGE ====================
+// Hardened for zero memory leaks & zero orphan PowerShell processes:
+//   - Monitors parent Luma OS PID inside PowerShell and exits immediately if parent closes.
+//   - Exits cleanly (ZERO respawn loop!) if Windows returns Denied/Unavailable on unpackaged Win32 .exe
+//     (native Go WPN DB + UIA engines continue capturing notifications with ~0 MB RAM!).
+//   - Polls at a gentle 2000ms cadence with explicit Stream/DataReader disposal & periodic GC.
+//   - Uses ONE package-level singleton syscall.NewCallback for winFocusNotificationApp (ZERO callback leaks!).
 
 var (
 	winrtNotifMu     sync.Mutex
 	winrtNotifStatus = "unspecified"
 	winrtNotifActive = false
 	winrtNotifStdin  io.WriteCloser
+	winrtNotifProc   *os.Process
+	winrtNotifBridge *OSNotificationBridge
+	winrtStopFlag    bool
 
-	notifProcShowWindow     = notifUser32.NewProc("ShowWindow")
-	notifProcSetForeground  = notifUser32.NewProc("SetForegroundWindow")
-	notifProcAllowSetFg     = notifUser32.NewProc("AllowSetForegroundWindow")
-	notifProcIsIconic       = notifUser32.NewProc("IsIconic")
+	notifProcShowWindow    = notifUser32.NewProc("ShowWindow")
+	notifProcSetForeground = notifUser32.NewProc("SetForegroundWindow")
+	notifProcAllowSetFg    = notifUser32.NewProc("AllowSetForegroundWindow")
+	notifProcIsIconic      = notifUser32.NewProc("IsIconic")
+
+	// Singleton EnumWindows callback state for winFocusNotificationApp (NEVER call syscall.NewCallback inside functions!)
+	focusWinMu       sync.Mutex
+	focusTargetExes  []string
+	focusLowApp      string
+	focusLowTitle    string
+	focusMatchedHWND uintptr
+	focusFallbackHW  uintptr
+	focusEnumWinCb   = syscall.NewCallback(func(hwnd uintptr, _ uintptr) uintptr {
+		if focusMatchedHWND != 0 {
+			return 0
+		}
+		vis, _, _ := notifProcIsVis.Call(hwnd)
+		iconic, _, _ := notifProcIsIconic.Call(hwnd)
+		if vis == 0 && iconic == 0 {
+			return 1
+		}
+		var pid uint32
+		_, _, _ = notifProcGetWinPID.Call(hwnd, uintptr(unsafe.Pointer(&pid)))
+		if pid == 0 {
+			return 1
+		}
+		exe := winProcessBaseName(pid)
+		winTxt := strings.ToLower(winGetText(hwnd))
+		if winTxt == "" {
+			return 1
+		}
+		for _, te := range focusTargetExes {
+			if exe == te {
+				focusMatchedHWND = hwnd
+				return 0
+			}
+		}
+		if focusFallbackHW == 0 && focusLowApp != "" && len(focusLowApp) >= 3 {
+			if strings.Contains(exe, focusLowApp) || strings.Contains(winTxt, focusLowApp) {
+				focusFallbackHW = hwnd
+			}
+		}
+		if focusFallbackHW == 0 && focusLowTitle != "" && len(focusLowTitle) >= 4 && strings.Contains(winTxt, focusLowTitle) {
+			focusFallbackHW = hwnd
+		}
+		return 1
+	})
 )
 
 type winrtBridgeEvent struct {
 	Type     string `json:"type"`   // status | toast | error
-	Status   string `json:"status"` // allowed | denied | unspecified
+	Status   string `json:"status"` // allowed | denied | unspecified | unavailable
 	ID       uint32 `json:"id"`
 	App      string `json:"app"`
 	AUMID    string `json:"aumid"`
@@ -48,10 +95,11 @@ type winrtBridgeEvent struct {
 	TsMs     int64  `json:"ts_ms"`
 }
 
-const winrtListenerPS = `
-$ErrorActionPreference = 'SilentlyContinue'
+func buildWinRTListenerPS(parentPID int) string {
+	return `$ErrorActionPreference = 'SilentlyContinue'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 [Console]::InputEncoding = [System.Text.Encoding]::UTF8
+$parentPid = ` + strconv.Itoa(parentPID) + `
 
 Add-Type -AssemblyName System.Runtime.WindowsRuntime
 $asTaskGeneric = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object {
@@ -60,7 +108,7 @@ $asTaskGeneric = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-O
 
 function Await-WinRT($WinRtTask, $ResultType) {
   $netTask = $asTaskGeneric.MakeGenericMethod($ResultType).Invoke($null, @($WinRtTask))
-  $netTask.Wait(4000) | Out-Null
+  $netTask.Wait(3000) | Out-Null
   return $netTask.Result
 }
 
@@ -86,39 +134,51 @@ if ($status.ToString() -eq 'Unspecified') {
 $stStr = $status.ToString().ToLower()
 Write-Output (@{ type='status'; status=$stStr } | ConvertTo-Json -Compress)
 
+# IMPORTANT: If Windows denies or does not support unpackaged UserNotificationListener,
+# exit cleanly with 0 MB overhead (Luma's native Go WPN DB + UIA engines handle notifications!).
+if ($stStr -ne 'allowed') {
+  exit 0
+}
+
 $seenIds = @{}
 $logoCache = @{}
 $listType = [System.Collections.Generic.IReadOnlyList` + "`1" + `[Windows.UI.Notifications.UserNotification]]
 
 function Read-AppLogo($appInfo) {
+  $stream = $null
+  $reader = $null
   try {
     $aumid = [string]$appInfo.AppUserModelId
     if ($aumid -and $logoCache.ContainsKey($aumid)) { return $logoCache[$aumid] }
+    if ($logoCache.Count -gt 48) { $logoCache.Clear() }
     $sz = New-Object Windows.Foundation.Size(48, 48)
     $logoRef = $appInfo.DisplayInfo.GetLogo($sz)
     if ($null -eq $logoRef) { return '' }
     $stream = Await-WinRT ($logoRef.OpenReadAsync()) ([Windows.Storage.Streams.IRandomAccessStreamWithContentType])
     if ($null -eq $stream) { return '' }
     $len = [int]$stream.Size
-    if ($len -le 0 -or $len -gt 98304) { return '' }
+    if ($len -le 0 -or $len -gt 65536) { return '' }
     $reader = New-Object Windows.Storage.Streams.DataReader($stream.GetInputStreamAt(0))
     $loadOp = $reader.LoadAsync([uint32]$len)
     $asTaskU32 = $asTaskGeneric.MakeGenericMethod([uint32]).Invoke($null, @($loadOp))
-    $asTaskU32.Wait(2000) | Out-Null
+    $asTaskU32.Wait(1500) | Out-Null
     $bytes = New-Object byte[] $len
     $reader.ReadBytes($bytes)
     $b64 = 'data:image/png;base64,' + [Convert]::ToBase64String($bytes)
     if ($aumid) { $logoCache[$aumid] = $b64 }
     return $b64
   } catch { return '' }
+  finally {
+    if ($null -ne $reader) { try { $reader.Dispose() } catch {} }
+    if ($null -ne $stream) { try { $stream.Dispose() } catch {} }
+  }
 }
 
 function Poll-Toasts() {
   try {
-    $curStatus = $listener.GetAccessStatus().ToString().ToLower()
-    if ($curStatus -ne 'allowed') { return }
     $notifs = Await-WinRT ($listener.GetNotificationsAsync([Windows.UI.Notifications.NotificationKinds]::Toast)) $listType
     if ($null -eq $notifs) { return }
+    if ($seenIds.Count -gt 500) { $seenIds.Clear() }
     foreach ($n in $notifs) {
       $nid = [uint32]$n.Id
       if ($seenIds.ContainsKey($nid)) { continue }
@@ -161,15 +221,16 @@ function Poll-Toasts() {
   } catch {}
 }
 
-# Subscribe to NotificationChanged event in addition to 400ms reliability poll
-try {
-  Register-ObjectEvent -InputObject $listener -EventName NotificationChanged -SourceIdentifier 'LumaWinRTNotifChanged' | Out-Null
-} catch {}
-
-# Non-blocking async stdin reader for REMOVE / CLEAR / REQUEST_ACCESS commands from Go
 $stdinTask = [Console]::In.ReadLineAsync()
+$tickCount = 0
 
 while ($true) {
+  # Exit immediately if parent Luma OS process is no longer alive (ZERO orphan processes!)
+  try {
+    $p = [System.Diagnostics.Process]::GetProcessById($parentPid)
+    if ($null -eq $p -or $p.HasExited) { exit 0 }
+  } catch { exit 0 }
+
   Poll-Toasts
   while ($stdinTask.IsCompleted) {
     $line = $stdinTask.Result
@@ -179,36 +240,65 @@ while ($true) {
       try { $listener.RemoveNotification([uint32]$Matches[1]) } catch {}
     } elseif ($line -eq 'CLEAR') {
       try { $listener.ClearNotifications() } catch {}
-    } elseif ($line -eq 'REQUEST_ACCESS') {
-      try {
-        $st2 = Await-WinRT ($listener.RequestAccessAsync()) ([Windows.UI.Notifications.Management.UserNotificationListenerAccessStatus])
-        Write-Output (@{ type='status'; status=$st2.ToString().ToLower() } | ConvertTo-Json -Compress)
-      } catch {}
+    } elseif ($line -eq 'QUIT') {
+      exit 0
     }
     $stdinTask = [Console]::In.ReadLineAsync()
   }
-  # Drain event queue if NotificationChanged fired
-  $ev = Get-Event -SourceIdentifier 'LumaWinRTNotifChanged' -ErrorAction SilentlyContinue
-  if ($ev) {
-    Remove-Event -SourceIdentifier 'LumaWinRTNotifChanged' -ErrorAction SilentlyContinue
-    Poll-Toasts
+
+  $tickCount++
+  if (($tickCount % 30) -eq 0) {
+    [System.GC]::Collect()
+    [System.GC]::WaitForPendingFinalizers()
   }
-  Start-Sleep -Milliseconds 400
+  Start-Sleep -Milliseconds 2000
 }
 `
+}
 
 func (b *OSNotificationBridge) startWinActionCenterFallbackPoller() {
+	winrtNotifMu.Lock()
+	winrtNotifBridge = b
+	winrtNotifMu.Unlock()
+
 	go func() {
 		defer func() { _ = recover() }()
-		for {
-			b.runWinRTListenerWorkerOnce()
-			time.Sleep(15 * time.Second)
-		}
+		// Slight delay so Luma OS shell finishes rendering first with zero startup contention
+		time.Sleep(3 * time.Second)
+		b.runWinRTListenerWorkerOnce()
 	}()
 }
 
+// StopWinRTNotificationWorker cleanly terminates the hidden WinRT PowerShell worker on Luma shutdown.
+func StopWinRTNotificationWorker() {
+	winrtNotifMu.Lock()
+	winrtStopFlag = true
+	in := winrtNotifStdin
+	proc := winrtNotifProc
+	winrtNotifStdin = nil
+	winrtNotifProc = nil
+	winrtNotifActive = false
+	winrtNotifMu.Unlock()
+
+	if in != nil {
+		_, _ = fmt.Fprintln(in, "QUIT")
+		_ = in.Close()
+	}
+	if proc != nil {
+		_ = proc.Kill()
+	}
+}
+
 func (b *OSNotificationBridge) runWinRTListenerWorkerOnce() {
-	cmd := exec.Command("powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", winrtListenerPS)
+	winrtNotifMu.Lock()
+	if winrtStopFlag || winrtNotifActive {
+		winrtNotifMu.Unlock()
+		return
+	}
+	winrtNotifMu.Unlock()
+
+	script := buildWinRTListenerPS(os.Getpid())
+	cmd := exec.Command("powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", script)
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000}
 
 	stdout, err := cmd.StdoutPipe()
@@ -225,6 +315,7 @@ func (b *OSNotificationBridge) runWinRTListenerWorkerOnce() {
 
 	winrtNotifMu.Lock()
 	winrtNotifStdin = stdin
+	winrtNotifProc = cmd.Process
 	winrtNotifActive = true
 	winrtNotifMu.Unlock()
 
@@ -232,6 +323,7 @@ func (b *OSNotificationBridge) runWinRTListenerWorkerOnce() {
 		winrtNotifMu.Lock()
 		winrtNotifActive = false
 		winrtNotifStdin = nil
+		winrtNotifProc = nil
 		winrtNotifMu.Unlock()
 		_ = stdin.Close()
 		_ = cmd.Wait()
@@ -327,14 +419,16 @@ func winClearOSNotifications() {
 
 func winRequestNotificationAccess() {
 	winrtNotifMu.Lock()
-	in := winrtNotifStdin
+	active := winrtNotifActive
+	b := winrtNotifBridge
 	winrtNotifMu.Unlock()
-	if in != nil {
-		_, _ = fmt.Fprintln(in, "REQUEST_ACCESS")
+	if !active && b != nil {
+		go b.runWinRTListenerWorkerOnce()
 	}
 }
 
 // winFocusNotificationApp brings the notification's source app (Telegram, Chrome, Discord, WhatsApp, etc.) to foreground!
+// Uses strictly ONE package-level singleton syscall.NewCallback (ZERO callback leaks).
 func winFocusNotificationApp(appName, appKey, aumid, title string) bool {
 	targetExes := []string{}
 	low := strings.ToLower(appName + " " + appKey + " " + aumid)
@@ -365,52 +459,19 @@ func winFocusNotificationApp(appName, appKey, aumid, title string) bool {
 		targetExes = []string{"vk.exe", "vkmessenger.exe"}
 	}
 
-	var matchedHWND uintptr
-	var fallbackHWND uintptr
-	lowApp := strings.ToLower(strings.TrimSpace(appName))
-	lowTitle := strings.ToLower(strings.TrimSpace(title))
-
-	cb := syscall.NewCallback(func(hwnd uintptr, lparam uintptr) uintptr {
-		if matchedHWND != 0 {
-			return 0
-		}
-		vis, _, _ := notifProcIsVis.Call(hwnd)
-		iconic, _, _ := notifProcIsIconic.Call(hwnd)
-		if vis == 0 && iconic == 0 {
-			return 1
-		}
-		var pid uint32
-		_, _, _ = notifProcGetWinPID.Call(hwnd, uintptr(unsafe.Pointer(&pid)))
-		if pid == 0 {
-			return 1
-		}
-		exe := winProcessBaseName(pid)
-		winTxt := strings.ToLower(winGetText(hwnd))
-		if winTxt == "" {
-			return 1
-		}
-		for _, te := range targetExes {
-			if exe == te {
-				matchedHWND = hwnd
-				return 0
-			}
-		}
-		if fallbackHWND == 0 && lowApp != "" && len(lowApp) >= 3 {
-			if strings.Contains(exe, lowApp) || strings.Contains(winTxt, lowApp) {
-				fallbackHWND = hwnd
-			}
-		}
-		if fallbackHWND == 0 && lowTitle != "" && len(lowTitle) >= 4 && strings.Contains(winTxt, lowTitle) {
-			fallbackHWND = hwnd
-		}
-		return 1
-	})
-
-	_, _, _ = notifProcEnumWindows.Call(cb, 0)
-	target := matchedHWND
+	focusWinMu.Lock()
+	focusTargetExes = targetExes
+	focusLowApp = strings.ToLower(strings.TrimSpace(appName))
+	focusLowTitle = strings.ToLower(strings.TrimSpace(title))
+	focusMatchedHWND = 0
+	focusFallbackHW = 0
+	_, _, _ = notifProcEnumWindows.Call(focusEnumWinCb, 0)
+	target := focusMatchedHWND
 	if target == 0 {
-		target = fallbackHWND
+		target = focusFallbackHW
 	}
+	focusWinMu.Unlock()
+
 	if target == 0 {
 		return false
 	}

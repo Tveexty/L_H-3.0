@@ -296,20 +296,53 @@ func registerOptimizer184Routes(mux *http.ServeMux, snapFn HostSnapshotFunc) {
 	})
 }
 
-// ---- Pooled Fast Gzip HTTP Middleware (skips SSE, MJPEG, and already-compressed binaries) ----
+// ---- Pooled Fast Gzip HTTP Middleware (safe HTTP/1.1 framing — skips 204/304/3xx/HEAD/SSE/MJPEG/binaries) ----
 
 type gzipResponseWriter184 struct {
 	http.ResponseWriter
 	gw          *gzip.Writer
 	wroteHeader bool
+	useGzip     bool
+	statusCode  int
+}
+
+func isCompressibleStatusAndType(code int, ct string) bool {
+	if code == http.StatusNoContent || code == http.StatusNotModified || (code >= 100 && code < 200) || (code >= 300 && code < 400) {
+		return false
+	}
+	lowCT := strings.ToLower(ct)
+	if strings.Contains(lowCT, "text/event-stream") ||
+		strings.Contains(lowCT, "multipart/") ||
+		strings.Contains(lowCT, "image/") ||
+		strings.Contains(lowCT, "video/") ||
+		strings.Contains(lowCT, "audio/") ||
+		strings.Contains(lowCT, "application/vnd.android.package-archive") ||
+		strings.Contains(lowCT, "application/octet-stream") ||
+		strings.Contains(lowCT, "application/zip") {
+		return false
+	}
+	return true
+}
+
+func (g *gzipResponseWriter184) initGzipIfAllowed(code int) {
+	if g.wroteHeader {
+		return
+	}
+	g.wroteHeader = true
+	g.statusCode = code
+	if g.Header().Get("Content-Encoding") == "" && isCompressibleStatusAndType(code, g.Header().Get("Content-Type")) {
+		g.useGzip = true
+		g.Header().Del("Content-Length")
+		g.Header().Set("Content-Encoding", "gzip")
+		g.Header().Add("Vary", "Accept-Encoding")
+		g.gw = gzipWriterPool184.Get().(*gzip.Writer)
+		g.gw.Reset(g.ResponseWriter)
+	}
+	g.ResponseWriter.WriteHeader(code)
 }
 
 func (g *gzipResponseWriter184) WriteHeader(code int) {
-	if !g.wroteHeader {
-		g.wroteHeader = true
-		g.Header().Del("Content-Length")
-	}
-	g.ResponseWriter.WriteHeader(code)
+	g.initGzipIfAllowed(code)
 }
 
 func (g *gzipResponseWriter184) Write(b []byte) (int, error) {
@@ -317,24 +350,44 @@ func (g *gzipResponseWriter184) Write(b []byte) (int, error) {
 		if g.Header().Get("Content-Type") == "" {
 			g.Header().Set("Content-Type", http.DetectContentType(b))
 		}
-		g.WriteHeader(http.StatusOK)
+		g.initGzipIfAllowed(http.StatusOK)
 	}
-	return g.gw.Write(b)
+	if g.useGzip && g.gw != nil {
+		return g.gw.Write(b)
+	}
+	return g.ResponseWriter.Write(b)
 }
 
 func (g *gzipResponseWriter184) Flush() {
-	_ = g.gw.Flush()
+	if g.useGzip && g.gw != nil {
+		_ = g.gw.Flush()
+	}
 	if f, ok := g.ResponseWriter.(http.Flusher); ok {
 		f.Flush()
 	}
 }
 
-func shouldBypassGzip184(path string) bool {
-	p := strings.ToLower(path)
-	if strings.Contains(p, "stream") || strings.Contains(p, "events") || strings.Contains(p, "mjpeg") {
+func (g *gzipResponseWriter184) Close() {
+	if g.useGzip && g.gw != nil {
+		_ = g.gw.Close()
+		g.gw.Reset(io.Discard)
+		gzipWriterPool184.Put(g.gw)
+		g.gw = nil
+	}
+}
+
+func shouldBypassGzip184(r *http.Request) bool {
+	if r.Method == http.MethodHead {
 		return true
 	}
-	for _, ext := range []string{".exe", ".jpg", ".jpeg", ".png", ".webp", ".gif", ".ico", ".woff2", ".mp4", ".avi", ".zip", ".wav", ".mp3"} {
+	if strings.Contains(strings.ToLower(r.Header.Get("Accept")), "text/event-stream") {
+		return true
+	}
+	p := strings.ToLower(r.URL.Path)
+	if strings.Contains(p, "stream") || strings.Contains(p, "events") || strings.Contains(p, "mjpeg") || strings.Contains(p, "/apk") {
+		return true
+	}
+	for _, ext := range []string{".exe", ".apk", ".jpg", ".jpeg", ".png", ".webp", ".gif", ".ico", ".woff2", ".mp4", ".avi", ".zip", ".wav", ".mp3"} {
 		if strings.HasSuffix(p, ext) {
 			return true
 		}
@@ -347,22 +400,12 @@ func wrapWithTurboGzip184(next http.Handler) http.Handler {
 		if !strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") ||
 			r.Header.Get("Upgrade") != "" ||
 			r.Header.Get("Range") != "" ||
-			shouldBypassGzip184(r.URL.Path) {
+			shouldBypassGzip184(r) {
 			next.ServeHTTP(w, r)
 			return
 		}
-		w.Header().Set("Content-Encoding", "gzip")
-		w.Header().Add("Vary", "Accept-Encoding")
-
-		gw := gzipWriterPool184.Get().(*gzip.Writer)
-		gw.Reset(w)
-		defer func() {
-			_ = gw.Close()
-			gw.Reset(io.Discard)
-			gzipWriterPool184.Put(gw)
-		}()
-
-		grw := &gzipResponseWriter184{ResponseWriter: w, gw: gw}
+		grw := &gzipResponseWriter184{ResponseWriter: w}
+		defer grw.Close()
 		next.ServeHTTP(grw, r)
 	})
 }

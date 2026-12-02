@@ -520,10 +520,10 @@ func runNativeDesktopWindow(url string, forceFullscreen bool) bool {
 	}
 	_ = os.MkdirAll(dataPath, 0o700)
 
-	// Luma OS 2.0 (LumaCore 3.0): Stable GPU rasterization without --ignore-gpu-blocklist/--enable-zero-copy
-	// (avoids D3D11/ANGLE shared GPU driver resets that crash Telegram Desktop & Qt/OpenGL apps!)
+	// Luma OS 2.0.0 (LumaCore 3.0): Ultra-stable default WebView2 GPU/memory profile
+	// (avoids GPU driver resets & commit spikes that can cause memory errors across Windows apps)
 	if os.Getenv("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS") == "" {
-		_ = os.Setenv("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", "--enable-gpu-rasterization --disable-features=TranslateUI,msImplicitSignin")
+		_ = os.Setenv("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", "--disable-features=TranslateUI,msImplicitSignin")
 	}
 
 	w := webview2.NewWithOptions(webview2.WebViewOptions{

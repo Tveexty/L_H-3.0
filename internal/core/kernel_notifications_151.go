@@ -145,7 +145,7 @@ func (b *OSNotificationBridge) nextMonotonicMsLocked() int64 {
 
 func (b *OSNotificationBridge) backgroundLoop() {
 	defer func() { _ = recover() }()
-	ticker := time.NewTicker(600 * time.Millisecond)
+	ticker := time.NewTicker(2500 * time.Millisecond)
 	defer ticker.Stop()
 	for range ticker.C {
 		func() {
@@ -367,8 +367,8 @@ func (b *OSNotificationBridge) scanWPNDatabase(seedOnly bool) {
 	dbPath := filepath.Join(dir, "wpndatabase.db")
 	walPath := filepath.Join(dir, "wpndatabase.db-wal")
 
-	walRaw, walSize, walFP, walErr := winReadFileShareSafe(walPath, 16*1024*1024)
-	dbRaw, dbSize, dbFP, dbErr := winReadFileShareSafe(dbPath, 16*1024*1024)
+	walRaw, walSize, walFP, walErr := winReadFileShareSafe(walPath, 4*1024*1024)
+	dbRaw, dbSize, dbFP, dbErr := winReadFileShareSafe(dbPath, 4*1024*1024)
 
 	b.mu.Lock()
 	b.diag.WPNWALFound = walErr == nil && walSize > 0
