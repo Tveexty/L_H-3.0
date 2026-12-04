@@ -3511,19 +3511,23 @@ export default function App() {
 
   const copyTextToClipboard = async (text: string) => {
     lastOsClipRef.current = text;
+    let writtenByKernel = false;
     try {
-      await navigator.clipboard.writeText(text);
-    } catch {
-      // ignore browser permission issues inside WebView2
-    }
-    try {
-      await fetch('/api/kernel/clipboard', {
+      const r = await fetch('/api/kernel/clipboard', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ text }),
       });
+      if (r.ok) writtenByKernel = true;
     } catch {
       // ignore offline
+    }
+    if (!writtenByKernel) {
+      try {
+        await navigator.clipboard.writeText(text);
+      } catch {
+        // ignore browser permission issues inside WebView2
+      }
     }
     pushClipboardText(text);
     pushToast('Буфер обмена', text.length > 42 ? `${text.slice(0, 42)}…` : text, 'success');
@@ -3532,19 +3536,23 @@ export default function App() {
   const pastePlainFromSmartClipboard = async (text: string, simulatePaste = false) => {
     const clean = text.replace(/\r\n/g, '\n');
     lastOsClipRef.current = clean;
+    let writtenByKernel = false;
     try {
-      await navigator.clipboard.writeText(clean);
-    } catch {
-      // ignore WebView2 permission
-    }
-    try {
-      await fetch('/api/kernel/clipboard/paste-plain', {
+      const r = await fetch('/api/kernel/clipboard/paste-plain', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ text: clean, simulate_paste: simulatePaste }),
       });
+      if (r.ok) writtenByKernel = true;
     } catch {
       // fallback offline
+    }
+    if (!writtenByKernel) {
+      try {
+        await navigator.clipboard.writeText(clean);
+      } catch {
+        // ignore WebView2 permission
+      }
     }
     pushClipboardText(clean);
     pushToast('Умный буфер (Plain Text)', clean.length > 42 ? `${clean.slice(0, 42)}…` : clean, 'success');
@@ -3711,14 +3719,16 @@ export default function App() {
 
   useEffect(() => {
     if (!dynamicIslandEnabled || !islandAutoClipboard) return;
-    readOsClipboardNow(true);
+    // Luma OS 2.0.1: NEVER poll /api/kernel/clipboard (OpenClipboard) periodically from React —
+    // sync strictly from Go's in-memory clipboard history cache populated by the single HWND_MESSAGE watcher!
+    void syncClipboardFromBackend();
     const id = window.setInterval(() => {
       if (typeof document !== 'undefined' && document.hidden) return;
-      readOsClipboardNow(true);
-    }, 4000);
+      void syncClipboardFromBackend();
+    }, 4500);
     return () => window.clearInterval(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dynamicIslandEnabled, islandAutoClipboard]);
+  }, [dynamicIslandEnabled, islandAutoClipboard, syncClipboardFromBackend]);
 
   // Notify LumaCore 1.4 backend when Luma Capsule is toggled so SMTC media polling stops completely when Island is off
   useEffect(() => {
@@ -6568,7 +6578,7 @@ export default function App() {
         pushToast('Питание', d?.error || `Не удалось выполнить: ${action}`, 'warning');
       }
     } catch {
-      pushToast('Питание', 'Доступно при запуске LumaOS_2.0.0_Pro.exe', 'info');
+      pushToast('Питание', 'Доступно при запуске LumaOS_2.0.1_Pro.exe', 'info');
     }
   };
 

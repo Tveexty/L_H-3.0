@@ -21,6 +21,8 @@ import (
 	"syscall"
 	"time"
 	"unsafe"
+
+	uibridge "github.com/Tveexty/L_H-3.0/internal/ui_bridge"
 )
 
 var (
@@ -1425,93 +1427,23 @@ func (p *platformProbe) ExecutePowerAction(action string) error {
 	}
 }
 
-// GetClipboard uses pure Win32 GetClipboardSequenceNumber + OpenClipboard/CF_UNICODETEXT (~0.01ms, ZERO PowerShell!).
+// GetClipboard delegates to the serialized LockOSThread HWND_MESSAGE clipboard engine (zero contention with Word/Telegram/Snipping Tool!).
 func (p *platformProbe) GetClipboard() (string, error) {
-	seqR, _, _ := procGetClipboardSeqNum.Call()
-	seq := uint32(seqR)
-	p.mu.RLock()
-	if seq != 0 && seq == p.lastClipSeq {
-		cached := p.lastClipText
-		p.mu.RUnlock()
-		return cached, nil
-	}
-	p.mu.RUnlock()
-
-	runtime.LockOSThread()
-	defer runtime.UnlockOSThread()
-
-	r, _, _ := procOpenClipboard.Call(0)
-	if r == 0 {
-		p.mu.RLock()
-		cached := p.lastClipText
-		p.mu.RUnlock()
-		return cached, nil
-	}
-	defer procCloseClipboard.Call()
-
-	h, _, _ := procGetClipboardData.Call(cfUnicodeText)
-	if h == 0 {
+	text, err := uibridge.GetNativeClipboardText()
+	if err == nil {
 		p.mu.Lock()
-		p.lastClipSeq = seq
+		p.lastClipText = text
 		p.mu.Unlock()
-		return "", nil
 	}
-	ptr, _, _ := procGlobalLock.Call(h)
-	if ptr == 0 {
-		return "", nil
-	}
-	defer procGlobalUnlock.Call(h)
-
-	// Safely decode null-terminated UTF-16 string up to 64K chars
-	const maxChars = 65536
-	raw := unsafe.Slice((*uint16)(unsafe.Pointer(ptr)), maxChars)
-	end := 0
-	for end < maxChars && raw[end] != 0 {
-		end++
-	}
-	text := strings.TrimSpace(syscall.UTF16ToString(raw[:end]))
-	p.mu.Lock()
-	p.lastClipSeq = seq
-	p.lastClipText = text
-	p.mu.Unlock()
-	return text, nil
+	return text, err
 }
 
-// SetClipboard writes UTF-16 text via pure Win32 Clipboard API (~0.02ms, ZERO PowerShell!).
+// SetClipboard writes UTF-16 text via the serialized HWND_MESSAGE owner window (100% MSDN-compliant for Word, Telegram, and all Win32 apps!).
 func (p *platformProbe) SetClipboard(text string) error {
-	u16, err := syscall.UTF16FromString(text)
-	if err != nil {
+	if err := uibridge.SetNativeClipboardText(text); err != nil {
 		return err
 	}
-	byteLen := uintptr(len(u16) * 2)
-
-	runtime.LockOSThread()
-	defer runtime.UnlockOSThread()
-
-	if r, _, _ := procOpenClipboard.Call(0); r == 0 {
-		return fmt.Errorf("OpenClipboard failed")
-	}
-	defer procCloseClipboard.Call()
-
-	procEmptyClipboard.Call()
-	hMem, _, _ := procGlobalAlloc.Call(gmemMoveable, byteLen)
-	if hMem == 0 {
-		return fmt.Errorf("GlobalAlloc failed")
-	}
-	ptr, _, _ := procGlobalLock.Call(hMem)
-	if ptr == 0 {
-		return fmt.Errorf("GlobalLock failed")
-	}
-	dst := unsafe.Slice((*uint16)(unsafe.Pointer(ptr)), len(u16))
-	copy(dst, u16)
-	procGlobalUnlock.Call(hMem)
-
-	if r, _, _ := procSetClipboardData.Call(cfUnicodeText, hMem); r == 0 {
-		return fmt.Errorf("SetClipboardData failed")
-	}
-	seqR, _, _ := procGetClipboardSeqNum.Call()
 	p.mu.Lock()
-	p.lastClipSeq = uint32(seqR)
 	p.lastClipText = text
 	p.mu.Unlock()
 	return nil

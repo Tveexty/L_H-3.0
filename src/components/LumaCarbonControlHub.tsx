@@ -820,7 +820,7 @@ export const LumaCarbonControlHub: React.FC<LumaCarbonControlHubProps> = ({
   useEffect(() => {
     if (!recording) return;
     const onKey = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.code === 'KeyS') {
+      if (e.ctrlKey && !e.metaKey && e.shiftKey && e.code === 'KeyS') {
         e.preventDefault();
         void stopRecording();
       }

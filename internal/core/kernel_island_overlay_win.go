@@ -556,6 +556,16 @@ func syncAndRenderIslandOverlay(hwnd uintptr) {
 		return
 	}
 
+	// Luma OS 2.0.1: Always yield cleanly to Windows Win+Shift+S Snipping Tool / ScreenClippingHost
+	// so the top-center floating capsule NEVER covers or interrupts the screenshot capture bar!
+	if isWindowsSnippingToolActive() {
+		if islActiveVisible.Load() {
+			_, _, _ = procIslShowWindow.Call(hwnd, islSwHide)
+			islActiveVisible.Store(false)
+		}
+		return
+	}
+
 	// Optional auto-hide over fullscreen games/videos
 	if !cfg.ShowInFullscreenApps && isOtherAppFullscreenNow(screenW, screenH) {
 		if islActiveVisible.Load() {
@@ -665,8 +675,8 @@ func syncAndRenderIslandOverlay(hwnd uintptr) {
 		_, _, _ = procIslShowWindow.Call(hwnd, islSwShowNA)
 		islActiveVisible.Store(true)
 	}
-	// Reinforce HWND_TOPMOST without SWP_SHOWWINDOW so hover/clicks are never interrupted
-	if islLastFrameTick%10 == 0 && !islDragging {
+	// Reinforce HWND_TOPMOST without SWP_SHOWWINDOW — skip during active Win+Shift+S Snipping Tool capture!
+	if islLastFrameTick%10 == 0 && !islDragging && !isWindowsSnippingToolActive() {
 		_, _, _ = procIslSetWindowPos.Call(hwnd, islHwndTopmost, 0, 0, 0, 0, islSwpNoMove|islSwpNoSize|islSwpNoActivate)
 	}
 }

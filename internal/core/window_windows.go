@@ -11,6 +11,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 	"unsafe"
@@ -971,8 +972,12 @@ var (
 	kbdAltTabSeq      uint64
 	kbdLWinDown       bool
 	kbdRWinDown       bool
+	kbdShiftDown      bool
+	kbdShiftDownAtMs  int64
 	kbdWinComboUsed   bool
+	kbdWinDownAtMs    int64
 	kbdLastWinTapMs   int64
+	kbdLastSnipAtMs   atomic.Int64
 
 	// Single permanent package-level Win32 keyboard hook callback (NEVER allocated inside any function/loop!)
 	kbdLLHookCallback = syscall.NewCallback(win32KbdLLHookProc)
@@ -997,11 +1002,17 @@ const (
 	hkVkUp          = 0x26
 	hkVkRight       = 0x27
 	hkVkDown        = 0x28
+	hkVkSnapshot    = 0x2C
 	hkVkD           = 0x44
 	hkVkL           = 0x4C
+	hkVkS           = 0x53
 	hkVkV           = 0x56
 	hkVkLWin        = 0x5B
 	hkVkRWin        = 0x5C
+	hkVkLShift      = 0xA0
+	hkVkRShift      = 0xA1
+	hkVkLControl    = 0xA2
+	hkVkRControl    = 0xA3
 	hkVkLMenu       = 0xA4
 	hkVkRMenu       = 0xA5
 	hkVkDummyMask   = 0xE8 // Standard unassigned VK used to cancel native Windows Start Menu without sticking Win key
@@ -1009,6 +1020,36 @@ const (
 	hkLlkhfAltDown  = 0x20
 	hkLlkhfInjected = 0x10
 )
+
+func isAnyModifierAsyncDown() bool {
+	for _, vk := range []uintptr{hkVkShift, hkVkLShift, hkVkRShift, hkVkControl, hkVkLControl, hkVkRControl, hkVkMenu, hkVkLMenu, hkVkRMenu} {
+		st, _, _ := procHookGetAsyncKeyState.Call(vk)
+		if (st & 0x8000) != 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// isWindowsSnippingToolActive returns true when Win+Shift+S / ScreenClippingHost / SnippingTool is active
+// so Luma OS NEVER steals focus or covers the screenshot selection overlay!
+func isWindowsSnippingToolActive() bool {
+	nowMs := time.Now().UnixMilli()
+	if last := kbdLastSnipAtMs.Load(); last > 0 && nowMs-last < 4000 {
+		return true
+	}
+	fg, _, _ := procHookGetFg.Call()
+	if fg == 0 {
+		return false
+	}
+	var pid uint32
+	_, _, _ = notifProcGetWinPID.Call(fg, uintptr(unsafe.Pointer(&pid)))
+	if pid == 0 {
+		return false
+	}
+	exe := winProcessBaseName(pid)
+	return strings.Contains(exe, "screenclippinghost") || strings.Contains(exe, "snippingtool") || strings.Contains(exe, "screenclip")
+}
 
 func win32KbdLLHookProc(nCode int, wParam uintptr, lParam uintptr) uintptr {
 	kbdHookStateMu.Lock()
@@ -1025,6 +1066,25 @@ func win32KbdLLHookProc(nCode int, wParam uintptr, lParam uintptr) uintptr {
 		injected := (info.Flags & hkLlkhfInjected) != 0
 
 		if !injected {
+			nowMs := time.Now().UnixMilli()
+
+			// Track Shift state synchronously inside WH_KEYBOARD_LL (handles simultaneous Win+Shift+S presses!)
+			if info.VkCode == hkVkShift || info.VkCode == hkVkLShift || info.VkCode == hkVkRShift {
+				if isDown {
+					kbdShiftDown = true
+					kbdShiftDownAtMs = nowMs
+				} else if isUp {
+					kbdShiftDown = false
+				}
+			} else if kbdShiftDown && (nowMs-kbdShiftDownAtMs) > 3000 {
+				s1, _, _ := procHookGetAsyncKeyState.Call(hkVkShift)
+				s2, _, _ := procHookGetAsyncKeyState.Call(hkVkLShift)
+				s3, _, _ := procHookGetAsyncKeyState.Call(hkVkRShift)
+				if (s1&0x8000) == 0 && (s2&0x8000) == 0 && (s3&0x8000) == 0 {
+					kbdShiftDown = false
+				}
+			}
+
 			// --- -1. HIGHEST PRIORITY (Luma OS 1.9): Emergency Lock Screen Safe Recovery (Ctrl + Alt + Shift + Backspace) ---
 			// Works globally EVEN IF WebView2 is frozen: immediately unloads custom Lock Screen, restores Win+L policy
 			// & Windows Taskbar, and hands off directly to native Windows LogonUI.exe!
@@ -1044,24 +1104,31 @@ func win32KbdLLHookProc(nCode int, wParam uintptr, lParam uintptr) uintptr {
 				}
 			}
 
-			// --- 0. Self-heal stale Win key flags (e.g. if an elevated UAC window swallowed WM_KEYUP) ---
-			if info.VkCode != hkVkLWin && kbdLWinDown {
-				st, _, _ := procHookGetAsyncKeyState.Call(hkVkLWin)
-				if (st & 0x8000) == 0 {
-					kbdLWinDown = false
-					if !kbdRWinDown {
-						kbdWinComboUsed = false
+			// --- 0. Safe self-heal ONLY for genuinely stale Win flags (>2.5s old after UAC swallowed WM_KEYUP) ---
+			// CRITICAL: NEVER clear kbdLWinDown within <2.5s via GetAsyncKeyState inside WH_KEYBOARD_LL because
+			// Windows updates async key state AFTER the hook returns — clearing early breaks Win+Shift+S!
+			if (kbdLWinDown || kbdRWinDown) && info.VkCode != hkVkLWin && info.VkCode != hkVkRWin && (nowMs-kbdWinDownAtMs) > 2500 {
+				if kbdLWinDown {
+					st, _, _ := procHookGetAsyncKeyState.Call(hkVkLWin)
+					if (st & 0x8000) == 0 {
+						kbdLWinDown = false
 					}
+				}
+				if kbdRWinDown {
+					st, _, _ := procHookGetAsyncKeyState.Call(hkVkRWin)
+					if (st & 0x8000) == 0 {
+						kbdRWinDown = false
+					}
+				}
+				if !kbdLWinDown && !kbdRWinDown {
+					kbdWinComboUsed = false
 				}
 			}
-			if info.VkCode != hkVkRWin && kbdRWinDown {
-				st, _, _ := procHookGetAsyncKeyState.Call(hkVkRWin)
-				if (st & 0x8000) == 0 {
-					kbdRWinDown = false
-					if !kbdLWinDown {
-						kbdWinComboUsed = false
-					}
-				}
+
+			// --- 0b. Explicit PrintScreen / Win+Shift+S Snipping Tool pass-through guard ---
+			if isDown && info.VkCode == hkVkSnapshot {
+				kbdLastSnipAtMs.Store(nowMs)
+				uibridge.NotifySnippingToolActive()
 			}
 
 			// --- 1. Track Win Key & Solo Tap vs Combo (Win -> Luma Start / Win+D -> Home / Win+L -> Lock / Win+V -> Clipboard) ---
@@ -1074,7 +1141,9 @@ func win32KbdLLHookProc(nCode int, wParam uintptr, lParam uintptr) uintptr {
 						kbdRWinDown = true
 					}
 					if !wasDown {
-						kbdWinComboUsed = false
+						kbdWinDownAtMs = nowMs
+						// If Shift/Ctrl/Alt was ALREADY held before Win (e.g. Shift+Win+S!), mark combo immediately!
+						kbdWinComboUsed = kbdShiftDown || isAnyModifierAsyncDown()
 					}
 				} else if isUp {
 					if info.VkCode == hkVkLWin {
@@ -1082,89 +1151,100 @@ func win32KbdLLHookProc(nCode int, wParam uintptr, lParam uintptr) uintptr {
 					} else {
 						kbdRWinDown = false
 					}
-					// Standalone Win key tap -> suppress native Windows Start Menu safely via 0xE8 mask & open Luma Start / Luma Nova Panel!
-					if !kbdWinComboUsed && !kbdLWinDown && !kbdRWinDown && isWinKeyToLumaEnabled() && !kbdAltTabActive {
-						ctrlSt, _, _ := procHookGetAsyncKeyState.Call(hkVkControl)
-						altSt, _, _ := procHookGetAsyncKeyState.Call(hkVkMenu)
-						shiftSt, _, _ := procHookGetAsyncKeyState.Call(hkVkShift)
-						if (ctrlSt&0x8000) == 0 && (altSt&0x8000) == 0 && (shiftSt&0x8000) == 0 {
-							nowMs := time.Now().UnixMilli()
-							if nowMs-kbdLastWinTapMs > 180 {
-								kbdLastWinTapMs = nowMs
-								// Synchronously pulse unassigned dummy VK 0xE8 BEFORE releasing Win keyup to Windows:
-								// Windows cancels its native Start Menu AND receives Win KEYUP cleanly (zero stuck Win key!).
-								_, _, _ = procHookKeybdEvent.Call(hkVkDummyMask, 0, 0, 0)
-								_, _, _ = procHookKeybdEvent.Call(hkVkDummyMask, 0, hkKeyeventfUp, 0)
-								go func() {
-									defer func() { _ = recover() }()
-									if lumaHwnd != 0 {
-										forceBringLumaToFront(lumaHwnd, false)
-									}
-									safeWebViewEval(wv, stopCh, `try{window.focus();}catch(e){} window.dispatchEvent(new CustomEvent('luma-win-start'));`)
-								}()
-							}
+					// Standalone Win key tap -> suppress native Windows Start Menu safely via 0xE8 mask & open Luma Start!
+					// NEVER trigger if any combo key was pressed, if any modifier is down, or if Win+Shift+S Snipping Tool is active!
+					if !kbdWinComboUsed && !kbdLWinDown && !kbdRWinDown && isWinKeyToLumaEnabled() && !kbdAltTabActive && !kbdShiftDown && !isAnyModifierAsyncDown() && !isWindowsSnippingToolActive() {
+						if nowMs-kbdLastWinTapMs > 180 {
+							kbdLastWinTapMs = nowMs
+							// Synchronously pulse unassigned dummy VK 0xE8 BEFORE releasing Win keyup to Windows:
+							// Windows cancels its native Start Menu AND receives Win KEYUP cleanly (zero stuck Win key!).
+							_, _, _ = procHookKeybdEvent.Call(hkVkDummyMask, 0, 0, 0)
+							_, _, _ = procHookKeybdEvent.Call(hkVkDummyMask, 0, hkKeyeventfUp, 0)
+							go func() {
+								defer func() { _ = recover() }()
+								if lumaHwnd != 0 && !isWindowsSnippingToolActive() {
+									forceBringLumaToFront(lumaHwnd, false)
+								}
+								safeWebViewEval(wv, stopCh, `try{window.focus();}catch(e){} window.dispatchEvent(new CustomEvent('luma-win-start'));`)
+							}()
 						}
 					}
 					kbdWinComboUsed = false
 				}
-			} else if isDown && (kbdLWinDown || kbdRWinDown) {
-				// Any other key pressed while Win is held marks it as a system combo (Win+L, Win+V, Win+Shift+S, Win+Space, Win+E, Win+D...)
+			} else if kbdLWinDown || kbdRWinDown {
+				// ANY other key down OR up while Win is held marks it as a system combo (Win+Shift+S, Win+L, Win+V, Win+Space, Win+E, Win+D...)
 				kbdWinComboUsed = true
 
-				// Intercept Win+D (no Ctrl/Shift/Alt) -> instant return to Luma OS Home Desktop!
-				if info.VkCode == hkVkD && isWinDToLumaEnabled() && (info.Flags&hkLlkhfAltDown) == 0 {
-					ctrlState, _, _ := procHookGetAsyncKeyState.Call(hkVkControl)
-					shiftState, _, _ := procHookGetAsyncKeyState.Call(hkVkShift)
-					if (ctrlState&0x8000) == 0 && (shiftState&0x8000) == 0 {
-						_, _, _ = procHookKeybdEvent.Call(hkVkDummyMask, 0, 0, 0)
-						_, _, _ = procHookKeybdEvent.Call(hkVkDummyMask, 0, hkKeyeventfUp, 0)
-						go func() {
-							defer func() { _ = recover() }()
-							if lumaHwnd != 0 {
-								forceBringLumaToFront(lumaHwnd, false)
-							}
-							safeWebViewEval(wv, stopCh, `try{window.focus();}catch(e){} window.dispatchEvent(new CustomEvent('luma-win-d-home'));`)
-						}()
-						return 1
+				// Explicitly recognize Win+Shift+S so Snipping Tool gets 100% immediate unobstructed focus & clipboard!
+				if isDown && info.VkCode == hkVkS {
+					shiftSt, _, _ := procHookGetAsyncKeyState.Call(hkVkShift)
+					lShiftSt, _, _ := procHookGetAsyncKeyState.Call(hkVkLShift)
+					rShiftSt, _, _ := procHookGetAsyncKeyState.Call(hkVkRShift)
+					if kbdShiftDown || (shiftSt&0x8000) != 0 || (lShiftSt&0x8000) != 0 || (rShiftSt&0x8000) != 0 {
+						kbdLastSnipAtMs.Store(nowMs)
+						uibridge.NotifySnippingToolActive()
+						// Pass Win+Shift+S straight to Windows with ZERO interference!
+						ret, _, _ := procHookCallNextHookEx.Call(hHook, uintptr(nCode), wParam, lParam)
+						return ret
 					}
 				}
 
-				// Luma OS 1.8.1: Intercept Win+L (no Ctrl/Shift/Alt) -> open System-Style Luma Lock Screen with Real Windows Password Auth & Widgets!
-				if info.VkCode == hkVkL && system.IsWinLToLumaEnabled() && (info.Flags&hkLlkhfAltDown) == 0 {
-					ctrlState, _, _ := procHookGetAsyncKeyState.Call(hkVkControl)
-					shiftState, _, _ := procHookGetAsyncKeyState.Call(hkVkShift)
-					if (ctrlState&0x8000) == 0 && (shiftState&0x8000) == 0 {
-						_, _, _ = procHookKeybdEvent.Call(hkVkDummyMask, 0, 0, 0)
-						_, _, _ = procHookKeybdEvent.Call(hkVkDummyMask, 0, hkKeyeventfUp, 0)
-						go func() {
-							defer func() { _ = recover() }()
-							if lumaHwnd != 0 {
-								forceBringLumaToFront(lumaHwnd, true)
-							}
-							safeWebViewEval(wv, stopCh, `try{window.focus();}catch(e){} window.dispatchEvent(new CustomEvent('luma-win-l-lock',{detail:{source:'win_l'}}));`)
-						}()
-						return 1
+				if isDown {
+					// Intercept Win+D (no Ctrl/Shift/Alt) -> instant return to Luma OS Home Desktop!
+					if info.VkCode == hkVkD && isWinDToLumaEnabled() && (info.Flags&hkLlkhfAltDown) == 0 {
+						ctrlState, _, _ := procHookGetAsyncKeyState.Call(hkVkControl)
+						shiftState, _, _ := procHookGetAsyncKeyState.Call(hkVkShift)
+						if (ctrlState&0x8000) == 0 && (shiftState&0x8000) == 0 {
+							_, _, _ = procHookKeybdEvent.Call(hkVkDummyMask, 0, 0, 0)
+							_, _, _ = procHookKeybdEvent.Call(hkVkDummyMask, 0, hkKeyeventfUp, 0)
+							go func() {
+								defer func() { _ = recover() }()
+								if lumaHwnd != 0 {
+									forceBringLumaToFront(lumaHwnd, false)
+								}
+								safeWebViewEval(wv, stopCh, `try{window.focus();}catch(e){} window.dispatchEvent(new CustomEvent('luma-win-d-home'));`)
+							}()
+							return 1
+						}
 					}
-				}
 
-				// Luma OS 1.9: Intercept Win+V (no Ctrl/Shift/Alt) -> open Luma Smart Clipboard (30 items + Screenshots + HEX + Pin) over any app!
-				if info.VkCode == hkVkV && uibridge.IsWinVClipboardEnabled() && isWinKeyToLumaEnabled() && (info.Flags&hkLlkhfAltDown) == 0 {
-					ctrlState, _, _ := procHookGetAsyncKeyState.Call(hkVkControl)
-					shiftState, _, _ := procHookGetAsyncKeyState.Call(hkVkShift)
-					if (ctrlState&0x8000) == 0 && (shiftState&0x8000) == 0 {
-						_, _, _ = procHookKeybdEvent.Call(hkVkDummyMask, 0, 0, 0)
-						_, _, _ = procHookKeybdEvent.Call(hkVkDummyMask, 0, hkKeyeventfUp, 0)
-						go func() {
-							defer func() { _ = recover() }()
-							if lumaHwnd != 0 {
-								forceBringLumaToFront(lumaHwnd, false)
-							}
-							safeWebViewEval(wv, stopCh, `try{window.focus();}catch(e){} window.dispatchEvent(new CustomEvent('luma-win-v-clipboard',{detail:{source:'win_v'}}));`)
-						}()
-						return 1
+					// Luma OS 1.8.1: Intercept Win+L (no Ctrl/Shift/Alt) -> open System-Style Luma Lock Screen with Real Windows Password Auth & Widgets!
+					if info.VkCode == hkVkL && system.IsWinLToLumaEnabled() && (info.Flags&hkLlkhfAltDown) == 0 {
+						ctrlState, _, _ := procHookGetAsyncKeyState.Call(hkVkControl)
+						shiftState, _, _ := procHookGetAsyncKeyState.Call(hkVkShift)
+						if (ctrlState&0x8000) == 0 && (shiftState&0x8000) == 0 {
+							_, _, _ = procHookKeybdEvent.Call(hkVkDummyMask, 0, 0, 0)
+							_, _, _ = procHookKeybdEvent.Call(hkVkDummyMask, 0, hkKeyeventfUp, 0)
+							go func() {
+								defer func() { _ = recover() }()
+								if lumaHwnd != 0 {
+									forceBringLumaToFront(lumaHwnd, true)
+								}
+								safeWebViewEval(wv, stopCh, `try{window.focus();}catch(e){} window.dispatchEvent(new CustomEvent('luma-win-l-lock',{detail:{source:'win_l'}}));`)
+							}()
+							return 1
+						}
 					}
+
+					// Luma OS 1.9: Intercept Win+V (no Ctrl/Shift/Alt) -> open Luma Smart Clipboard (30 items + Screenshots + HEX + Pin) over any app!
+					if info.VkCode == hkVkV && uibridge.IsWinVClipboardEnabled() && isWinKeyToLumaEnabled() && (info.Flags&hkLlkhfAltDown) == 0 {
+						ctrlState, _, _ := procHookGetAsyncKeyState.Call(hkVkControl)
+						shiftState, _, _ := procHookGetAsyncKeyState.Call(hkVkShift)
+						if (ctrlState&0x8000) == 0 && (shiftState&0x8000) == 0 {
+							_, _, _ = procHookKeybdEvent.Call(hkVkDummyMask, 0, 0, 0)
+							_, _, _ = procHookKeybdEvent.Call(hkVkDummyMask, 0, hkKeyeventfUp, 0)
+							go func() {
+								defer func() { _ = recover() }()
+								if lumaHwnd != 0 {
+									forceBringLumaToFront(lumaHwnd, false)
+								}
+								safeWebViewEval(wv, stopCh, `try{window.focus();}catch(e){} window.dispatchEvent(new CustomEvent('luma-win-v-clipboard',{detail:{source:'win_v'}}));`)
+							}()
+							return 1
+						}
+					}
+					// All other Win combos (Win+Shift+S, Win+Space, Win+E, Win+Arrows) pass straight to Windows!
 				}
-				// All other Win combos (Win+Shift+S, Win+Space, Win+E, Win+Arrows) pass straight to Windows!
 			}
 
 			// --- 1a. Luma OS 1.9 Luma Quick Search Command Center Hotkey (Alt + Space) — works over ANY Windows window! ---
