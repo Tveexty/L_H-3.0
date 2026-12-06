@@ -151,12 +151,12 @@ func loadBuiltinStoreCatalogLocked() []StoreAppManifestEntry {
 func defaultBuiltinStoreCatalog() []StoreAppManifestEntry {
 	return []StoreAppManifestEntry{
 		{
-			ID: "broadcast_studio", Name: "Luma Broadcast Studio", Category: "Творчество", Version: "2.0.2",
-			MinOSVersion: "2.0.2", SizeMB: 14.8, Icon: "Radio", Color: "from-rose-600 to-purple-700",
+			ID: "broadcast_studio", Name: "Luma Broadcast Studio", Category: "Творчество", Version: "2.0.3",
+			MinOSVersion: "2.0.2", SizeMB: 15.2, Icon: "Radio", Color: "from-rose-600 to-purple-700",
 			Author: "Luma OS Studio", Removable: true, Core: false,
-			Summary:     "Профессиональная студия записи и трансляций со всеми видео- и аудиокодеками",
-			Description: "Полноценная студия захвата экрана, игр, вебкамеры и окон со сценами, аудиомикшером, фильтрами (шумоподавление, гейт, компрессор, хромакей), режимом студии, RTMP/SRT/WHIP стримингом, буфером повтора и поддержкой всех кодеков (NVENC/AMF/QSV/x264 H.264, HEVC, AV1, VP9, ProRes, DNxHR, FFV1, AAC, Opus, FLAC, PCM).",
-			Changelog:   "v2.0.2: Первый релиз студии — сцены, источники, аудиомикшер, все аппаратные и программные кодеки, RTMP/SRT и буфер повтора.",
+			Summary:     "Профессиональная студия записи и трансляций со всеми настройками OBS Studio и точной телеметрией",
+			Description: "Полноценная студия захвата экрана, игр, вебкамеры и окон со сценами, реальными измерителями dBFS, точной телеметрией CPU/RAM/FPS/мс/битрейт, живым двуххолстовым Режимом студии, перетаскиванием слоёв, реальным Chroma Key, реальными мониторами/аудиоустройствами Windows и всеми 7 разделами настроек OBS Studio.",
+			Changelog:   "v2.0.3: 100% реальная телеметрия, все 7 разделов настроек 1:1 как в OBS Studio, живой двуххолстовый Режим студии и реальный Chroma Key.",
 			ModuleURL:   DefaultAppStoreManifestURL,
 		},
 		{
@@ -187,12 +187,12 @@ func defaultBuiltinStoreCatalog() []StoreAppManifestEntry {
 			ModuleURL:   DefaultAppStoreManifestURL,
 		},
 		{
-			ID: "settings", Name: "Настройки Luma OS", Category: "Система", Version: "2.0.2",
-			MinOSVersion: "2.0.0", SizeMB: 7.5, Icon: "Settings", Color: "from-slate-600 to-zinc-800",
+			ID: "settings", Name: "Настройки Luma OS", Category: "Система", Version: "2.0.3",
+			MinOSVersion: "2.0.0", SizeMB: 7.8, Icon: "Settings", Color: "from-slate-600 to-zinc-800",
 			Author: "Luma OS Core", Removable: false, Core: true,
-			Summary:     "Центр управления системой, оформлением, часами на обоях, сетью и OTA",
-			Description: "Все параметры Luma OS: встроенные часы в обоях (6 стилей + позиция), синхронизация рабочего стола Windows, погода на панели задач, дисплеи, батарея, VPN и обновления.",
-			Changelog:   "v2.0.2: Добавлены часы в обоях, погода в панели задач и синхронизация рабочего стола Windows.",
+			Summary:     "Центр управления системой, оформлением, Wallpaper Engine, часами на обоях, сетью и OTA",
+			Description: "Все параметры Luma OS: нативная интеграция Wallpaper Engine (Steam Workshop видео 60 FPS, WebGL и живой мост WorkerW), встроенные часы в обоях (6 стилей + позиция), синхронизация рабочего стола Windows, погода на панели задач, дисплеи, батарея, VPN и обновления.",
+			Changelog:   "v2.0.3: Добавлена нативная интеграция Wallpaper Engine (Steam Workshop + живой мост WorkerW) во вкладке Оформление.",
 			ModuleURL:   DefaultAppStoreManifestURL,
 		},
 		{
@@ -457,7 +457,7 @@ func fetchRemoteAppStoreManifest(manifestURL string) (*StoreManifestFile, error)
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("User-Agent", "LumaOS-AppStore/2.0.2")
+	req.Header.Set("User-Agent", "LumaOS-AppStore/2.0.3")
 	req.Header.Set("Cache-Control", "no-cache")
 	resp, err := client.Do(req)
 	if err != nil {

@@ -288,6 +288,11 @@ import {
   WallpaperClockConfig,
 } from './components/LumaWallpaperClock';
 import { LumaTaskbarWeather } from './components/LumaTaskbarWeather';
+import {
+  ActiveWallpaperEngineConfig,
+  LumaWallpaperEnginePanel,
+  LumaWallpaperEngineSurface,
+} from './components/LumaWallpaperEnginePanel';
 import { getLangLocale, LUMA_LANGUAGES, LumaLangCode, tr } from './i18n/translations';
 import { useLumaAutoTranslate } from './i18n/LumaAutoTranslator';
 
@@ -815,6 +820,18 @@ export default function App() {
     }
     return true;
   });
+  const [wallpaperEngineCfg, setWallpaperEngineCfg] = useState<ActiveWallpaperEngineConfig | null>(() => {
+    try {
+      const raw = localStorage.getItem('luma_wallpaper_engine_v1');
+      if (raw) {
+        const parsed = JSON.parse(raw) as ActiveWallpaperEngineConfig;
+        if (parsed && typeof parsed.enabled === 'boolean') return parsed;
+      }
+    } catch {
+      /* ignore */
+    }
+    return null;
+  });
   const [showTaskbarWeather, setShowTaskbarWeather] = useState<boolean>(() => {
     try {
       const raw = localStorage.getItem('luma_taskbar_weather_enabled_v1');
@@ -841,6 +858,18 @@ export default function App() {
       /* ignore */
     }
   }, [windowsDesktopSyncEnabled]);
+
+  useEffect(() => {
+    try {
+      if (wallpaperEngineCfg && wallpaperEngineCfg.enabled) {
+        localStorage.setItem('luma_wallpaper_engine_v1', JSON.stringify(wallpaperEngineCfg));
+      } else {
+        localStorage.removeItem('luma_wallpaper_engine_v1');
+      }
+    } catch {
+      /* ignore */
+    }
+  }, [wallpaperEngineCfg]);
 
   useEffect(() => {
     try {
@@ -6681,7 +6710,7 @@ export default function App() {
         pushToast('Питание', d?.error || `Не удалось выполнить: ${action}`, 'warning');
       }
     } catch {
-      pushToast('Питание', 'Доступно при запуске LumaOS_2.0.2_Pro.exe', 'info');
+      pushToast('Питание', 'Доступно при запуске LumaOS_2.0.3_Pro.exe', 'info');
     }
   };
 
@@ -7156,8 +7185,16 @@ export default function App() {
     `${(hw.name || hw.friendly_name || String(hw.pid)).toLowerCase()}::${hw.pid}`;
 
   const orderedHostWindows = useMemo(() => {
-    if (hostWinOrder.length === 0) return hostWindows;
-    return [...hostWindows].sort((a, b) => {
+    const clean = hostWindows.filter((w) => {
+      if (w.is_self) return false;
+      const pname = (w.name || '').toLowerCase().trim();
+      const title = (w.title || '').toLowerCase().trim();
+      if (pname.startsWith('lumaos') || pname.startsWith('luma_os') || pname === 'luma') return false;
+      if (title.startsWith('luma os')) return false;
+      return true;
+    });
+    if (hostWinOrder.length === 0) return clean;
+    return [...clean].sort((a, b) => {
       const ka = getHostWinKey(a);
       const kb = getHostWinKey(b);
       const ia = hostWinOrder.indexOf(ka);
@@ -8506,6 +8543,9 @@ export default function App() {
           else setNovaPanelOpen(false);
           pushToast('Стиль оболочки', `Выбран стиль: ${next === 'nova' ? 'Luma Glass' : next === 'glass' ? 'Стекло' : 'Классика'}`, 'info');
         }}
+        wallpaperEngineOverlay={
+          wallpaperEngineCfg?.enabled ? <LumaWallpaperEngineSurface config={wallpaperEngineCfg} /> : null
+        }
         dayCycleOverlay={
           <LumaDayCycleAtmosphere
             mode={depthConfig.dayCycleMode}
@@ -12762,6 +12802,14 @@ export default function App() {
                     isDark={isDark}
                     wallpaperImageUrl={wallpaperImageUrl}
                     accentHex={customAccentOverride || currentTheme.accentHex}
+                  />
+
+                  {/* Luma OS 2.0.3: Native Wallpaper Engine (Steam Workshop Video / WebGL / WorkerW 3D Scenes) */}
+                  <LumaWallpaperEnginePanel
+                    activeConfig={wallpaperEngineCfg}
+                    onChangeActive={setWallpaperEngineCfg}
+                    isDark={isDark}
+                    onPushToast={pushToast}
                   />
 
                   {/* Design Style (Классический vs Модерн) & Taskbar Position (Bottom / Left / Top) */}

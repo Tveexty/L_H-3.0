@@ -428,6 +428,7 @@ export interface LumaDesktopCanvasProps {
   onOpenLensSearch?: () => void;
   onTakeScreenshot?: () => void;
   onCycleShellStyle?: () => void;
+  wallpaperEngineOverlay?: React.ReactNode;
   dayCycleOverlay?: React.ReactNode;
   wallpaperClockOverlay?: React.ReactNode;
   windowsDesktopSyncEnabled?: boolean;
@@ -510,6 +511,7 @@ export const LumaDesktopCanvas: React.FC<LumaDesktopCanvasProps> = React.memo(({
   onOpenLensSearch,
   onTakeScreenshot,
   onCycleShellStyle,
+  wallpaperEngineOverlay,
   dayCycleOverlay,
   wallpaperClockOverlay,
   windowsDesktopSyncEnabled = true,
@@ -5170,6 +5172,9 @@ export const LumaDesktopCanvas: React.FC<LumaDesktopCanvasProps> = React.memo(({
           />
         </>
       )}
+
+      {/* Luma OS 2.0.3: Native Wallpaper Engine live video / WebGL / WorkerW 3D scene surface */}
+      {wallpaperEngineOverlay}
 
       {/* Luma OS 1.9: Dynamic Day Cycle atmospheric light overlay over any static/live wallpaper */}
       {dayCycleOverlay}

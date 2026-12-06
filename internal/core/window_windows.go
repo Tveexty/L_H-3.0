@@ -43,8 +43,10 @@ const (
 	gwlStyle             = ^uintptr(15) // -16
 	wsOverlappedWindow   = 0x00CF0000
 	wsPopup              = 0x80000000
+	wsExAppWindow        = 0x00040000
 	swpFrameChanged      = 0x0020
 	swpNoOwnerZOrder     = 0x0200
+	swpNoZOrder          = 0x0004
 	swpNoMove            = 0x0002
 	swpNoSize            = 0x0001
 	monitorDefaultToNear = 2
@@ -59,6 +61,22 @@ const (
 	hwndTopmost          = ^uintptr(0) // -1
 	hwndNoTopmost        = ^uintptr(1) // -2
 )
+
+// hideWindowFromWindowsTaskbar (Luma OS 2.0.3): Removes Luma OS's own icon ("L•") from the Windows Taskbar
+// cleanly via WS_EX_TOOLWINDOW & stripping WS_EX_APPWINDOW so Luma acts as a seamless OS shell layer!
+func hideWindowFromWindowsTaskbar(hwnd uintptr) {
+	if hwnd == 0 {
+		return
+	}
+	ex, _, _ := procGetWindowLongW.Call(hwnd, gwlExStyle)
+	nextEx := (ex &^ wsExAppWindow) | wsExToolWindow
+	if nextEx != ex {
+		_, _, _ = procShowWindow.Call(hwnd, swHide)
+		_, _, _ = procSetWindowLongW.Call(hwnd, gwlExStyle, nextEx)
+		_, _, _ = procSetWindowPos.Call(hwnd, 0, 0, 0, 0, 0, swpNoMove|swpNoSize|swpNoZOrder|swpFrameChanged)
+		_, _, _ = procShowWindow.Call(hwnd, swShow)
+	}
+}
 
 type winRect struct {
 	Left, Top, Right, Bottom int32
@@ -448,6 +466,7 @@ func toggleNativeFullscreen(force *bool) bool {
 
 			newStyle := (style &^ uintptr(wsOverlappedWindow)) | uintptr(wsPopup)
 			_, _, _ = procSetWindowLongW.Call(hwnd, gwlStyle, newStyle)
+			hideWindowFromWindowsTaskbar(hwnd)
 			_, _, _ = procSetWindowPos.Call(
 				hwnd,
 				insertAfter,
@@ -463,6 +482,7 @@ func toggleNativeFullscreen(force *bool) bool {
 			} else {
 				_, _, _ = procSetWindowLongW.Call(hwnd, gwlStyle, wsOverlappedWindow)
 			}
+			hideWindowFromWindowsTaskbar(hwnd)
 			w := savedWinRect.Right - savedWinRect.Left
 			h := savedWinRect.Bottom - savedWinRect.Top
 			if w < 640 || h < 480 {
@@ -554,6 +574,7 @@ func runNativeDesktopWindow(url string, forceFullscreen bool) bool {
 
 	hwnd := uintptr(w.Window())
 	enableDarkTitlebar(hwnd)
+	hideWindowFromWindowsTaskbar(hwnd)
 
 	// Wire Multi-Monitor Display placement hook so Hybrid / All-Screens modes reposition WebView2 live!
 	system.OnApplyMonitorBoundsHook = func(mode string, monitors []system.MonitorDisplay, cfg system.MultiMonitorConfig) {

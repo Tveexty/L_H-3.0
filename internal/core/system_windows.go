@@ -1834,7 +1834,8 @@ func (p *platformProbe) refreshOpenWindows() {
 			baseName = w.title
 		}
 		lower := strings.ToLower(strings.TrimSpace(baseName))
-		if noise[lower] {
+		lowerTitle := strings.ToLower(strings.TrimSpace(w.title))
+		if noise[lower] || strings.HasPrefix(lower, "lumaos") || strings.HasPrefix(lower, "luma_os") || strings.HasPrefix(lowerTitle, "luma os") {
 			continue
 		}
 		if lower == "applicationframehost" && strings.TrimSpace(w.title) == "" {

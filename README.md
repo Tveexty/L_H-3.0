@@ -1,31 +1,31 @@
 <div align="center">
 
-<img src="public/luma-horizon-blue.jpg" alt="Luma OS 2.0.2 (Horizon · LumaCore 3.0 · Base & Pro)" width="100%" style="border-radius: 18px;" />
+<img src="public/luma-horizon-blue.jpg" alt="Luma OS 2.0.3 (Horizon · LumaCore 3.0 · Base & Pro)" width="100%" style="border-radius: 18px;" />
 
 <br />
 
-# Luma OS 2.0.2 — **Horizon · LumaCore 3.0 (`Base` & `Pro`)**
+# Luma OS 2.0.3 — **Horizon · LumaCore 3.0 (`Base` & `Pro`)**
 
-**Флагманская высокоскоростная оболочка нового поколения для Windows 10 / 11 в фирменном стиле Luma Glass UI: полная двусторонняя интеграция с рабочим столом Windows, Luma Broadcast Studio со всеми 28 видео/аудио кодеками, Магазин приложений Luma с модульными GitHub OTA-обновлениями, Luma AI (2 100+ параметров + онлайн-поиск), упрощённый Luma Connect, встроенные часы прямо в обоях (6 стилей) и погода на день в панели задач.**
+**Флагманская высокоскоростная оболочка нового поколения для Windows 10 / 11 в фирменном стиле Luma Glass UI: нативная интеграция Wallpaper Engine (Steam Workshop), Luma Broadcast Studio с полными настройками OBS Studio и точной реальной телеметрией, чистая панель задач без иконки Luma, не обрезаемое окно погоды, полная интеграция рабочего стола Windows, Магазин приложений с GitHub OTA и Luma AI (2 100+ параметров).**
 
 <p>
-  <a href="https://github.com/Tveexty/L_H-3.0/releases/tag/v2.0.2"><img src="https://img.shields.io/badge/Release-v2.0.2%20Horizon%20(Base%20%26%20Pro)-2563eb?style=for-the-badge" alt="Release v2.0.2" /></a>
+  <a href="https://github.com/Tveexty/L_H-3.0/releases/tag/v2.0.3"><img src="https://img.shields.io/badge/Release-v2.0.3%20Horizon%20(Base%20%26%20Pro)-2563eb?style=for-the-badge" alt="Release v2.0.3" /></a>
   <img src="https://img.shields.io/badge/Kernel-LumaCore%203.0.0%20%C2%B7%20120%20FPS-0ea5e9?style=for-the-badge" alt="LumaCore 3.0" />
-  <img src="https://img.shields.io/badge/Luma%20AI-2%20100%2B%20Params-8b5cf6?style=for-the-badge" alt="Luma AI 2100+" />
-  <img src="https://img.shields.io/badge/Studio-Broadcast%20All%20Codecs-e11d48?style=for-the-badge" alt="Broadcast Studio" />
+  <img src="https://img.shields.io/badge/Wallpapers-Wallpaper%20Engine-a855f7?style=for-the-badge" alt="Wallpaper Engine" />
+  <img src="https://img.shields.io/badge/Studio-OBS%201%3A1%20Settings-e11d48?style=for-the-badge" alt="Broadcast Studio" />
   <img src="https://img.shields.io/badge/Store-GitHub%20App%20OTA-10b981?style=for-the-badge" alt="Luma Store" />
 </p>
 
 <h3>
-  <a href="https://github.com/Tveexty/L_H-3.0/raw/main/LumaOS_2.0.2_Pro.exe">👑 Скачать LumaOS_2.0.2_Pro.exe (Pro · Полные права)</a>
+  <a href="https://github.com/Tveexty/L_H-3.0/raw/main/LumaOS_2.0.3_Pro.exe">👑 Скачать LumaOS_2.0.3_Pro.exe (Pro · Полные права)</a>
   &nbsp;&nbsp;·&nbsp;&nbsp;
-  <a href="https://github.com/Tveexty/L_H-3.0/raw/main/LumaOS_2.0.2_Base.exe">⬇️ Скачать LumaOS_2.0.2_Base.exe (Base)</a>
+  <a href="https://github.com/Tveexty/L_H-3.0/raw/main/LumaOS_2.0.3_Base.exe">⬇️ Скачать LumaOS_2.0.3_Base.exe (Base)</a>
   <br />
-  <a href="https://github.com/Tveexty/L_H-3.0/releases/tag/v2.0.2">📦 Релиз v2.0.2</a>
+  <a href="https://github.com/Tveexty/L_H-3.0/releases/tag/v2.0.3">📦 Релиз v2.0.3</a>
   &nbsp;&nbsp;·&nbsp;&nbsp;
-  <a href="docs/patch_notes/PATCH_NOTES_2.0.2.md">📝 Патч-ноут 2.0.2</a>
+  <a href="docs/patch_notes/PATCH_NOTES_2.0.3.md">📝 Патч-ноут 2.0.3</a>
   &nbsp;&nbsp;·&nbsp;&nbsp;
-  <a href="docs/patch_notes/PATCH_NOTES_2.0.1.md">📋 Патч-ноут 2.0.1</a>
+  <a href="docs/patch_notes/PATCH_NOTES_2.0.2.md">📋 Патч-ноут 2.0.2</a>
   &nbsp;&nbsp;·&nbsp;&nbsp;
   <a href="CHANGELOG.md">📜 Полный Changelog</a>
   &nbsp;&nbsp;·&nbsp;&nbsp;
@@ -36,29 +36,29 @@
 
 > [!WARNING]
 > **⚠️ Нестабильные старые сборки `1.6.4` – `1.6.6b`:**
-> Старые сборки ветки `1.6.4`–`1.6.6b` помечены как нестабильные (подробности в [`builds/1.6_Nitrogen/WARNING.md`](builds/1.6_Nitrogen/WARNING.md)). Рекомендуем использовать актуальную **[Luma OS 2.0.2 Pro / Base](https://github.com/Tveexty/L_H-3.0/releases/tag/v2.0.2)** или стабильную [`1.9`](builds/1.9_Fluorine/LumaOS_1.9_Pro.exe).
+> Старые сборки ветки `1.6.4`–`1.6.6b` помечены как нестабильные (подробности в [`builds/1.6_Nitrogen/WARNING.md`](builds/1.6_Nitrogen/WARNING.md)). Рекомендуем использовать актуальную **[Luma OS 2.0.3 Pro / Base](https://github.com/Tveexty/L_H-3.0/releases/tag/v2.0.3)** или стабильную [`1.9`](builds/1.9_Fluorine/LumaOS_1.9_Pro.exe).
 
 ---
 
-## Что нового в **Luma OS 2.0.2 (Horizon · LumaCore 3.0 · `Base` & `Pro`)**
+## Что нового в **Luma OS 2.0.3 (Horizon · LumaCore 3.0 · `Base` & `Pro`)**
 
 | Функция | Описание |
 | :--- | :--- |
-| **🖥️ Полная интеграция рабочего стола Windows (2.0.2)** | Двустороннее живое зеркало `%USERPROFILE%\Desktop` и `%PUBLIC%\Desktop` прямо на рабочем столе Luma OS с нативными иконками, миниатюрами, запуском и безопасным удалением в Корзину Windows + строгий **запрет наложения виджетов, папок и ярлыков**. |
-| **🎬 Luma Broadcast Studio (2.0.2)** | Полноценная студия записи и трансляций: сцены, источники, хромакей, аудиомикшер с VU-метрами и фильтрами, режим студии, RTMP/SRT стриминг, буфер повтора и **все 28 видео/аудио кодеков** (NVENC/AMF/QSV/x264/x265/AV1/VP9/ProRes/DNxHR/FFV1/AAC/Opus/FLAC/PCM). |
-| **🛍️ Магазин приложений Luma + GitHub OTA (2.0.2)** | Каталог всех встроенных программ: версии, описания, запуск, удаление/установка и независимое обновление **отдельных приложений** напрямую из GitHub (`apps_manifest.json`) без обновления всей ОС. |
-| **✨ Luma AI — 2 100+ параметров (2.0.2)** | Расширенная база знаний (2 140+ параметров: науки, химия, страны, IT/код, железо, кодеки, словари, руководство ОС) + калькулятор выражений + гибридный онлайн-поиск Wikipedia/DuckDuckGo. |
-| **🕒 Часы в обоях & 🌤️ Погода в панели задач (2.0.2)** | Встроенные часы прямо в слое обоев (позади иконок и виджетов, **6 стилей**, сетка 3×3 + X/Y) + капсула **«Погода на день»** в панели задач с почасовым прогнозом + управление звуком и яркостью **мышкой** в Панели управления. |
-| **📱 Упрощённый Luma Connect (2.0.2)** | Убран суффикс «2.0», лаконичный интерфейс в 3 вкладки (QR-подключение, защита «Это вы?», экран смартфона, звонки/SMS, файлы). |
-| **📋 Стабильный Win32-буфер & `Win+Shift+S` (2.0.1)** | Выделенный `HWND_MESSAGE` поток (`< 0.1 мс`, 600 мс debounce) для Word/Telegram и мгновенный скриншот `Win + Shift + S` с первого нажатия. |
+| **🌌 Интеграция Wallpaper Engine (2.0.3)** | Автопоиск Steam-библиотек и подписок Workshop (`431960`) по всем дискам + ручной выбор пути: **видео-обои 60 FPS** и **HTML5/WebGL-обои** рендерятся нативно в Luma OS, **3D-сцены (`.pkg`)** транслируются через живой Win32-мост `WorkerW`, а `wallpaper64.exe` управляется (Пауза/Плей/Звук/Переключение) прямо из Настроек. |
+| **🎬 Luma Broadcast Studio — 1:1 OBS Studio (2.0.3)** | **100% реальная телеметрия** (`CPU %`, `RAM ГБ`, реальный `FPS` и время кадра в `мс`, реальный пропуск кадров, живой битрейт `kb/s`, реальные `dBFS` VU-метры `-60..0 дБ` без фейков), **живой двуххолстовый Режим студии** (Предпросмотр + Программа), перетаскивание слоёв мышкой, реальный **Chroma Key**, подхват реальных мониторов/окон/аудиоустройств Windows и **все 7 разделов настроек OBS Studio** (Общие, Трансляция, Вывод Простой/Расширенный + 6 аудиодорожек, Аудио, Видео, Горячие клавиши, Расширенные HDR/сеть). |
+| **🌤️ Полностью видимое окно погоды (2.0.3)** | Всплывающее окно погоды переведено на `React Portal` поверх всех слоёв (`z-index: 9999`) с динамическим расчётом позиции и строгим удержанием внутри границ экрана — больше не обрезается справа у края панели задач. |
+| **🧼 Скрытие иконки Luma OS из панели задач (2.0.3)** | Нативный Win32-стиль `WS_EX_TOOLWINDOW` (со снятием `WS_EX_APPWINDOW`) + фильтрация собственного процесса Luma в ядре и UI — чёрная иконка `L•` больше не отображается ни на панели задач Windows, ни на панели задач Luma OS. |
+| **🖥️ Полная интеграция рабочего стола Windows (2.0.2)** | Двустороннее живое зеркало `%USERPROFILE%\Desktop` и `%PUBLIC%\Desktop` с нативными иконками, миниатюрами, запуском и удалением в Корзину Windows + запрет наложения виджетов и иконок. |
+| **🛍️ Магазин приложений Luma + GitHub OTA (2.0.2)** | Каталог встроенных программ с версиями, описаниями, удалением и независимым обновлением отдельных приложений напрямую из GitHub (`apps_manifest.json`). |
+| **✨ Luma AI (2 100+ параметров) & Luma Connect (2.0.2)** | Расширенная база знаний (2 140+ параметров) + онлайн-поиск Wikipedia/DuckDuckGo + упрощённый Luma Connect (QR, экран смартфона, защита входа «Это вы?»). |
 
 ---
 
-## Сравнение редакций **Luma OS 2.0.2 `Base` vs `Pro`**
+## Сравнение редакций **Luma OS 2.0.3 `Base` vs `Pro`**
 
-| Возможности | `Luma OS 2.0.2 Base` | `Luma OS 2.0.2 Pro` |
+| Возможности | `Luma OS 2.0.3 Base` | `Luma OS 2.0.3 Pro` |
 | :--- | :---: | :---: |
-| **Все новинки 2.0.2 (Рабочий стол Windows, Broadcast Studio, Магазин приложений + GitHub OTA, Luma AI 2 100+, Часы в обоях, Погода в панели задач, Luma Connect)** | ✅ Полностью | ✅ Полностью |
+| **Все новинки 2.0.3 (Wallpaper Engine, Broadcast Studio 1:1 OBS + точная телеметрия, чистое окно погоды, скрытие Luma на панели задач, Рабочий стол Windows, Магазин приложений, Luma AI 2 100+)** | ✅ Полностью | ✅ Полностью |
 | **Права в Windows** | Пользователь (без UAC при старте) | **Полные права Администратора (UAC)** |
 | **Отключение виртуальной памяти (0 МБ), Ядро в ОЗУ, глубокая оптимизация** | ✅ | ✅ **Полное системное применение** |
 | **Провод (Ethernet/LAN), Wi-Fi, Steam-трекер, Второй экран 60 FPS** | ✅ | ✅ **Pro-маршрутизация и ускорение** |
@@ -66,23 +66,24 @@
 
 ---
 
-## Скачать актуальную версию (`2.0.2`)
+## Скачать актуальную версию (`2.0.3`)
 
 Файлы полностью автономны (установка не требуется — просто скачайте и запустите):
 
 | Редакция | Описание | Прямая ссылка |
 | :--- | :--- | :--- |
-| **👑 Luma OS 2.0.2 Pro (Рекомендуем)** | Полные права Администратора (UAC) и максимум системных модулей | [**LumaOS_2.0.2_Pro.exe**](https://github.com/Tveexty/L_H-3.0/raw/main/LumaOS_2.0.2_Pro.exe) |
-| **⬇️ Luma OS 2.0.2 Base** | Обычная версия без окна UAC при старте со всеми новыми функциями `2.0.2` | [**LumaOS_2.0.2_Base.exe**](https://github.com/Tveexty/L_H-3.0/raw/main/LumaOS_2.0.2_Base.exe) |
+| **👑 Luma OS 2.0.3 Pro (Рекомендуем)** | Полные права Администратора (UAC) и максимум системных модулей | [**LumaOS_2.0.3_Pro.exe**](https://github.com/Tveexty/L_H-3.0/raw/main/LumaOS_2.0.3_Pro.exe) |
+| **⬇️ Luma OS 2.0.3 Base** | Обычная версия без окна UAC при старте со всеми новыми функциями `2.0.3` | [**LumaOS_2.0.3_Base.exe**](https://github.com/Tveexty/L_H-3.0/raw/main/LumaOS_2.0.3_Base.exe) |
 
 <details>
-<summary><strong>Архив версий для отката (все 68 прошлых сборок сохранены в <code>builds/</code>)</strong></summary>
+<summary><strong>Архив версий для отката (все 70 прошлых сборок сохранены в <code>builds/</code>)</strong></summary>
 
 <br />
 
 > Все прошлые сборки сохранены без удалений — вы можете в любой момент скачать нужную версию или откатиться внутри самой Luma OS через **Настройки → Обновления и откат**.
 
-### Ветка `2.0_Horizon` (`builds/2.0_Horizon/` — 4 сборки)
+### Ветка `2.0_Horizon` (`builds/2.0_Horizon/` — 6 сборок)
+- **2.0.2:** [Pro](https://github.com/Tveexty/L_H-3.0/raw/main/builds/2.0_Horizon/LumaOS_2.0.2_Pro.exe) · [Base](https://github.com/Tveexty/L_H-3.0/raw/main/builds/2.0_Horizon/LumaOS_2.0.2_Base.exe) ([Патч-ноут](docs/patch_notes/PATCH_NOTES_2.0.2.md))
 - **2.0.1:** [Pro](https://github.com/Tveexty/L_H-3.0/raw/main/builds/2.0_Horizon/LumaOS_2.0.1_Pro.exe) · [Base](https://github.com/Tveexty/L_H-3.0/raw/main/builds/2.0_Horizon/LumaOS_2.0.1_Base.exe) ([Патч-ноут](docs/patch_notes/PATCH_NOTES_2.0.1.md))
 - **2.0.0:** [Pro](https://github.com/Tveexty/L_H-3.0/raw/main/builds/2.0_Horizon/LumaOS_2.0.0_Pro.exe) · [Base](https://github.com/Tveexty/L_H-3.0/raw/main/builds/2.0_Horizon/LumaOS_2.0.0_Base.exe) ([Патч-ноут](docs/patch_notes/PATCH_NOTES_2.0.md))
 

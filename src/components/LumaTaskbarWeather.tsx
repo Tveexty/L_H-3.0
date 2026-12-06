@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Cloud,
   CloudDrizzle,
@@ -109,6 +110,11 @@ export const LumaTaskbarWeather: React.FC<LumaTaskbarWeatherProps> = ({
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [customCityInput, setCustomCityInput] = useState('');
+  const [popupCoords, setPopupCoords] = useState<{ left: number; top?: number; bottom?: number; width: number }>({
+    left: 16,
+    bottom: 64,
+    width: 336,
+  });
   const [savedCoords, setSavedCoords] = useState<{ name: string; lat: number; lon: number } | null>(() => {
     try {
       const raw = localStorage.getItem('luma_taskbar_weather_city');
@@ -117,7 +123,40 @@ export const LumaTaskbarWeather: React.FC<LumaTaskbarWeatherProps> = ({
       return null;
     }
   });
-  const wrapRef = useRef<HTMLDivElement | null>(null);
+  const btnRef = useRef<HTMLButtonElement | null>(null);
+  const popRef = useRef<HTMLDivElement | null>(null);
+
+  const recalcPopupCoords = useCallback(() => {
+    const btn = btnRef.current;
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const popW = Math.min(340, Math.max(272, vw - 24));
+    const margin = 12;
+    if (!btn) {
+      setPopupCoords({ left: Math.max(margin, vw - popW - margin), bottom: 68, width: popW });
+      return;
+    }
+    const r = btn.getBoundingClientRect();
+    // Align popup centered over the pill, then strictly clamp inside [12px .. vw - popW - 12px] so it NEVER clips off the right or left edge!
+    const centeredLeft = r.left + r.width / 2 - popW / 2;
+    const clampedLeft = Math.max(margin, Math.min(vw - popW - margin, centeredLeft));
+
+    if (taskbarPosition === 'top') {
+      const top = Math.max(margin, Math.min(vh - 380, r.bottom + 10));
+      setPopupCoords({ left: clampedLeft, top, width: popW });
+    } else if (taskbarPosition === 'left') {
+      const left = Math.min(vw - popW - margin, r.right + 10);
+      const bottom = Math.max(margin, vh - r.bottom);
+      setPopupCoords({ left, bottom, width: popW });
+    } else if (taskbarPosition === 'right') {
+      const left = Math.max(margin, r.left - popW - 10);
+      const bottom = Math.max(margin, vh - r.bottom);
+      setPopupCoords({ left, bottom, width: popW });
+    } else {
+      const bottom = Math.max(margin, vh - r.top + 10);
+      setPopupCoords({ left: clampedLeft, bottom, width: popW });
+    }
+  }, [taskbarPosition]);
 
   const fetchWeather = useCallback(
     async (override?: { name: string; lat: number; lon: number }) => {
@@ -191,14 +230,25 @@ export const LumaTaskbarWeather: React.FC<LumaTaskbarWeatherProps> = ({
 
   useEffect(() => {
     if (!open) return;
+    recalcPopupCoords();
+    const onResize = () => recalcPopupCoords();
     const onDown = (e: MouseEvent) => {
-      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) {
-        setOpen(false);
-      }
+      const t = e.target as Node;
+      if (btnRef.current?.contains(t) || popRef.current?.contains(t)) return;
+      setOpen(false);
     };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpen(false);
+    };
+    window.addEventListener('resize', onResize);
     window.addEventListener('mousedown', onDown);
-    return () => window.removeEventListener('mousedown', onDown);
-  }, [open]);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('resize', onResize);
+      window.removeEventListener('mousedown', onDown);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [open, recalcPopupCoords]);
 
   const searchCity = async () => {
     const q = customCityInput.trim();
@@ -226,21 +276,148 @@ export const LumaTaskbarWeather: React.FC<LumaTaskbarWeatherProps> = ({
     }
   };
 
-  const popPos =
-    taskbarPosition === 'top'
-      ? 'top-full mt-2 left-0'
-      : taskbarPosition === 'left'
-      ? 'left-full ml-2 bottom-0'
-      : taskbarPosition === 'right'
-      ? 'right-full mr-2 bottom-0'
-      : 'bottom-full mb-2.5 left-0';
+  const popupEl = open
+    ? createPortal(
+        <div
+          ref={popRef}
+          onMouseDown={(e) => e.stopPropagation()}
+          onClick={(e) => e.stopPropagation()}
+          onContextMenu={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            setOpen(false);
+          }}
+          style={{
+            position: 'fixed',
+            left: `${popupCoords.left}px`,
+            top: popupCoords.top !== undefined ? `${popupCoords.top}px` : undefined,
+            bottom: popupCoords.bottom !== undefined ? `${popupCoords.bottom}px` : undefined,
+            width: `${popupCoords.width}px`,
+            maxHeight: 'calc(100vh - 90px)',
+            zIndex: 9999,
+          }}
+          className={`rounded-2xl border shadow-2xl backdrop-blur-2xl p-4 space-y-3 overflow-y-auto ${
+            isDark
+              ? 'bg-[#0e1320]/96 border-white/15 text-zinc-100'
+              : 'bg-white/96 border-zinc-200 text-zinc-900'
+          }`}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 text-xs font-extrabold min-w-0">
+              <MapPin className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+              <span className="truncate">{data.city} · Погода на день</span>
+            </div>
+            <div className="flex items-center gap-1 shrink-0">
+              <button
+                type="button"
+                onClick={() => void fetchWeather()}
+                className="p-1 rounded-lg hover:bg-white/10 cursor-pointer"
+                title="Обновить прогноз"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+              </button>
+              <button
+                type="button"
+                onClick={() => setOpen(false)}
+                className="p-1 rounded-lg hover:bg-white/10 cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+
+          <div className="flex items-center justify-between gap-3 py-1">
+            <div className="flex items-center gap-3 min-w-0">
+              <WeatherGlyph code={data.code} className="w-11 h-11 shrink-0" />
+              <div className="min-w-0">
+                <div className="text-3xl font-black leading-none tabular-nums">
+                  {data.currentTemp > 0 ? `+${data.currentTemp}` : data.currentTemp}°C
+                </div>
+                <div className="text-xs opacity-75 mt-1 truncate">{data.desc}</div>
+              </div>
+            </div>
+            <div className="text-right text-[11px] space-y-0.5 opacity-85 shrink-0">
+              <div className="flex items-center justify-end gap-1">
+                <Thermometer className="w-3 h-3 text-amber-400" />
+                Ощущ. {data.feelsLike}°
+              </div>
+              <div className="flex items-center justify-end gap-1">
+                <Droplets className="w-3 h-3 text-sky-400" />
+                {data.humidity}%
+              </div>
+              <div className="flex items-center justify-end gap-1">
+                <Wind className="w-3 h-3 text-teal-400" />
+                {data.windKmh} км/ч
+              </div>
+            </div>
+          </div>
+
+          <div className={`rounded-xl px-3 py-2 text-[11px] flex justify-between ${isDark ? 'bg-white/[0.06]' : 'bg-zinc-100'}`}>
+            <span>Мин. сегодня: <b>{data.minTemp}°C</b></span>
+            <span>Макс. сегодня: <b>{data.maxTemp}°C</b></span>
+          </div>
+
+          {/* Hourly Forecast Strip */}
+          <div>
+            <div className="text-[10px] font-bold uppercase tracking-wider opacity-60 mb-1.5">
+              Почасовой прогноз на сегодня
+            </div>
+            <div className="grid grid-cols-4 gap-1.5">
+              {data.hourly.slice(0, 8).map((h, i) => (
+                <div
+                  key={`${h.hour}_${i}`}
+                  className={`rounded-xl p-1.5 text-center border ${
+                    isDark ? 'bg-white/[0.05] border-white/[0.08]' : 'bg-zinc-50 border-zinc-200'
+                  }`}
+                >
+                  <div className="text-[10px] opacity-65 font-mono">{h.hour}</div>
+                  <div className="flex justify-center my-1">
+                    <WeatherGlyph code={h.code} className="w-4 h-4" />
+                  </div>
+                  <div className="text-xs font-extrabold tabular-nums">
+                    {h.temp > 0 ? `+${h.temp}` : h.temp}°
+                  </div>
+                  {h.precipProb > 0 && (
+                    <div className="text-[9px] text-sky-400 font-mono">{h.precipProb}%</div>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Quick City Change */}
+          <div className="flex gap-1.5 pt-2 border-t border-white/10">
+            <input
+              type="text"
+              value={customCityInput}
+              onChange={(e) => setCustomCityInput(e.target.value)}
+              onKeyDown={(e) => e.key === 'Enter' && void searchCity()}
+              placeholder="Сменить город (например: Казань)..."
+              className={`flex-1 min-w-0 px-2.5 py-1.5 rounded-lg text-[11px] border outline-none ${
+                isDark ? 'bg-white/[0.06] border-white/10 text-white' : 'bg-zinc-100 border-zinc-200 text-zinc-900'
+              }`}
+            />
+            <button
+              type="button"
+              onClick={() => void searchCity()}
+              className="px-3 py-1.5 rounded-lg bg-sky-500 hover:bg-sky-400 text-white text-[11px] font-bold cursor-pointer shrink-0"
+            >
+              OK
+            </button>
+          </div>
+        </div>,
+        document.body
+      )
+    : null;
 
   return (
-    <div ref={wrapRef} className="relative">
+    <div className="relative">
       <button
+        ref={btnRef}
         type="button"
         onClick={(e) => {
           e.stopPropagation();
+          recalcPopupCoords();
           setOpen((v) => !v);
         }}
         title={`${data.city}: ${data.currentTemp}°C (${data.desc}) · Днём ${data.minTemp}°..${data.maxTemp}°`}
@@ -267,121 +444,7 @@ export const LumaTaskbarWeather: React.FC<LumaTaskbarWeatherProps> = ({
         </div>
       </button>
 
-      {open && (
-        <div
-          onMouseDown={(e) => e.stopPropagation()}
-          onClick={(e) => e.stopPropagation()}
-          className={`absolute ${popPos} z-[420] w-80 rounded-2xl border shadow-2xl backdrop-blur-2xl p-4 space-y-3 ${
-            isDark
-              ? 'bg-[#0e1320]/95 border-white/15 text-zinc-100'
-              : 'bg-white/95 border-zinc-200 text-zinc-900'
-          }`}
-        >
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-1.5 text-xs font-extrabold">
-              <MapPin className="w-3.5 h-3.5 text-sky-400" />
-              <span>{data.city} · Погода на день</span>
-            </div>
-            <div className="flex items-center gap-1">
-              <button
-                type="button"
-                onClick={() => void fetchWeather()}
-                className="p-1 rounded-lg hover:bg-white/10 cursor-pointer"
-                title="Обновить прогноз"
-              >
-                <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-              </button>
-              <button
-                type="button"
-                onClick={() => setOpen(false)}
-                className="p-1 rounded-lg hover:bg-white/10 cursor-pointer"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          </div>
-
-          <div className="flex items-center justify-between gap-3 py-1">
-            <div className="flex items-center gap-3">
-              <WeatherGlyph code={data.code} className="w-11 h-11" />
-              <div>
-                <div className="text-3xl font-black leading-none tabular-nums">
-                  {data.currentTemp > 0 ? `+${data.currentTemp}` : data.currentTemp}°C
-                </div>
-                <div className="text-xs opacity-75 mt-1">{data.desc}</div>
-              </div>
-            </div>
-            <div className="text-right text-[11px] space-y-0.5 opacity-80">
-              <div className="flex items-center justify-end gap-1">
-                <Thermometer className="w-3 h-3 text-amber-400" />
-                Ощущ. {data.feelsLike}°
-              </div>
-              <div className="flex items-center justify-end gap-1">
-                <Droplets className="w-3 h-3 text-sky-400" />
-                {data.humidity}%
-              </div>
-              <div className="flex items-center justify-end gap-1">
-                <Wind className="w-3 h-3 text-teal-400" />
-                {data.windKmh} км/ч
-              </div>
-            </div>
-          </div>
-
-          <div className={`rounded-xl px-3 py-2 text-[11px] flex justify-between ${isDark ? 'bg-white/[0.05]' : 'bg-zinc-100'}`}>
-            <span>Мин. сегодня: <b>{data.minTemp}°C</b></span>
-            <span>Макс. сегодня: <b>{data.maxTemp}°C</b></span>
-          </div>
-
-          {/* Hourly Forecast Strip */}
-          <div>
-            <div className="text-[10px] font-bold uppercase tracking-wider opacity-60 mb-1.5">
-              Почасовой прогноз на сегодня
-            </div>
-            <div className="grid grid-cols-4 gap-1.5">
-              {data.hourly.slice(0, 8).map((h, i) => (
-                <div
-                  key={`${h.hour}_${i}`}
-                  className={`rounded-xl p-1.5 text-center border ${
-                    isDark ? 'bg-white/[0.04] border-white/[0.07]' : 'bg-zinc-50 border-zinc-200'
-                  }`}
-                >
-                  <div className="text-[10px] opacity-65 font-mono">{h.hour}</div>
-                  <div className="flex justify-center my-1">
-                    <WeatherGlyph code={h.code} className="w-4 h-4" />
-                  </div>
-                  <div className="text-xs font-extrabold tabular-nums">
-                    {h.temp > 0 ? `+${h.temp}` : h.temp}°
-                  </div>
-                  {h.precipProb > 0 && (
-                    <div className="text-[9px] text-sky-400 font-mono">{h.precipProb}%</div>
-                  )}
-                </div>
-              ))}
-            </div>
-          </div>
-
-          {/* Quick City Change */}
-          <div className="flex gap-1.5 pt-2 border-t border-white/10">
-            <input
-              type="text"
-              value={customCityInput}
-              onChange={(e) => setCustomCityInput(e.target.value)}
-              onKeyDown={(e) => e.key === 'Enter' && void searchCity()}
-              placeholder="Сменить город (например: Казань)..."
-              className={`flex-1 px-2.5 py-1.5 rounded-lg text-[11px] border outline-none ${
-                isDark ? 'bg-white/[0.06] border-white/10 text-white' : 'bg-zinc-100 border-zinc-200 text-zinc-900'
-              }`}
-            />
-            <button
-              type="button"
-              onClick={() => void searchCity()}
-              className="px-2.5 py-1.5 rounded-lg bg-sky-500 hover:bg-sky-400 text-white text-[11px] font-bold cursor-pointer"
-            >
-              OK
-            </button>
-          </div>
-        </div>
-      )}
+      {popupEl}
     </div>
   );
 };
