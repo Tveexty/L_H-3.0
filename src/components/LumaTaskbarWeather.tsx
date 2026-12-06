@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   Cloud,
@@ -71,6 +71,8 @@ export interface LumaTaskbarWeatherProps {
   compact?: boolean;
 }
 
+type HorizontalAnchor = 'left' | 'center' | 'right';
+
 export const LumaTaskbarWeather: React.FC<LumaTaskbarWeatherProps> = ({
   isDark,
   isVertical,
@@ -110,11 +112,7 @@ export const LumaTaskbarWeather: React.FC<LumaTaskbarWeatherProps> = ({
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [customCityInput, setCustomCityInput] = useState('');
-  const [popupCoords, setPopupCoords] = useState<{ left: number; top?: number; bottom?: number; width: number }>({
-    left: 16,
-    bottom: 64,
-    width: 336,
-  });
+  const [hAnchor, setHAnchor] = useState<HorizontalAnchor>('right');
   const [savedCoords, setSavedCoords] = useState<{ name: string; lat: number; lon: number } | null>(() => {
     try {
       const raw = localStorage.getItem('luma_taskbar_weather_city');
@@ -126,37 +124,24 @@ export const LumaTaskbarWeather: React.FC<LumaTaskbarWeatherProps> = ({
   const btnRef = useRef<HTMLButtonElement | null>(null);
   const popRef = useRef<HTMLDivElement | null>(null);
 
-  const recalcPopupCoords = useCallback(() => {
+  // Pick a pure CSS viewport anchor ('left' | 'center' | 'right') so the popup NEVER clips on any monitor/DPI!
+  const detectAnchor = useCallback(() => {
     const btn = btnRef.current;
-    const vw = window.innerWidth;
-    const vh = window.innerHeight;
-    const popW = Math.min(340, Math.max(272, vw - 24));
-    const margin = 12;
+    const vw = document.documentElement.clientWidth || window.innerWidth || 1280;
     if (!btn) {
-      setPopupCoords({ left: Math.max(margin, vw - popW - margin), bottom: 68, width: popW });
+      setHAnchor('right');
       return;
     }
     const r = btn.getBoundingClientRect();
-    // Align popup centered over the pill, then strictly clamp inside [12px .. vw - popW - 12px] so it NEVER clips off the right or left edge!
-    const centeredLeft = r.left + r.width / 2 - popW / 2;
-    const clampedLeft = Math.max(margin, Math.min(vw - popW - margin, centeredLeft));
-
-    if (taskbarPosition === 'top') {
-      const top = Math.max(margin, Math.min(vh - 380, r.bottom + 10));
-      setPopupCoords({ left: clampedLeft, top, width: popW });
-    } else if (taskbarPosition === 'left') {
-      const left = Math.min(vw - popW - margin, r.right + 10);
-      const bottom = Math.max(margin, vh - r.bottom);
-      setPopupCoords({ left, bottom, width: popW });
-    } else if (taskbarPosition === 'right') {
-      const left = Math.max(margin, r.left - popW - 10);
-      const bottom = Math.max(margin, vh - r.bottom);
-      setPopupCoords({ left, bottom, width: popW });
+    const cx = r.left + r.width / 2;
+    if (cx < vw * 0.34) {
+      setHAnchor('left');
+    } else if (cx > vw * 0.66) {
+      setHAnchor('right');
     } else {
-      const bottom = Math.max(margin, vh - r.top + 10);
-      setPopupCoords({ left: clampedLeft, bottom, width: popW });
+      setHAnchor('center');
     }
-  }, [taskbarPosition]);
+  }, []);
 
   const fetchWeather = useCallback(
     async (override?: { name: string; lat: number; lon: number }) => {
@@ -228,10 +213,22 @@ export const LumaTaskbarWeather: React.FC<LumaTaskbarWeatherProps> = ({
     return () => window.clearInterval(id);
   }, [fetchWeather]);
 
+  // Double-guard: after mount verify the rendered bounding rect is strictly inside the screen viewport
+  useLayoutEffect(() => {
+    if (!open || !popRef.current) return;
+    const vw = document.documentElement.clientWidth || window.innerWidth;
+    const rect = popRef.current.getBoundingClientRect();
+    if (rect.right > vw - 8 && hAnchor !== 'right') {
+      setHAnchor('right');
+    } else if (rect.left < 8 && hAnchor !== 'left') {
+      setHAnchor('left');
+    }
+  }, [open, hAnchor]);
+
   useEffect(() => {
     if (!open) return;
-    recalcPopupCoords();
-    const onResize = () => recalcPopupCoords();
+    detectAnchor();
+    const onResize = () => detectAnchor();
     const onDown = (e: MouseEvent) => {
       const t = e.target as Node;
       if (btnRef.current?.contains(t) || popRef.current?.contains(t)) return;
@@ -248,7 +245,7 @@ export const LumaTaskbarWeather: React.FC<LumaTaskbarWeatherProps> = ({
       window.removeEventListener('mousedown', onDown);
       window.removeEventListener('keydown', onKey);
     };
-  }, [open, recalcPopupCoords]);
+  }, [open, detectAnchor]);
 
   const searchCity = async () => {
     const q = customCityInput.trim();
@@ -276,6 +273,36 @@ export const LumaTaskbarWeather: React.FC<LumaTaskbarWeatherProps> = ({
     }
   };
 
+  // Pure CSS fixed viewport positioning (identical to Control Center & Start Menu — impossible to clip!)
+  const computePopupStyle = (): React.CSSProperties => {
+    const base: React.CSSProperties = {
+      position: 'fixed',
+      width: 'min(376px, calc(100vw - 32px))',
+      maxWidth: 'calc(100vw - 32px)',
+      maxHeight: 'calc(100vh - 96px)',
+      zIndex: 99999,
+      boxSizing: 'border-box',
+    };
+
+    if (taskbarPosition === 'left') {
+      return { ...base, left: '76px', bottom: '16px' };
+    }
+    if (taskbarPosition === 'right') {
+      return { ...base, right: '76px', bottom: '16px' };
+    }
+
+    const verticalPos: React.CSSProperties =
+      taskbarPosition === 'top' ? { top: '66px' } : { bottom: '68px' };
+
+    if (hAnchor === 'left') {
+      return { ...base, ...verticalPos, left: '16px' };
+    }
+    if (hAnchor === 'center') {
+      return { ...base, ...verticalPos, left: '50%', transform: 'translateX(-50%)' };
+    }
+    return { ...base, ...verticalPos, right: '16px' };
+  };
+
   const popupEl = open
     ? createPortal(
         <div
@@ -287,31 +314,27 @@ export const LumaTaskbarWeather: React.FC<LumaTaskbarWeatherProps> = ({
             e.stopPropagation();
             setOpen(false);
           }}
-          style={{
-            position: 'fixed',
-            left: `${popupCoords.left}px`,
-            top: popupCoords.top !== undefined ? `${popupCoords.top}px` : undefined,
-            bottom: popupCoords.bottom !== undefined ? `${popupCoords.bottom}px` : undefined,
-            width: `${popupCoords.width}px`,
-            maxHeight: 'calc(100vh - 90px)',
-            zIndex: 9999,
-          }}
-          className={`rounded-2xl border shadow-2xl backdrop-blur-2xl p-4 space-y-3 overflow-y-auto ${
+          style={computePopupStyle()}
+          className={`rounded-3xl border shadow-[0_24px_72px_rgba(0,0,0,0.65)] backdrop-blur-2xl p-4 space-y-3 overflow-y-auto overflow-x-hidden select-none luma-animate-in ${
             isDark
-              ? 'bg-[#0e1320]/96 border-white/15 text-zinc-100'
+              ? 'bg-[#0d1322]/96 border-white/15 text-zinc-100'
               : 'bg-white/96 border-zinc-200 text-zinc-900'
           }`}
         >
-          <div className="flex items-center justify-between gap-2">
+          {/* Header */}
+          <div className="flex items-center justify-between gap-2 min-w-0">
             <div className="flex items-center gap-1.5 text-xs font-extrabold min-w-0">
               <MapPin className="w-3.5 h-3.5 text-sky-400 shrink-0" />
               <span className="truncate">{data.city} · Погода на день</span>
             </div>
             <div className="flex items-center gap-1 shrink-0">
+              {data.updatedAt && (
+                <span className="text-[10px] font-mono opacity-50 mr-0.5">{data.updatedAt}</span>
+              )}
               <button
                 type="button"
                 onClick={() => void fetchWeather()}
-                className="p-1 rounded-lg hover:bg-white/10 cursor-pointer"
+                className="p-1.5 rounded-lg hover:bg-white/10 cursor-pointer"
                 title="Обновить прогноз"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
@@ -319,14 +342,16 @@ export const LumaTaskbarWeather: React.FC<LumaTaskbarWeatherProps> = ({
               <button
                 type="button"
                 onClick={() => setOpen(false)}
-                className="p-1 rounded-lg hover:bg-white/10 cursor-pointer"
+                className="p-1.5 rounded-lg hover:bg-white/10 cursor-pointer"
+                title="Закрыть"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
             </div>
           </div>
 
-          <div className="flex items-center justify-between gap-3 py-1">
+          {/* Current Weather Hero */}
+          <div className={`rounded-2xl p-3 border flex items-center justify-between gap-3 ${isDark ? 'bg-white/[0.04] border-white/[0.08]' : 'bg-zinc-50 border-zinc-200'}`}>
             <div className="flex items-center gap-3 min-w-0">
               <WeatherGlyph code={data.code} className="w-11 h-11 shrink-0" />
               <div className="min-w-0">
@@ -336,28 +361,29 @@ export const LumaTaskbarWeather: React.FC<LumaTaskbarWeatherProps> = ({
                 <div className="text-xs opacity-75 mt-1 truncate">{data.desc}</div>
               </div>
             </div>
-            <div className="text-right text-[11px] space-y-0.5 opacity-85 shrink-0">
-              <div className="flex items-center justify-end gap-1">
-                <Thermometer className="w-3 h-3 text-amber-400" />
-                Ощущ. {data.feelsLike}°
+            <div className="text-right text-[11px] space-y-1 opacity-85 shrink-0">
+              <div className="flex items-center justify-end gap-1 whitespace-nowrap">
+                <Thermometer className="w-3 h-3 text-amber-400 shrink-0" />
+                <span>Ощущ. {data.feelsLike}°</span>
               </div>
-              <div className="flex items-center justify-end gap-1">
-                <Droplets className="w-3 h-3 text-sky-400" />
-                {data.humidity}%
+              <div className="flex items-center justify-end gap-1 whitespace-nowrap">
+                <Droplets className="w-3 h-3 text-sky-400 shrink-0" />
+                <span>{data.humidity}%</span>
               </div>
-              <div className="flex items-center justify-end gap-1">
-                <Wind className="w-3 h-3 text-teal-400" />
-                {data.windKmh} км/ч
+              <div className="flex items-center justify-end gap-1 whitespace-nowrap">
+                <Wind className="w-3 h-3 text-teal-400 shrink-0" />
+                <span>{data.windKmh} км/ч</span>
               </div>
             </div>
           </div>
 
-          <div className={`rounded-xl px-3 py-2 text-[11px] flex justify-between ${isDark ? 'bg-white/[0.06]' : 'bg-zinc-100'}`}>
-            <span>Мин. сегодня: <b>{data.minTemp}°C</b></span>
-            <span>Макс. сегодня: <b>{data.maxTemp}°C</b></span>
+          {/* Min / Max Day Strip */}
+          <div className={`rounded-xl px-3 py-2 text-[11px] flex items-center justify-between gap-2 ${isDark ? 'bg-white/[0.06]' : 'bg-zinc-100'}`}>
+            <span className="truncate">Мин. сегодня: <b>{data.minTemp}°C</b></span>
+            <span className="truncate">Макс. сегодня: <b>{data.maxTemp}°C</b></span>
           </div>
 
-          {/* Hourly Forecast Strip */}
+          {/* Hourly Forecast Strip (4 clean equal columns) */}
           <div>
             <div className="text-[10px] font-bold uppercase tracking-wider opacity-60 mb-1.5">
               Почасовой прогноз на сегодня
@@ -366,11 +392,11 @@ export const LumaTaskbarWeather: React.FC<LumaTaskbarWeatherProps> = ({
               {data.hourly.slice(0, 8).map((h, i) => (
                 <div
                   key={`${h.hour}_${i}`}
-                  className={`rounded-xl p-1.5 text-center border ${
+                  className={`min-w-0 rounded-xl p-1.5 text-center border ${
                     isDark ? 'bg-white/[0.05] border-white/[0.08]' : 'bg-zinc-50 border-zinc-200'
                   }`}
                 >
-                  <div className="text-[10px] opacity-65 font-mono">{h.hour}</div>
+                  <div className="text-[10px] opacity-65 font-mono truncate">{h.hour}</div>
                   <div className="flex justify-center my-1">
                     <WeatherGlyph code={h.code} className="w-4 h-4" />
                   </div>
@@ -386,21 +412,21 @@ export const LumaTaskbarWeather: React.FC<LumaTaskbarWeatherProps> = ({
           </div>
 
           {/* Quick City Change */}
-          <div className="flex gap-1.5 pt-2 border-t border-white/10">
+          <div className="flex items-center gap-1.5 pt-2 border-t border-white/10">
             <input
               type="text"
               value={customCityInput}
               onChange={(e) => setCustomCityInput(e.target.value)}
               onKeyDown={(e) => e.key === 'Enter' && void searchCity()}
-              placeholder="Сменить город (например: Казань)..."
-              className={`flex-1 min-w-0 px-2.5 py-1.5 rounded-lg text-[11px] border outline-none ${
+              placeholder="Сменить город (напр. Кишинёв, Москва)..."
+              className={`flex-1 min-w-0 px-2.5 py-1.5 rounded-xl text-[11px] border outline-none ${
                 isDark ? 'bg-white/[0.06] border-white/10 text-white' : 'bg-zinc-100 border-zinc-200 text-zinc-900'
               }`}
             />
             <button
               type="button"
               onClick={() => void searchCity()}
-              className="px-3 py-1.5 rounded-lg bg-sky-500 hover:bg-sky-400 text-white text-[11px] font-bold cursor-pointer shrink-0"
+              className="px-3 py-1.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-white text-[11px] font-bold cursor-pointer shrink-0"
             >
               OK
             </button>
@@ -417,7 +443,7 @@ export const LumaTaskbarWeather: React.FC<LumaTaskbarWeatherProps> = ({
         type="button"
         onClick={(e) => {
           e.stopPropagation();
-          recalcPopupCoords();
+          detectAnchor();
           setOpen((v) => !v);
         }}
         title={`${data.city}: ${data.currentTemp}°C (${data.desc}) · Днём ${data.minTemp}°..${data.maxTemp}°`}

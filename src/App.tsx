@@ -18582,11 +18582,11 @@ export default function App() {
             void handleExecutePowerAction('lock');
           } else if (act === 'sleep') {
             void handleExecutePowerAction('sleep');
-          } else if (act === 'signout') {
+          } else if (act === 'exit_luma' || act === 'signout') {
             setPowerConfirm({
-              action: 'signout',
-              title: 'Выйти из системы',
-              desc: 'Текущая сессия Windows будет завершена, все открытые программы закроются.',
+              action: 'exit_luma',
+              title: 'Выйти из системы (Luma OS)',
+              desc: 'Оболочка Luma OS будет закрыта, а стандартный рабочий стол и панель задач Windows полностью восстановятся. Сессия Windows и ваши открытые программы НЕ закроются.',
             });
           } else if (act === 'shutdown') {
             setPowerConfirm({

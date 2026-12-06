@@ -22,6 +22,7 @@ import (
 	"time"
 	"unsafe"
 
+	"github.com/Tveexty/L_H-3.0/internal/system"
 	uibridge "github.com/Tveexty/L_H-3.0/internal/ui_bridge"
 )
 
@@ -1414,9 +1415,19 @@ func (p *platformProbe) ExecutePowerAction(action string) error {
 		cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
 		return cmd.Start()
 	case "exit_luma":
+		StopWinRTNotificationWorker()
+		system.MarkCleanShutdown()
+		system.CleanupWinLockPolicy()
 		restoreWindowsShell()
 		go func() {
-			time.Sleep(250 * time.Millisecond)
+			time.Sleep(180 * time.Millisecond)
+			nativeWinMu.Lock()
+			wv := nativeWebView
+			nativeWinMu.Unlock()
+			if wv != nil {
+				wv.Terminate()
+			}
+			time.Sleep(120 * time.Millisecond)
 			os.Exit(0)
 		}()
 		return nil

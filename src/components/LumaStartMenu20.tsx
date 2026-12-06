@@ -52,7 +52,7 @@ export interface LumaStartMenu20Props {
   onOpenAllApps: () => void;
   onOpenSettings: () => void;
   onOpenWindow: (win: string) => void;
-  onPowerAction: (action: 'shutdown' | 'sleep' | 'restart' | 'lock' | 'signout') => void;
+  onPowerAction: (action: 'shutdown' | 'sleep' | 'restart' | 'lock' | 'signout' | 'exit_luma') => void;
   recentAppsOverride?: StartRecentApp[];
 }
 
@@ -498,8 +498,9 @@ export const LumaStartMenu20: React.FC<LumaStartMenu20Props> = ({
                   onClick={() => {
                     setPowerMenuOpen(false);
                     onClose();
-                    onPowerAction('signout');
+                    onPowerAction('exit_luma');
                   }}
+                  title="Закрыть оболочку Luma OS и вернуться в Windows"
                   className={`w-full px-3 py-2 rounded-xl text-xs font-semibold flex items-center gap-2.5 cursor-pointer transition ${
                     isDark ? 'hover:bg-white/10' : 'hover:bg-zinc-100'
                   }`}

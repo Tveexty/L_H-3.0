@@ -52,6 +52,7 @@ var (
 
 const (
 	KernelVersion       = "2.0.3"
+	KernelBuildTag      = "2.0.3-r2"
 	KernelCodename      = "Horizon"
 	KernelEngineVersion = "3.0.0"
 	SecurityCoreVersion = "3.5"
@@ -436,6 +437,7 @@ func (k *LumaKernel) TelemetrySnapshot() map[string]interface{} {
 	return map[string]interface{}{
 		"kernel":                 "LumaCore",
 		"version":                KernelVersion,
+		"build_tag":              KernelBuildTag,
 		"codename":               KernelCodename,
 		"kernel_engine_version":  KernelEngineVersion,
 		"security_core_version":  SecurityCoreVersion,
@@ -680,14 +682,40 @@ func openNativeDesktopWindow(url string, width, height, x, y int) {
 	_ = exec.Command("rundll32", "url.dll,FileProtocolHandler", url).Start()
 }
 
-func isLumaAlreadyRunning(httpPort int) bool {
-	client := &http.Client{Timeout: 400 * time.Millisecond}
+func checkRunningLumaKernel(httpPort int) (running bool, version string, buildTag string) {
+	client := &http.Client{Timeout: 450 * time.Millisecond}
 	resp, err := client.Get(fmt.Sprintf("http://127.0.0.1:%d/api/kernel/status", httpPort))
 	if err != nil {
-		return false
+		return false, "", ""
 	}
 	defer resp.Body.Close()
-	return resp.StatusCode == http.StatusOK
+	if resp.StatusCode != http.StatusOK {
+		return false, "", ""
+	}
+	var payload struct {
+		Version  string `json:"version"`
+		BuildTag string `json:"build_tag"`
+	}
+	_ = json.NewDecoder(resp.Body).Decode(&payload)
+	return true, strings.TrimSpace(payload.Version), strings.TrimSpace(payload.BuildTag)
+}
+
+func stopOlderRunningLumaKernel(httpPort int) {
+	client := &http.Client{Timeout: 800 * time.Millisecond}
+	req, err := http.NewRequest(http.MethodPost, fmt.Sprintf("http://127.0.0.1:%d/api/kernel/power", httpPort), strings.NewReader(`{"action":"exit_luma"}`))
+	if err == nil {
+		req.Header.Set("Content-Type", "application/json")
+		if resp, err2 := client.Do(req); err2 == nil {
+			_ = resp.Body.Close()
+		}
+	}
+	// Wait up to 2.5s for the previous daemon to cleanly exit and release the HTTP port
+	for i := 0; i < 16; i++ {
+		time.Sleep(150 * time.Millisecond)
+		if stillUp, _, _ := checkRunningLumaKernel(httpPort); !stillUp {
+			return
+		}
+	}
 }
 
 func makeHostSnapshotFn(kernel *LumaKernel) system.HostSnapshotFunc {
@@ -767,15 +795,20 @@ func Run(edition string, distFS fs.FS, srcFS fs.FS) {
 		os.Exit(0)
 	}()
 
-	if isLumaAlreadyRunning(*httpPort) {
-		log.Printf("[LumaOS 1.9 Fluorine] Existing kernel daemon detected on 127.0.0.1:%d — attaching native window...", *httpPort)
-		if !*headless && runtime.GOOS == "windows" {
-			winURL := fmt.Sprintf("http://127.0.0.1:%d/", *httpPort)
-			if !runNativeDesktopWindow(winURL, *startFullscreen) {
-				openNativeDesktopWindow(winURL, 1440, 900, 40, 40)
+	if running, runningVer, runningTag := checkRunningLumaKernel(*httpPort); running {
+		if runningVer != KernelVersion || runningTag != KernelBuildTag {
+			log.Printf("[LumaOS %s] Older kernel daemon (%s / %s) detected on 127.0.0.1:%d — handing off to new build %s...", KernelVersion, runningVer, runningTag, *httpPort, KernelBuildTag)
+			stopOlderRunningLumaKernel(*httpPort)
+		} else {
+			log.Printf("[LumaOS %s] Existing kernel daemon (%s) detected on 127.0.0.1:%d — attaching native window...", KernelVersion, runningTag, *httpPort)
+			if !*headless && runtime.GOOS == "windows" {
+				winURL := fmt.Sprintf("http://127.0.0.1:%d/", *httpPort)
+				if !runNativeDesktopWindow(winURL, *startFullscreen) {
+					openNativeDesktopWindow(winURL, 1440, 900, 40, 40)
+				}
 			}
+			return
 		}
-		return
 	}
 
 	kernel := NewLumaKernel()
