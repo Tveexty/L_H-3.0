@@ -19,8 +19,10 @@ import {
   Play,
   Radio,
   RefreshCw,
+  Rocket,
   Search,
   Settings,
+  Shield,
   ShieldCheck,
   Smartphone,
   Sparkles,
@@ -32,6 +34,7 @@ import {
   Wrench,
   Zap,
 } from 'lucide-react';
+import type { CustomSystemAppSpec } from './LumaAppBuilderModal';
 
 export interface StoreAppEntry {
   id: string;
@@ -111,6 +114,11 @@ const renderStoreIcon = (name: string) => {
       return <Trash2 className={cls} />;
     case 'Boxes':
       return <Boxes className={cls} />;
+    case 'Shield':
+    case 'ShieldCheck':
+      return <Shield className={cls} />;
+    case 'Rocket':
+      return <Rocket className={cls} />;
     default:
       return <Store className={cls} />;
   }
@@ -123,14 +131,26 @@ export const LumaAppStoreWindow: React.FC<LumaAppStoreWindowProps> = ({
   onPushToast,
 }) => {
   const [apps, setApps] = useState<StoreAppEntry[]>([]);
+  const [customApps, setCustomApps] = useState<CustomSystemAppSpec[]>([]);
   const [selectedId, setSelectedId] = useState<string>('broadcast_studio');
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState<string>('Все');
-  const [filterTab, setFilterTab] = useState<'all' | 'installed' | 'updates' | 'removed'>('all');
+  const [filterTab, setFilterTab] = useState<'all' | 'installed' | 'updates' | 'removed' | 'custom'>('all');
   const [checking, setChecking] = useState(false);
   const [busyId, setBusyId] = useState<string>('');
   const [manifestUrl, setManifestUrl] = useState('');
   const [lastCheckMs, setLastCheckMs] = useState(0);
+
+  const syncCustomApps = useCallback(async () => {
+    try {
+      const r = await fetch('/api/kernel/custom-apps', { cache: 'no-store' });
+      if (!r.ok) return;
+      const d = await r.json();
+      if (Array.isArray(d?.apps)) setCustomApps(d.apps);
+    } catch {
+      /* ignore */
+    }
+  }, []);
 
   const syncApps = useCallback(async () => {
     try {
@@ -152,7 +172,31 @@ export const LumaAppStoreWindow: React.FC<LumaAppStoreWindowProps> = ({
 
   useEffect(() => {
     void syncApps();
-  }, [syncApps]);
+    void syncCustomApps();
+    const onCustomChanged = (e: Event) => {
+      const detail = (e as CustomEvent)?.detail;
+      if (Array.isArray(detail?.apps)) setCustomApps(detail.apps);
+      else void syncCustomApps();
+    };
+    window.addEventListener('luma-custom-apps-changed', onCustomChanged);
+    return () => window.removeEventListener('luma-custom-apps-changed', onCustomChanged);
+  }, [syncApps, syncCustomApps]);
+
+  const deleteCustomApp = async (app: CustomSystemAppSpec) => {
+    const r = await fetch('/api/kernel/custom-apps/delete', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: app.id }),
+    }).catch(() => null);
+    if (r?.ok) {
+      const d = await r.json();
+      if (Array.isArray(d?.apps)) {
+        setCustomApps(d.apps);
+        window.dispatchEvent(new CustomEvent('luma-custom-apps-changed', { detail: { apps: d.apps } }));
+      }
+      onPushToast('Luma Store', `Пользовательское приложение «${app.name}» удалено`, 'info');
+    }
+  };
 
   const checkGitHubUpdates = async () => {
     setChecking(true);
@@ -292,6 +336,18 @@ export const LumaAppStoreWindow: React.FC<LumaAppStoreWindowProps> = ({
 
         <button
           type="button"
+          onClick={() => {
+            onLaunchApp('code_studio');
+            window.setTimeout(() => window.dispatchEvent(new CustomEvent('luma-open-app-builder')), 120);
+          }}
+          className="px-3 py-1.5 rounded-xl bg-gradient-to-r from-fuchsia-600 to-violet-600 hover:brightness-110 text-white text-xs font-bold flex items-center gap-1.5 transition cursor-pointer"
+          title="Создать своё системное приложение в Luma Code Studio"
+        >
+          <Rocket className="w-3.5 h-3.5" /> + Своё приложение
+        </button>
+
+        <button
+          type="button"
           onClick={() => void checkGitHubUpdates()}
           disabled={checking}
           className="px-3.5 py-1.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-white text-xs font-bold flex items-center gap-1.5 transition cursor-pointer disabled:opacity-60"
@@ -316,9 +372,10 @@ export const LumaAppStoreWindow: React.FC<LumaAppStoreWindowProps> = ({
       <div className={`px-4 py-2 border-b flex flex-wrap items-center gap-2 ${isDark ? 'border-white/[0.07]' : 'border-zinc-200/80'}`}>
         {(
           [
-            { id: 'all', label: `Все (${apps.length})` },
+            { id: 'all', label: `Все (${apps.length + customApps.length})` },
             { id: 'installed', label: `Установленные (${apps.length - removedCount})` },
             { id: 'updates', label: `Обновления (${updatesCount})` },
+            { id: 'custom', label: `Мои из Code Studio (${customApps.length})` },
             { id: 'removed', label: `Удалённые (${removedCount})` },
           ] as const
         ).map((t) => (
@@ -364,7 +421,52 @@ export const LumaAppStoreWindow: React.FC<LumaAppStoreWindowProps> = ({
       <div className="flex-1 min-h-0 flex overflow-hidden">
         {/* Left Catalog List */}
         <div className="flex-1 overflow-y-auto p-4 grid grid-cols-1 lg:grid-cols-2 gap-3 content-start">
-          {filtered.map((app) => {
+          {(filterTab === 'custom' || (filterTab === 'all' && category === 'Все')) &&
+            customApps
+              .filter((ca) => !query.trim() || `${ca.name} ${ca.description} ${ca.category}`.toLowerCase().includes(query.trim().toLowerCase()))
+              .map((ca) => (
+                <div
+                  key={`custom_${ca.id}`}
+                  className={`rounded-2xl border p-3.5 transition flex items-start gap-3 ${cardBg} border-fuchsia-500/35`}
+                >
+                  <div className={`w-12 h-12 rounded-2xl bg-gradient-to-br ${ca.color || 'from-fuchsia-500 to-sky-500'} flex items-center justify-center shrink-0 shadow-md`}>
+                    {renderStoreIcon(ca.icon || 'Rocket')}
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="text-xs font-extrabold truncate">{ca.name}</div>
+                      <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-fuchsia-500/20 text-fuchsia-300 shrink-0">
+                        v{ca.version || '1.0.0'}
+                      </span>
+                    </div>
+                    <div className="text-[10.5px] opacity-65 mt-0.5 flex items-center gap-2">
+                      <span>{ca.category || 'Мои приложения'}</span>
+                      <span>·</span>
+                      <span className="text-fuchsia-400 font-semibold">Создано в Code Studio</span>
+                    </div>
+                    <div className="text-[11px] opacity-80 mt-1.5 line-clamp-2 leading-snug">
+                      {ca.description || 'Пользовательское приложение Luma OS'}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5 mt-3">
+                      <button
+                        type="button"
+                        onClick={() => window.dispatchEvent(new CustomEvent('luma-open-custom-app', { detail: { id: ca.id } }))}
+                        className="px-2.5 py-1 rounded-lg bg-fuchsia-500 hover:bg-fuchsia-400 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                      >
+                        <Play className="w-3 h-3" /> Открыть
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void deleteCustomApp(ca)}
+                        className="px-2.5 py-1 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 text-rose-400 text-[11px] font-bold flex items-center gap-1 cursor-pointer ml-auto"
+                      >
+                        <Trash2 className="w-3 h-3" /> Удалить
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ))}
+          {filterTab !== 'custom' && filtered.map((app) => {
             const isSel = selected?.id === app.id;
             const isBusy = busyId === app.id;
             return (

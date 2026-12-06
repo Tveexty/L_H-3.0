@@ -75,6 +75,22 @@ export interface StudioSource {
   browserUrl?: string;
   monitorIndex?: number;
   targetWindowTitle?: string;
+  filters?: {
+    brightness?: number;
+    contrast?: number;
+    saturate?: number;
+    hueRotate?: number;
+    sepia?: number;
+    cropLeft?: number;
+    cropRight?: number;
+    cropTop?: number;
+    cropBottom?: number;
+    maskShape?: 'none' | 'rounded' | 'circle';
+    scrollSpeedX?: number;
+    flipH?: boolean;
+    flipV?: boolean;
+    rotationDeg?: number;
+  };
 }
 
 export interface StudioScene {

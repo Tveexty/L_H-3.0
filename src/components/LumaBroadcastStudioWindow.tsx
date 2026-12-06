@@ -1,19 +1,25 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Activity,
+  ArrowDown,
+  ArrowUp,
   Camera,
   Circle,
   Columns,
   Copy,
+  Download,
   Eye,
   EyeOff,
   Film,
+  FlipHorizontal,
+  FlipVertical,
   FolderOpen,
   Gamepad2,
   Globe,
   Image as ImageIcon,
   Layers,
   Lock,
+  Maximize2,
   Mic,
   Monitor,
   Palette,
@@ -22,6 +28,7 @@ import {
   Plus,
   Radio,
   RotateCcw,
+  RotateCw,
   Settings,
   Sliders,
   Sparkles,
@@ -29,9 +36,11 @@ import {
   Trash2,
   Type,
   Unlock,
+  Upload,
   Video,
   Volume2,
   VolumeX,
+  Wand2,
 } from 'lucide-react';
 import {
   AudioTrack,
@@ -47,6 +56,12 @@ import {
   WindowsMonitorInfo,
   WindowsOpenApp,
 } from './LumaBroadcastSettingsModal';
+import {
+  LumaBroadcastAdvancedAudioModal,
+  LumaBroadcastAutoWizardModal,
+  LumaBroadcastFiltersModal,
+  SourceFilterConfig,
+} from './LumaBroadcastObsExtras';
 
 export type { BroadcastCodecInfo, BroadcastConfig, StudioScene, StudioSource, AudioTrack };
 
@@ -56,8 +71,8 @@ const DEFAULT_SCENES: StudioScene[] = [
     name: 'Основной экран + Камера',
     sources: [
       { id: 'src_disp', kind: 'display', name: 'Захват экрана (Монитор 1)', visible: true, locked: false, x: 0, y: 0, w: 100, h: 100, opacity: 100, monitorIndex: 1 },
-      { id: 'src_cam', kind: 'webcam', name: 'Вебкамера (PiP)', visible: true, locked: false, x: 74, y: 66, w: 24, h: 30, opacity: 100, chromaKey: false, chromaColor: '#00ff00', chromaSimilarity: 72 },
-      { id: 'src_txt', kind: 'text', name: 'Плашка эфира', visible: true, locked: false, x: 3, y: 4, w: 36, h: 10, opacity: 92, textContent: 'LUMA BROADCAST STUDIO · LIVE' },
+      { id: 'src_cam', kind: 'webcam', name: 'Вебкамера (PiP)', visible: true, locked: false, x: 74, y: 66, w: 24, h: 30, opacity: 100, chromaKey: false, chromaColor: '#00ff00', chromaSimilarity: 72, filters: { maskShape: 'rounded' } },
+      { id: 'src_txt', kind: 'text', name: 'Плашка эфира', visible: true, locked: false, x: 3, y: 4, w: 36, h: 10, opacity: 92, textContent: 'LUMA BROADCAST STUDIO 2.0.4 · LIVE' },
     ],
   },
   {
@@ -124,10 +139,12 @@ interface RealTelemetryState {
 }
 
 interface MeterReading {
-  pct: number; // 0..100 for bar width
-  db: number; // -60..0, -Infinity when silent
+  pct: number;
+  db: number;
   peakPct: number;
 }
+
+type ObsTransitionKind = 'fade' | 'cut' | 'slide' | 'wipe' | 'luma_wipe' | 'stinger';
 
 function hexToRgb(hex: string): [number, number, number] {
   const clean = (hex || '#00ff00').replace('#', '').trim();
@@ -178,14 +195,18 @@ export const LumaBroadcastStudioWindow: React.FC<LumaBroadcastStudioWindowProps>
   const [programSceneId, setProgramSceneId] = useState<string>('sc_main');
   const [selectedSourceId, setSelectedSourceId] = useState<string>('src_disp');
   const [studioMode, setStudioMode] = useState<boolean>(false);
-  const [transitionType, setTransitionType] = useState<'fade' | 'cut' | 'slide' | 'wipe'>('fade');
-  const [transitionMs, setTransitionMs] = useState<number>(300);
+  const [transitionType, setTransitionType] = useState<ObsTransitionKind>('fade');
+  const [transitionMs, setTransitionMs] = useState<number>(350);
+
+  // OBS Profiles & Scene Collections
+  const [activeProfileName, setActiveProfileName] = useState<string>('Основной (1080p60)');
+  const [collectionName, setCollectionName] = useState<string>('Коллекция Luma');
 
   const [audioTracks, setAudioTracks] = useState<AudioTrack[]>(DEFAULT_AUDIO_TRACKS);
   const [meters, setMeters] = useState<Record<string, MeterReading>>({});
   const [filterTrackId, setFilterTrackId] = useState<string | null>(null);
 
-  // Real system hardware & telemetry from Luma OS Go Kernel
+  // Real system hardware & telemetry from Go Kernel
   const [codecs, setCodecs] = useState<BroadcastCodecInfo[]>([]);
   const [ffmpegAvailable, setFfmpegAvailable] = useState(false);
   const [outputDir, setOutputDir] = useState('');
@@ -218,8 +239,12 @@ export const LumaBroadcastStudioWindow: React.FC<LumaBroadcastStudioWindowProps>
   const [replayBufferActive, setReplayBufferActive] = useState(false);
   const [virtualCamActive, setVirtualCamActive] = useState(false);
 
+  // OBS Modals
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState<ObsSettingsTabId>('output');
+  const [filtersModalSrcId, setFiltersModalSrcId] = useState<string | null>(null);
+  const [advAudioOpen, setAdvAudioOpen] = useState(false);
+  const [wizardOpen, setWizardOpen] = useState(false);
   const [statsOpen, setStatsOpen] = useState(false);
   const [addSourceOpen, setAddSourceOpen] = useState(false);
 
@@ -231,6 +256,7 @@ export const LumaBroadcastStudioWindow: React.FC<LumaBroadcastStudioWindowProps>
   const programCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const previewCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const chromaOffscreenRef = useRef<HTMLCanvasElement | null>(null);
+  const transitionAnimRef = useRef<{ startTs: number; durationMs: number; kind: ObsTransitionKind } | null>(null);
   const displayVideoRef = useRef<HTMLVideoElement | null>(null);
   const webcamVideoRef = useRef<HTMLVideoElement | null>(null);
   const displayStreamRef = useRef<MediaStream | null>(null);
@@ -244,6 +270,7 @@ export const LumaBroadcastStudioWindow: React.FC<LumaBroadcastStudioWindowProps>
   const recChunksRef = useRef<Blob[]>([]);
   const replayChunksRef = useRef<Blob[]>([]);
   const replayRecRef = useRef<MediaRecorder | null>(null);
+  const collectionImportRef = useRef<HTMLInputElement | null>(null);
   const dragStateRef = useRef<{
     srcId: string;
     startClientX: number;
@@ -254,7 +281,6 @@ export const LumaBroadcastStudioWindow: React.FC<LumaBroadcastStudioWindowProps>
     canvasH: number;
   } | null>(null);
 
-  // Real rAF frame timing refs (avoids per-frame React re-renders!)
   const perfStatsRef = useRef({
     framesInWindow: 0,
     windowStart: performance.now(),
@@ -272,8 +298,19 @@ export const LumaBroadcastStudioWindow: React.FC<LumaBroadcastStudioWindowProps>
   const activeScene = scenes.find((s) => s.id === activeSceneId) || scenes[0];
   const programScene = scenes.find((s) => s.id === programSceneId) || activeScene;
   const selectedSource = activeScene?.sources.find((s) => s.id === selectedSourceId) || null;
+  const filtersModalSource = activeScene?.sources.find((s) => s.id === filtersModalSrcId) || null;
 
-  // Load codecs, recordings, saved state, AND real Windows monitors / open windows / audio devices
+  const triggerProgramTransition = (targetSceneId: string) => {
+    setProgramSceneId(targetSceneId);
+    if (transitionType !== 'cut') {
+      transitionAnimRef.current = {
+        startTs: performance.now(),
+        durationMs: Math.max(80, transitionMs),
+        kind: transitionType,
+      };
+    }
+  };
+
   const refreshBackend = useCallback(async () => {
     try {
       const [cRes, rRes, sRes, mRes, wRes, aRes] = await Promise.all([
@@ -353,7 +390,6 @@ export const LumaBroadcastStudioWindow: React.FC<LumaBroadcastStudioWindowProps>
     };
   }, [refreshBackend]);
 
-  // Real Kernel CPU / RAM / GPU / Net telemetry poller + rAF performance flush (every 1s)
   useEffect(() => {
     let active = true;
     const poll = async () => {
@@ -401,7 +437,6 @@ export const LumaBroadcastStudioWindow: React.FC<LumaBroadcastStudioWindowProps>
     };
   }, []);
 
-  // Persist studio state to Go kernel (debounced)
   useEffect(() => {
     const id = window.setTimeout(() => {
       void fetch('/api/kernel/broadcast/state', {
@@ -413,7 +448,6 @@ export const LumaBroadcastStudioWindow: React.FC<LumaBroadcastStudioWindowProps>
     return () => window.clearTimeout(id);
   }, [scenes, config, audioTracks]);
 
-  // Timers
   useEffect(() => {
     if (!isRecording || isPaused) return;
     const id = window.setInterval(() => setRecSeconds((s) => s + 1), 1000);
@@ -426,7 +460,6 @@ export const LumaBroadcastStudioWindow: React.FC<LumaBroadcastStudioWindowProps>
     return () => window.clearInterval(id);
   }, [isStreaming]);
 
-  // 100% REAL dBFS Audio VU Meter (ZERO synthetic/random noise! -∞ dB when muted or no signal!)
   useEffect(() => {
     const decayStep =
       config.meter_decay_rate === 'slow' ? 1.2 : config.meter_decay_rate === 'medium' ? 2.4 : 4.2;
@@ -470,13 +503,14 @@ export const LumaBroadcastStudioWindow: React.FC<LumaBroadcastStudioWindowProps>
     return () => window.clearInterval(id);
   }, [audioTracks, micActive, displayAudioActive, config.meter_decay_rate, config.peak_meter_type]);
 
-  // Draw a single scene onto a target 2D canvas (supports real Chroma Key + selection outline)
+  // Draw a single scene onto a target 2D canvas WITH ALL OBS Video Filters, Crop, Mask, Flip/Rotate, Scroll & Transitions!
   const drawSceneToCanvas = useCallback(
     (
       cvs: HTMLCanvasElement,
       sceneToDraw: StudioScene | undefined,
       showSelectionOverlay: boolean,
-      showLiveBadge: boolean
+      showLiveBadge: boolean,
+      nowTs: number
     ) => {
       const ctx = cvs.getContext('2d');
       if (!ctx) return;
@@ -487,13 +521,55 @@ export const LumaBroadcastStudioWindow: React.FC<LumaBroadcastStudioWindowProps>
 
       for (const src of sceneToDraw?.sources || []) {
         if (!src.visible) continue;
+        const f: SourceFilterConfig = src.filters || {};
         const rx = (src.x / 100) * W;
         const ry = (src.y / 100) * H;
         const rw = (src.w / 100) * W;
         const rh = (src.h / 100) * H;
 
+        // Apply Crop / Pad region
+        const cL = ((f.cropLeft || 0) / 100) * rw;
+        const cR = ((f.cropRight || 0) / 100) * rw;
+        const cT = ((f.cropTop || 0) / 100) * rh;
+        const cB = ((f.cropBottom || 0) / 100) * rh;
+        const vx = rx + cL;
+        const vy = ry + cT;
+        const vw = Math.max(10, rw - cL - cR);
+        const vh = Math.max(10, rh - cT - cB);
+
         ctx.save();
         ctx.globalAlpha = Math.max(0.05, Math.min(1, src.opacity / 100));
+
+        // Apply Color Correction filter string
+        const filterParts: string[] = [];
+        if (f.brightness !== undefined && f.brightness !== 100) filterParts.push(`brightness(${f.brightness}%)`);
+        if (f.contrast !== undefined && f.contrast !== 100) filterParts.push(`contrast(${f.contrast}%)`);
+        if (f.saturate !== undefined && f.saturate !== 100) filterParts.push(`saturate(${f.saturate}%)`);
+        if (f.hueRotate) filterParts.push(`hue-rotate(${f.hueRotate}deg)`);
+        if (f.sepia) filterParts.push(`sepia(${f.sepia}%)`);
+        if (filterParts.length > 0) ctx.filter = filterParts.join(' ');
+
+        // Apply Flip & Rotation around layer center
+        const cx = vx + vw / 2;
+        const cy = vy + vh / 2;
+        if (f.flipH || f.flipV || f.rotationDeg) {
+          ctx.translate(cx, cy);
+          if (f.rotationDeg) ctx.rotate((f.rotationDeg * Math.PI) / 180);
+          ctx.scale(f.flipH ? -1 : 1, f.flipV ? -1 : 1);
+          ctx.translate(-cx, -cy);
+        }
+
+        // Apply Mask clip (Rounded / Circle / Crop box)
+        ctx.beginPath();
+        if (f.maskShape === 'circle') {
+          ctx.ellipse(cx, cy, vw / 2, vh / 2, 0, 0, Math.PI * 2);
+        } else if (f.maskShape === 'rounded') {
+          const rad = Math.min(24, vw * 0.14, vh * 0.14);
+          ctx.roundRect(vx, vy, vw, vh, rad);
+        } else {
+          ctx.rect(vx, vy, vw, vh);
+        }
+        ctx.clip();
 
         if (src.kind === 'display' || src.kind === 'window' || src.kind === 'game') {
           const vid = displayVideoRef.current;
@@ -588,7 +664,8 @@ export const LumaBroadcastStudioWindow: React.FC<LumaBroadcastStudioWindowProps>
           ctx.fillStyle = '#f8fafc';
           ctx.font = '800 26px Inter, system-ui, sans-serif';
           ctx.textAlign = 'left';
-          ctx.fillText(src.textContent || src.name, rx + 18, ry + rh / 2 + 9);
+          const scrollOffset = f.scrollSpeedX ? (((nowTs / 1000) * f.scrollSpeedX) % (rw + 240)) : 0;
+          ctx.fillText(src.textContent || src.name, rx + 18 + scrollOffset, ry + rh / 2 + 9);
         } else if (src.kind === 'browser') {
           ctx.fillStyle = 'rgba(15, 23, 42, 0.78)';
           ctx.fillRect(rx, ry, rw, rh);
@@ -610,26 +687,54 @@ export const LumaBroadcastStudioWindow: React.FC<LumaBroadcastStudioWindowProps>
           ctx.textAlign = 'center';
           ctx.fillText('Изображение: ' + src.name, rx + rw / 2, ry + rh / 2 + 6);
         }
+        ctx.restore();
 
-        // Interactive OBS-style red selection frame with corner handles
+        // Interactive OBS-style red selection frame with corner handles (drawn outside clip!)
         if (showSelectionOverlay && src.id === selectedSourceId && !isRecording) {
+          ctx.save();
           ctx.strokeStyle = src.locked ? '#f59e0b' : '#f43f5e';
           ctx.lineWidth = 2.5;
           ctx.setLineDash(src.locked ? [4, 4] : []);
-          ctx.strokeRect(rx + 1, ry + 1, rw - 2, rh - 2);
+          ctx.strokeRect(vx + 1, vy + 1, vw - 2, vh - 2);
           ctx.setLineDash([]);
           const hs = 8;
           ctx.fillStyle = src.locked ? '#f59e0b' : '#f43f5e';
           for (const [hx, hy] of [
-            [rx, ry],
-            [rx + rw - hs, ry],
-            [rx, ry + rh - hs],
-            [rx + rw - hs, ry + rh - hs],
+            [vx, vy],
+            [vx + vw - hs, vy],
+            [vx, vy + vh - hs],
+            [vx + vw - hs, vy + vh - hs],
           ]) {
             ctx.fillRect(hx, hy, hs, hs);
           }
+          ctx.restore();
         }
-        ctx.restore();
+      }
+
+      // Live Transition Visual Overlay on Program Canvas (Fade / Wipe / Luma Wipe / Stinger)
+      if (showLiveBadge && transitionAnimRef.current) {
+        const tr = transitionAnimRef.current;
+        const prog = (nowTs - tr.startTs) / tr.durationMs;
+        if (prog >= 1) {
+          transitionAnimRef.current = null;
+        } else {
+          ctx.save();
+          if (tr.kind === 'fade') {
+            ctx.fillStyle = `rgba(0,0,0,${(1 - prog).toFixed(2)})`;
+            ctx.fillRect(0, 0, W, H);
+          } else if (tr.kind === 'wipe' || tr.kind === 'luma_wipe') {
+            ctx.fillStyle = tr.kind === 'luma_wipe' ? 'rgba(56,189,248,0.85)' : '#000000';
+            ctx.fillRect(prog * W, 0, (1 - prog) * W, H);
+          } else if (tr.kind === 'stinger') {
+            const flash = Math.sin(prog * Math.PI);
+            const g = ctx.createLinearGradient(0, 0, W, H);
+            g.addColorStop(0, `rgba(244,63,94,${(flash * 0.9).toFixed(2)})`);
+            g.addColorStop(1, `rgba(99,102,241,${(flash * 0.9).toFixed(2)})`);
+            ctx.fillStyle = g;
+            ctx.fillRect(0, 0, W, H);
+          }
+          ctx.restore();
+        }
       }
 
       if (showLiveBadge && (isRecording || isStreaming)) {
@@ -654,14 +759,12 @@ export const LumaBroadcastStudioWindow: React.FC<LumaBroadcastStudioWindowProps>
     [displayActive, webcamActive, selectedSourceId, isRecording, isStreaming, config, monitors]
   );
 
-  // Real-time 60 FPS Live Compositor with REAL FPS, render time (ms), and missed frames measurement!
   useEffect(() => {
     let raf = 0;
     const render = (now: number) => {
       const t0 = performance.now();
       const p = perfStatsRef.current;
 
-      // Track real inter-frame delta & missed frames against configured target FPS
       const targetFrameMs = 1000 / Math.min(60, Math.max(10, config.fps || 60));
       const dt = now - p.lastFrameTs;
       p.lastFrameTs = now;
@@ -671,14 +774,15 @@ export const LumaBroadcastStudioWindow: React.FC<LumaBroadcastStudioWindowProps>
       }
 
       if (studioMode && previewCanvasRef.current) {
-        drawSceneToCanvas(previewCanvasRef.current, activeScene, true, false);
+        drawSceneToCanvas(previewCanvasRef.current, activeScene, true, false, now);
       }
       if (programCanvasRef.current) {
         drawSceneToCanvas(
           programCanvasRef.current,
           studioMode ? programScene : activeScene,
           !studioMode,
-          true
+          true,
+          now
         );
       }
 
@@ -702,14 +806,12 @@ export const LumaBroadcastStudioWindow: React.FC<LumaBroadcastStudioWindowProps>
     return () => cancelAnimationFrame(raf);
   }, [activeScene, programScene, studioMode, config.fps, drawSceneToCanvas]);
 
-  // Interactive click & drag to select & move sources directly on the live canvas!
   const handleCanvasPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const cvs = e.currentTarget;
     const rect = cvs.getBoundingClientRect();
     const px = ((e.clientX - rect.left) / rect.width) * 100;
     const py = ((e.clientY - rect.top) / rect.height) * 100;
 
-    // Hit-test topmost visible source first
     const sources = activeScene?.sources || [];
     for (let i = sources.length - 1; i >= 0; i--) {
       const s = sources[i];
@@ -752,7 +854,6 @@ export const LumaBroadcastStudioWindow: React.FC<LumaBroadcastStudioWindowProps>
     dragStateRef.current = null;
   };
 
-  // Connect real Screen / Display Capture (+ real Desktop Audio AnalyserNode if audio track present!)
   const connectDisplayCapture = async () => {
     try {
       if (displayActive && displayStreamRef.current) {
@@ -800,7 +901,6 @@ export const LumaBroadcastStudioWindow: React.FC<LumaBroadcastStudioWindowProps>
     }
   };
 
-  // Connect real Webcam
   const connectWebcam = async () => {
     try {
       if (webcamActive && webcamStreamRef.current) {
@@ -822,7 +922,6 @@ export const LumaBroadcastStudioWindow: React.FC<LumaBroadcastStudioWindowProps>
     }
   };
 
-  // Connect real Microphone + real WebAudio AnalyserNode
   const connectMic = async () => {
     try {
       if (micActive && micStreamRef.current) {
@@ -855,6 +954,58 @@ export const LumaBroadcastStudioWindow: React.FC<LumaBroadcastStudioWindowProps>
     } catch {
       onPushToast('Аудиомикшер', 'Нет доступа к микрофону', 'warning');
     }
+  };
+
+  const takeOutputScreenshot = () => {
+    const cvs = programCanvasRef.current;
+    if (!cvs) return;
+    const url = cvs.toDataURL('image/png');
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `LumaStudio_Shot_${new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)}.png`;
+    a.click();
+    onPushToast('Скриншот Программы', 'PNG-кадр сохранён из эфирного холста', 'success');
+  };
+
+  const exportSceneCollection = () => {
+    const bundle = {
+      schema: 'luma_obs_collection_v204',
+      profile: activeProfileName,
+      collection: collectionName,
+      exported_at: new Date().toISOString(),
+      scenes,
+      config,
+      audioTracks,
+    };
+    const blob = new Blob([JSON.stringify(bundle, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `LumaBroadcast_${collectionName.replace(/\s+/g, '_')}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    onPushToast('Коллекция сцен', 'Экспортировано в JSON (сцены, фильтры, профиль OBS)', 'success');
+  };
+
+  const importSceneCollection = (file: File) => {
+    const r = new FileReader();
+    r.onload = () => {
+      try {
+        const d = JSON.parse(String(r.result || '{}'));
+        if (Array.isArray(d?.scenes) && d.scenes.length > 0) {
+          setScenes(d.scenes);
+          setActiveSceneId(d.scenes[0].id);
+          setProgramSceneId(d.scenes[0].id);
+        }
+        if (d?.config) setConfig((p) => ({ ...p, ...d.config }));
+        if (Array.isArray(d?.audioTracks)) setAudioTracks(d.audioTracks);
+        if (d?.collection) setCollectionName(String(d.collection));
+        onPushToast('Коллекция сцен', `Импортирована коллекция «${d?.collection || file.name}»`, 'success');
+      } catch {
+        onPushToast('Коллекция сцен', 'Ошибка чтения JSON коллекции', 'warning');
+      }
+    };
+    r.readAsText(file);
   };
 
   const pickBrowserMime = (): { mime: string; ext: string } => {
@@ -944,7 +1095,6 @@ export const LumaBroadcastStudioWindow: React.FC<LumaBroadcastStudioWindowProps>
       mr.ondataavailable = (ev) => {
         if (ev.data && ev.data.size > 0) {
           recChunksRef.current.push(ev.data);
-          // Real live measured bitrate in kb/s (timeslice = 1000ms)
           liveBitrateRef.current = {
             kbps: Math.round((ev.data.size * 8) / 1000),
             totalBytes: liveBitrateRef.current.totalBytes + ev.data.size,
@@ -1079,9 +1229,8 @@ export const LumaBroadcastStudioWindow: React.FC<LumaBroadcastStudioWindowProps>
     onPushToast('Мгновенный повтор сохранён', name, 'success');
   };
 
-  // Real OBS Hotkey listener
   useEffect(() => {
-    if (settingsOpen) return;
+    if (settingsOpen || filtersModalSrcId || advAudioOpen || wizardOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
@@ -1104,7 +1253,7 @@ export const LumaBroadcastStudioWindow: React.FC<LumaBroadcastStudioWindowProps>
         void saveReplayClip();
       } else if (matchKeyboardCombo(e, hk.transition) && studioMode) {
         e.preventDefault();
-        setProgramSceneId(activeSceneId);
+        triggerProgramTransition(activeSceneId);
       } else if (matchKeyboardCombo(e, hk.mute_mic)) {
         e.preventDefault();
         setAudioTracks((prev) => prev.map((x) => (x.kind === 'mic' ? { ...x, muted: !x.muted } : x)));
@@ -1116,7 +1265,7 @@ export const LumaBroadcastStudioWindow: React.FC<LumaBroadcastStudioWindowProps>
           if (matchKeyboardCombo(e, hk[`scene:${sc.id}`] || '')) {
             e.preventDefault();
             setActiveSceneId(sc.id);
-            if (!studioMode) setProgramSceneId(sc.id);
+            if (!studioMode) triggerProgramTransition(sc.id);
             break;
           }
         }
@@ -1125,7 +1274,7 @@ export const LumaBroadcastStudioWindow: React.FC<LumaBroadcastStudioWindowProps>
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [settingsOpen, config.hotkeys, isRecording, isPaused, replayBufferActive, studioMode, activeSceneId, scenes]);
+  }, [settingsOpen, filtersModalSrcId, advAudioOpen, wizardOpen, config.hotkeys, isRecording, isPaused, replayBufferActive, studioMode, activeSceneId, scenes]);
 
   const addScene = () => {
     const id = `sc_${Date.now()}`;
@@ -1136,7 +1285,7 @@ export const LumaBroadcastStudioWindow: React.FC<LumaBroadcastStudioWindowProps>
     };
     setScenes((prev) => [...prev, next]);
     setActiveSceneId(id);
-    if (!studioMode) setProgramSceneId(id);
+    if (!studioMode) triggerProgramTransition(id);
   };
 
   const addSource = (kind: StudioSource['kind']) => {
@@ -1184,6 +1333,33 @@ export const LumaBroadcastStudioWindow: React.FC<LumaBroadcastStudioWindowProps>
     );
   };
 
+  const moveSourceOrder = (srcId: string, delta: -1 | 1) => {
+    setScenes((prev) =>
+      prev.map((sc) => {
+        if (sc.id !== activeSceneId) return sc;
+        const idx = sc.sources.findIndex((s) => s.id === srcId);
+        const nextIdx = idx + delta;
+        if (idx < 0 || nextIdx < 0 || nextIdx >= sc.sources.length) return sc;
+        const arr = [...sc.sources];
+        const [item] = arr.splice(idx, 1);
+        arr.splice(nextIdx, 0, item);
+        return { ...sc, sources: arr };
+      })
+    );
+  };
+
+  const duplicateSource = (src: StudioSource) => {
+    const copy: StudioSource = {
+      ...src,
+      id: `src_${Date.now()}`,
+      name: `${src.name} (Копия)`,
+      x: Math.min(90, src.x + 3),
+      y: Math.min(90, src.y + 3),
+    };
+    setScenes((prev) => prev.map((sc) => (sc.id === activeSceneId ? { ...sc, sources: [...sc.sources, copy] } : sc)));
+    setSelectedSourceId(copy.id);
+  };
+
   const removeSource = (srcId: string) => {
     setScenes((prev) =>
       prev.map((sc) => (sc.id === activeSceneId ? { ...sc, sources: sc.sources.filter((s) => s.id !== srcId) } : sc))
@@ -1205,15 +1381,66 @@ export const LumaBroadcastStudioWindow: React.FC<LumaBroadcastStudioWindowProps>
     <div className={`h-full w-full flex flex-col overflow-hidden text-xs ${isDark ? 'bg-[#0a0c12] text-zinc-100' : 'bg-zinc-100 text-zinc-900'}`}>
       <video ref={displayVideoRef} className="hidden" muted playsInline />
       <video ref={webcamVideoRef} className="hidden" muted playsInline />
+      <input
+        ref={collectionImportRef}
+        type="file"
+        accept=".json"
+        className="hidden"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) importSceneCollection(f);
+          e.target.value = '';
+        }}
+      />
 
-      {/* Top Studio Bar */}
+      {/* Classic OBS Studio Top Menu Strip */}
+      <div className={`px-3 py-1 border-b flex flex-wrap items-center justify-between gap-2 text-[11px] ${isDark ? 'bg-[#0c0f17] border-white/10 text-zinc-300' : 'bg-zinc-200 border-zinc-300 text-zinc-800'}`}>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button type="button" onClick={exportSceneCollection} className="px-2 py-0.5 rounded hover:bg-white/10 inline-flex items-center gap-1 cursor-pointer" title="Экспортировать коллекцию сцен и профиль в JSON">
+            <Download className="w-3 h-3 text-sky-400" /> Экспорт сцен
+          </button>
+          <button type="button" onClick={() => collectionImportRef.current?.click()} className="px-2 py-0.5 rounded hover:bg-white/10 inline-flex items-center gap-1 cursor-pointer" title="Импортировать коллекцию сцен JSON">
+            <Upload className="w-3 h-3 text-emerald-400" /> Импорт сцен
+          </button>
+          <span className="opacity-30">|</span>
+          <button type="button" onClick={() => setWizardOpen(true)} className="px-2 py-0.5 rounded hover:bg-white/10 inline-flex items-center gap-1 cursor-pointer text-amber-300 font-semibold">
+            <Wand2 className="w-3 h-3" /> Мастер автонастройки
+          </button>
+          <button type="button" onClick={() => setAdvAudioOpen(true)} className="px-2 py-0.5 rounded hover:bg-white/10 inline-flex items-center gap-1 cursor-pointer">
+            <Volume2 className="w-3 h-3 text-emerald-400" /> Расш. свойства аудио
+          </button>
+          <button type="button" onClick={takeOutputScreenshot} className="px-2 py-0.5 rounded hover:bg-white/10 inline-flex items-center gap-1 cursor-pointer">
+            <Camera className="w-3 h-3 text-violet-400" /> Скриншот вывода
+          </button>
+        </div>
+        <div className="flex items-center gap-2 font-mono text-[10px]">
+          <select
+            value={activeProfileName}
+            onChange={(e) => {
+              const v = e.target.value;
+              setActiveProfileName(v);
+              if (v === 'Стрим 1080p60') setConfig((p) => ({ ...p, width: 1920, height: 1080, fps: 60, video_bitrate_kbps: 6000, rate_control: 'CBR' }));
+              else if (v === 'Запись 4K60') setConfig((p) => ({ ...p, width: 3840, height: 2160, fps: 60, rec_bitrate_kbps: 45000, container: 'mkv' }));
+              onPushToast('Профиль OBS', `Переключён профиль: ${v}`, 'info');
+            }}
+            className="px-1.5 py-0.5 rounded bg-black/35 border border-white/15 text-zinc-200 outline-none"
+          >
+            <option value="Основной (1080p60)">Профиль: Основной (1080p60)</option>
+            <option value="Стрим 1080p60">Профиль: Стрим 1080p60</option>
+            <option value="Запись 4K60">Профиль: Запись 4K60</option>
+          </select>
+          <span className="opacity-65 hidden sm:inline">Коллекция: {collectionName}</span>
+        </div>
+      </div>
+
+      {/* Top Studio Hardware Capture Bar */}
       <div className={`px-3 py-2 border-b flex flex-wrap items-center gap-2 ${isDark ? 'bg-[#10131c] border-white/10' : 'bg-white border-zinc-200'}`}>
         <div className="flex items-center gap-2 mr-1">
           <span className="w-7 h-7 rounded-lg bg-gradient-to-br from-rose-600 to-purple-600 text-white flex items-center justify-center shadow">
             <Radio className="w-4 h-4" />
           </span>
           <div>
-            <div className="font-black text-xs leading-none">Luma Broadcast Studio</div>
+            <div className="font-black text-xs leading-none">Luma Broadcast Studio 2.0.4</div>
             <div className="text-[10px] opacity-60 mt-0.5 font-mono">
               {config.video_codec.toUpperCase()} · {config.container.toUpperCase()} · {config.width}×{config.height} @ {config.fps} FPS
             </div>
@@ -1251,6 +1478,15 @@ export const LumaBroadcastStudioWindow: React.FC<LumaBroadcastStudioWindowProps>
         </button>
 
         <div className="ml-auto flex items-center gap-1.5">
+          {selectedSource && (
+            <button
+              type="button"
+              onClick={() => setFiltersModalSrcId(selectedSource.id)}
+              className="px-2.5 py-1.5 rounded-lg bg-fuchsia-500/20 hover:bg-fuchsia-500/30 text-fuchsia-300 font-bold flex items-center gap-1 cursor-pointer"
+            >
+              <Sparkles className="w-3.5 h-3.5" /> Фильтры слоя
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setStatsOpen((v) => !v)}
@@ -1273,7 +1509,7 @@ export const LumaBroadcastStudioWindow: React.FC<LumaBroadcastStudioWindowProps>
         </div>
       </div>
 
-      {/* Center Live Viewport (Single or TRUE Dual-Canvas Studio Mode + Optional Live Stats Dock) */}
+      {/* Center Live Viewport (Single or Dual-Canvas Studio Mode + Stats or Properties Inspector) */}
       <div className="flex-1 min-h-[210px] p-2.5 flex gap-2.5 items-center justify-center overflow-hidden bg-black/50 relative">
         {studioMode && (
           <div className="flex-1 h-full flex flex-col items-center justify-center min-w-0">
@@ -1282,7 +1518,7 @@ export const LumaBroadcastStudioWindow: React.FC<LumaBroadcastStudioWindowProps>
               <button
                 type="button"
                 onClick={() => {
-                  setProgramSceneId(activeSceneId);
+                  triggerProgramTransition(activeSceneId);
                   onPushToast('Режим студии', `Переход (${transitionType}, ${transitionMs} мс) → ${activeScene?.name}`, 'success');
                 }}
                 className="px-2 py-0.5 rounded bg-amber-500 hover:bg-amber-400 text-black font-extrabold cursor-pointer"
@@ -1332,44 +1568,14 @@ export const LumaBroadcastStudioWindow: React.FC<LumaBroadcastStudioWindowProps>
               <Activity className="w-3.5 h-3.5" /> Статистика (реальные данные)
             </div>
             <div className="space-y-1.5 border-t border-white/10 pt-2">
-              <div className="flex justify-between">
-                <span className="opacity-65">ЦП (CPU):</span>
-                <span className="font-bold">{telemetry.cpuPercent.toFixed(1)}%</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="opacity-65">ОЗУ (RAM):</span>
-                <span className="font-bold">
-                  {telemetry.ramUsedGb.toFixed(1)} / {telemetry.ramTotalGb.toFixed(1)} ГБ
-                </span>
-              </div>
-              <div className="flex justify-between">
-                <span className="opacity-65">FPS (измерено):</span>
-                <span className="font-bold text-emerald-400">
-                  {telemetry.measuredFps.toFixed(2)} / {config.fps}
-                </span>
-              </div>
-              <div className="flex justify-between">
-                <span className="opacity-65">Время кадра:</span>
-                <span className="font-bold">{telemetry.renderMs.toFixed(2)} мс</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="opacity-65">Пропуск рендера:</span>
-                <span className={telemetry.missedFrames > 0 ? 'text-amber-400 font-bold' : 'text-emerald-400 font-bold'}>
-                  {telemetry.missedFrames} / {telemetry.totalFrames} ({missedPct}%)
-                </span>
-              </div>
-              <div className="flex justify-between">
-                <span className="opacity-65">Битрейт (живой):</span>
-                <span className="font-bold text-sky-400">{telemetry.liveBitrateKbps} kb/s</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="opacity-65">Записано сессия:</span>
-                <span className="font-bold">{(telemetry.recordedBytes / (1024 * 1024)).toFixed(2)} МБ</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="opacity-65">Отдача сети:</span>
-                <span className="font-bold">{telemetry.netUpMbps.toFixed(2)} Мбит/с</span>
-              </div>
+              <div className="flex justify-between"><span className="opacity-65">ЦП (CPU):</span><span className="font-bold">{telemetry.cpuPercent.toFixed(1)}%</span></div>
+              <div className="flex justify-between"><span className="opacity-65">ОЗУ (RAM):</span><span className="font-bold">{telemetry.ramUsedGb.toFixed(1)} / {telemetry.ramTotalGb.toFixed(1)} ГБ</span></div>
+              <div className="flex justify-between"><span className="opacity-65">FPS (измерено):</span><span className="font-bold text-emerald-400">{telemetry.measuredFps.toFixed(2)} / {config.fps}</span></div>
+              <div className="flex justify-between"><span className="opacity-65">Время кадра:</span><span className="font-bold">{telemetry.renderMs.toFixed(2)} мс</span></div>
+              <div className="flex justify-between"><span className="opacity-65">Пропуск рендера:</span><span className={telemetry.missedFrames > 0 ? 'text-amber-400 font-bold' : 'text-emerald-400 font-bold'}>{telemetry.missedFrames} / {telemetry.totalFrames} ({missedPct}%)</span></div>
+              <div className="flex justify-between"><span className="opacity-65">Битрейт (живой):</span><span className="font-bold text-sky-400">{telemetry.liveBitrateKbps} kb/s</span></div>
+              <div className="flex justify-between"><span className="opacity-65">Записано сессия:</span><span className="font-bold">{(telemetry.recordedBytes / (1024 * 1024)).toFixed(2)} МБ</span></div>
+              <div className="flex justify-between"><span className="opacity-65">Отдача сети:</span><span className="font-bold">{telemetry.netUpMbps.toFixed(2)} Мбит/с</span></div>
               <div className="pt-1.5 border-t border-white/10 text-[10px] space-y-1 opacity-75">
                 <div>GPU: {telemetry.gpuName || 'Авто'}</div>
                 <div>Кодек: {config.video_codec} ({config.rate_control})</div>
@@ -1380,11 +1586,11 @@ export const LumaBroadcastStudioWindow: React.FC<LumaBroadcastStudioWindowProps>
           </div>
         )}
 
-        {/* Selected Source Properties Inspector */}
+        {/* Selected Source Full Transform & Properties Inspector */}
         {selectedSource && !statsOpen && (
           <div className={`w-60 shrink-0 h-full overflow-y-auto rounded-xl border p-2.5 space-y-2 hidden xl:block ${panelCls}`}>
             <div className="text-[10.5px] font-extrabold uppercase tracking-wider opacity-65 flex items-center justify-between">
-              <span>Свойства слоя</span>
+              <span>Трансформация и слой</span>
               <span className="text-sky-400">{selectedSource.kind}</span>
             </div>
             <input
@@ -1393,6 +1599,50 @@ export const LumaBroadcastStudioWindow: React.FC<LumaBroadcastStudioWindowProps>
               onChange={(e) => updateSource(selectedSource.id, { name: e.target.value })}
               className="w-full px-2 py-1 rounded-lg bg-white/[0.06] border border-white/10 text-[11px] outline-none"
             />
+            {/* OBS Transform Quick Bar: Fit, Flip H, Flip V, Rotate 90°, Filters */}
+            <div className="grid grid-cols-5 gap-1">
+              <button
+                type="button"
+                title="По размеру экрана (Fit to Screen)"
+                onClick={() => updateSource(selectedSource.id, { x: 0, y: 0, w: 100, h: 100 })}
+                className="p-1.5 rounded-lg bg-white/[0.07] hover:bg-sky-500/25 flex justify-center cursor-pointer"
+              >
+                <Maximize2 className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                title="Отразить по горизонтали"
+                onClick={() => updateSource(selectedSource.id, { filters: { ...selectedSource.filters, flipH: !selectedSource.filters?.flipH } })}
+                className={`p-1.5 rounded-lg flex justify-center cursor-pointer ${selectedSource.filters?.flipH ? 'bg-sky-500 text-white' : 'bg-white/[0.07] hover:bg-white/15'}`}
+              >
+                <FlipHorizontal className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                title="Отразить по вертикали"
+                onClick={() => updateSource(selectedSource.id, { filters: { ...selectedSource.filters, flipV: !selectedSource.filters?.flipV } })}
+                className={`p-1.5 rounded-lg flex justify-center cursor-pointer ${selectedSource.filters?.flipV ? 'bg-sky-500 text-white' : 'bg-white/[0.07] hover:bg-white/15'}`}
+              >
+                <FlipVertical className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                title="Повернуть на 90°"
+                onClick={() => updateSource(selectedSource.id, { filters: { ...selectedSource.filters, rotationDeg: ((selectedSource.filters?.rotationDeg || 0) + 90) % 360 } })}
+                className="p-1.5 rounded-lg bg-white/[0.07] hover:bg-white/15 flex justify-center cursor-pointer"
+              >
+                <RotateCw className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                title="Фильтры слоя (Цвет, Обрезка, Маска, Хромакей)"
+                onClick={() => setFiltersModalSrcId(selectedSource.id)}
+                className="p-1.5 rounded-lg bg-fuchsia-500/25 hover:bg-fuchsia-500/40 text-fuchsia-300 flex justify-center cursor-pointer"
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
             {selectedSource.kind === 'display' && monitors.length > 0 && (
               <select
                 value={selectedSource.monitorIndex || monitors[0].index}
@@ -1440,66 +1690,20 @@ export const LumaBroadcastStudioWindow: React.FC<LumaBroadcastStudioWindowProps>
               </div>
             )}
             <div className="grid grid-cols-2 gap-1.5 text-[10px]">
-              <label>
-                X: {selectedSource.x}%
-                <input type="range" min={0} max={95} value={selectedSource.x} onChange={(e) => updateSource(selectedSource.id, { x: Number(e.target.value) })} className="w-full accent-sky-500" />
-              </label>
-              <label>
-                Y: {selectedSource.y}%
-                <input type="range" min={0} max={95} value={selectedSource.y} onChange={(e) => updateSource(selectedSource.id, { y: Number(e.target.value) })} className="w-full accent-sky-500" />
-              </label>
-              <label>
-                Шир: {selectedSource.w}%
-                <input type="range" min={10} max={100} value={selectedSource.w} onChange={(e) => updateSource(selectedSource.id, { w: Number(e.target.value) })} className="w-full accent-sky-500" />
-              </label>
-              <label>
-                Выс: {selectedSource.h}%
-                <input type="range" min={8} max={100} value={selectedSource.h} onChange={(e) => updateSource(selectedSource.id, { h: Number(e.target.value) })} className="w-full accent-sky-500" />
-              </label>
+              <label>X: {selectedSource.x}%<input type="range" min={0} max={95} value={selectedSource.x} onChange={(e) => updateSource(selectedSource.id, { x: Number(e.target.value) })} className="w-full accent-sky-500" /></label>
+              <label>Y: {selectedSource.y}%<input type="range" min={0} max={95} value={selectedSource.y} onChange={(e) => updateSource(selectedSource.id, { y: Number(e.target.value) })} className="w-full accent-sky-500" /></label>
+              <label>Шир: {selectedSource.w}%<input type="range" min={10} max={100} value={selectedSource.w} onChange={(e) => updateSource(selectedSource.id, { w: Number(e.target.value) })} className="w-full accent-sky-500" /></label>
+              <label>Выс: {selectedSource.h}%<input type="range" min={8} max={100} value={selectedSource.h} onChange={(e) => updateSource(selectedSource.id, { h: Number(e.target.value) })} className="w-full accent-sky-500" /></label>
             </div>
             <label className="block text-[10px]">
               Прозрачность: {selectedSource.opacity}%
               <input type="range" min={10} max={100} value={selectedSource.opacity} onChange={(e) => updateSource(selectedSource.id, { opacity: Number(e.target.value) })} className="w-full accent-sky-500" />
             </label>
-            <div className="pt-1 border-t border-white/10 space-y-1.5">
-              <label className="flex items-center justify-between text-[11px] cursor-pointer">
-                <span>Хромакей (Chroma Key)</span>
-                <input
-                  type="checkbox"
-                  checked={Boolean(selectedSource.chromaKey)}
-                  onChange={(e) => updateSource(selectedSource.id, { chromaKey: e.target.checked })}
-                  className="accent-emerald-500"
-                />
-              </label>
-              {selectedSource.chromaKey && (
-                <div className="space-y-1 text-[10px]">
-                  <div className="flex items-center justify-between">
-                    <span>Ключевой цвет</span>
-                    <input
-                      type="color"
-                      value={selectedSource.chromaColor || '#00ff00'}
-                      onChange={(e) => updateSource(selectedSource.id, { chromaColor: e.target.value })}
-                    />
-                  </div>
-                  <label className="block">
-                    Сходство: {selectedSource.chromaSimilarity ?? 72}
-                    <input
-                      type="range"
-                      min={15}
-                      max={160}
-                      value={selectedSource.chromaSimilarity ?? 72}
-                      onChange={(e) => updateSource(selectedSource.id, { chromaSimilarity: Number(e.target.value) })}
-                      className="w-full accent-emerald-500"
-                    />
-                  </label>
-                </div>
-              )}
-            </div>
           </div>
         )}
       </div>
 
-      {/* Bottom 5-Dock OBS Deck: Scenes | Sources | Real dBFS Audio Mixer | Transitions | Controls */}
+      {/* Bottom 5-Dock OBS Deck: Scenes | Sources (with Z-Order & Duplicate) | Audio Mixer | Transitions | Controls */}
       <div className="h-56 shrink-0 border-t border-white/10 p-2 grid grid-cols-2 lg:grid-cols-5 gap-2 overflow-y-auto">
         {/* Dock 1: Scenes */}
         <div className={`rounded-xl border flex flex-col overflow-hidden ${panelCls}`}>
@@ -1515,12 +1719,12 @@ export const LumaBroadcastStudioWindow: React.FC<LumaBroadcastStudioWindowProps>
                 key={sc.id}
                 onClick={() => {
                   setActiveSceneId(sc.id);
-                  if (!studioMode) setProgramSceneId(sc.id);
+                  if (!studioMode) triggerProgramTransition(sc.id);
                   setSelectedSourceId(sc.sources[0]?.id || '');
                 }}
                 onDoubleClick={() => {
                   if (studioMode && config.double_click_transition) {
-                    setProgramSceneId(sc.id);
+                    triggerProgramTransition(sc.id);
                   }
                 }}
                 className={`px-2 py-1.5 rounded-lg cursor-pointer flex items-center justify-between text-[11px] font-semibold ${
@@ -1547,13 +1751,28 @@ export const LumaBroadcastStudioWindow: React.FC<LumaBroadcastStudioWindowProps>
           </div>
         </div>
 
-        {/* Dock 2: Sources */}
+        {/* Dock 2: Sources (with OBS Z-order Up/Down, Duplicate, Filters, Visibility, Lock) */}
         <div className={`rounded-xl border flex flex-col overflow-hidden relative ${panelCls}`}>
           <div className="px-2.5 py-1.5 border-b border-white/10 flex items-center justify-between font-bold text-[11px]">
             <span className="flex items-center gap-1.5"><Video className="w-3.5 h-3.5 text-violet-400" /> Источники</span>
-            <button type="button" onClick={() => setAddSourceOpen((v) => !v)} className="p-0.5 rounded hover:bg-white/10 cursor-pointer" title="Добавить источник">
-              <Plus className="w-3.5 h-3.5" />
-            </button>
+            <div className="flex items-center gap-0.5">
+              {selectedSource && (
+                <>
+                  <button type="button" onClick={() => moveSourceOrder(selectedSource.id, 1)} className="p-0.5 rounded hover:bg-white/10 cursor-pointer" title="Выше (вперёд)">
+                    <ArrowUp className="w-3 h-3" />
+                  </button>
+                  <button type="button" onClick={() => moveSourceOrder(selectedSource.id, -1)} className="p-0.5 rounded hover:bg-white/10 cursor-pointer" title="Ниже (назад)">
+                    <ArrowDown className="w-3 h-3" />
+                  </button>
+                  <button type="button" onClick={() => duplicateSource(selectedSource)} className="p-0.5 rounded hover:bg-white/10 cursor-pointer" title="Дублировать источник">
+                    <Copy className="w-3 h-3" />
+                  </button>
+                </>
+              )}
+              <button type="button" onClick={() => setAddSourceOpen((v) => !v)} className="p-0.5 rounded hover:bg-white/10 cursor-pointer" title="Добавить источник">
+                <Plus className="w-3.5 h-3.5" />
+              </button>
+            </div>
           </div>
           {addSourceOpen && (
             <div className="absolute inset-x-1.5 top-8 z-20 rounded-xl bg-zinc-900 border border-white/15 p-1.5 grid grid-cols-2 gap-1 shadow-xl">
@@ -1585,39 +1804,21 @@ export const LumaBroadcastStudioWindow: React.FC<LumaBroadcastStudioWindowProps>
               <div
                 key={src.id}
                 onClick={() => setSelectedSourceId(src.id)}
-                className={`px-2 py-1 rounded-lg cursor-pointer flex items-center gap-1.5 text-[11px] ${
+                className={`px-2 py-1 rounded-lg cursor-pointer flex items-center gap-1 text-[11px] ${
                   src.id === selectedSourceId ? 'bg-violet-500/25 border border-violet-500/50 font-bold' : 'hover:bg-white/[0.06]'
                 }`}
               >
                 <span className="truncate flex-1">{src.name}</span>
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    updateSource(src.id, { visible: !src.visible });
-                  }}
-                  className="opacity-70 hover:opacity-100 cursor-pointer"
-                >
+                <button type="button" onClick={(e) => { e.stopPropagation(); setFiltersModalSrcId(src.id); }} className="opacity-65 hover:text-fuchsia-400 cursor-pointer" title="Фильтры">
+                  <Sparkles className="w-3 h-3" />
+                </button>
+                <button type="button" onClick={(e) => { e.stopPropagation(); updateSource(src.id, { visible: !src.visible }); }} className="opacity-70 hover:opacity-100 cursor-pointer">
                   {src.visible ? <Eye className="w-3 h-3" /> : <EyeOff className="w-3 h-3 text-rose-400" />}
                 </button>
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    updateSource(src.id, { locked: !src.locked });
-                  }}
-                  className="opacity-70 hover:opacity-100 cursor-pointer"
-                >
+                <button type="button" onClick={(e) => { e.stopPropagation(); updateSource(src.id, { locked: !src.locked }); }} className="opacity-70 hover:opacity-100 cursor-pointer">
                   {src.locked ? <Lock className="w-3 h-3 text-amber-400" /> : <Unlock className="w-3 h-3" />}
                 </button>
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    removeSource(src.id);
-                  }}
-                  className="opacity-60 hover:text-rose-400 cursor-pointer"
-                >
+                <button type="button" onClick={(e) => { e.stopPropagation(); removeSource(src.id); }} className="opacity-60 hover:text-rose-400 cursor-pointer">
                   <Trash2 className="w-3 h-3" />
                 </button>
               </div>
@@ -1629,7 +1830,9 @@ export const LumaBroadcastStudioWindow: React.FC<LumaBroadcastStudioWindowProps>
         <div className={`rounded-xl border flex flex-col overflow-hidden ${panelCls}`}>
           <div className="px-2.5 py-1.5 border-b border-white/10 flex items-center justify-between font-bold text-[11px]">
             <span className="flex items-center gap-1.5"><Volume2 className="w-3.5 h-3.5 text-emerald-400" /> Микшер аудио</span>
-            <span className="text-[10px] font-mono opacity-60">{config.audio_sample_rate / 1000} kHz</span>
+            <button type="button" onClick={() => setAdvAudioOpen(true)} className="text-[10px] text-sky-400 hover:underline cursor-pointer">
+              Матрица 1–6
+            </button>
           </div>
           <div className="flex-1 overflow-y-auto p-2 space-y-2.5">
             {audioTracks.map((tr) => {
@@ -1640,35 +1843,26 @@ export const LumaBroadcastStudioWindow: React.FC<LumaBroadcastStudioWindowProps>
                   <div className="flex items-center justify-between text-[10.5px] gap-1">
                     <span className="truncate font-semibold flex items-center gap-1">
                       {tr.name}
-                      <span
-                        className={`w-1.5 h-1.5 rounded-full ${connected ? 'bg-emerald-400' : 'bg-zinc-600'}`}
-                        title={connected ? 'Реальный аудиосигнал активен' : 'Подключите источник сверху для измерения dBFS'}
-                      />
+                      <span className={`w-1.5 h-1.5 rounded-full ${connected ? 'bg-emerald-400' : 'bg-zinc-600'}`} />
                     </span>
                     <div className="flex items-center gap-1 shrink-0">
-                      <span className="font-mono text-[9.5px] opacity-70">
-                        {volumeToDbLabel(tr.volume, tr.muted)}
-                      </span>
+                      <span className="font-mono text-[9.5px] opacity-70">{volumeToDbLabel(tr.volume, tr.muted)}</span>
                       <button
                         type="button"
                         onClick={() => setFilterTrackId(filterTrackId === tr.id ? null : tr.id)}
-                        title="Фильтры и расширенные свойства аудио (Дорожки 1–6)"
                         className={`p-0.5 rounded cursor-pointer ${filterTrackId === tr.id ? 'text-sky-400' : 'opacity-65 hover:opacity-100'}`}
                       >
                         <Sparkles className="w-3 h-3" />
                       </button>
                       <button
                         type="button"
-                        onClick={() =>
-                          setAudioTracks((prev) => prev.map((x) => (x.id === tr.id ? { ...x, muted: !x.muted } : x)))
-                        }
+                        onClick={() => setAudioTracks((prev) => prev.map((x) => (x.id === tr.id ? { ...x, muted: !x.muted } : x)))}
                         className="cursor-pointer"
                       >
                         {tr.muted ? <VolumeX className="w-3.5 h-3.5 text-rose-400" /> : tr.kind === 'mic' ? <Mic className="w-3.5 h-3.5 text-emerald-400" /> : <Volume2 className="w-3.5 h-3.5 text-emerald-400" />}
                       </button>
                     </div>
                   </div>
-                  {/* True OBS -60dB .. -20dB (green) .. -9dB (yellow) .. 0dB (red) meter + Peak Hold */}
                   <div className="h-2 rounded-full bg-black/60 overflow-hidden relative">
                     <div
                       className="h-full transition-[width] duration-75"
@@ -1682,85 +1876,38 @@ export const LumaBroadcastStudioWindow: React.FC<LumaBroadcastStudioWindowProps>
                             : '#22c55e',
                       }}
                     />
-                    {m.peakPct > 1 && (
-                      <div
-                        className="absolute top-0 bottom-0 w-0.5 bg-white/90"
-                        style={{ left: `calc(${Math.min(99, m.peakPct)}% - 1px)` }}
-                      />
-                    )}
+                    {m.peakPct > 1 && <div className="absolute top-0 bottom-0 w-0.5 bg-white/90" style={{ left: `calc(${Math.min(99, m.peakPct)}% - 1px)` }} />}
                   </div>
                   <div className="flex items-center justify-between text-[8.5px] font-mono opacity-45 leading-none">
-                    <span>-60</span>
-                    <span>-40</span>
-                    <span>-20</span>
-                    <span>-9</span>
-                    <span>{Number.isFinite(m.db) ? `${m.db.toFixed(0)} dB` : '-∞'}</span>
+                    <span>-60</span><span>-40</span><span>-20</span><span>-9</span><span>{Number.isFinite(m.db) ? `${m.db.toFixed(0)} dB` : '-∞'}</span>
                   </div>
                   <input
                     type="range"
                     min={0}
                     max={100}
                     value={tr.volume}
-                    onChange={(e) =>
-                      setAudioTracks((prev) =>
-                        prev.map((x) => (x.id === tr.id ? { ...x, volume: Number(e.target.value), muted: false } : x))
-                      )
-                    }
+                    onChange={(e) => setAudioTracks((prev) => prev.map((x) => (x.id === tr.id ? { ...x, volume: Number(e.target.value), muted: false } : x)))}
                     className="w-full h-1 accent-emerald-500 cursor-pointer"
                   />
                   {filterTrackId === tr.id && (
-                    <div className="p-1.5 rounded-lg bg-black/35 border border-white/10 space-y-1.5">
-                      <div className="flex flex-wrap gap-1">
-                        {(
-                          [
-                            ['noiseSuppression', 'Шумодав'],
-                            ['noiseGate', 'Гейт'],
-                            ['compressor', 'Компрессор'],
-                            ['limiter', 'Лимитер'],
-                          ] as const
-                        ).map(([fk, fl]) => (
-                          <button
-                            key={fk}
-                            type="button"
-                            onClick={() =>
-                              setAudioTracks((prev) =>
-                                prev.map((x) => (x.id === tr.id ? { ...x, [fk]: !x[fk] } : x))
-                              )
-                            }
-                            className={`px-1.5 py-0.5 rounded text-[9px] font-bold cursor-pointer ${
-                              tr[fk] ? 'bg-emerald-500/25 text-emerald-300' : 'bg-white/5 opacity-55'
-                            }`}
-                          >
-                            {fl}
-                          </button>
-                        ))}
-                      </div>
-                      <div className="flex items-center justify-between gap-1 text-[9.5px]">
-                        <span className="opacity-70">Дорожки 1–6:</span>
-                        <div className="flex gap-0.5">
-                          {[0, 1, 2, 3, 4, 5].map((ti) => (
-                            <button
-                              key={ti}
-                              type="button"
-                              onClick={() =>
-                                setAudioTracks((prev) =>
-                                  prev.map((x) => {
-                                    if (x.id !== tr.id) return x;
-                                    const nextT = [...x.tracks] as [boolean, boolean, boolean, boolean, boolean, boolean];
-                                    nextT[ti] = !nextT[ti];
-                                    return { ...x, tracks: nextT };
-                                  })
-                                )
-                              }
-                              className={`w-4 h-4 rounded font-mono text-[9px] font-bold cursor-pointer ${
-                                tr.tracks[ti] ? 'bg-sky-500 text-white' : 'bg-white/10 opacity-50'
-                              }`}
-                            >
-                              {ti + 1}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
+                    <div className="flex flex-wrap gap-1 pt-0.5">
+                      {(
+                        [
+                          ['noiseSuppression', 'Шумодав'],
+                          ['noiseGate', 'Гейт'],
+                          ['compressor', 'Компрессор'],
+                          ['limiter', 'Лимитер'],
+                        ] as const
+                      ).map(([fk, fl]) => (
+                        <button
+                          key={fk}
+                          type="button"
+                          onClick={() => setAudioTracks((prev) => prev.map((x) => (x.id === tr.id ? { ...x, [fk]: !x[fk] } : x)))}
+                          className={`px-1.5 py-0.5 rounded text-[9px] font-bold cursor-pointer ${tr[fk] ? 'bg-emerald-500/25 text-emerald-300' : 'bg-white/5 opacity-55'}`}
+                        >
+                          {fl}
+                        </button>
+                      ))}
                     </div>
                   )}
                 </div>
@@ -1769,7 +1916,7 @@ export const LumaBroadcastStudioWindow: React.FC<LumaBroadcastStudioWindowProps>
           </div>
         </div>
 
-        {/* Dock 4: Transitions & Replay Buffer */}
+        {/* Dock 4: OBS Scene Transitions (Fade, Cut, Slide, Wipe, Luma Wipe, Stinger) & Replay */}
         <div className={`rounded-xl border flex flex-col overflow-hidden ${panelCls}`}>
           <div className="px-2.5 py-1.5 border-b border-white/10 font-bold text-[11px] flex items-center gap-1.5">
             <Film className="w-3.5 h-3.5 text-amber-400" /> Переходы сцен
@@ -1777,13 +1924,15 @@ export const LumaBroadcastStudioWindow: React.FC<LumaBroadcastStudioWindowProps>
           <div className="p-2 space-y-2 flex-1 overflow-y-auto">
             <select
               value={transitionType}
-              onChange={(e) => setTransitionType(e.target.value as 'fade' | 'cut' | 'slide' | 'wipe')}
+              onChange={(e) => setTransitionType(e.target.value as ObsTransitionKind)}
               className="w-full px-2 py-1 rounded-lg bg-zinc-900 border border-white/15 text-[11px] text-white outline-none"
             >
               <option value="fade">Затухание (Fade)</option>
               <option value="cut">Обрезка (Cut)</option>
               <option value="slide">Сдвиг (Slide)</option>
               <option value="wipe">Шторка (Wipe)</option>
+              <option value="luma_wipe">Luma Wipe (Неоновая)</option>
+              <option value="stinger">Стингер (Stinger Flash)</option>
             </select>
             <div>
               <div className="flex justify-between text-[10px] opacity-70">
@@ -1803,11 +1952,7 @@ export const LumaBroadcastStudioWindow: React.FC<LumaBroadcastStudioWindowProps>
                 <RotateCcw className="w-3 h-3" /> {replayBufferActive ? `Буфер (${config.replay_sec}с) ВКЛ` : 'Запустить буфер повтора'}
               </button>
               {replayBufferActive && (
-                <button
-                  type="button"
-                  onClick={() => void saveReplayClip()}
-                  className="w-full py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-400 text-[10.5px] font-bold cursor-pointer"
-                >
+                <button type="button" onClick={() => void saveReplayClip()} className="w-full py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-400 text-[10.5px] font-bold cursor-pointer">
                   Сохранить повтор ({config.replay_sec} с)
                 </button>
               )}
@@ -1881,7 +2026,7 @@ export const LumaBroadcastStudioWindow: React.FC<LumaBroadcastStudioWindowProps>
                   studioMode ? 'bg-amber-500 text-black' : 'bg-white/[0.06] hover:bg-white/12'
                 }`}
               >
-                <Columns className="w-3 h-3" /> Режим студии
+                <Columns className="w-3 h-3" /> Студия
               </button>
               <button
                 type="button"
@@ -1898,24 +2043,14 @@ export const LumaBroadcastStudioWindow: React.FC<LumaBroadcastStudioWindowProps>
         </div>
       </div>
 
-      {/* OBS-Exact Bottom Live Telemetry Status Bar (100% REAL MEASURED NUMBERS!) */}
+      {/* Bottom Live Telemetry Status Bar */}
       <div className={`px-3 py-1 border-t flex flex-wrap items-center justify-between gap-2 text-[10.5px] font-mono ${isDark ? 'bg-[#080a10] border-white/10 text-zinc-300' : 'bg-zinc-200 border-zinc-300 text-zinc-800'}`}>
         <div className="flex flex-wrap items-center gap-3">
-          <span className={isStreaming ? 'text-rose-400 font-bold' : 'opacity-70'}>
-            LIVE: {formatSec(streamSeconds)}
-          </span>
-          <span className={isRecording ? 'text-emerald-400 font-bold' : 'opacity-70'}>
-            REC: {formatSec(recSeconds)}
-          </span>
-          <span>
-            CPU: <b>{telemetry.cpuPercent.toFixed(1)}%</b>
-          </span>
-          <span>
-            RAM: <b>{telemetry.ramUsedGb.toFixed(1)}/{telemetry.ramTotalGb.toFixed(0)} ГБ</b>
-          </span>
-          <span>
-            {telemetry.measuredFps.toFixed(2)} FPS ({telemetry.renderMs.toFixed(1)} мс)
-          </span>
+          <span className={isStreaming ? 'text-rose-400 font-bold' : 'opacity-70'}>LIVE: {formatSec(streamSeconds)}</span>
+          <span className={isRecording ? 'text-emerald-400 font-bold' : 'opacity-70'}>REC: {formatSec(recSeconds)}</span>
+          <span>CPU: <b>{telemetry.cpuPercent.toFixed(1)}%</b></span>
+          <span>RAM: <b>{telemetry.ramUsedGb.toFixed(1)}/{telemetry.ramTotalGb.toFixed(0)} ГБ</b></span>
+          <span>{telemetry.measuredFps.toFixed(2)} FPS ({telemetry.renderMs.toFixed(1)} мс)</span>
         </div>
         <div className="flex flex-wrap items-center gap-3">
           <span className={telemetry.missedFrames > 0 ? 'text-amber-400' : 'text-emerald-400'}>
@@ -1954,6 +2089,34 @@ export const LumaBroadcastStudioWindow: React.FC<LumaBroadcastStudioWindowProps>
         isDark={isDark}
         onRefreshHardware={() => void refreshBackend()}
         onPushToast={onPushToast}
+      />
+
+      {/* OBS Pro Modals: Source Filters, Advanced Audio Matrix, Auto-Configuration Wizard */}
+      <LumaBroadcastFiltersModal
+        source={filtersModalSource}
+        onClose={() => setFiltersModalSrcId(null)}
+        onUpdate={(patch) => filtersModalSource && updateSource(filtersModalSource.id, patch)}
+        isDark={isDark}
+      />
+      <LumaBroadcastAdvancedAudioModal
+        open={advAudioOpen}
+        onClose={() => setAdvAudioOpen(false)}
+        audioTracks={audioTracks}
+        setAudioTracks={setAudioTracks}
+        isDark={isDark}
+      />
+      <LumaBroadcastAutoWizardModal
+        open={wizardOpen}
+        onClose={() => setWizardOpen(false)}
+        gpuName={telemetry.gpuName}
+        ramTotalGb={telemetry.ramTotalGb}
+        monitors={monitors}
+        codecs={codecs}
+        onApplyPreset={(patch, summary) => {
+          setConfig((prev) => ({ ...prev, ...patch }));
+          onPushToast('Мастер автонастройки OBS', summary, 'success');
+        }}
+        isDark={isDark}
       />
     </div>
   );

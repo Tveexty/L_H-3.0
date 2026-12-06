@@ -172,6 +172,7 @@ import { analyzeFaceFrame } from './utils/faceBiometrics';
 import { CustomHotkeyBinding, LumaHotkeysEditorPanel } from './components/LumaHotkeysEditorPanel';
 import { LumaAI20SettingsPanel } from './components/LumaAI20SettingsPanel';
 import { LumaBatteryPanel } from './components/LumaBatteryPanel';
+import type { CustomSystemAppSpec } from './components/LumaAppBuilderModal';
 import {
   BluetoothDeviceItem,
   BluetoothStatusSnapshot,
@@ -844,6 +845,49 @@ export default function App() {
     return true;
   });
   const [uninstalledStoreApps, setUninstalledStoreApps] = useState<string[]>([]);
+  const [customSystemApps, setCustomSystemApps] = useState<CustomSystemAppSpec[]>([]);
+  const [openCustomApps, setOpenCustomApps] = useState<{ id: string; z: number; reloadKey: number }[]>([]);
+
+  const launchCustomSystemApp = (appId: string) => {
+    zCounterRef.current += 1;
+    const nextZ = zCounterRef.current;
+    setOpenCustomApps((prev) => {
+      const existing = prev.find((w) => w.id === appId);
+      if (existing) {
+        return prev.map((w) => (w.id === appId ? { ...w, z: nextZ } : w));
+      }
+      return [...prev, { id: appId, z: nextZ, reloadKey: Date.now() }];
+    });
+  };
+
+  useEffect(() => {
+    const loadCustomApps = async () => {
+      try {
+        const r = await fetch('/api/kernel/custom-apps', { cache: 'no-store' });
+        if (!r.ok) return;
+        const d = await r.json();
+        if (Array.isArray(d?.apps)) setCustomSystemApps(d.apps);
+      } catch {
+        /* ignore */
+      }
+    };
+    void loadCustomApps();
+    const onChanged = (e: Event) => {
+      const detail = (e as CustomEvent)?.detail;
+      if (Array.isArray(detail?.apps)) setCustomSystemApps(detail.apps);
+      else void loadCustomApps();
+    };
+    const onOpenCustom = (e: Event) => {
+      const id = String((e as CustomEvent)?.detail?.id || '').trim();
+      if (id) launchCustomSystemApp(id);
+    };
+    window.addEventListener('luma-custom-apps-changed', onChanged);
+    window.addEventListener('luma-open-custom-app', onOpenCustom);
+    return () => {
+      window.removeEventListener('luma-custom-apps-changed', onChanged);
+      window.removeEventListener('luma-open-custom-app', onOpenCustom);
+    };
+  }, []);
 
   useEffect(() => {
     try {
@@ -2795,8 +2839,19 @@ export default function App() {
     }, 3200);
   };
 
-  // --- Luma OS 2.0.2 Window Controls, Store Launch Mapping, AI Command Bridge & Hotkeys ---
+  // --- Luma OS 2.0.4 Window Controls, Store Launch Mapping, Custom Apps Bridge & Hotkeys ---
   const openWindow = (rawId: DexWinId | string, tab?: SettingsTabId) => {
+    const rawStr = String(rawId);
+    if (rawStr.startsWith('custom:')) {
+      launchCustomSystemApp(rawStr.slice('custom:'.length));
+      return;
+    }
+    if (rawStr === 'luma_vpn' || rawStr === 'vpn') {
+      return openWindow('settings', 'vpn');
+    }
+    if (rawStr === 'sdk_studio') {
+      setPluginsTab('sdk_studio');
+    }
     const aliasMap: Record<string, DexWinId> = {
       connect20: 'superdevice',
       office_suite: 'office',
@@ -2805,12 +2860,12 @@ export default function App() {
       system_utils: 'utilities',
       sdk_studio: 'plugins',
     };
-    const id = (aliasMap[String(rawId)] || rawId) as DexWinId;
+    const id = (aliasMap[rawStr] || rawId) as DexWinId;
     if (
       id !== 'app_store' &&
       id !== 'settings' &&
       id !== 'explorer' &&
-      (uninstalledStoreApps.includes(id) || uninstalledStoreApps.includes(String(rawId)))
+      (uninstalledStoreApps.includes(id) || uninstalledStoreApps.includes(rawStr))
     ) {
       pushToast('Магазин приложений Luma', 'Это приложение удалено — его можно вернуть в один клик в Магазине приложений', 'info');
       rawId = 'app_store';
@@ -2844,6 +2899,21 @@ export default function App() {
     setTaskbarHostWinPid(null);
     setTaskbarCtxMenu(null);
   };
+
+  useEffect(() => {
+    const onAppApiMsg = (ev: MessageEvent) => {
+      const data = ev.data;
+      if (!data || typeof data !== 'object') return;
+      if (data.type === 'luma-app-notify') {
+        const lvl = data.level === 'warn' || data.level === 'warning' ? 'warning' : data.level === 'success' ? 'success' : 'info';
+        pushToast(String(data.title || 'Приложение Luma OS'), String(data.message || ''), lvl);
+      } else if (data.type === 'luma-app-open-win' && data.winId) {
+        openWindow(String(data.winId));
+      }
+    };
+    window.addEventListener('message', onAppApiMsg);
+    return () => window.removeEventListener('message', onAppApiMsg);
+  }, []);
 
   const handleTogglePrivateDesktop = () => {
     setPrivateDesktopActive((prev) => {
@@ -6770,7 +6840,7 @@ export default function App() {
         pushToast('Питание', d?.error || `Не удалось выполнить: ${action}`, 'warning');
       }
     } catch {
-      pushToast('Питание', 'Доступно при запуске LumaOS_2.0.3_Pro.exe', 'info');
+      pushToast('Питание', 'Доступно при запуске LumaOS_2.0.4_Pro.exe', 'info');
     }
   };
 
@@ -7401,6 +7471,14 @@ export default function App() {
   };
 
   const handleLaunchApp = (app: AppItem) => {
+    if (app.url && app.url.startsWith('luma://custom-app/')) {
+      const cid = app.url.slice('luma://custom-app/'.length);
+      launchCustomSystemApp(cid);
+      setFolderLauncherOpen(false);
+      setStartMenuOpen(false);
+      pushToast('Моё приложение', `Запущено «${app.name}»`, 'info');
+      return;
+    }
     triggerDockBounce(app.id);
     setApps((prev) =>
       prev.map((a) => (a.id === app.id ? { ...a, isRunning: !a.isRunning } : a))
@@ -7581,7 +7659,25 @@ export default function App() {
 
   // --- Computed Values ---
   const combinedApps = useMemo<AppItem[]>(() => {
-    if (!showPluginsInGrid) return apps;
+    const customAppItems: AppItem[] = customSystemApps.map((ca) => ({
+      id: `custom_${ca.id}`,
+      name: ca.name,
+      type: 'app' as AppType,
+      url: `luma://custom-app/${ca.id}`,
+      package: `luma.custom.${ca.id}`,
+      icon: ca.icon || 'Rocket',
+      category: ca.category || 'Мои приложения',
+      installed: true,
+      favorite: Boolean(ca.pin_desktop),
+      todayMinutes: 0,
+      weekMinutes: 0,
+      monthMinutes: 0,
+      elapsedSeconds: 0,
+      isRunning: openCustomApps.some((w) => w.id === ca.id),
+      dailyLimitMinutes: 0,
+      detoxGroup: 'Браузеры',
+    }));
+    if (!showPluginsInGrid) return [...customAppItems, ...apps];
     const pluginItems: AppItem[] = plugins
       .filter((p) => p.enabled)
       .map((p) => ({
@@ -7603,8 +7699,8 @@ export default function App() {
         dailyLimitMinutes: 0,
         detoxGroup: 'Браузеры',
       }));
-    return [...apps, ...pluginItems];
-  }, [apps, plugins, showPluginsInGrid]);
+    return [...customAppItems, ...apps, ...pluginItems];
+  }, [customSystemApps, openCustomApps, apps, plugins, showPluginsInGrid]);
 
   const filteredApps = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -10348,13 +10444,13 @@ export default function App() {
         </div>
       )}
 
-      {/* WINDOW: LUMA APP STORE (2.0.2 BUILT-IN APPS MANAGER & MODULAR GITHUB OTA UPDATES) */}
+      {/* WINDOW: LUMA APP STORE (2.0.4 BUILT-IN + CUSTOM APPS & MODULAR GITHUB OTA UPDATES) */}
       {windows.app_store.open && (
         <div style={{ display: isWinVisible('app_store') ? 'contents' : 'none' }}>
           <DexWindow
             id="app_store"
             title="Магазин приложений Luma"
-            subtitle="Все встроенные приложения · Версии и описания · Удаление/установка · Модульные обновления из GitHub"
+            subtitle="Все встроенные и пользовательские приложения · Версии и патчноуты · Модульные обновления из GitHub"
             icon={<ShoppingBag className="w-4 h-4 text-cyan-400" />}
             isDark={isDark}
             designStyle={designStyle}
@@ -10381,6 +10477,77 @@ export default function App() {
           </DexWindow>
         </div>
       )}
+
+      {/* WINDOWS: USER-CREATED CUSTOM SYSTEM APPS (LUMA CODE STUDIO 2.0.4 APP BUILDER) */}
+      {openCustomApps.map((winEntry) => {
+        const spec = customSystemApps.find((a) => a.id === winEntry.id);
+        if (!spec) return null;
+        return (
+          <DexWindow
+            key={`custom_win_${spec.id}`}
+            id={`custom_${spec.id}`}
+            title={spec.name}
+            subtitle={`Пользовательское приложение v${spec.version || '1.0.0'} · ${spec.author || 'Luma Code Studio'} · window.LumaAppAPI`}
+            icon={<Rocket className="w-4 h-4 text-fuchsia-400" />}
+            isDark={isDark}
+            designStyle={designStyle}
+            windowControlsStyle={windowControlsStyle}
+            taskbarPosition={taskbarPosition}
+            taskbarSizePx={effectiveTaskbarSizePx}
+            topBarOffsetPx={dualTaskbarMode ? 46 : 32}
+            snapCommand={null}
+            zIndex={winEntry.z}
+            alwaysOnTop={false}
+            initialWidth={Math.max(420, Math.min(1280, spec.width || 880))}
+            initialHeight={Math.max(320, Math.min(820, spec.height || 580))}
+            onFocus={() => {
+              zCounterRef.current += 1;
+              const nz = zCounterRef.current;
+              setOpenCustomApps((prev) => prev.map((w) => (w.id === spec.id ? { ...w, z: nz } : w)));
+            }}
+            onMinimize={() => setOpenCustomApps((prev) => prev.filter((w) => w.id !== spec.id))}
+            onClose={() => setOpenCustomApps((prev) => prev.filter((w) => w.id !== spec.id))}
+          >
+            <div className="h-full w-full flex flex-col bg-[#0b0f1a] overflow-hidden">
+              <div className="px-3 py-1.5 border-b border-white/10 bg-black/30 flex items-center justify-between text-[11px] shrink-0">
+                <span className="text-zinc-400 truncate">
+                  ID: <span className="font-mono text-fuchsia-300">{spec.id}</span> · {spec.description || 'Собрано в Luma Code Studio'}
+                </span>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setOpenCustomApps((prev) =>
+                        prev.map((w) => (w.id === spec.id ? { ...w, reloadKey: Date.now() } : w))
+                      )
+                    }
+                    className="px-2 py-0.5 rounded-lg bg-white/10 hover:bg-white/20 text-zinc-200 cursor-pointer"
+                  >
+                    Обновить
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      openWindow('code_studio');
+                      window.setTimeout(() => window.dispatchEvent(new CustomEvent('luma-open-app-builder')), 120);
+                    }}
+                    className="px-2 py-0.5 rounded-lg bg-fuchsia-500/20 hover:bg-fuchsia-500/30 text-fuchsia-300 font-semibold cursor-pointer"
+                  >
+                    Редактировать в Code Studio
+                  </button>
+                </div>
+              </div>
+              <iframe
+                key={`${spec.id}_${winEntry.reloadKey}`}
+                title={spec.name}
+                src={`/api/kernel/custom-apps/run/${encodeURIComponent(spec.id)}?t=${winEntry.reloadKey}`}
+                sandbox="allow-scripts allow-same-origin allow-forms allow-modals"
+                className="flex-1 w-full border-0 bg-[#0b0f1a]"
+              />
+            </div>
+          </DexWindow>
+        );
+      })}
 
       {/* WINDOW: LUMA NOTES & CANVAS (2.0 SCREENSHOT INSERTION + EMBEDDED DRAWING CANVAS) */}
       {windows.notes.open && (

@@ -501,4 +501,21 @@ func RegisterBroadcastStudioRoutes(mux *http.ServeMux) {
 			"recordings": listBroadcastRecordings(),
 		})
 	})
+
+	// Stream recorded video/audio files from ~/Videos/LumaBroadcastStudio for direct import into Luma Cut Studio 2.0.4
+	mux.HandleFunc("/api/kernel/broadcast/file", func(w http.ResponseWriter, r *http.Request) {
+		name := filepath.Base(strings.TrimSpace(r.URL.Query().Get("name")))
+		if name == "" || name == "." || name == "/" {
+			http.NotFound(w, r)
+			return
+		}
+		fullPath := filepath.Join(broadcastOutputDir(), name)
+		info, err := os.Stat(fullPath)
+		if err != nil || info.IsDir() {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		http.ServeFile(w, r, fullPath)
+	})
 }

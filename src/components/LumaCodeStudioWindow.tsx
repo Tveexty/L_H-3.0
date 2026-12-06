@@ -28,7 +28,9 @@ import {
   Maximize2,
   Minimize2,
   Trash2,
+  Rocket,
 } from 'lucide-react';
+import { LumaAppBuilderModal } from './LumaAppBuilderModal';
 
 interface FsEntryItem {
   name: string;
@@ -76,6 +78,12 @@ const LANGUAGES = [
 
 const CODE_SNIPPETS: { label: string; lang: string; file: string; code: string }[] = [
   {
+    label: '🚀 Luma OS App · Монитор (LumaAppAPI)',
+    lang: 'html',
+    file: 'my_luma_app.html',
+    code: `<div style="padding:24px;font-family:system-ui;color:#f1f5f9">\n  <h2>⚡ Моё системное приложение Luma OS 2.0.4</h2>\n  <p id="stat">Загрузка телеметрии LumaCore 3.0...</p>\n  <button onclick="window.LumaAppAPI?.notify('Привет!','Запущено из Luma Code Studio','success')" style="padding:8px 16px;border-radius:10px;background:#0ea5e9;color:#fff;border:0;font-weight:700;cursor:pointer">Отправить уведомление ОС</button>\n</div>\n<script>\n  (async () => {\n    const s = await window.LumaAppAPI?.getSystemStatus();\n    if (s) document.getElementById('stat').textContent = 'CPU: ' + (s.cpu_percent||0).toFixed(1) + '% · RAM: ' + (s.ram_used_gb||0).toFixed(1) + ' ГБ · Luma OS ' + s.version;\n  })();\n</script>\n`,
+  },
+  {
     label: 'JavaScript · Async Fetch',
     lang: 'javascript',
     file: 'fetch_demo.js',
@@ -85,13 +93,13 @@ const CODE_SNIPPETS: { label: string; lang: string; file: string; code: string }
     label: 'Python · FastAPI Server',
     lang: 'python',
     file: 'server.py',
-    code: `from fastapi import FastAPI\n\napp = FastAPI(title="Luma API")\n\n@app.get("/health")\nasync def health():\n    return {"ok": True, "os": "Luma 1.5.2", "kernel": "1.4.5"}\n`,
+    code: `from fastapi import FastAPI\n\napp = FastAPI(title="Luma API")\n\n@app.get("/health")\nasync def health():\n    return {"ok": True, "os": "Luma 2.0.4", "kernel": "LumaCore 3.0"}\n`,
   },
   {
     label: 'HTML5 · Glass Card',
     lang: 'html',
     file: 'index.html',
-    code: `<!doctype html>\n<html lang="ru">\n<head>\n  <meta charset="utf-8" />\n  <style>\n    body { margin:0; height:100vh; display:grid; place-items:center; background:#090b10; color:#fff; font-family:system-ui; }\n    .card { padding:28px 36px; border-radius:20px; background:rgba(255,255,255,.07); border:1px solid rgba(255,255,255,.15); }\n  </style>\n</head>\n<body>\n  <div class="card"><h2>Luma Code Studio 1.5.2</h2><p>Живой HTML-предпросмотр + Автосохранение</p></div>\n</body>\n</html>\n`,
+    code: `<!doctype html>\n<html lang="ru">\n<head>\n  <meta charset="utf-8" />\n  <style>\n    body { margin:0; height:100vh; display:grid; place-items:center; background:#090b10; color:#fff; font-family:system-ui; }\n    .card { padding:28px 36px; border-radius:20px; background:rgba(255,255,255,.07); border:1px solid rgba(255,255,255,.15); }\n  </style>\n</head>\n<body>\n  <div class="card"><h2>Luma Code Studio 2.0.4</h2><p>Живой HTML-предпросмотр + Сборка системных приложений</p></div>\n</body>\n</html>\n`,
   },
   {
     label: 'Go · HTTP JSON Handler',
@@ -410,6 +418,49 @@ export const LumaCodeStudioWindow: React.FC<LumaCodeStudioWindowProps> = ({ isDa
   const [entries, setEntries] = useState<FsEntryItem[]>([]);
   const [loadingFs, setLoadingFs] = useState(false);
   const [showSidebar, setShowSidebar] = useState(true);
+  const [appBuilderOpen, setAppBuilderOpen] = useState(false);
+  const [customAppsCount, setCustomAppsCount] = useState(0);
+
+  useEffect(() => {
+    const syncCustomCount = async () => {
+      try {
+        const r = await fetch('/api/kernel/custom-apps', { cache: 'no-store' });
+        if (r.ok) {
+          const d = await r.json();
+          if (Array.isArray(d?.apps)) setCustomAppsCount(d.apps.length);
+        }
+      } catch {
+        /* ignore */
+      }
+    };
+    void syncCustomCount();
+    const onChanged = (e: Event) => {
+      const detail = (e as CustomEvent)?.detail;
+      if (Array.isArray(detail?.apps)) setCustomAppsCount(detail.apps.length);
+      else void syncCustomCount();
+    };
+    const onOpenBuilder = () => setAppBuilderOpen(true);
+    window.addEventListener('luma-custom-apps-changed', onChanged);
+    window.addEventListener('luma-open-app-builder', onOpenBuilder);
+    return () => {
+      window.removeEventListener('luma-custom-apps-changed', onChanged);
+      window.removeEventListener('luma-open-app-builder', onOpenBuilder);
+    };
+  }, []);
+
+  const editorAppBundle = useMemo(() => {
+    const htmlTab = tabs.find((t) => t.language === 'html' || t.name.endsWith('.html') || t.name.endsWith('.htm'));
+    const cssTab = tabs.find((t) => t.language === 'css' || t.name.endsWith('.css'));
+    const jsTab = tabs.find((t) => t.language === 'javascript' || t.name.endsWith('.js'));
+    const cur = tabs.find((t) => t.id === activeTabId);
+    const baseName = (htmlTab || cur)?.name?.replace(/\.[^.]+$/, '') || 'Моё приложение';
+    return {
+      name: baseName === 'untitled' ? 'Моё приложение' : baseName,
+      html: htmlTab?.content || (cur?.language === 'html' ? cur.content : undefined),
+      css: cssTab?.content || (cur?.language === 'css' ? cur.content : undefined),
+      js: jsTab?.content || (cur?.language === 'javascript' ? cur.content : undefined),
+    };
+  }, [tabs, activeTabId]);
   const [showBottomDock, setShowBottomDock] = useState(true);
   const [dockExpanded, setDockExpanded] = useState(false);
   const [bottomTab, setBottomTab] = useState<'terminal' | 'problems' | 'output'>('terminal');
@@ -1179,6 +1230,16 @@ export const LumaCodeStudioWindow: React.FC<LumaCodeStudioWindowProps> = ({ isDa
           >
             <Sparkles size={11} /> AI 5.0
           </button>
+          <button
+            onClick={() => setAppBuilderOpen(true)}
+            className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-gradient-to-r from-fuchsia-600 via-violet-600 to-sky-600 hover:brightness-110 text-white flex items-center gap-1.5 cursor-pointer shadow-sm"
+            title="Собрать и добавить своё приложение прямо в Luma OS (Рабочий стол, Пуск, Магазин)"
+          >
+            <Rocket size={11} /> Создать приложение ОС
+            {customAppsCount > 0 && (
+              <span className="px-1.5 py-0.2 rounded-full bg-black/30 text-[9px] font-mono">{customAppsCount}</span>
+            )}
+          </button>
         </div>
 
         <div className="flex items-center gap-1">
@@ -1632,7 +1693,7 @@ export const LumaCodeStudioWindow: React.FC<LumaCodeStudioWindowProps> = ({ isDa
       {/* Pro IDE Status Bar */}
       <div className="px-3 py-1 bg-gradient-to-r from-cyan-700 to-blue-800 text-white text-[10px] font-mono flex items-center justify-between shrink-0 gap-2">
         <div className="flex items-center gap-3">
-          <span className="font-bold">Luma Code Studio 1.7 Pro · Ai Nitrogen</span>
+          <span className="font-bold">Luma Code Studio 2.0.4 Pro · LumaCore 3.0 · App Builder</span>
           <select
             value={activeTab?.language || 'plaintext'}
             onChange={(e) => updateActiveLanguage(e.target.value)}
@@ -1656,6 +1717,15 @@ export const LumaCodeStudioWindow: React.FC<LumaCodeStudioWindowProps> = ({ isDa
           <span className="hidden md:inline">Ctrl+/ · Ctrl+S · Ctrl+Enter</span>
         </div>
       </div>
+
+      {/* Custom System App Builder & Publisher Modal (Luma OS 2.0.4) */}
+      <LumaAppBuilderModal
+        open={appBuilderOpen}
+        onClose={() => setAppBuilderOpen(false)}
+        isDark={isDark}
+        initialFromTabs={editorAppBundle}
+        onNotify={onNotify}
+      />
     </div>
   );
 };

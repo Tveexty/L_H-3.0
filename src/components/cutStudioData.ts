@@ -116,6 +116,12 @@ export const LUT_PRESETS: { id: string; name: string; filter: string; badge: str
   { id: 'dream', name: 'Dreamy Glow', filter: 'brightness(1.12) saturate(1.22) contrast(0.94)', badge: 'GLW' },
   { id: 'kodak', name: 'Kodak 2383', filter: 'contrast(1.26) saturate(1.18) sepia(0.14)', badge: 'KDK' },
   { id: 'neon', name: 'Tokyo Neon', filter: 'contrast(1.28) saturate(1.65) hue-rotate(-22deg)', badge: 'NEO' },
+  { id: 'teal_orange', name: 'Teal & Orange', filter: 'contrast(1.24) saturate(1.42) hue-rotate(-10deg) sepia(0.16)', badge: 'T&O' },
+  { id: 'fuji_velvia', name: 'Fuji Velvia 50', filter: 'contrast(1.2) saturate(1.55) brightness(1.04)', badge: 'FUJ' },
+  { id: 'anamorphic', name: 'Anamorphic Gold', filter: 'contrast(1.16) sepia(0.24) saturate(1.28) brightness(0.98)', badge: 'ANA' },
+  { id: 'bleach', name: 'Bleach Bypass', filter: 'contrast(1.45) saturate(0.45) brightness(1.05)', badge: 'BLC' },
+  { id: 'arctic', name: 'Arctic Frost', filter: 'contrast(1.12) saturate(0.75) hue-rotate(24deg) brightness(1.08)', badge: 'ARC' },
+  { id: 'crimson', name: 'Cyber Crimson', filter: 'contrast(1.3) saturate(1.5) hue-rotate(-38deg)', badge: 'CRM' },
 ];
 
 export const ASPECT_RATIOS: { id: '16:9' | '9:16' | '1:1' | '4:3' | '21:9'; ratio: number; label: string }[] = [
@@ -131,6 +137,8 @@ export const ROYALTY_FREE_AUDIO_LIB: { id: string; name: string; kind: 'music' |
   { id: 'synthwave_drive', name: 'Cyber Synthwave 128', kind: 'music', durationSec: 8, bpm: 128, badge: 'SYNTH' },
   { id: 'phonk_drop', name: 'Drift Phonk Bass', kind: 'music', durationSec: 8, bpm: 140, badge: 'PHONK' },
   { id: 'cinematic_rise', name: 'Epic Cinema Riser', kind: 'music', durationSec: 6, bpm: 100, badge: 'EPIC' },
+  { id: 'cyber_bassline', name: 'Neon Cyberpunk Pulse', kind: 'music', durationSec: 8, bpm: 122, badge: 'CYBER' },
+  { id: 'ambient_horizon', name: 'Horizon Space Pad', kind: 'music', durationSec: 10, bpm: 78, badge: 'SPACE' },
   { id: 'sfx_whoosh', name: 'Transition Whoosh', kind: 'sfx', durationSec: 1.4, bpm: 0, badge: 'SFX' },
   { id: 'sfx_glitch', name: 'Digital Glitch Hit', kind: 'sfx', durationSec: 1.0, bpm: 0, badge: 'SFX' },
   { id: 'sfx_pop', name: 'Caption Pop Click', kind: 'sfx', durationSec: 0.6, bpm: 0, badge: 'SFX' },
@@ -138,7 +146,7 @@ export const ROYALTY_FREE_AUDIO_LIB: { id: string; name: string; kind: 'music' |
 ];
 
 export const PROJECT_TEMPLATES: {
-  id: string; name: string; badge: string; aspect: '16:9' | '9:16' | '1:1'; lut: string;
+  id: string; name: string; badge: string; aspect: '16:9' | '9:16' | '1:1' | '21:9'; lut: string;
   clips: VideoClip[]; texts: TextOverlay[];
 }[] = [
   {
@@ -163,9 +171,29 @@ export const PROJECT_TEMPLATES: {
     ],
   },
   {
+    id: 'stream_recap', name: 'Stream Highlight (Broadcast)', badge: '16:9', aspect: '16:9', lut: 'teal_orange',
+    clips: [
+      { id: 'sr1', track: 'main', name: 'Live Moment #1', kind: 'demo', color: '#0284c7', secondaryColor: '#312e81', startSec: 0, durationSec: 4, speed: 1, speedCurve: 'hero', transition: 'zoom', motion: 'zoom_in', opacity: 100, blendMode: 'source-over', mask: 'none' },
+      { id: 'sr2', track: 'main', name: 'Chat Reaction', kind: 'demo', color: '#db2777', secondaryColor: '#0f172a', startSec: 4, durationSec: 4, speed: 1.15, speedCurve: 'montage', transition: 'flash', motion: 'pulse', opacity: 100, blendMode: 'source-over', mask: 'none' },
+    ],
+    texts: [
+      { id: 'srt1', text: 'ЛУЧШИЙ МОМЕНТ СТРИМА 🔴', startSec: 0.25, durationSec: 3.4, yPct: 78, fontSize: 26, color: '#facc15', bgPill: true, stroke: true, anim: 'pop', isCaption: true, captionStyle: 'hormozi' },
+    ],
+  },
+  {
+    id: 'cinema_trailer', name: 'Cinematic Trailer 21:9', badge: '21:9', aspect: '21:9', lut: 'anamorphic',
+    clips: [
+      { id: 'ct1', track: 'main', name: 'Act I · Horizon', kind: 'demo', color: '#0f172a', secondaryColor: '#0369a1', startSec: 0, durationSec: 4, speed: 0.9, speedCurve: 'linear', transition: 'fade', motion: 'zoom_out', opacity: 100, blendMode: 'source-over', mask: 'none' },
+      { id: 'ct2', track: 'main', name: 'Act II · Climax', kind: 'demo', color: '#9a3412', secondaryColor: '#09090b', startSec: 4, durationSec: 4, speed: 1, speedCurve: 'bullet', transition: 'dissolve', motion: 'pan_right', opacity: 100, blendMode: 'source-over', mask: 'none' },
+    ],
+    texts: [
+      { id: 'ctt1', text: 'LUMA HORIZON · 2026', startSec: 0.6, durationSec: 3.1, yPct: 50, fontSize: 36, color: '#f8fafc', anim: 'spread' },
+    ],
+  },
+  {
     id: 'yt_intro', name: 'YouTube Tech Intro', badge: '16:9', aspect: '16:9', lut: 'carbon',
     clips: [
-      { id: 'y1', track: 'main', name: 'Carbon Opener', kind: 'demo', color: '#0ea5e9', secondaryColor: '#020617', startSec: 0, durationSec: 4, speed: 1, speedCurve: 'linear', transition: 'fade', motion: 'pan_right', opacity: 100, blendMode: 'source-over', mask: 'none' },
+      { id: 'y1', track: 'main', name: 'Horizon Opener', kind: 'demo', color: '#0ea5e9', secondaryColor: '#020617', startSec: 0, durationSec: 4, speed: 1, speedCurve: 'linear', transition: 'fade', motion: 'pan_right', opacity: 100, blendMode: 'source-over', mask: 'none' },
     ],
     texts: [
       { id: 'yt1', text: 'ОБЗОР НОВЫХ ТЕХНОЛОГИЙ 2026', startSec: 0.4, durationSec: 3.2, yPct: 48, fontSize: 30, color: '#ffffff', bgPill: true, anim: 'spread' },
@@ -192,7 +220,7 @@ export const PROJECT_TEMPLATES: {
     ],
   },
   {
-    id: 'product_promo', name: 'Product Promo Commercial', badge: '1:1', aspect: '1:1', lut: 'dream',
+    id: 'product_promo', name: 'Product Promo Commercial', badge: '1:1', aspect: '1:1', lut: 'fuji_velvia',
     clips: [
       { id: 'pr1', track: 'main', name: 'Hero Reveal', kind: 'demo', color: '#10b981', secondaryColor: '#064e3b', startSec: 0, durationSec: 4, speed: 1, speedCurve: 'hero', transition: 'zoom', motion: 'pulse', opacity: 100, blendMode: 'source-over', mask: 'none' },
     ],
@@ -203,8 +231,8 @@ export const PROJECT_TEMPLATES: {
 ];
 
 export const DESIGN_STUDIO_PRESETS = [
-  { id: 'yt_thumb', name: 'YouTube Обложка (1280×720)', w: 1280, h: 720, bg1: '#0f172a', bg2: '#0284c7', headline: 'ЭТО МЕНЯЕТ ВСЁ!', sub: 'ОБЗОР LUMA OS 1.5.2', badge: 'NEW 2026' },
-  { id: 'banner', name: 'Баннер канала (1600×500)', w: 1600, h: 500, bg1: '#1e1b4b', bg2: '#7c3aed', headline: 'CARBON CREATOR STUDIO', sub: 'ВИДЕО · ДИЗАЙН · КОД', badge: 'PRO' },
+  { id: 'yt_thumb', name: 'YouTube Обложка (1280×720)', w: 1280, h: 720, bg1: '#0f172a', bg2: '#0284c7', headline: 'ЭТО МЕНЯЕТ ВСЁ!', sub: 'ОБЗОР LUMA OS 2.0.4', badge: 'NEW 2026' },
+  { id: 'banner', name: 'Баннер канала (1600×500)', w: 1600, h: 500, bg1: '#1e1b4b', bg2: '#7c3aed', headline: 'LUMA CREATOR STUDIO', sub: 'ВИДЕО · ДИЗАЙН · КОД', badge: 'PRO' },
   { id: 'poster', name: 'Постер / Афиша (900×1200)', w: 900, h: 1200, bg1: '#450a0a', bg2: '#f59e0b', headline: 'CYBER NIGHT LIVE', sub: '24 НОЯБРЯ · ВХОД СВОБОДНЫЙ', badge: 'EVENT' },
   { id: 'meme', name: 'Мем / Квадрат (1080×1080)', w: 1080, h: 1080, bg1: '#18181b', bg2: '#10b981', headline: 'КОГДА КОД СКОМПИЛИРОВАЛСЯ', sub: 'С ПЕРВОГО РАЗА 😎', badge: 'MEME' },
 ];

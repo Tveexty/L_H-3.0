@@ -264,17 +264,27 @@ func fetchLatestReleaseViaWebRedirect(owner, repo string) (*ghReleasePayload, er
 	}
 	// Optionally load release patch notes directly from raw.githubusercontent.com (0 API rate limit)
 	rawClient := &http.Client{Timeout: 5 * time.Second}
-	notesURL := fmt.Sprintf("https://raw.githubusercontent.com/%s/%s/main/PATCH_NOTES_%s.md", owner, repo, cleanVer)
-	if req, err := http.NewRequest("GET", notesURL, nil); err == nil {
+	for _, notesURL := range []string{
+		fmt.Sprintf("https://raw.githubusercontent.com/%s/%s/main/docs/patch_notes/PATCH_NOTES_%s.md", owner, repo, cleanVer),
+		fmt.Sprintf("https://raw.githubusercontent.com/%s/%s/main/PATCH_NOTES_%s.md", owner, repo, cleanVer),
+	} {
+		req, err := http.NewRequest("GET", notesURL, nil)
+		if err != nil {
+			continue
+		}
 		req.Header.Set("User-Agent", "LumaOS-Updater/"+KernelVersion)
-		if resp, err := rawClient.Do(req); err == nil {
-			defer resp.Body.Close()
-			if resp.StatusCode == http.StatusOK {
-				if data, rerr := io.ReadAll(io.LimitReader(resp.Body, 48*1024)); rerr == nil && len(data) > 0 {
-					rel.Body = string(data)
-				}
+		resp, err := rawClient.Do(req)
+		if err != nil {
+			continue
+		}
+		if resp.StatusCode == http.StatusOK {
+			if data, rerr := io.ReadAll(io.LimitReader(resp.Body, 48*1024)); rerr == nil && len(data) > 0 {
+				rel.Body = string(data)
+				resp.Body.Close()
+				break
 			}
 		}
+		resp.Body.Close()
 	}
 	return rel, nil
 }
@@ -801,8 +811,10 @@ func ListRollbackReleases(repoURL string) []RollbackReleaseEntry {
 	baseRaw := fmt.Sprintf("https://github.com/%s/%s/raw/main", owner, repo)
 
 	curated := []RollbackReleaseEntry{
-		{Version: "2.0.3 Pro", Tag: "v2.0.3", Title: "Luma OS 2.0.3 Pro (Horizon · Wallpaper Engine, OBS-настройки Broadcast Studio, Погода и Панель задач · Полные права)", DownloadURL: baseRaw + "/LumaOS_2.0.3_Pro.exe", Summary: "Полная интеграция обоев Wallpaper Engine (Steam Workshop Видео/Web/3D-сцены WorkerW + CLI-управление), исправленное окно погоды на панели задач без обрезки по краю экрана, скрытие иконки Luma OS с панели задач Windows, а также Broadcast Studio с 100% реальной телеметрией (CPU/RAM/FPS/dBFS/устройства Windows) и всеми 7 разделами настроек OBS Studio"},
-		{Version: "2.0.3 Base", Tag: "v2.0.3", Title: "Luma OS 2.0.3 Base (Horizon · Без UAC при старте)", DownloadURL: baseRaw + "/LumaOS_2.0.3_Base.exe", Summary: "Обычная редакция 2.0.3 без окна UAC со всеми улучшениями: интеграция Wallpaper Engine, полные настройки OBS в Broadcast Studio, идеальное окно погоды и скрытие Luma OS с панели задач"},
+		{Version: "2.0.4 Pro", Tag: "v2.0.4", Title: "Luma OS 2.0.4 Pro (Horizon · Broadcast Studio OBS, Cut Studio Pro, Luma VPN Pro, SDK v4.0, Code Studio Свои Приложения)", DownloadURL: baseRaw + "/LumaOS_2.0.4_Pro.exe", Summary: "Крупное обновление 5 ключевых приложений: Broadcast Studio с полным функционалом OBS (меню, профили, коллекции сцен, фильтры, Z-порядок, расширенный микшер, мастер настройки, Luma Wipe/Stinger), Cut Studio (18 LUT, импорт из Broadcast Studio, главы YouTube, спектр звука, 2K 1440p/120 FPS), Luma VPN (8 протоколов, подписки, пинг, Double VPN, DoH DNS, Leak Test, Split Domains), Developer SDK Studio v4.0 (API Песочница, FPS/События, OTA Валидатор) и Code Studio App Builder (создание и запуск своих приложений прямо внутри Luma OS)"},
+		{Version: "2.0.4 Base", Tag: "v2.0.4", Title: "Luma OS 2.0.4 Base (Horizon · Без UAC при старте)", DownloadURL: baseRaw + "/LumaOS_2.0.4_Base.exe", Summary: "Обычная редакция 2.0.4 без окна UAC со всеми 5 обновлёнными студиями: Broadcast Studio OBS, Cut Studio Pro, Luma VPN Pro, Developer SDK Studio v4.0 и Code Studio Свои Приложения ОС"},
+		{Version: "2.0.3 Pro", Tag: "v2.0.3", Title: "Luma OS 2.0.3 Pro (Архив builds/2.0_Horizon/)", DownloadURL: baseRaw + "/builds/2.0_Horizon/LumaOS_2.0.3_Pro.exe", Summary: "Релиз 2.0.3 Pro — Wallpaper Engine, погода, 120 FPS плавность, экспорт/импорт настроек (архив для отката)"},
+		{Version: "2.0.3 Base", Tag: "v2.0.3", Title: "Luma OS 2.0.3 Base (Архив builds/2.0_Horizon/)", DownloadURL: baseRaw + "/builds/2.0_Horizon/LumaOS_2.0.3_Base.exe", Summary: "Релиз 2.0.3 Base (архив для быстрого отката)"},
 		{Version: "2.0.2 Pro", Tag: "v2.0.2", Title: "Luma OS 2.0.2 Pro (Архив builds/2.0_Horizon/)", DownloadURL: baseRaw + "/builds/2.0_Horizon/LumaOS_2.0.2_Pro.exe", Summary: "Релиз 2.0.2 Pro (архив для быстрого отката)"},
 		{Version: "2.0.2 Base", Tag: "v2.0.2", Title: "Luma OS 2.0.2 Base (Архив builds/2.0_Horizon/)", DownloadURL: baseRaw + "/builds/2.0_Horizon/LumaOS_2.0.2_Base.exe", Summary: "Релиз 2.0.2 Base (архив для быстрого отката)"},
 		{Version: "2.0.1 Pro", Tag: "v2.0.1", Title: "Luma OS 2.0.1 Pro (Архив builds/2.0_Horizon/)", DownloadURL: baseRaw + "/builds/2.0_Horizon/LumaOS_2.0.1_Pro.exe", Summary: "Релиз 2.0.1 Pro — фикс буфера обмена Word/Telegram и Win+Shift+S (архив для отката)"},

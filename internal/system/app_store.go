@@ -151,12 +151,12 @@ func loadBuiltinStoreCatalogLocked() []StoreAppManifestEntry {
 func defaultBuiltinStoreCatalog() []StoreAppManifestEntry {
 	return []StoreAppManifestEntry{
 		{
-			ID: "broadcast_studio", Name: "Luma Broadcast Studio", Category: "Творчество", Version: "2.0.3",
-			MinOSVersion: "2.0.2", SizeMB: 15.2, Icon: "Radio", Color: "from-rose-600 to-purple-700",
+			ID: "broadcast_studio", Name: "Luma Broadcast Studio", Category: "Творчество", Version: "2.0.4",
+			MinOSVersion: "2.0.2", SizeMB: 16.4, Icon: "Radio", Color: "from-rose-600 to-purple-700",
 			Author: "Luma OS Studio", Removable: true, Core: false,
-			Summary:     "Профессиональная студия записи и трансляций со всеми настройками OBS Studio и точной телеметрией",
-			Description: "Полноценная студия захвата экрана, игр, вебкамеры и окон со сценами, реальными измерителями dBFS, точной телеметрией CPU/RAM/FPS/мс/битрейт, живым двуххолстовым Режимом студии, перетаскиванием слоёв, реальным Chroma Key, реальными мониторами/аудиоустройствами Windows и всеми 7 разделами настроек OBS Studio.",
-			Changelog:   "v2.0.3: 100% реальная телеметрия, все 7 разделов настроек 1:1 как в OBS Studio, живой двуххолстовый Режим студии и реальный Chroma Key.",
+			Summary:     "Полный аналог OBS Studio: меню, профили, коллекции сцен, фильтры, Z-порядок, расширенный аудиомикшер и все кодеки",
+			Description: "Студия записи и стримов уровня OBS Studio: верхнее меню, Профили и Коллекции сцен JSON, живые Фильтры источников (Цветокоррекция, Crop/Pad, Маска, Прокрутка, Chroma Key), Z-порядок ↑/↓ и трансформации, Расширенные свойства аудио (дорожки 1–6, задержка мс), Мастер автонастройки, скриншот PNG и переходы Luma Wipe / Stinger.",
+			Changelog:   "v2.0.4: Полный функционал OBS Studio — меню, профили, коллекции сцен JSON, фильтры источников на холсте, Z-порядок/трансформации, расширенный аудиомикшер (6 дорожек + задержка мс), Мастер автонастройки, PNG-снимок и переходы Luma Wipe / Stinger.",
 			ModuleURL:   DefaultAppStoreManifestURL,
 		},
 		{
@@ -187,21 +187,21 @@ func defaultBuiltinStoreCatalog() []StoreAppManifestEntry {
 			ModuleURL:   DefaultAppStoreManifestURL,
 		},
 		{
-			ID: "settings", Name: "Настройки Luma OS", Category: "Система", Version: "2.0.3",
-			MinOSVersion: "2.0.0", SizeMB: 7.8, Icon: "Settings", Color: "from-slate-600 to-zinc-800",
+			ID: "settings", Name: "Настройки Luma OS", Category: "Система", Version: "2.0.4",
+			MinOSVersion: "2.0.0", SizeMB: 8.1, Icon: "Settings", Color: "from-slate-600 to-zinc-800",
 			Author: "Luma OS Core", Removable: false, Core: true,
-			Summary:     "Центр управления системой, оформлением, Wallpaper Engine, часами на обоях, сетью и OTA",
-			Description: "Все параметры Luma OS: нативная интеграция Wallpaper Engine (Steam Workshop видео 60 FPS, WebGL и живой мост WorkerW), встроенные часы в обоях (6 стилей + позиция), синхронизация рабочего стола Windows, погода на панели задач, дисплеи, батарея, VPN и обновления.",
-			Changelog:   "v2.0.3: Добавлена нативная интеграция Wallpaper Engine (Steam Workshop + живой мост WorkerW) во вкладке Оформление.",
+			Summary:     "Центр управления системой, оформлением, Wallpaper Engine, бэкапом настроек, Luma VPN и OTA",
+			Description: "Все параметры Luma OS: персонализация, нативная интеграция Wallpaper Engine, встроенные часы на обоях, экспорт/импорт всех настроек, обновлённый Luma VPN 2.0.4 и прямые OTA-обновления.",
+			Changelog:   "v2.0.4: Обновлённый Luma VPN Pro, улучшенный загрузчик патчноутов OTA и синхронизация пользовательских приложений.",
 			ModuleURL:   DefaultAppStoreManifestURL,
 		},
 		{
-			ID: "app_store", Name: "Магазин приложений Luma", Category: "Система", Version: "2.0.2",
-			MinOSVersion: "2.0.2", SizeMB: 3.4, Icon: "Store", Color: "from-blue-500 to-cyan-500",
+			ID: "app_store", Name: "Магазин приложений Luma", Category: "Система", Version: "2.0.4",
+			MinOSVersion: "2.0.2", SizeMB: 3.8, Icon: "Store", Color: "from-blue-500 to-cyan-500",
 			Author: "Luma OS Core", Removable: false, Core: true,
-			Summary:     "Каталог встроенных приложений с удалением и независимыми обновлениями из GitHub",
-			Description: "Просмотр версий и описаний всех программ Luma OS, запуск, удаление/установка и модульные обновления отдельных приложений через GitHub без обновления всей ОС.",
-			Changelog:   "v2.0.2: Первый релиз Магазина приложений и модульной системы обновлений GitHub.",
+			Summary:     "Каталог встроенных и пользовательских приложений с модульными обновлениями GitHub",
+			Description: "Просмотр версий и патчноутов всех программ Luma OS, раздел «Мои из Code Studio» для созданных пользователем приложений, запуск, удаление/установка и модульные обновления из GitHub.",
+			Changelog:   "v2.0.4: Добавлен раздел «Мои из Code Studio», запуск Luma VPN прямо из магазина и кнопка быстрого создания своего приложения.",
 			ModuleURL:   DefaultAppStoreManifestURL,
 		},
 		{
@@ -223,21 +223,21 @@ func defaultBuiltinStoreCatalog() []StoreAppManifestEntry {
 			ModuleURL:   DefaultAppStoreManifestURL,
 		},
 		{
-			ID: "cut_studio", Name: "Luma Cut Studio", Category: "Творчество", Version: "2.0.2",
-			MinOSVersion: "2.0.0", SizeMB: 13.7, Icon: "Film", Color: "from-purple-600 to-indigo-600",
+			ID: "cut_studio", Name: "Luma Cut Studio", Category: "Творчество", Version: "2.0.4",
+			MinOSVersion: "2.0.0", SizeMB: 14.9, Icon: "Film", Color: "from-purple-600 to-indigo-600",
 			Author: "Luma OS Studio", Removable: true, Core: false,
-			Summary:     "Нелинейный видеоредактор с таймлайном, титрами и переходами",
-			Description: "Монтаж видео на многодорожечном таймлайне с нарезкой, цветокоррекцией, аудио и титрами.",
-			Changelog:   "v2.0.2: Интеграция с записями Luma Broadcast Studio.",
+			Summary:     "Нелинейный видеоредактор Pro: 18 LUT, прямой импорт из Broadcast Studio, главы YouTube, спектр звука и 2K/4K 120 FPS",
+			Description: "Многодорожечный видеоредактор: импорт записей из Luma Broadcast Studio в 1 клик, 18 кино-LUT, живой аудиоспектр, маркеры глав с экспортом таймкодов для YouTube, дублирование/стоп-кадр/снимок PNG, виньетка, 21:9 кинополосы, AI EditPilot и экспорт до 4K 120 FPS 25 Мбит/с.",
+			Changelog:   "v2.0.4: Прямой импорт записей из Luma Broadcast Studio, +6 новых кино-LUT (18 всего), маркеры глав + экспорт таймкодов YouTube, живой спектр звука на холсте, дублирование клипов, PNG-снимок кадра, ползунок виньетки, 2 новых шаблона и экспорт 2K 1440p / 120 FPS / 25 Мбит/с.",
 			ModuleURL:   DefaultAppStoreManifestURL,
 		},
 		{
-			ID: "code_studio", Name: "Luma Code Studio", Category: "Разработка", Version: "2.0.2",
-			MinOSVersion: "2.0.0", SizeMB: 11.4, Icon: "Code2", Color: "from-cyan-600 to-blue-700",
+			ID: "code_studio", Name: "Luma Code Studio", Category: "Разработка", Version: "2.0.4",
+			MinOSVersion: "2.0.0", SizeMB: 12.6, Icon: "Code2", Color: "from-cyan-600 to-blue-700",
 			Author: "Luma OS DevTools", Removable: true, Core: false,
-			Summary:     "Редактор кода с подсветкой синтаксиса, деревом проекта и терминалом",
-			Description: "Быстрая IDE для Go, TypeScript, Python, HTML/CSS и системных скриптов.",
-			Changelog:   "v2.0.2: Поддержка модульных обновлений Luma Store.",
+			Summary:     "IDE + Конструктор системных приложений Luma OS (HTML/CSS/JS + LumaAppAPI) с установкой в 1 клик",
+			Description: "Полноценная IDE с подсветкой синтаксиса, live-диагностикой, терминалом, Luma AI 5.0 и новым визуальным сборщиком «Создать приложение ОС» — пишите или берите готовые шаблоны, тестируйте в песочнице и устанавливайте собственные программы прямо в Luma OS!",
+			Changelog:   "v2.0.4: Встроенный Конструктор системных приложений Luma OS — 4 стартовых шаблона, импорт кода из открытых вкладок редактора, настройка иконки/цвета/размера окна, live-превью, API ядра window.LumaAppAPI и установка приложения прямо в систему (Приложения, Пуск, Магазин) в 1 клик.",
 			ModuleURL:   DefaultAppStoreManifestURL,
 		},
 		{
@@ -349,12 +349,21 @@ func defaultBuiltinStoreCatalog() []StoreAppManifestEntry {
 			ModuleURL:   DefaultAppStoreManifestURL,
 		},
 		{
-			ID: "sdk_studio", Name: "Developer SDK Studio", Category: "Разработка", Version: "2.0.2",
-			MinOSVersion: "2.0.0", SizeMB: 3.7, Icon: "Boxes", Color: "from-fuchsia-600 to-purple-700",
+			ID: "sdk_studio", Name: "Developer SDK Studio", Category: "Разработка", Version: "2.0.4",
+			MinOSVersion: "2.0.0", SizeMB: 4.5, Icon: "Boxes", Color: "from-fuchsia-600 to-purple-700",
 			Author: "Luma OS DevTools", Removable: true, Core: false,
-			Summary:     "SDK, песочница API ядра LumaCore 3.0 и расширения",
-			Description: "Инструменты разработчика для модулей и API Luma OS.",
-			Changelog:   "v2.0.2: Документация Luma Store и Broadcast Studio.",
+			Summary:     "SDK v4.0: живая API-песочница LumaCore 3.0, монитор FPS/событий, конструктор тем/плагинов и OTA-валидатор",
+			Description: "Профессиональная студия разработчика Luma OS: 6 вкладок — Live REST API Playground (12+ пресетов), живой монитор FPS/DOM/JS Heap и событий шины, студия тем и плагинов, валидатор манифеста apps_manifest.json и полная документация SDK v4.0 / window.LumaAppAPI.",
+			Changelog:   "v2.0.4: Полный переход на SDK v4.0 / LumaCore 3.0 — 6 вкладок, Live Kernel REST API Playground с замером мс, живой монитор FPS и Event Bus, валидатор OTA-манифеста и справочник window.LumaAppAPI.",
+			ModuleURL:   DefaultAppStoreManifestURL,
+		},
+		{
+			ID: "luma_vpn", Name: "Luma VPN Pro", Category: "Сеть и Безопасность", Version: "2.0.4",
+			MinOSVersion: "2.0.0", SizeMB: 5.2, Icon: "Shield", Color: "from-emerald-500 to-teal-600",
+			Author: "Luma OS Security", Removable: false, Core: false,
+			Summary:     "8 протоколов (WireGuard/AmneziaWG/VLESS/Hysteria2), подписки, пинг, Double VPN, DoH DNS, Leak Test и Split Domains",
+			Description: "Системный VPN-клиент нового поколения: поддержка WireGuard, AmneziaWG (анти-DPI), OpenVPN, VLESS Reality, VMess, Trojan, Shadowsocks и Hysteria2; импорт подписок по URL и пакетных ключей; реальный параллельный TCP-пинг узлов и автовыбор самого быстрого сервера; Multi-Hop Double VPN; зашифрованный DNS (Cloudflare/AdGuard/Quad9/Custom); защита от утечек WebRTC/IPv6; Split Tunneling по приложениям и доменам; реальный IP/ISP Leak Test и телеметрия скорости.",
+			Changelog:   "v2.0.4: 8 протоколов (+AmneziaWG, VMess, Trojan, Shadowsocks, Hysteria2), импорт подписок по URL, реальный TCP-пинг всех серверов и автовыбор быстрейшего, Double VPN Multi-Hop, Encrypted DoH DNS, защита WebRTC/IPv6, Split Domains и реальный Leak Test.",
 			ModuleURL:   DefaultAppStoreManifestURL,
 		},
 	}
@@ -425,7 +434,7 @@ func buildAppStoreViewsLocked() []StoreAppView {
 			installed = true
 		}
 		instVer := st.InstalledVersions[m.ID]
-		if instVer == "" {
+		if instVer == "" || compareSemverStrings(instVer, m.Version) < 0 {
 			instVer = m.Version
 		}
 		remVer := m.Version
@@ -457,7 +466,7 @@ func fetchRemoteAppStoreManifest(manifestURL string) (*StoreManifestFile, error)
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("User-Agent", "LumaOS-AppStore/2.0.3")
+	req.Header.Set("User-Agent", "LumaOS-AppStore/2.0.4")
 	req.Header.Set("Cache-Control", "no-cache")
 	resp, err := client.Do(req)
 	if err != nil {

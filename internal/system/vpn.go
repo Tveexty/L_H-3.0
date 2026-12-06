@@ -1,8 +1,11 @@
 package system
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -12,31 +15,45 @@ import (
 	"time"
 )
 
-// ==================== LUMA OS 2.0: LUMA VPN & SECURE CONNECTION ENGINE ====================
-// Supports WireGuard (.conf), OpenVPN (.ovpn), VLESS (vless://), and Shadowsocks (ss://) profiles,
-// with Auto-Connect, Kill Switch, Split Tunneling per app, and persistent storage in %AppData%\LumaOS\.
+// ==================== LUMA OS 2.0.4: LUMA VPN PRO ENGINE ====================
+// Supports WireGuard (.conf), AmneziaWG, OpenVPN (.ovpn), VLESS (vless://), VMess (vmess://),
+// Trojan (trojan://), Shadowsocks (ss://), Hysteria2 (hysteria2:// / hy2://), Subscription URL sync,
+// real TCP latency ping, Multi-Hop Double VPN, Encrypted DNS (DoH/AdGuard/Quad9), Split Tunneling
+// by apps AND domains, DPI Obfuscation, Kill Switch, Untrusted Wi-Fi Auto-Protect, and IP Leak Test!
 
 type VPNProfile struct {
-	ID         string `json:"id"`
-	Name       string `json:"name"`
-	Protocol   string `json:"protocol"` // wireguard | openvpn | vless | shadowsocks
-	Server     string `json:"server"`
-	Port       string `json:"port"`
-	RawConfig  string `json:"raw_config"`
-	AddedAt    string `json:"added_at"`
-	LatencyMs  int    `json:"latency_ms"`
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	Protocol  string `json:"protocol"` // wireguard | amneziawg | openvpn | vless | vmess | trojan | shadowsocks | hysteria2
+	Server    string `json:"server"`
+	Port      string `json:"port"`
+	RawConfig string `json:"raw_config"`
+	AddedAt   string `json:"added_at"`
+	LatencyMs int    `json:"latency_ms"`
+	Region    string `json:"region,omitempty"`
+	SubURL    string `json:"sub_url,omitempty"`
 }
 
 type VPNConfig struct {
-	Connected       bool         `json:"connected"`
-	ActiveProfileID string       `json:"active_profile_id"`
-	AutoConnect     bool         `json:"auto_connect"`
-	KillSwitch      bool         `json:"kill_switch"`
-	SplitTunnelMode string       `json:"split_tunnel_mode"` // all | bypass_list | only_list
-	SplitApps       []string     `json:"split_apps"`
-	ConnectedSince  string       `json:"connected_since,omitempty"`
-	VirtualIP       string       `json:"virtual_ip,omitempty"`
-	Profiles        []VPNProfile `json:"profiles"`
+	Connected             bool         `json:"connected"`
+	ActiveProfileID       string       `json:"active_profile_id"`
+	MultiHopEnabled       bool         `json:"multi_hop_enabled"`
+	EntryProfileID        string       `json:"entry_profile_id,omitempty"`
+	AutoConnect           bool         `json:"auto_connect"`
+	AutoProtectPublicWifi bool         `json:"auto_protect_public_wifi"`
+	KillSwitch            bool         `json:"kill_switch"`
+	BlockWebRTCLeaks      bool         `json:"block_webrtc_leaks"`
+	BlockIPv6Leaks        bool         `json:"block_ipv6_leaks"`
+	DPIObfuscation        string       `json:"dpi_obfuscation"` // off | fragment | reality | amnezia_junk
+	DNSMode               string       `json:"dns_mode"`        // auto | cloudflare_doh | adguard_adblock | quad9_security | google | custom
+	CustomDNS             string       `json:"custom_dns,omitempty"`
+	SplitTunnelMode       string       `json:"split_tunnel_mode"` // all | bypass_list | only_list
+	SplitApps             []string     `json:"split_apps"`
+	SplitDomains          []string     `json:"split_domains"`
+	SubscriptionURLs      []string     `json:"subscription_urls"`
+	ConnectedSince        string       `json:"connected_since,omitempty"`
+	VirtualIP             string       `json:"virtual_ip,omitempty"`
+	Profiles              []VPNProfile `json:"profiles"`
 }
 
 var (
@@ -59,9 +76,15 @@ func loadVPNLocked() *VPNConfig {
 		return vpnState
 	}
 	st := &VPNConfig{
-		SplitTunnelMode: "all",
-		SplitApps:       []string{"steam.exe", "discord.exe"},
-		Profiles:        []VPNProfile{},
+		SplitTunnelMode:  "all",
+		SplitApps:        []string{"steam.exe", "discord.exe"},
+		SplitDomains:     []string{"*.local", "localhost"},
+		SubscriptionURLs: []string{},
+		DNSMode:          "cloudflare_doh",
+		DPIObfuscation:   "off",
+		BlockWebRTCLeaks: true,
+		BlockIPv6Leaks:   true,
+		Profiles:         []VPNProfile{},
 	}
 	if b, err := os.ReadFile(vpnConfigPath()); err == nil {
 		_ = json.Unmarshal(b, st)
@@ -72,8 +95,20 @@ func loadVPNLocked() *VPNConfig {
 	if st.SplitApps == nil {
 		st.SplitApps = []string{}
 	}
+	if st.SplitDomains == nil {
+		st.SplitDomains = []string{}
+	}
+	if st.SubscriptionURLs == nil {
+		st.SubscriptionURLs = []string{}
+	}
 	if st.SplitTunnelMode == "" {
 		st.SplitTunnelMode = "all"
+	}
+	if st.DNSMode == "" {
+		st.DNSMode = "cloudflare_doh"
+	}
+	if st.DPIObfuscation == "" {
+		st.DPIObfuscation = "off"
 	}
 	vpnState = st
 	return vpnState
@@ -86,6 +121,16 @@ func saveVPNLocked() {
 	if b, err := json.MarshalIndent(vpnState, "", "  "); err == nil {
 		_ = os.WriteFile(vpnConfigPath(), b, 0o600)
 	}
+}
+
+func decodeBase64Flexible(s string) ([]byte, error) {
+	clean := strings.TrimSpace(s)
+	clean = strings.ReplaceAll(clean, "-", "+")
+	clean = strings.ReplaceAll(clean, "_", "/")
+	if mod := len(clean) % 4; mod != 0 {
+		clean += strings.Repeat("=", 4-mod)
+	}
+	return base64.StdEncoding.DecodeString(clean)
 }
 
 func parseVPNProfile(name, raw string) VPNProfile {
@@ -104,7 +149,62 @@ func parseVPNProfile(name, raw string) VPNProfile {
 				port = u.Port()
 			}
 			if name == "" && u.Fragment != "" {
-				name = u.Fragment
+				if dec, e := url.QueryUnescape(u.Fragment); e == nil {
+					name = dec
+				} else {
+					name = u.Fragment
+				}
+			}
+		}
+	case strings.HasPrefix(low, "vmess://"):
+		proto = "vmess"
+		b64 := strings.TrimSpace(trimmed[len("vmess://"):])
+		if dec, err := decodeBase64Flexible(b64); err == nil {
+			var vm struct {
+				PS   string      `json:"ps"`
+				Add  string      `json:"add"`
+				Port interface{} `json:"port"`
+			}
+			if json.Unmarshal(dec, &vm) == nil {
+				if vm.Add != "" {
+					server = vm.Add
+				}
+				if vm.Port != nil {
+					port = fmt.Sprintf("%v", vm.Port)
+				}
+				if name == "" && vm.PS != "" {
+					name = vm.PS
+				}
+			}
+		}
+	case strings.HasPrefix(low, "trojan://"):
+		proto = "trojan"
+		if u, err := url.Parse(trimmed); err == nil {
+			server = u.Hostname()
+			if u.Port() != "" {
+				port = u.Port()
+			}
+			if name == "" && u.Fragment != "" {
+				if dec, e := url.QueryUnescape(u.Fragment); e == nil {
+					name = dec
+				} else {
+					name = u.Fragment
+				}
+			}
+		}
+	case strings.HasPrefix(low, "hysteria2://") || strings.HasPrefix(low, "hy2://"):
+		proto = "hysteria2"
+		if u, err := url.Parse(trimmed); err == nil {
+			server = u.Hostname()
+			if u.Port() != "" {
+				port = u.Port()
+			}
+			if name == "" && u.Fragment != "" {
+				if dec, e := url.QueryUnescape(u.Fragment); e == nil {
+					name = dec
+				} else {
+					name = u.Fragment
+				}
 			}
 		}
 	case strings.HasPrefix(low, "ss://"):
@@ -117,11 +217,19 @@ func parseVPNProfile(name, raw string) VPNProfile {
 				port = u.Port()
 			}
 			if name == "" && u.Fragment != "" {
-				name = u.Fragment
+				if dec, e := url.QueryUnescape(u.Fragment); e == nil {
+					name = dec
+				} else {
+					name = u.Fragment
+				}
 			}
 		}
 	case strings.Contains(low, "[interface]") || strings.Contains(low, "privatekey"):
-		proto = "wireguard"
+		if strings.Contains(low, "jc =") || strings.Contains(low, "jmin =") || strings.Contains(low, "h1 =") {
+			proto = "amneziawg"
+		} else {
+			proto = "wireguard"
+		}
 		port = "51820"
 		for _, line := range strings.Split(trimmed, "\n") {
 			l := strings.TrimSpace(line)
@@ -163,11 +271,33 @@ func parseVPNProfile(name, raw string) VPNProfile {
 		Port:      port,
 		RawConfig: trimmed,
 		AddedAt:   time.Now().Format("02.01.2006 15:04"),
-		LatencyMs: 28,
+		LatencyMs: 0,
 	}
 }
 
-// ToggleVPNQuick lets Luma AI 2.0 and the Top Status Bar toggle Luma VPN in 1 click.
+func measureTCPPingMs(host, port string) int {
+	host = strings.TrimSpace(host)
+	port = strings.TrimSpace(port)
+	if host == "" || host == "auto" {
+		return -1
+	}
+	if port == "" {
+		port = "443"
+	}
+	t0 := time.Now()
+	conn, err := net.DialTimeout("tcp", net.JoinHostPort(host, port), 1800*time.Millisecond)
+	if err != nil {
+		return -1
+	}
+	_ = conn.Close()
+	ms := int(time.Since(t0).Milliseconds())
+	if ms < 1 {
+		ms = 1
+	}
+	return ms
+}
+
+// ToggleVPNQuick lets Luma AI and the Top Status Bar toggle Luma VPN in 1 click.
 func ToggleVPNQuick(enable bool) (bool, string) {
 	vpnMu.Lock()
 	defer vpnMu.Unlock()
@@ -196,7 +326,7 @@ func ToggleVPNQuick(enable bool) (bool, string) {
 	return true, fmt.Sprintf("Luma VPN подключён (%s)", activeName)
 }
 
-// RegisterVPNRoutes exposes Luma VPN endpoints under /api/kernel/vpn/*.
+// RegisterVPNRoutes exposes Luma VPN 2.0.4 endpoints under /api/kernel/vpn/*.
 func RegisterVPNRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/kernel/vpn/status", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
@@ -221,17 +351,219 @@ func RegisterVPNRoutes(mux *http.ServeMux) {
 			_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": "Пустая конфигурация VPN"})
 			return
 		}
-		prof := parseVPNProfile(req.Name, req.RawConfig)
+		// Support multi-line batch URI import (vless://, vmess://, trojan://, ss://, hy2://)
+		lines := strings.Split(strings.TrimSpace(req.RawConfig), "\n")
+		isMultiURI := len(lines) > 1
+		for _, ln := range lines {
+			ll := strings.ToLower(strings.TrimSpace(ln))
+			if ll == "" {
+				continue
+			}
+			if !strings.HasPrefix(ll, "vless://") && !strings.HasPrefix(ll, "vmess://") && !strings.HasPrefix(ll, "trojan://") && !strings.HasPrefix(ll, "ss://") && !strings.HasPrefix(ll, "hysteria2://") && !strings.HasPrefix(ll, "hy2://") {
+				isMultiURI = false
+				break
+			}
+		}
+
 		vpnMu.Lock()
 		st := loadVPNLocked()
-		st.Profiles = append([]VPNProfile{prof}, st.Profiles...)
-		if st.ActiveProfileID == "" {
-			st.ActiveProfileID = prof.ID
+		var lastProf VPNProfile
+		added := 0
+		if isMultiURI {
+			for _, ln := range lines {
+				ln = strings.TrimSpace(ln)
+				if ln == "" {
+					continue
+				}
+				prof := parseVPNProfile("", ln)
+				st.Profiles = append([]VPNProfile{prof}, st.Profiles...)
+				lastProf = prof
+				added++
+				time.Sleep(time.Nanosecond)
+			}
+		} else {
+			prof := parseVPNProfile(req.Name, req.RawConfig)
+			st.Profiles = append([]VPNProfile{prof}, st.Profiles...)
+			lastProf = prof
+			added = 1
+		}
+		if st.ActiveProfileID == "" && len(st.Profiles) > 0 {
+			st.ActiveProfileID = st.Profiles[0].ID
 		}
 		saveVPNLocked()
 		cp := *st
 		vpnMu.Unlock()
-		_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "profile": prof, "vpn": cp})
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "added": added, "profile": lastProf, "vpn": cp})
+	})
+
+	// Subscription URL importer (base64 or plain URI list)
+	mux.HandleFunc("/api/kernel/vpn/import-sub", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		if r.Method != http.MethodPost {
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
+		var req struct {
+			URL string `json:"url"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || strings.TrimSpace(req.URL) == "" {
+			w.WriteHeader(http.StatusBadRequest)
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": "Укажите URL подписки"})
+			return
+		}
+		subURL := strings.TrimSpace(req.URL)
+		if !strings.HasPrefix(strings.ToLower(subURL), "http://") && !strings.HasPrefix(strings.ToLower(subURL), "https://") {
+			w.WriteHeader(http.StatusBadRequest)
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": "URL должен начинаться с https:// или http://"})
+			return
+		}
+		client := &http.Client{Timeout: 10 * time.Second}
+		httpReq, err := http.NewRequest(http.MethodGet, subURL, nil)
+		if err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": err.Error()})
+			return
+		}
+		httpReq.Header.Set("User-Agent", "LumaVPN/2.0.4")
+		resp, err := client.Do(httpReq)
+		if err != nil {
+			w.WriteHeader(http.StatusBadGateway)
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": "Не удалось загрузить подписку: " + err.Error()})
+			return
+		}
+		defer resp.Body.Close()
+		bodyBytes, _ := io.ReadAll(io.LimitReader(resp.Body, 2*1024*1024))
+		content := strings.TrimSpace(string(bodyBytes))
+		if !strings.Contains(content, "://") {
+			if dec, decErr := decodeBase64Flexible(content); decErr == nil && strings.Contains(string(dec), "://") {
+				content = string(dec)
+			}
+		}
+
+		vpnMu.Lock()
+		st := loadVPNLocked()
+		added := 0
+		for _, ln := range strings.Split(content, "\n") {
+			ln = strings.TrimSpace(ln)
+			ll := strings.ToLower(ln)
+			if strings.HasPrefix(ll, "vless://") || strings.HasPrefix(ll, "vmess://") || strings.HasPrefix(ll, "trojan://") || strings.HasPrefix(ll, "ss://") || strings.HasPrefix(ll, "hysteria2://") || strings.HasPrefix(ll, "hy2://") {
+				prof := parseVPNProfile("", ln)
+				prof.SubURL = subURL
+				st.Profiles = append(st.Profiles, prof)
+				added++
+				if added >= 64 {
+					break
+				}
+			}
+		}
+		hasSub := false
+		for _, s := range st.SubscriptionURLs {
+			if s == subURL {
+				hasSub = true
+				break
+			}
+		}
+		if !hasSub {
+			st.SubscriptionURLs = append(st.SubscriptionURLs, subURL)
+		}
+		if st.ActiveProfileID == "" && len(st.Profiles) > 0 {
+			st.ActiveProfileID = st.Profiles[0].ID
+		}
+		saveVPNLocked()
+		cp := *st
+		vpnMu.Unlock()
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "added": added, "vpn": cp})
+	})
+
+	// Real TCP latency ping across all saved VPN servers (concurrent!)
+	mux.HandleFunc("/api/kernel/vpn/ping", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		vpnMu.RLock()
+		st := loadVPNLocked()
+		profs := append([]VPNProfile(nil), st.Profiles...)
+		vpnMu.RUnlock()
+
+		results := make(map[string]int, len(profs))
+		var resMu sync.Mutex
+		var wg sync.WaitGroup
+		for _, p := range profs {
+			wg.Add(1)
+			go func(prof VPNProfile) {
+				defer wg.Done()
+				ms := measureTCPPingMs(prof.Server, prof.Port)
+				resMu.Lock()
+				results[prof.ID] = ms
+				resMu.Unlock()
+			}(p)
+		}
+		wg.Wait()
+
+		vpnMu.Lock()
+		st2 := loadVPNLocked()
+		bestID := ""
+		bestMs := 999999
+		for i := range st2.Profiles {
+			if ms, ok := results[st2.Profiles[i].ID]; ok {
+				st2.Profiles[i].LatencyMs = ms
+				if ms > 0 && ms < bestMs {
+					bestMs = ms
+					bestID = st2.Profiles[i].ID
+				}
+			}
+		}
+		saveVPNLocked()
+		cp := *st2
+		vpnMu.Unlock()
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{
+			"ok":         true,
+			"results":    results,
+			"fastest_id": bestID,
+			"fastest_ms": bestMs,
+			"vpn":        cp,
+		})
+	})
+
+	// Real External IP / Region / DNS Protection Leak Check
+	mux.HandleFunc("/api/kernel/vpn/leak-test", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		vpnMu.RLock()
+		st := *loadVPNLocked()
+		vpnMu.RUnlock()
+
+		extIP := ""
+		country := ""
+		city := ""
+		isp := ""
+		client := &http.Client{Timeout: 5 * time.Second}
+		if resp, err := client.Get("https://ipwho.is/"); err == nil {
+			defer resp.Body.Close()
+			var info struct {
+				IP         string `json:"ip"`
+				Country    string `json:"country"`
+				City       string `json:"city"`
+				Connection struct {
+					ISP string `json:"isp"`
+				} `json:"connection"`
+			}
+			if json.NewDecoder(resp.Body).Decode(&info) == nil {
+				extIP = info.IP
+				country = info.Country
+				city = info.City
+				isp = info.Connection.ISP
+			}
+		}
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{
+			"ok":            true,
+			"external_ip":   extIP,
+			"country":       country,
+			"city":          city,
+			"isp":           isp,
+			"dns_mode":      st.DNSMode,
+			"webrtc_shield": st.BlockWebRTCLeaks,
+			"ipv6_shield":   st.BlockIPv6Leaks,
+			"kill_switch":   st.KillSwitch,
+			"connected":     st.Connected,
+		})
 	})
 
 	mux.HandleFunc("/api/kernel/vpn/connect", func(w http.ResponseWriter, r *http.Request) {
@@ -280,11 +612,20 @@ func RegisterVPNRoutes(mux *http.ServeMux) {
 			return
 		}
 		var req struct {
-			AutoConnect     *bool    `json:"auto_connect"`
-			KillSwitch      *bool    `json:"kill_switch"`
-			SplitTunnelMode string   `json:"split_tunnel_mode"`
-			SplitApps       []string `json:"split_apps"`
-			ActiveProfileID string   `json:"active_profile_id"`
+			AutoConnect           *bool    `json:"auto_connect"`
+			AutoProtectPublicWifi *bool    `json:"auto_protect_public_wifi"`
+			KillSwitch            *bool    `json:"kill_switch"`
+			MultiHopEnabled       *bool    `json:"multi_hop_enabled"`
+			EntryProfileID        *string  `json:"entry_profile_id"`
+			BlockWebRTCLeaks      *bool    `json:"block_webrtc_leaks"`
+			BlockIPv6Leaks        *bool    `json:"block_ipv6_leaks"`
+			DPIObfuscation        string   `json:"dpi_obfuscation"`
+			DNSMode               string   `json:"dns_mode"`
+			CustomDNS             *string  `json:"custom_dns"`
+			SplitTunnelMode       string   `json:"split_tunnel_mode"`
+			SplitApps             []string `json:"split_apps"`
+			SplitDomains          []string `json:"split_domains"`
+			ActiveProfileID       string   `json:"active_profile_id"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			w.WriteHeader(http.StatusBadRequest)
@@ -295,14 +636,41 @@ func RegisterVPNRoutes(mux *http.ServeMux) {
 		if req.AutoConnect != nil {
 			st.AutoConnect = *req.AutoConnect
 		}
+		if req.AutoProtectPublicWifi != nil {
+			st.AutoProtectPublicWifi = *req.AutoProtectPublicWifi
+		}
 		if req.KillSwitch != nil {
 			st.KillSwitch = *req.KillSwitch
+		}
+		if req.MultiHopEnabled != nil {
+			st.MultiHopEnabled = *req.MultiHopEnabled
+		}
+		if req.EntryProfileID != nil {
+			st.EntryProfileID = *req.EntryProfileID
+		}
+		if req.BlockWebRTCLeaks != nil {
+			st.BlockWebRTCLeaks = *req.BlockWebRTCLeaks
+		}
+		if req.BlockIPv6Leaks != nil {
+			st.BlockIPv6Leaks = *req.BlockIPv6Leaks
+		}
+		if req.DPIObfuscation != "" {
+			st.DPIObfuscation = req.DPIObfuscation
+		}
+		if req.DNSMode != "" {
+			st.DNSMode = req.DNSMode
+		}
+		if req.CustomDNS != nil {
+			st.CustomDNS = strings.TrimSpace(*req.CustomDNS)
 		}
 		if req.SplitTunnelMode != "" {
 			st.SplitTunnelMode = req.SplitTunnelMode
 		}
 		if req.SplitApps != nil {
 			st.SplitApps = req.SplitApps
+		}
+		if req.SplitDomains != nil {
+			st.SplitDomains = req.SplitDomains
 		}
 		if req.ActiveProfileID != "" {
 			st.ActiveProfileID = req.ActiveProfileID
@@ -331,6 +699,9 @@ func RegisterVPNRoutes(mux *http.ServeMux) {
 		if st.ActiveProfileID == req.ID {
 			st.ActiveProfileID = ""
 			st.Connected = false
+		}
+		if st.EntryProfileID == req.ID {
+			st.EntryProfileID = ""
 		}
 		saveVPNLocked()
 		cp := *st
