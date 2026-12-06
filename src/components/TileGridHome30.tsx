@@ -1402,13 +1402,17 @@ export const TileGridHome30: React.FC<TileGridHome30Props> = ({
               <button
                 onClick={() => {
                   onPlayBeep(580);
-                  setLockScreenActive(true);
+                  void fetch('/api/kernel/power', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ action: 'lock' }),
+                  }).catch(() => {});
                 }}
                 className="flex flex-col items-center justify-center p-1.5 rounded-lg bg-slate-900/80 hover:bg-slate-800 border border-slate-800 text-sky-400 transition"
-                title="Блокировка экрана (Win+L)"
+                title="Стандартная блокировка Windows"
               >
                 <Lock className="w-3.5 h-3.5 mb-0.5" />
-                <span className="text-[9px] font-semibold">Win+L</span>
+                <span className="text-[9px] font-semibold">Блок</span>
               </button>
               <button
                 onClick={() => {

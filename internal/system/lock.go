@@ -23,16 +23,14 @@ type LockScreenConfig struct {
 var (
 	lockStateMu sync.RWMutex
 	lockConfig  = LockScreenConfig{
-		ReplaceWinL:      true,
+		ReplaceWinL:      false,
 		LockWallpaperDim: 38,
 	}
 	lockScreenActive bool
 )
 
 func isWinLToLumaEnabled() bool {
-	lockStateMu.RLock()
-	defer lockStateMu.RUnlock()
-	return lockConfig.ReplaceWinL
+	return false
 }
 
 func hashLockPin(pin string) string {
@@ -42,30 +40,26 @@ func hashLockPin(pin string) string {
 
 func getSystemLockUserInfo() map[string]interface{} {
 	username, displayName, domain := getNativeOSUserIdentity()
-	lockStateMu.RLock()
-	cfg := lockConfig
-	active := lockScreenActive
-	lockStateMu.RUnlock()
-
 	return map[string]interface{}{
-		"ok":                   true,
-		"username":             username,
-		"display_name":         displayName,
-		"domain":               domain,
-		"os":                   runtime.GOOS,
-		"windows_auth_ready":   runtime.GOOS == "windows",
-		"replace_win_l":        cfg.ReplaceWinL,
-		"has_custom_pin":       cfg.HasCustomPin,
-		"lock_wallpaper_dim":   cfg.LockWallpaperDim,
-		"locked":               active,
-		"policy_active":        isWinLockPolicyActive(),
+		"ok":                 true,
+		"username":           username,
+		"display_name":       displayName,
+		"domain":             domain,
+		"os":                 runtime.GOOS,
+		"windows_auth_ready": runtime.GOOS == "windows",
+		"replace_win_l":      false,
+		"has_custom_pin":     false,
+		"lock_wallpaper_dim": 38,
+		"locked":             false,
+		"policy_active":      false,
+		"custom_lock_removed": true,
 	}
 }
 
 func registerLock181Routes(mux *http.ServeMux) {
-	// Sync initial Win+L replacement policy on Windows cleanly (restored on exit via defer cleanupWinLockPolicy!)
-	if runtime.GOOS == "windows" && isWinLToLumaEnabled() {
-		_ = setWinLockPolicyDisabled(true)
+	// Luma OS 2.0.4b: Always auto-heal Windows registry on startup by removing any leftover DisableLockWorkstation policy!
+	if runtime.GOOS == "windows" {
+		cleanupWinLockPolicy()
 	}
 
 	mux.HandleFunc("/api/kernel/lock/info", func(w http.ResponseWriter, r *http.Request) {
@@ -75,108 +69,26 @@ func registerLock181Routes(mux *http.ServeMux) {
 
 	mux.HandleFunc("/api/kernel/lock/config", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		if r.Method != http.MethodPost {
-			_ = json.NewEncoder(w).Encode(getSystemLockUserInfo())
-			return
-		}
-		var req struct {
-			ReplaceWinL      *bool   `json:"replace_win_l"`
-			CustomPin        *string `json:"custom_pin"`
-			ClearCustomPin   bool    `json:"clear_custom_pin"`
-			LockWallpaperDim *int    `json:"lock_wallpaper_dim"`
-			Locked           *bool   `json:"locked"`
-		}
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			w.WriteHeader(http.StatusBadRequest)
-			_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": err.Error()})
-			return
-		}
+		// Custom Win+L lock screen has been permanently removed; always guarantee registry policy stays clean.
 		lockStateMu.Lock()
-		if req.ReplaceWinL != nil {
-			lockConfig.ReplaceWinL = *req.ReplaceWinL
-		}
-		if req.ClearCustomPin {
-			lockConfig.CustomPinHash = ""
-			lockConfig.HasCustomPin = false
-		} else if req.CustomPin != nil && strings.TrimSpace(*req.CustomPin) != "" {
-			lockConfig.CustomPinHash = hashLockPin(*req.CustomPin)
-			lockConfig.HasCustomPin = true
-		}
-		if req.LockWallpaperDim != nil {
-			d := *req.LockWallpaperDim
-			if d < 0 {
-				d = 0
-			}
-			if d > 85 {
-				d = 85
-			}
-			lockConfig.LockWallpaperDim = d
-		}
-		if req.Locked != nil {
-			lockScreenActive = *req.Locked
-		}
-		wantPolicy := lockConfig.ReplaceWinL
+		lockConfig.ReplaceWinL = false
+		lockScreenActive = false
 		lockStateMu.Unlock()
-
 		if runtime.GOOS == "windows" {
-			_ = setWinLockPolicyDisabled(wantPolicy)
+			cleanupWinLockPolicy()
 		}
 		_ = json.NewEncoder(w).Encode(getSystemLockUserInfo())
 	})
 
 	mux.HandleFunc("/api/kernel/lock/verify", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		if r.Method != http.MethodPost {
-			w.WriteHeader(http.StatusMethodNotAllowed)
-			_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": "POST required"})
-			return
-		}
-		var req struct {
-			Password string `json:"password"`
-		}
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			w.WriteHeader(http.StatusBadRequest)
-			_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": err.Error()})
-			return
-		}
-
-		// 1. Check custom Luma PIN if configured
-		lockStateMu.RLock()
-		hasPin := lockConfig.HasCustomPin
-		pinHash := lockConfig.CustomPinHash
-		lockStateMu.RUnlock()
-
-		if hasPin && pinHash != "" && hashLockPin(req.Password) == pinHash {
-			lockStateMu.Lock()
-			lockScreenActive = false
-			lockStateMu.Unlock()
-			_ = json.NewEncoder(w).Encode(map[string]interface{}{
-				"ok":     true,
-				"method": "luma_pin",
-				"detail": "Разблокировано по PIN-коду Luma OS",
-			})
-			return
-		}
-
-		// 2. Verify REAL Windows account password via Win32 LogonUserW (never stored or logged!)
-		verified, method, msg := verifyNativeOSPassword(req.Password)
-		if verified {
-			lockStateMu.Lock()
-			lockScreenActive = false
-			lockStateMu.Unlock()
-			_ = json.NewEncoder(w).Encode(map[string]interface{}{
-				"ok":     true,
-				"method": method,
-				"detail": msg,
-			})
-			return
-		}
-
-		w.WriteHeader(http.StatusUnauthorized)
+		lockStateMu.Lock()
+		lockScreenActive = false
+		lockStateMu.Unlock()
 		_ = json.NewEncoder(w).Encode(map[string]interface{}{
-			"ok":     false,
-			"method": method,
-			"error":  msg,
+			"ok":     true,
+			"method": "unlocked",
+			"detail": "Кастомный экран блокировки отключён",
 		})
 	})
 

@@ -1374,6 +1374,7 @@ public class LumaAudio {
 func (p *platformProbe) ExecutePowerAction(action string) error {
 	switch strings.ToLower(strings.TrimSpace(action)) {
 	case "lock":
+		system.CleanupWinLockPolicy()
 		procLock := modUser32.NewProc("LockWorkStation")
 		if r, _, _ := procLock.Call(); r != 0 {
 			return nil

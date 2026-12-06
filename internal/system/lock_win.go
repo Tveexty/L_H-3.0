@@ -38,13 +38,13 @@ const (
 )
 
 func isWinLockPolicyActive() bool {
-	return atomic.LoadInt32(&winLockPolicyOn) == 1
+	return false
 }
 
-// setWinLockPolicyDisabled sets HKCU\...\Policies\System\DisableLockWorkstation = 1 while Luma OS runs
-// so Win+L can be cleanly intercepted by WH_KEYBOARD_LL for the Luma System Lock Screen.
-// When disable=false (or on Luma OS shutdown via cleanupWinLockPolicy), the registry value is REMOVED so native Win+L works normally!
-func setWinLockPolicyDisabled(disable bool) error {
+// setWinLockPolicyDisabled ALWAYS removes HKCU\...\Policies\System\DisableLockWorkstation.
+// Luma OS 2.0.4b permanently removed the custom Win+L lock screen so Windows native Win+L
+// is NEVER intercepted or blocked, and any leftover registry policy from older builds is auto-healed!
+func setWinLockPolicyDisabled(_ bool) error {
 	subKeyPtr, err := syscall.UTF16PtrFromString(winPolicySystemSubKey)
 	if err != nil {
 		return err
@@ -71,57 +71,31 @@ func setWinLockPolicyDisabled(disable bool) error {
 	}
 	defer procRegCloseKeyLock.Call(hKey)
 
-	if disable {
-		val := uint32(1)
-		ret2, _, _ := procRegSetValueExW.Call(
-			hKey,
-			uintptr(unsafe.Pointer(valPtr)),
-			0,
-			uintptr(regTypeDword),
-			uintptr(unsafe.Pointer(&val)),
-			4,
-		)
-		if ret2 != 0 {
-			return syscall.Errno(ret2)
-		}
-		atomic.StoreInt32(&winLockPolicyOn, 1)
-		return nil
-	}
-
-	// Cleanly remove DisableLockWorkstation so native Windows Win+L is 100% restored!
+	// Unconditionally remove DisableLockWorkstation so native Windows Win+L always works!
 	_, _, _ = procRegDeleteValueW.Call(hKey, uintptr(unsafe.Pointer(valPtr)))
 	atomic.StoreInt32(&winLockPolicyOn, 0)
 	return nil
 }
 
-// cleanupWinLockPolicy MUST always be called when Luma OS exits so Windows native Win+L is never left disabled.
+// cleanupWinLockPolicy unconditionally deletes DisableLockWorkstation on startup and exit
+// so any leftover registry key from older versions is immediately repaired.
 func cleanupWinLockPolicy() {
-	if atomic.LoadInt32(&winLockPolicyOn) == 1 {
-		_ = setWinLockPolicyDisabled(false)
-	}
+	_ = setWinLockPolicyDisabled(false)
 }
 
 func triggerNativeWindowsLockTemporarily() {
-	wasDisabled := isWinLockPolicyActive()
-	if wasDisabled {
-		_ = setWinLockPolicyDisabled(false)
-		time.Sleep(80 * time.Millisecond)
-	}
-	_ = exec.Command("rundll32.exe", "user32.dll,LockWorkStation").Start()
-	if wasDisabled {
-		go func() {
-			time.Sleep(1500 * time.Millisecond)
-			if isWinLToLumaEnabled() {
-				_ = setWinLockPolicyDisabled(true)
-			}
-		}()
+	_ = setWinLockPolicyDisabled(false)
+	time.Sleep(40 * time.Millisecond)
+	procLockWorkStation := sysUser32DLL.NewProc("LockWorkStation")
+	if r, _, _ := procLockWorkStation.Call(); r == 0 {
+		_ = exec.Command("rundll32.exe", "user32.dll,LockWorkStation").Start()
 	}
 }
 
 // triggerEmergencyLogonUINative removes DisableLockWorkstation permanently and hands off directly to Windows LogonUI.exe.
 func triggerEmergencyLogonUINative() {
 	_ = setWinLockPolicyDisabled(false)
-	time.Sleep(60 * time.Millisecond)
+	time.Sleep(40 * time.Millisecond)
 	procLockWorkStation := sysUser32DLL.NewProc("LockWorkStation")
 	if r, _, _ := procLockWorkStation.Call(); r == 0 {
 		_ = exec.Command("rundll32.exe", "user32.dll,LockWorkStation").Start()

@@ -505,7 +505,11 @@ export const LumaOneUIGridBody: React.FC<LumaOneUIGridBodyProps> = (props) => {
         if (onLockScreen) {
           onLockScreen();
         } else {
-          window.dispatchEvent(new CustomEvent('luma-win-l-lock', { detail: { source: 'hub' } }));
+          void fetch('/api/kernel/power', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action: 'lock' }),
+          }).catch(() => {});
         }
       },
     },

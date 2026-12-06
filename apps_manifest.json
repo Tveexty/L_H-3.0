@@ -1,9 +1,9 @@
 {
   "schema_version": 1,
-  "os_version": "2.0.4",
+  "os_version": "2.0.4b",
   "repo": "Tveexty/L_H-3.0",
   "manifest_url": "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/apps_manifest.json",
-  "updated_at": "2026-12-06T18:00:00Z",
+  "updated_at": "2026-12-06T18:10:00Z",
   "apps": [
     {
       "id": "broadcast_studio",

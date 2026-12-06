@@ -51,8 +51,8 @@ var (
 )
 
 const (
-	KernelVersion       = "2.0.4"
-	KernelBuildTag      = "2.0.4-r1"
+	KernelVersion       = "2.0.4b"
+	KernelBuildTag      = "2.0.4b-r1"
 	KernelCodename      = "Horizon"
 	KernelEngineVersion = "3.0.0"
 	SecurityCoreVersion = "3.5"
@@ -3774,9 +3774,9 @@ func Run(edition string, distFS fs.FS, srcFS fs.FS) {
 		return ""
 	}
 
-	// Serve standalone executable download for LumaOS_2.0.4 (with backward-compatible aliases + builds/ archive)
+	// Serve standalone executable download for LumaOS_2.0.4b (with backward-compatible aliases + builds/ archive)
 	serveExe := func(w http.ResponseWriter, r *http.Request) {
-		for _, candidate := range []string{"LumaOS_2.0.4_Pro.exe", "LumaOS_2.0.4_Base.exe", "LumaOS_2.0.3_Pro.exe", "LumaOS_2.0.3_Base.exe", "LumaOS_2.0.2_Pro.exe", "LumaOS_2.0.2_Base.exe", "LumaOS_2.0.1_Pro.exe", "LumaOS_2.0.1_Base.exe", "LumaOS_2.0.0_Pro.exe", "LumaOS_2.0.0_Base.exe", "LumaOS_1.9_Pro.exe", "LumaOS_1.9_Base.exe"} {
+		for _, candidate := range []string{"LumaOS_2.0.4b_Pro.exe", "LumaOS_2.0.4b_Base.exe", "LumaOS_2.0.4_Pro.exe", "LumaOS_2.0.4_Base.exe", "LumaOS_2.0.3_Pro.exe", "LumaOS_2.0.3_Base.exe", "LumaOS_2.0.2_Pro.exe", "LumaOS_2.0.2_Base.exe", "LumaOS_2.0.1_Pro.exe", "LumaOS_2.0.1_Base.exe", "LumaOS_2.0.0_Pro.exe", "LumaOS_2.0.0_Base.exe", "LumaOS_1.9_Pro.exe", "LumaOS_1.9_Base.exe"} {
 			if found := resolveExeOnDisk(candidate); found != "" {
 				w.Header().Set("Content-Type", "application/vnd.microsoft.portable-executable")
 				w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, filepath.Base(found)))
@@ -3787,7 +3787,7 @@ func Run(edition string, distFS fs.FS, srcFS fs.FS) {
 		exePath, err := os.Executable()
 		if err == nil && strings.HasSuffix(strings.ToLower(exePath), ".exe") {
 			w.Header().Set("Content-Type", "application/vnd.microsoft.portable-executable")
-			w.Header().Set("Content-Disposition", `attachment; filename="LumaOS_2.0.4_Pro.exe"`)
+			w.Header().Set("Content-Disposition", `attachment; filename="LumaOS_2.0.4b_Pro.exe"`)
 			http.ServeFile(w, r, exePath)
 			return
 		}
@@ -3804,6 +3804,8 @@ func Run(edition string, distFS fs.FS, srcFS fs.FS) {
 			serveExe(w, r)
 		}
 	}
+	mux.HandleFunc("/LumaOS_2.0.4b_Pro.exe", serveNamedExe("LumaOS_2.0.4b_Pro.exe"))
+	mux.HandleFunc("/LumaOS_2.0.4b_Base.exe", serveNamedExe("LumaOS_2.0.4b_Base.exe"))
 	mux.HandleFunc("/LumaOS_2.0.4_Pro.exe", serveNamedExe("LumaOS_2.0.4_Pro.exe"))
 	mux.HandleFunc("/LumaOS_2.0.4_Base.exe", serveNamedExe("LumaOS_2.0.4_Base.exe"))
 	mux.HandleFunc("/LumaOS_2.0.3_Pro.exe", serveNamedExe("LumaOS_2.0.3_Pro.exe"))
@@ -3814,8 +3816,8 @@ func Run(edition string, distFS fs.FS, srcFS fs.FS) {
 	mux.HandleFunc("/LumaOS_2.0.1_Base.exe", serveNamedExe("LumaOS_2.0.1_Base.exe"))
 	mux.HandleFunc("/LumaOS_2.0.0_Pro.exe", serveNamedExe("LumaOS_2.0.0_Pro.exe"))
 	mux.HandleFunc("/LumaOS_2.0.0_Base.exe", serveNamedExe("LumaOS_2.0.0_Base.exe"))
-	mux.HandleFunc("/LumaOS_2.0_Pro.exe", serveNamedExe("LumaOS_2.0.4_Pro.exe"))
-	mux.HandleFunc("/LumaOS_2.0_Base.exe", serveNamedExe("LumaOS_2.0.4_Base.exe"))
+	mux.HandleFunc("/LumaOS_2.0_Pro.exe", serveNamedExe("LumaOS_2.0.4b_Pro.exe"))
+	mux.HandleFunc("/LumaOS_2.0_Base.exe", serveNamedExe("LumaOS_2.0.4b_Base.exe"))
 	mux.HandleFunc("/LumaOS_1.9_Pro.exe", serveNamedExe("LumaOS_1.9_Pro.exe"))
 	mux.HandleFunc("/LumaOS_1.9_Base.exe", serveNamedExe("LumaOS_1.9_Base.exe"))
 	mux.HandleFunc("/LumaOS_1.9.exe", serveNamedExe("LumaOS_1.9_Pro.exe"))

@@ -36,8 +36,7 @@ func defaultHotkeys20() []HotkeyBinding {
 		{ID: "control_center", Label: "Панель управления Luma", Description: "Быстрые переключатели, сеть, яркость и звук", Combo: "Alt+C", DefaultCombo: "Alt+C", Category: "Оболочка"},
 		{ID: "switch_desktop", Label: "Обзор и смена рабочих столов", Description: "Переключение между виртуальными столами", Combo: "Alt+W", DefaultCombo: "Alt+W", Category: "Рабочие столы"},
 		{ID: "private_desktop", Label: "Приватный рабочий стол", Description: "Мгновенный запуск изолированного приватного контура", Combo: "Ctrl+Alt+P", DefaultCombo: "Ctrl+Alt+P", Category: "Рабочие столы"},
-		{ID: "lock_screen", Label: "Блокировка ПК (Luma Face ID / Win+L)", Description: "Экран блокировки с биометрией", Combo: "Win+L", DefaultCombo: "Win+L", Category: "Безопасность"},
-		{ID: "safe_recovery", Label: "Аварийный выход в Windows LogonUI", Description: "Неизменяемая страховка экрана блокировки", Combo: "Ctrl+Alt+Shift+Backspace", DefaultCombo: "Ctrl+Alt+Shift+Backspace", Category: "Безопасность"},
+		{ID: "safe_recovery", Label: "Аварийный выход в Windows LogonUI", Description: "Сброс оболочки и возврат стандартного входа Windows", Combo: "Ctrl+Alt+Shift+Backspace", DefaultCombo: "Ctrl+Alt+Shift+Backspace", Category: "Безопасность"},
 	}
 }
 

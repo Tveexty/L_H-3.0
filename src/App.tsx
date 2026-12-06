@@ -190,7 +190,7 @@ import {
   loadOneUIPanelState,
   OneUIPanelVisualConfig,
 } from './components/LumaOneUIPanelEngine';
-import { LumaSystemLockScreen } from './components/LumaSystemLockScreen';
+// LumaSystemLockScreen permanently removed in 2.0.4b — Win+L always uses native Windows lock without custom password prompts
 import { LumaNotificationShade, ShadeNotificationItem } from './components/LumaNotificationShade';
 import { LumaClockRenderer } from './components/LumaClockRenderer';
 import { CustomUserWidgetSpec, LumaCustomWidgetBuilder } from './components/LumaCustomWidgetBuilder';
@@ -2487,7 +2487,6 @@ export default function App() {
     };
   }, []);
   const [taskListOpen, setTaskListOpen] = useState<boolean>(false);
-  const [systemLockOpen, setSystemLockOpen] = useState<boolean>(false);
   const [panelVisualSync, setPanelVisualSync] = useState<OneUIPanelVisualConfig>(() => loadOneUIPanelState().visual);
 
   useEffect(() => {
@@ -2495,26 +2494,9 @@ export default function App() {
       const detail = (ev as CustomEvent<OneUIPanelVisualConfig>).detail;
       if (detail) setPanelVisualSync(detail);
     };
-    const onWinLLock = () => {
-      setCarbonHubOpen(false);
-      setStartMenuOpen(false);
-      setSystemLockOpen(true);
-    };
-    const onFallbackLockKey = (e: KeyboardEvent) => {
-      if (e.ctrlKey && e.altKey && e.code === 'KeyL') {
-        e.preventDefault();
-        setCarbonHubOpen(false);
-        setStartMenuOpen(false);
-        setSystemLockOpen(true);
-      }
-    };
     window.addEventListener('luma-panel-theme-sync', onThemeSync as EventListener);
-    window.addEventListener('luma-win-l-lock', onWinLLock);
-    window.addEventListener('keydown', onFallbackLockKey, true);
     return () => {
       window.removeEventListener('luma-panel-theme-sync', onThemeSync as EventListener);
-      window.removeEventListener('luma-win-l-lock', onWinLLock);
-      window.removeEventListener('keydown', onFallbackLockKey, true);
     };
   }, []);
   const [taskbarAppMenuId, setTaskbarAppMenuId] = useState<string | null>(null);
@@ -3834,8 +3816,7 @@ export default function App() {
       setSnapBarOpen(true);
     };
     const onLockSafeRecovery = () => {
-      setSystemLockOpen(false);
-      pushToast('Safe Recovery', 'Кастомный экран блокировки выгружен — активирован стандартный Windows LogonUI.', 'warning');
+      pushToast('Safe Recovery', 'Оболочка сброшена — активирован стандартный Windows LogonUI.', 'warning');
     };
     window.addEventListener('keydown', onSmartClipKey);
     window.addEventListener('luma-win-v-clipboard', onWinVClipboard);
@@ -6824,8 +6805,6 @@ export default function App() {
       setControlCenterOpen(false);
       setFolderLauncherOpen(false);
       setCalendarNotifOpen(false);
-      setSystemLockOpen(true);
-      return;
     }
     try {
       const r = await fetch('/api/kernel/power', {
@@ -6840,7 +6819,7 @@ export default function App() {
         pushToast('Питание', d?.error || `Не удалось выполнить: ${action}`, 'warning');
       }
     } catch {
-      pushToast('Питание', 'Доступно при запуске LumaOS_2.0.4_Pro.exe', 'info');
+      pushToast('Питание', 'Доступно при запуске LumaOS_2.0.4b_Pro.exe', 'info');
     }
   };
 
@@ -19311,31 +19290,7 @@ export default function App() {
 
       {/* Legacy 1.9 CarbonControlHub removed — unified lower-screen LumaControlCenter20 handles all Control Center & Live Windows Notifications */}
 
-      {/* ==================== LUMA OS 2.0: SYSTEM-STYLE LOCK SCREEN (WIN + L + FACE ID v2 + PHONE UNLOCK GUARD) ==================== */}
-      <LumaSystemLockScreen
-        open={systemLockOpen}
-        isDark={isDark}
-        accentHex={customAccentOverride || currentTheme.accentHex}
-        wallpaperUrl={wallpaperImageUrl}
-        themeBgGradient={currentTheme.bgGradient}
-        liveSystem={liveSystem}
-        islandPlayers={islandPlayers}
-        activePlayerIndex={activePlayerIndex}
-        mediaPlaying={mediaPlaying}
-        notifications={hubNotifications}
-        onMediaAction={(action) => {
-          if (action === 'playpause') handleToggleMediaPlay();
-          else if (action === 'next') handleNextTrack();
-          else if (action === 'prev') handlePrevTrack();
-        }}
-        onUnlock={() => {
-          setSystemLockOpen(false);
-          triggerIslandPulse('Экран разблокирован', 'Добро пожаловать в Luma OS 1.9', 'system');
-        }}
-        onSleep={() => {
-          void handleExecutePowerAction('sleep');
-        }}
-      />
+      {/* Custom Win+L Lock Screen permanently removed in 2.0.4b — Win+L always uses native Windows LockWorkStation */}
 
       {/* ==================== LUMA OS 1.5.4 FULL NOTIFICATION SHADE («ШТОРКА УВЕДОМЛЕНИЙ» · ALT+N) ==================== */}
       <LumaNotificationShade

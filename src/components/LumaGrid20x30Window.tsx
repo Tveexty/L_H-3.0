@@ -2226,7 +2226,6 @@ export const LumaGrid20x30Window: React.FC<LumaGrid20x30Props> = ({
               <button
                 onClick={() => {
                   onExecutePowerAction('lock');
-                  setLockScreenOverlay(true);
                   onPlayBeep(640);
                 }}
                 className={`p-2 rounded-2xl border text-center cursor-pointer hover:border-indigo-400/60 ${innerBtnCls}`}

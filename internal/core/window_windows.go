@@ -1228,23 +1228,7 @@ func win32KbdLLHookProc(nCode int, wParam uintptr, lParam uintptr) uintptr {
 						}
 					}
 
-					// Luma OS 1.8.1: Intercept Win+L (no Ctrl/Shift/Alt) -> open System-Style Luma Lock Screen with Real Windows Password Auth & Widgets!
-					if info.VkCode == hkVkL && system.IsWinLToLumaEnabled() && (info.Flags&hkLlkhfAltDown) == 0 {
-						ctrlState, _, _ := procHookGetAsyncKeyState.Call(hkVkControl)
-						shiftState, _, _ := procHookGetAsyncKeyState.Call(hkVkShift)
-						if (ctrlState&0x8000) == 0 && (shiftState&0x8000) == 0 {
-							_, _, _ = procHookKeybdEvent.Call(hkVkDummyMask, 0, 0, 0)
-							_, _, _ = procHookKeybdEvent.Call(hkVkDummyMask, 0, hkKeyeventfUp, 0)
-							go func() {
-								defer func() { _ = recover() }()
-								if lumaHwnd != 0 {
-									forceBringLumaToFront(lumaHwnd, true)
-								}
-								safeWebViewEval(wv, stopCh, `try{window.focus();}catch(e){} window.dispatchEvent(new CustomEvent('luma-win-l-lock',{detail:{source:'win_l'}}));`)
-							}()
-							return 1
-						}
-					}
+					// Win+L is NEVER intercepted by Luma OS — always passes natively to Windows!
 
 					// Luma OS 1.9: Intercept Win+V (no Ctrl/Shift/Alt) -> open Luma Smart Clipboard (30 items + Screenshots + HEX + Pin) over any app!
 					if info.VkCode == hkVkV && uibridge.IsWinVClipboardEnabled() && isWinKeyToLumaEnabled() && (info.Flags&hkLlkhfAltDown) == 0 {

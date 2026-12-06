@@ -4,12 +4,12 @@
 
 <br />
 
-# Luma OS 2.0.4 — **Horizon · LumaCore 3.0 (`Base` & `Pro`)**
+# Luma OS 2.0.4 (2.0.4b) — **Horizon · LumaCore 3.0 (`Base` & `Pro`)**
 
-**Мега-обновление 5 ключевых студий и системных приложений для Windows 10 / 11: Luma Broadcast Studio с полным функционалом OBS Studio, Luma Cut Studio Pro (18 LUT, импорт из Broadcast Studio, главы YouTube, 2K/4K 120 FPS), Luma VPN Pro (8 протоколов, Double VPN, DoH DNS, Leak Test), Developer SDK Studio v4.0 и Luma Code Studio с Конструктором собственных приложений ОС.**
+**Критическое исправление `Win + L` (полное удаление кастомного окна блокировки + автоочистка реестра Windows) и мега-обновление 5 ключевых студий: Luma Broadcast Studio с полным функционалом OBS Studio, Luma Cut Studio Pro, Luma VPN Pro, Developer SDK Studio v4.0 и Luma Code Studio с Конструктором собственных приложений ОС.**
 
 <p>
-  <a href="https://github.com/Tveexty/L_H-3.0/releases/tag/v2.0.4"><img src="https://img.shields.io/badge/Release-v2.0.4%20Horizon%20(Base%20%26%20Pro)-2563eb?style=for-the-badge" alt="Release v2.0.4" /></a>
+  <a href="https://github.com/Tveexty/L_H-3.0/releases/tag/v2.0.4b"><img src="https://img.shields.io/badge/Release-v2.0.4b%20Horizon%20(Base%20%26%20Pro)-2563eb?style=for-the-badge" alt="Release v2.0.4b" /></a>
   <img src="https://img.shields.io/badge/Broadcast-Full%20OBS%20Studio-e11d48?style=for-the-badge" alt="Broadcast Studio" />
   <img src="https://img.shields.io/badge/Cut%20Studio-18%20LUT%20%C2%B7%204K120-8b5cf6?style=for-the-badge" alt="Cut Studio" />
   <img src="https://img.shields.io/badge/Luma%20VPN-8%20Protocols%20%C2%B7%20DoH-10b981?style=for-the-badge" alt="Luma VPN" />
@@ -17,13 +17,13 @@
 </p>
 
 <h3>
-  <a href="https://github.com/Tveexty/L_H-3.0/raw/main/LumaOS_2.0.4_Pro.exe">👑 Скачать LumaOS_2.0.4_Pro.exe (Pro · Полные права)</a>
+  <a href="https://github.com/Tveexty/L_H-3.0/raw/main/LumaOS_2.0.4b_Pro.exe">👑 Скачать LumaOS_2.0.4b_Pro.exe (Pro · Полные права)</a>
   &nbsp;&nbsp;·&nbsp;&nbsp;
-  <a href="https://github.com/Tveexty/L_H-3.0/raw/main/LumaOS_2.0.4_Base.exe">⬇️ Скачать LumaOS_2.0.4_Base.exe (Base)</a>
+  <a href="https://github.com/Tveexty/L_H-3.0/raw/main/LumaOS_2.0.4b_Base.exe">⬇️ Скачать LumaOS_2.0.4b_Base.exe (Base)</a>
   <br />
-  <a href="https://github.com/Tveexty/L_H-3.0/releases/tag/v2.0.4">📦 Релиз v2.0.4</a>
+  <a href="https://github.com/Tveexty/L_H-3.0/releases/tag/v2.0.4b">📦 Релиз v2.0.4b</a>
   &nbsp;&nbsp;·&nbsp;&nbsp;
-  <a href="docs/patch_notes/PATCH_NOTES_2.0.4.md">📝 Патч-ноут 2.0.4</a>
+  <a href="docs/patch_notes/PATCH_NOTES_2.0.4b.md">📝 Полный патч-ноут 2.0.4 / 2.0.4b</a>
   &nbsp;&nbsp;·&nbsp;&nbsp;
   <a href="docs/patch_notes/PATCH_NOTES_2.0.3.md">📋 Патч-ноут 2.0.3</a>
   &nbsp;&nbsp;·&nbsp;&nbsp;
@@ -36,14 +36,15 @@
 
 > [!WARNING]
 > **⚠️ Нестабильные старые сборки `1.6.4` – `1.6.6b`:**
-> Старые сборки ветки `1.6.4`–`1.6.6b` помечены как нестабильные (подробности в [`builds/1.6_Nitrogen/WARNING.md`](builds/1.6_Nitrogen/WARNING.md)). Рекомендуем использовать актуальную **[Luma OS 2.0.4 Pro / Base](https://github.com/Tveexty/L_H-3.0/releases/tag/v2.0.4)** или стабильную [`1.9`](builds/1.9_Fluorine/LumaOS_1.9_Pro.exe).
+> Старые сборки ветки `1.6.4`–`1.6.6b` помечены как нестабильные (подробности в [`builds/1.6_Nitrogen/WARNING.md`](builds/1.6_Nitrogen/WARNING.md)). Рекомендуем использовать актуальную **[Luma OS 2.0.4b Pro / Base](https://github.com/Tveexty/L_H-3.0/releases/tag/v2.0.4b)** или стабильную [`1.9`](builds/1.9_Fluorine/LumaOS_1.9_Pro.exe).
 
 ---
 
-## Что нового в **Luma OS 2.0.4 (Horizon · LumaCore 3.0 · `Base` & `Pro`)**
+## Что нового в **Luma OS 2.0.4 (2.0.4b · Horizon · LumaCore 3.0 · `Base` & `Pro`)**
 
 | Функция | Описание |
 | :--- | :--- |
+| **🚨 Критический фикс `Win + L` (2.0.4b)** | **Полностью удалено кастомное окно блокировки `Win + L`** с запросом несуществующего пароля, убран перехват `Win + L` из хука клавиатуры Windows и добавлено **автоматическое удаление `DisableLockWorkstation` из реестра** при каждом запуске — профиль Windows больше никогда не блокируется сторонним экраном. |
 | **🎥 Luma Broadcast Studio — Полный OBS Studio (2.0.4)** | Верхнее меню OBS (`Файл/Правка/Вид/Профиль/Коллекция сцен/Инструменты`), Профили и экспорт/импорт Коллекций сцен JSON, живые **Фильтры источников на холсте** (Цветокоррекция, Crop/Pad, Круглая/скруглённая маска, Прокрутка, Chroma Key), Z-порядок **↑/↓**, дублирование и трансформации (Вписать/Отразить/90°), **Расширенные свойства аудио** (dB, задержка мс, мониторинг, матрица дорожек 1–6), **Мастер автонастройки**, PNG-снимок вывода и живые переходы **Luma Wipe / Stinger**. |
 | **🎬 Luma Cut Studio 2.0.4 Pro** | **Прямой импорт записей из Broadcast Studio в 1 клик**, **18 кино-LUT** (+6 новых), **маркеры глав + экспорт таймкодов для YouTube**, живой **Аудиоспектр** на холсте, дублирование клипов, PNG-снимок кадра, ползунок виньетки, 2 новых шаблона и экспорт **2K 1440p / 4K / 120 FPS / 25 Мбит/с**. |
 | **🛡️ Luma VPN 2.0.4 Pro** | **8 протоколов** (`WireGuard`, `AmneziaWG`, `OpenVPN`, `VLESS`, `VMess`, `Trojan`, `Shadowsocks`, `Hysteria2`), импорт подписок по URL, **реальный параллельный TCP-пинг** и автовыбор самого быстрого узла, **Double VPN (Multi-Hop)**, зашифрованный **DoH DNS** (`Cloudflare/AdGuard/Quad9`), защита от утечек **WebRTC/IPv6**, **Split Tunneling по приложениям и доменам** и реальный **IP/ISP Leak Test**. |
@@ -53,15 +54,15 @@
 
 ---
 
-## Сравнение редакций **Luma OS 2.0.4 `Base` vs `Pro`**
+## Сравнение редакций **Luma OS 2.0.4b `Base` vs `Pro`**
 
-| Возможности | `Luma OS 2.0.4 Base` | `Luma OS 2.0.4 Pro` |
+| Возможности | `Luma OS 2.0.4b Base` | `Luma OS 2.0.4b Pro` |
 | :--- | :---: | :---: |
-| **Все 5 обновлённых студий 2.0.4 (Broadcast Studio OBS, Cut Studio Pro, Luma VPN Pro, Developer SDK v4.0, Code Studio App Builder) + OTA внутри системы** | ✅ Полностью | ✅ Полностью |
+| **Фикс `Win+L` + Все 5 обновлённых студий 2.0.4 (Broadcast Studio OBS, Cut Studio Pro, Luma VPN Pro, Developer SDK v4.0, Code Studio App Builder)** | ✅ Полностью | ✅ Полностью |
 | **Права в Windows** | Пользователь (без UAC при старте) | **Полные права Администратора (UAC)** |
 | **Отключение виртуальной памяти (0 МБ), Ядро в ОЗУ, глубокая оптимизация** | ✅ | ✅ **Полное системное применение** |
 | **Провод (Ethernet/LAN), Wi-Fi, Steam-трекер, Второй экран 60 FPS** | ✅ | ✅ **Pro-маршрутизация и ускорение** |
-| **Экран блокировки `Win+L` + Luma Face ID + Safe Recovery** | ✅ | ✅ **Полная системная интеграция** |
+| **Нативная блокировка Windows + Safe Recovery** | ✅ | ✅ **Полная системная интеграция** |
 
 ---
 
