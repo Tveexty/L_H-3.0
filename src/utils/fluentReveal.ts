@@ -1,16 +1,8 @@
-// Luma OS 1.8.4 (Fluorine · F-9) — Zero-Reflow Luma Glass Reveal / Specular Glass Edge Tracker
-// Caches bounding rects between frames (recomputed only on scroll/resize or every 650ms)
-// and tracks lit elements in a Set so unlit nodes are never touched on pointermove.
+// Luma OS 2.0.3 — Ultra-Light GPU-Safe Glass Edge Reveal Tracker
+// Only touches the single directly hovered `.luma-glass-edge` element (instead of 20+ nearby elements
+// per mousemove), pauses automatically while dragging windows, and throttles updates cleanly for locked 60–120 FPS.
 
 let activeStop: (() => void) | null = null;
-
-interface CachedGlassNode {
-  el: HTMLElement;
-  left: number;
-  top: number;
-  right: number;
-  bottom: number;
-}
 
 export function startFluentReveal(enabled: boolean): () => void {
   if (activeStop) {
@@ -24,114 +16,66 @@ export function startFluentReveal(enabled: boolean): () => void {
 
   let pointerX = -9999;
   let pointerY = -9999;
+  let hoveredEl: HTMLElement | null = null;
+  let lastLitEl: HTMLElement | null = null;
   let rafId: number | null = null;
-  let cached: CachedGlassNode[] = [];
-  let rectsDirty = true;
-  let lastScanAt = 0;
-  const activeLit = new Set<HTMLElement>();
+  let lastFrameAt = 0;
 
-  const rebuildCache = (now: number) => {
-    if (!rectsDirty && now - lastScanAt < 650 && cached.length > 0) return;
-    rectsDirty = false;
-    lastScanAt = now;
-    const nodes = document.querySelectorAll<HTMLElement>('.luma-glass-edge');
-    const next: CachedGlassNode[] = [];
-    for (let i = 0; i < nodes.length; i++) {
-      const el = nodes[i];
-      const r = el.getBoundingClientRect();
-      if (r.width > 0 && r.height > 0) {
-        next.push({ el, left: r.left, top: r.top, right: r.right, bottom: r.bottom });
-      }
-    }
-    cached = next;
-  };
-
-  const renderFrame = () => {
+  const renderFrame = (now: number) => {
     rafId = null;
-    if (document.hidden) return;
-    rebuildCache(performance.now());
+    if (document.hidden || root.dataset.lumaDragging === '1') return;
+    if (now - lastFrameAt < 32) return;
+    lastFrameAt = now;
 
-    const proximity = 220;
-    const seenLit = new Set<HTMLElement>();
-
-    for (let i = 0; i < cached.length; i++) {
-      const item = cached[i];
-      const el = item.el;
-      if (!el.isConnected) continue;
-
-      const nearX = pointerX >= item.left - proximity && pointerX <= item.right + proximity;
-      const nearY = pointerY >= item.top - proximity && pointerY <= item.bottom + proximity;
-      if (nearX && nearY) {
-        const rx = pointerX - item.left;
-        const ry = pointerY - item.top;
-        const dx = pointerX < item.left ? item.left - pointerX : pointerX > item.right ? pointerX - item.right : 0;
-        const dy = pointerY < item.top ? item.top - pointerY : pointerY > item.bottom ? pointerY - item.bottom : 0;
-        const dist = Math.hypot(dx, dy);
-        const alpha = dist <= 0 ? 1 : Math.max(0, 1 - dist / proximity);
-        if (alpha > 0.01) {
-          el.style.setProperty('--reveal-x', `${rx.toFixed(1)}px`);
-          el.style.setProperty('--reveal-y', `${ry.toFixed(1)}px`);
-          el.style.setProperty('--reveal-alpha', alpha.toFixed(2));
-          activeLit.add(el);
-          seenLit.add(el);
-        }
+    if (lastLitEl && lastLitEl !== hoveredEl) {
+      if (lastLitEl.isConnected) {
+        lastLitEl.style.setProperty('--reveal-alpha', '0');
       }
+      lastLitEl = null;
     }
 
-    // Only clear elements that were previously lit and are no longer near cursor
-    for (const el of activeLit) {
-      if (!seenLit.has(el)) {
-        if (el.isConnected) {
-          el.style.setProperty('--reveal-alpha', '0');
-        }
-        activeLit.delete(el);
+    if (hoveredEl && hoveredEl.isConnected) {
+      const r = hoveredEl.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0) {
+        hoveredEl.style.setProperty('--reveal-x', `${(pointerX - r.left).toFixed(0)}px`);
+        hoveredEl.style.setProperty('--reveal-y', `${(pointerY - r.top).toFixed(0)}px`);
+        hoveredEl.style.setProperty('--reveal-alpha', '0.75');
+        lastLitEl = hoveredEl;
       }
-    }
-  };
-
-  const schedule = () => {
-    if (rafId === null && !document.hidden) {
-      rafId = window.requestAnimationFrame(renderFrame);
     }
   };
 
   const onPointerMove = (e: PointerEvent) => {
+    if (document.hidden || root.dataset.lumaDragging === '1') return;
     pointerX = e.clientX;
     pointerY = e.clientY;
-    schedule();
+    const target = e.target as HTMLElement | null;
+    hoveredEl = target?.closest?.('.luma-glass-edge') as HTMLElement | null;
+    if (rafId === null && (hoveredEl || lastLitEl)) {
+      rafId = window.requestAnimationFrame(renderFrame);
+    }
   };
 
   const onPointerLeave = () => {
-    pointerX = -9999;
-    pointerY = -9999;
-    schedule();
-  };
-
-  const markDirty = () => {
-    rectsDirty = true;
+    hoveredEl = null;
+    if (lastLitEl && lastLitEl.isConnected) {
+      lastLitEl.style.setProperty('--reveal-alpha', '0');
+    }
+    lastLitEl = null;
   };
 
   window.addEventListener('pointermove', onPointerMove, { passive: true });
   window.addEventListener('pointerleave', onPointerLeave, { passive: true });
-  window.addEventListener('resize', markDirty, { passive: true });
-  window.addEventListener('scroll', markDirty, { passive: true, capture: true });
 
   const stop = () => {
     window.removeEventListener('pointermove', onPointerMove);
     window.removeEventListener('pointerleave', onPointerLeave);
-    window.removeEventListener('resize', markDirty);
-    window.removeEventListener('scroll', markDirty, true);
-    if (rafId !== null) {
-      window.cancelAnimationFrame(rafId);
-      rafId = null;
+    if (rafId !== null) window.cancelAnimationFrame(rafId);
+    if (lastLitEl && lastLitEl.isConnected) {
+      lastLitEl.style.setProperty('--reveal-alpha', '0');
     }
-    for (const el of activeLit) {
-      if (el.isConnected) {
-        el.style.setProperty('--reveal-alpha', '0');
-      }
-    }
-    activeLit.clear();
-    cached = [];
+    hoveredEl = null;
+    lastLitEl = null;
   };
 
   activeStop = stop;

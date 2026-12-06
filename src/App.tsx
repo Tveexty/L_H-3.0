@@ -293,6 +293,7 @@ import {
   LumaWallpaperEnginePanel,
   LumaWallpaperEngineSurface,
 } from './components/LumaWallpaperEnginePanel';
+import { LumaSettingsBackupPanel } from './components/LumaSettingsBackupPanel';
 import { getLangLocale, LUMA_LANGUAGES, LumaLangCode, tr } from './i18n/translations';
 import { useLumaAutoTranslate } from './i18n/LumaAutoTranslator';
 
@@ -510,6 +511,7 @@ type SettingsTabId =
   | 'taskbar'
   | 'island'
   | 'appearance'
+  | 'backup_restore'
   | 'clock'
   | 'navigation'
   | 'plugins'
@@ -1463,9 +1465,9 @@ export default function App() {
   const [fluentRevealEnabled, setFluentRevealEnabled] = useState<boolean>(() => {
     try {
       const v = localStorage.getItem('luma_fluent_reveal_v18');
-      return v === null ? true : v === '1';
+      return v === '1';
     } catch {
-      return true;
+      return false;
     }
   });
   const [monetMode, setMonetMode] = useState<MonetSourceMode>(() => {
@@ -3322,25 +3324,48 @@ export default function App() {
 
   const handleExportBackup = async () => {
     try {
-      const desktopRaw = localStorage.getItem('luma_desktop_permanent_v1');
-      const shellRaw = localStorage.getItem(STORAGE_KEY);
+      const uiMap: Record<string, string> = {};
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (!k || k.startsWith('luma_tmp_')) continue;
+        const v = localStorage.getItem(k);
+        if (v !== null) uiMap[k] = v;
+      }
+      let kernelFiles: Record<string, unknown> = {};
+      try {
+        const r = await fetch('/api/kernel/settings/backup', { cache: 'no-store' });
+        if (r.ok) {
+          const d = await r.json();
+          if (d?.kernel_files && typeof d.kernel_files === 'object') {
+            kernelFiles = d.kernel_files as Record<string, unknown>;
+          }
+        }
+      } catch {
+        /* offline */
+      }
       const bundle = {
-        schema: 'luma_os_backup_v1',
+        schema: 'luma_os_full_settings_v2',
+        os_version: '2.0.3',
         exported_at: new Date().toISOString(),
-        version: '1.4 (Boron)',
-        desktop_layout: desktopRaw ? JSON.parse(desktopRaw) : null,
-        shell_state: shellRaw ? JSON.parse(shellRaw) : null,
+        local_storage: uiMap,
+        kernel_files: kernelFiles,
       };
-      const blob = new Blob([JSON.stringify(bundle, null, 2)], { type: 'application/json' });
+      const blob = new Blob([JSON.stringify(bundle, null, 2)], { type: 'application/json;charset=utf-8' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `LumaOS_Backup_${new Date().toISOString().slice(0, 10)}.json`;
+      a.download = `LumaOS_Settings_2.0.3_${new Date().toISOString().slice(0, 10)}.json`;
+      document.body.appendChild(a);
       a.click();
-      URL.revokeObjectURL(url);
-      pushToast('Резервная копия', 'Все виджеты, папки, ярлыки и настройки сохранены в JSON', 'success');
+      document.body.removeChild(a);
+      window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+      pushToast(
+        'Настройки экспортированы',
+        `Сохранено ${Object.keys(uiMap).length} параметров интерфейса и ${Object.keys(kernelFiles).length} конфигов ядра`,
+        'success'
+      );
     } catch {
-      pushToast('Резервная копия', 'Не удалось экспортировать файл', 'warning');
+      pushToast('Экспорт настроек', 'Не удалось экспортировать файл настроек', 'warning');
     }
   };
 
@@ -3349,6 +3374,41 @@ export default function App() {
     reader.onload = async () => {
       try {
         const parsed = JSON.parse(String(reader.result || '{}'));
+        if (parsed?.schema === 'luma_os_full_settings_v2') {
+          let uiCount = 0;
+          if (parsed.local_storage && typeof parsed.local_storage === 'object') {
+            for (const [k, v] of Object.entries(parsed.local_storage)) {
+              if (typeof v === 'string') {
+                try {
+                  localStorage.setItem(k, v);
+                  uiCount++;
+                } catch {
+                  /* quota */
+                }
+              }
+            }
+          }
+          let kCount = 0;
+          if (parsed.kernel_files && typeof parsed.kernel_files === 'object') {
+            try {
+              const r = await fetch('/api/kernel/settings/backup', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ kernel_files: parsed.kernel_files }),
+              });
+              if (r.ok) {
+                const d = await r.json();
+                kCount = Number(d?.restored_count || 0);
+              }
+            } catch {
+              /* offline */
+            }
+          }
+          pushToast('Настройки импортированы', `Восстановлено ${uiCount} параметров UI и ${kCount} конфигов ядра. Применяем...`, 'success');
+          window.setTimeout(() => window.location.reload(), 650);
+          return;
+        }
+        // Legacy luma_os_backup_v1 compatibility
         const patch: Record<string, unknown> = {};
         if (parsed.desktop_layout) {
           localStorage.setItem('luma_desktop_permanent_v1', JSON.stringify(parsed.desktop_layout));
@@ -10495,6 +10555,7 @@ export default function App() {
                         ['shell_mode', 'Оболочка Windows', <Monitor className="w-3.5 h-3.5 text-white" />, 'bg-slate-500', 'оболочка windows автозапуск скрыть панель'],
                         ['clock', 'Часы и циферблат', <Clock className="w-3.5 h-3.5 text-white" />, 'bg-amber-600', 'часы циферблат дата формат'],
                         ['plugins', 'Плагины и SDK v3.0', <LayoutGrid className="w-3.5 h-3.5 text-white" />, 'bg-fuchsia-600', 'плагины sdk расширения'],
+                        ['backup_restore', 'Экспорт и импорт настроек', <Download className="w-3.5 h-3.5 text-white" />, 'bg-indigo-500', 'экспорт импорт бэкап резервная копия настройки перенос json сохранить восстановить'],
                         ['updater', 'Обновления и откат', <Stethoscope className="w-3.5 h-3.5 text-white" />, 'bg-sky-500', 'обновления откат версии github ota'],
                         ['about', 'О системе', <Info className="w-3.5 h-3.5 text-white" />, 'bg-slate-600', 'о системе версия 2.0 horizon история изменений'],
                       ],
@@ -14323,6 +14384,11 @@ export default function App() {
                     </div>
                   </div>
                 </div>
+              )}
+
+              {/* Luma OS 2.0.3: Full Export & Import All Settings (UI + Kernel Configs) */}
+              {settingsTab === 'backup_restore' && (
+                <LumaSettingsBackupPanel isDark={isDark} onPushToast={pushToast} />
               )}
 
               {/* ABOUT + COMPLETE VERSION HISTORY (WITH 1.7 OXYGEN) */}

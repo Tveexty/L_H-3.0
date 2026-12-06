@@ -52,7 +52,7 @@ var (
 
 const (
 	KernelVersion       = "2.0.3"
-	KernelBuildTag      = "2.0.3-r2"
+	KernelBuildTag      = "2.0.3-r3"
 	KernelCodename      = "Horizon"
 	KernelEngineVersion = "3.0.0"
 	SecurityCoreVersion = "3.5"
@@ -3749,6 +3749,7 @@ func Run(edition string, distFS fs.FS, srcFS fs.FS) {
 	system.RegisterAppStoreRoutes(mux)
 	system.RegisterBroadcastStudioRoutes(mux)
 	system.RegisterWallpaperEngineRoutes(mux)
+	system.RegisterSettingsBackupRoutes(mux)
 	mux.HandleFunc("/LumaConnect_2.0.apk", serveLumaConnectAPK)
 	mux.HandleFunc("/api/kernel/connect2/apk", serveLumaConnectAPK)
 	RegisterLumaCore30PreloadRoutes(mux)

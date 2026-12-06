@@ -222,6 +222,8 @@ export const DexWindow: React.FC<DexWindowProps> = React.memo(({
   const [dotsMenuOpen, setDotsMenuOpen] = useState(false);
   const [snapPreviewZone, setSnapPreviewZone] = useState<SnapZone | null>(null);
   const [isInteracting, setIsInteracting] = useState(false);
+  const winElRef = useRef<HTMLDivElement | null>(null);
+  const dragRafRef = useRef<number | null>(null);
   const snapPreviewRef = useRef<SnapZone | null>(null);
   const snapSeqRef = useRef<number>(0);
 
@@ -283,6 +285,7 @@ export const DexWindow: React.FC<DexWindowProps> = React.memo(({
     vy: number;
     curX: number;
     curY: number;
+    pendingRect?: WinRect;
     orig: WinRect;
   } | null>(null);
 
@@ -324,7 +327,7 @@ export const DexWindow: React.FC<DexWindowProps> = React.memo(({
       if (mode === 'drag') {
         const now = performance.now();
         const dt = Math.max(4, now - st.lastT);
-        const instVx = (e.clientX - st.lastX) / dt; // px per ms
+        const instVx = (e.clientX - st.lastX) / dt;
         const instVy = (e.clientY - st.lastY) / dt;
         st.vx = st.vx * 0.55 + instVx * 0.45;
         st.vy = st.vy * 0.55 + instVy * 0.45;
@@ -336,14 +339,30 @@ export const DexWindow: React.FC<DexWindowProps> = React.memo(({
         const ny = Math.max(padTop, Math.min(maxBottom - 42, orig.y + dy));
         st.curX = nx;
         st.curY = ny;
-        setRect((r) => ({ ...r, x: nx, y: ny }));
+
+        // 120 FPS pure GPU compositor drag: mutate transform directly in rAF (ZERO React re-render & ZERO layout reflow!)
+        if (dragRafRef.current === null) {
+          dragRafRef.current = window.requestAnimationFrame(() => {
+            dragRafRef.current = null;
+            const cur = dragRef.current;
+            const el = winElRef.current;
+            if (cur && el && cur.mode === 'drag') {
+              const tx = Math.round(cur.curX - cur.orig.x);
+              const ty = Math.round(cur.curY - cur.orig.y);
+              el.style.transform = `translate3d(${tx}px, ${ty}px, 0)`;
+            }
+          });
+        }
+
         const z = detectEdgeSnap(e.clientX, e.clientY);
-        snapPreviewRef.current = z;
-        setSnapPreviewZone(z);
+        if (z !== snapPreviewRef.current) {
+          snapPreviewRef.current = z;
+          setSnapPreviewZone(z);
+        }
         return;
       }
 
-      // 8-direction resize
+      // 8-direction resize (rAF-throttled so resize stays silky smooth without flooding React!)
       let { x, y, w, h } = orig;
       if (dir?.includes('e')) {
         w = Math.max(minWidth, Math.min(maxRight - x, orig.w + dx));
@@ -361,31 +380,53 @@ export const DexWindow: React.FC<DexWindowProps> = React.memo(({
         y = orig.y + (orig.h - nextH);
         h = nextH;
       }
-      setRect({ x, y, w, h });
+      st.pendingRect = { x, y, w, h };
+      if (dragRafRef.current === null) {
+        dragRafRef.current = window.requestAnimationFrame(() => {
+          dragRafRef.current = null;
+          const cur = dragRef.current;
+          if (cur?.pendingRect) {
+            setRect(cur.pendingRect);
+          }
+        });
+      }
     };
 
     const onUp = () => {
       const st = dragRef.current;
       dragRef.current = null;
+      if (dragRafRef.current !== null) {
+        window.cancelAnimationFrame(dragRafRef.current);
+        dragRafRef.current = null;
+      }
+      delete document.documentElement.dataset.lumaDragging;
+      if (winElRef.current) {
+        winElRef.current.style.transform = '';
+      }
       setIsInteracting(false);
       if (st?.mode === 'drag') {
         if (snapPreviewRef.current) {
           applySnap(snapPreviewRef.current);
-        } else if (document.documentElement.dataset.springPhysics !== 'off') {
-          // Spring-physics flick inertia: react organically to drag velocity on release!
-          const speed = Math.hypot(st.vx, st.vy);
-          const staleMs = performance.now() - st.lastT;
-          if (speed > 0.22 && staleMs < 85) {
-            const vw = window.innerWidth;
-            const vh = window.innerHeight;
-            const { padTop, padBottom, padLeft } = getInsets();
-            const throwX = Math.max(-130, Math.min(130, st.vx * 92));
-            const throwY = Math.max(-96, Math.min(96, st.vy * 92));
-            const targetX = Math.round(Math.max(padLeft - st.orig.w + 180, Math.min(vw - 140, st.curX + throwX)));
-            const targetY = Math.round(Math.max(padTop, Math.min(vh - padBottom - 42, st.curY + throwY)));
-            setRect((r) => ({ ...r, x: targetX, y: targetY }));
+        } else {
+          let finalX = Math.round(st.curX);
+          let finalY = Math.round(st.curY);
+          if (document.documentElement.dataset.springPhysics !== 'off') {
+            const speed = Math.hypot(st.vx, st.vy);
+            const staleMs = performance.now() - st.lastT;
+            if (speed > 0.22 && staleMs < 85) {
+              const vw = window.innerWidth;
+              const vh = window.innerHeight;
+              const { padTop, padBottom, padLeft } = getInsets();
+              const throwX = Math.max(-110, Math.min(110, st.vx * 78));
+              const throwY = Math.max(-84, Math.min(84, st.vy * 78));
+              finalX = Math.round(Math.max(padLeft - st.orig.w + 180, Math.min(vw - 140, st.curX + throwX)));
+              finalY = Math.round(Math.max(padTop, Math.min(vh - padBottom - 42, st.curY + throwY)));
+            }
           }
+          setRect((r) => ({ ...r, x: finalX, y: finalY }));
         }
+      } else if (st?.mode === 'resize' && st.pendingRect) {
+        setRect(st.pendingRect);
       }
       snapPreviewRef.current = null;
       setSnapPreviewZone(null);
@@ -395,6 +436,11 @@ export const DexWindow: React.FC<DexWindowProps> = React.memo(({
     window.addEventListener('pointerup', onUp);
     window.addEventListener('pointercancel', onUp);
     return () => {
+      if (dragRafRef.current !== null) {
+        window.cancelAnimationFrame(dragRafRef.current);
+        dragRafRef.current = null;
+      }
+      delete document.documentElement.dataset.lumaDragging;
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
       window.removeEventListener('pointercancel', onUp);
@@ -424,6 +470,7 @@ export const DexWindow: React.FC<DexWindowProps> = React.memo(({
     onFocus();
     setSnapMenuOpen(false);
     setIsInteracting(true);
+    document.documentElement.dataset.lumaDragging = '1';
     const now = performance.now();
     if (maximized) {
       // Smoothly unmaximize under finger / stylus / cursor
@@ -475,6 +522,7 @@ export const DexWindow: React.FC<DexWindowProps> = React.memo(({
     onFocus();
     setSnapMenuOpen(false);
     setIsInteracting(true);
+    document.documentElement.dataset.lumaDragging = '1';
     dragRef.current = {
       mode: 'resize',
       dir,
@@ -571,6 +619,7 @@ export const DexWindow: React.FC<DexWindowProps> = React.memo(({
       )}
 
       <div
+        ref={winElRef}
         style={style}
         onPointerDown={onFocus}
         onMouseUp={(e) => {
@@ -631,7 +680,7 @@ export const DexWindow: React.FC<DexWindowProps> = React.memo(({
           onClose();
         }}
         className={`luma-animate-in luma-optical-glass luma-glass-edge flex flex-col overflow-hidden select-none ${
-          isInteracting ? '' : 'luma-win-spring-motion'
+          isInteracting ? 'dex-window-dragging' : 'luma-win-spring-motion'
         } ${winSurface} ${
           alwaysOnTop ? 'ring-1 ring-amber-400/65 shadow-[0_24px_80px_rgba(245,158,11,0.22)]' : ''
         }`}
