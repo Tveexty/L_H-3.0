@@ -132,6 +132,20 @@ export const LumaStartMenu20: React.FC<LumaStartMenu20Props> = ({
       onLaunch: () => onOpenWindow('explorer'),
     },
     {
+      id: 'store',
+      label: 'Магазин Luma',
+      color: 'from-blue-500 to-cyan-500',
+      icon: <Globe className="w-6 h-6 text-white" />,
+      onLaunch: () => onOpenWindow('app_store'),
+    },
+    {
+      id: 'broadcast',
+      label: 'Broadcast Studio',
+      color: 'from-rose-600 to-purple-700',
+      icon: <FileText className="w-6 h-6 text-white" />,
+      onLaunch: () => onOpenWindow('broadcast_studio'),
+    },
+    {
       id: 'notes',
       label: 'Заметки',
       color: 'from-yellow-400 to-amber-500',
@@ -139,25 +153,11 @@ export const LumaStartMenu20: React.FC<LumaStartMenu20Props> = ({
       onLaunch: () => onOpenWindow('notes'),
     },
     {
-      id: 'office',
-      label: 'Офис',
-      color: 'from-sky-500 to-blue-600',
-      icon: <FileText className="w-6 h-6 text-white" />,
-      onLaunch: () => onOpenWindow('office'),
-    },
-    {
-      id: 'browser',
-      label: 'Приложения',
-      color: 'from-cyan-500 to-indigo-500',
-      icon: <Globe className="w-6 h-6 text-white" />,
-      onLaunch: () => onOpenWindow('apps'),
-    },
-    {
       id: 'connect',
       label: 'Luma Connect',
-      color: 'from-rose-500 to-pink-600',
+      color: 'from-sky-500 to-indigo-600',
       icon: <Smartphone className="w-6 h-6 text-white" />,
-      onLaunch: () => onOpenWindow('superdevice'),
+      onLaunch: () => onOpenWindow('connect20'),
     },
     {
       id: 'settings',

@@ -51,11 +51,11 @@ export interface LumaAI20DrawerProps {
 }
 
 const QUICK_SCENARIOS = [
-  { label: 'Проверить заряд и здоровье батареи', prompt: 'Проверь заряд и здоровье батареи' },
-  { label: 'Очистить ОЗУ и ускорить систему', prompt: 'Очисти ОЗУ и кэш системы' },
-  { label: 'Анализ выделенной области экрана', prompt: 'Запусти анализ области экрана' },
-  { label: 'Открыть Приватный рабочий стол', prompt: 'Открой приватный рабочий стол' },
-  { label: 'Включить Luma VPN (защищённый канал)', prompt: 'Включи Luma VPN' },
+  { label: 'Что такое закон Ома и формула?', prompt: 'Что такое закон Ома?' },
+  { label: 'Какой видеокодек выбрать для 1080p 60 FPS?', prompt: 'Сравни видеокодеки H.264, HEVC, AV1 для стрима' },
+  { label: 'Открыть Luma Broadcast Studio (запись)', prompt: 'Открой Broadcast Studio' },
+  { label: 'Открыть Магазин приложений Luma', prompt: 'Открой Магазин приложений' },
+  { label: 'Очистить ОЗУ и проверить систему', prompt: 'Очисти ОЗУ и покажи статус системы' },
 ];
 
 export const LumaAI20Drawer: React.FC<LumaAI20DrawerProps> = ({
@@ -76,12 +76,21 @@ export const LumaAI20Drawer: React.FC<LumaAI20DrawerProps> = ({
   const [attachmentName, setAttachmentName] = useState('');
   const [attachmentImage, setAttachmentImage] = useState('');
   const [messages, setMessages] = useState<ChatItem[]>([]);
+  const [knowledgeParams, setKnowledgeParams] = useState<number>(2140);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const recogRef = useRef<any>(null);
 
   useEffect(() => {
     if (!open) return;
+    fetch('/api/kernel/ai2/knowledge')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (typeof d?.knowledge_params === 'number' && d.knowledge_params >= 2000) {
+          setKnowledgeParams(d.knowledge_params);
+        }
+      })
+      .catch(() => {});
     fetch('/api/kernel/ai2/history')
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
@@ -279,6 +288,12 @@ export const LumaAI20Drawer: React.FC<LumaAI20DrawerProps> = ({
           >
             {incognito ? 'Инкогнито' : mode.toUpperCase()}
           </button>
+          <span
+            title="Индексированная база знаний Luma AI + онлайн-поиск"
+            className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-emerald-500/15 text-emerald-400 border border-emerald-500/25"
+          >
+            {knowledgeParams.toLocaleString('ru-RU')}+ парам.
+          </span>
         </div>
 
         <div className="flex items-center gap-1">

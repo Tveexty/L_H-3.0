@@ -2,20 +2,17 @@ import React, { useEffect, useState } from 'react';
 import {
   ArrowLeft,
   BatteryCharging,
-  Camera,
+  CheckCircle2,
   ClipboardCopy,
   Download,
   Home,
   Lock,
   MessageSquare,
-  Mic,
   MonitorSmartphone,
   Phone,
   PhoneCall,
-  PhoneIncoming,
   PhoneOff,
   QrCode,
-  RotateCw,
   Send,
   ShieldAlert,
   ShieldCheck,
@@ -65,7 +62,7 @@ interface UnlockChallenge {
   resolved_by?: string;
 }
 
-interface Connect20State {
+interface ConnectState {
   paired: boolean;
   device_name: string;
   device_ip: string;
@@ -91,24 +88,32 @@ interface Connect20State {
 
 export interface LumaConnect20WindowProps {
   isDark: boolean;
-  onStatusSync?: (st: { paired: boolean; deviceName: string; battery: number; incomingCall: { contact: string; phone: string } | null }) => void;
+  onStatusSync?: (st: {
+    paired: boolean;
+    deviceName: string;
+    battery: number;
+    incomingCall: { contact: string; phone: string } | null;
+  }) => void;
   onPushToast: (title: string, msg: string, level?: 'info' | 'success' | 'warning') => void;
 }
 
+/**
+ * Luma Connect (Redesigned 2.0.2): clean, super-simple 3-tab layout without "2.0" suffix.
+ * Tabs: 1) Подключение (QR + APK + 1-click USB/Wi-Fi + Защита входа «Это вы?»),
+ *       2) Экран и Связь (зеркало экрана + звонки/SMS),
+ *       3) Файлы и Буфер (обмен файлами и текстом).
+ */
 export const LumaConnect20Window: React.FC<LumaConnect20WindowProps> = ({
   isDark,
   onStatusSync,
   onPushToast,
 }) => {
-  const [st, setSt] = useState<Connect20State | null>(null);
-  const [tab, setTab] = useState<'mirror' | 'security' | 'calls' | 'sms' | 'files'>('mirror');
+  const [st, setSt] = useState<ConnectState | null>(null);
+  const [tab, setTab] = useState<'connect' | 'screen' | 'files'>('connect');
+  const [commSub, setCommSub] = useState<'mirror' | 'calls' | 'sms'>('mirror');
   const [dialInput, setDialInput] = useState('');
   const [smsPhone, setSmsPhone] = useState('+7 916 555-82-19');
   const [smsText, setSmsText] = useState('');
-  const [smsSim, setSmsSim] = useState<1 | 2>(1);
-  const [phoneScreenOff, setPhoneScreenOff] = useState(false);
-  const [landscape, setLandscape] = useState(false);
-  const [kbdLang, setKbdLang] = useState<'RU' | 'EN'>('RU');
   const [pairCode, setPairCode] = useState('');
   const [pairUrl, setPairUrl] = useState('');
   const [lanIp, setLanIp] = useState('');
@@ -155,10 +160,10 @@ export const LumaConnect20Window: React.FC<LumaConnect20WindowProps> = ({
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        device_name: mode === 'usb_direct' ? 'Смартфон (USB 120 FPS)' : 'Смартфон (Luma Connect LAN)',
+        device_name: mode === 'usb_direct' ? 'Смартфон (USB)' : 'Смартфон (Wi-Fi)',
         connection_mode: mode,
         battery_percent: 88,
-        network_label: mode === 'usb_direct' ? 'USB Direct · 0.8 мс' : 'Wi-Fi 6 · mDNS',
+        network_label: mode === 'usb_direct' ? 'USB Direct' : 'Wi-Fi LAN',
         disconnect,
       }),
     });
@@ -166,8 +171,8 @@ export const LumaConnect20Window: React.FC<LumaConnect20WindowProps> = ({
       const d = await r.json();
       if (d?.connect) setSt(d.connect);
       onPushToast(
-        'Luma Connect 2.0',
-        disconnect ? 'Смартфон отключён' : `Подключено (${mode === 'usb_direct' ? 'USB-кабель' : 'LAN / QR'})`,
+        'Luma Connect',
+        disconnect ? 'Смартфон отключён' : `Подключено (${mode === 'usb_direct' ? 'USB-кабель' : 'Wi-Fi / QR'})`,
         disconnect ? 'info' : 'success'
       );
     }
@@ -184,10 +189,8 @@ export const LumaConnect20Window: React.FC<LumaConnect20WindowProps> = ({
       const d = await r.json();
       if (d?.connect) setSt(d.connect);
       onPushToast(
-        'Защита разблокировки со смартфона',
-        next
-          ? 'Включено: ПК не разблокируется без нажатия «Да» в окне «Это вы?» на телефоне'
-          : 'Отключено: стандартная разблокировка ПК',
+        'Luma Connect',
+        next ? 'Защита «Это вы?» включена' : 'Защита входа со смартфона отключена',
         next ? 'success' : 'info'
       );
     }
@@ -202,11 +205,7 @@ export const LumaConnect20Window: React.FC<LumaConnect20WindowProps> = ({
     if (r.ok) {
       const d = await r.json();
       if (d?.connect) setSt(d.connect);
-      onPushToast(
-        'Запрос «Это вы?» отправлен',
-        'На смартфоне (Luma Connect APK или веб-компаньоне) появилось всплывающее окно «Да / Нет»',
-        'info'
-      );
+      onPushToast('Luma Connect', 'Отправлен запрос «Это вы?» на телефон', 'info');
     }
   };
 
@@ -219,7 +218,7 @@ export const LumaConnect20Window: React.FC<LumaConnect20WindowProps> = ({
     if (r.ok) {
       const d = await r.json();
       if (d?.connect) setSt(d.connect);
-      onPushToast('Luma Ecosystem Shield', 'Блокировка снята', 'success');
+      onPushToast('Luma Connect', 'Блокировка снята', 'success');
     }
   };
 
@@ -235,7 +234,7 @@ export const LumaConnect20Window: React.FC<LumaConnect20WindowProps> = ({
     const r = await fetch('/api/kernel/connect2/call', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action, phone, contact, sim: smsSim }),
+      body: JSON.stringify({ action, phone, contact, sim: 1 }),
     });
     if (r.ok) {
       const d = await r.json();
@@ -248,570 +247,398 @@ export const LumaConnect20Window: React.FC<LumaConnect20WindowProps> = ({
     const r = await fetch('/api/kernel/connect2/sms', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'send', phone: smsPhone.trim(), text: smsText.trim(), sim: smsSim }),
+      body: JSON.stringify({ phone: smsPhone, text: smsText, sim: 1 }),
     });
     if (r.ok) {
       const d = await r.json();
       if (d?.connect) setSt(d.connect);
       setSmsText('');
-      onPushToast('SMS отправлено', `SIM ${smsSim} → ${smsPhone}`, 'success');
+      onPushToast('Luma Connect', 'SMS отправлено', 'success');
     }
   };
 
-  const cardCls = isDark
-    ? 'bg-white/[0.06] border-white/[0.08] text-zinc-100'
-    : 'bg-white border-zinc-200 text-zinc-900';
-
-  const chStatus = st?.active_unlock_challenge?.status;
+  const bg = isDark ? 'bg-[#0b0e14] text-zinc-100' : 'bg-[#f6f7fb] text-zinc-900';
+  const card = isDark ? 'bg-white/[0.04] border-white/10' : 'bg-white border-zinc-200';
+  const companionUrl = pairUrl || (lanIp ? `http://${lanIp}:17171/companion` : `${window.location.origin}/companion`);
+  const qrImgSrc = `https://api.qrserver.com/v1/create-qr-code/?size=200x200&margin=6&data=${encodeURIComponent(companionUrl)}`;
 
   return (
-    <div className="h-full flex flex-col p-4 gap-4 text-xs overflow-y-auto">
-      {/* Header Bar: Device Status + APK Download + Pairing Controls */}
-      <div className={`p-4 rounded-[22px] border flex flex-wrap items-center justify-between gap-3 ${cardCls}`}>
-        <div className="flex items-center gap-3.5">
-          <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-sky-500 to-indigo-600 text-white flex items-center justify-center shadow-lg">
-            <MonitorSmartphone className="w-6 h-6" />
+    <div className={`h-full w-full flex flex-col overflow-hidden ${bg}`}>
+      {/* Simple Clean Header */}
+      <div className={`px-5 py-3.5 border-b flex flex-wrap items-center justify-between gap-3 ${isDark ? 'border-white/10 bg-black/25' : 'border-zinc-200 bg-white'}`}>
+        <div className="flex items-center gap-3">
+          <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-sky-500 to-indigo-600 text-white flex items-center justify-center shadow-lg shadow-sky-500/20">
+            <Smartphone className="w-5 h-5" />
           </div>
           <div>
-            <div className="text-sm font-extrabold flex items-center gap-2 flex-wrap">
-              <span>{st?.device_name || 'Luma Connect 2.0 · Суперустройство'}</span>
-              <span
-                className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                  st?.paired
-                    ? 'bg-emerald-500/20 text-emerald-400'
-                    : isDark
-                    ? 'bg-white/10 opacity-75'
-                    : 'bg-slate-200 text-slate-700'
-                }`}
-              >
-                {st?.paired ? 'Подключено' : 'Ожидание подключения APK'}
+            <div className="text-sm font-black tracking-tight flex items-center gap-2">
+              Luma Connect
+              <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${st?.paired ? 'bg-emerald-500/20 text-emerald-400' : 'bg-zinc-500/20 text-zinc-400'}`}>
+                {st?.paired ? `Подключён · ${st.device_name}` : 'Не подключён'}
               </span>
-              {st?.live_mirror_active && (
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-sky-500/20 text-sky-400">
-                  LIVE ЭКРАН
-                </span>
-              )}
             </div>
-            <div className="text-[11px] opacity-75 mt-0.5 flex flex-wrap items-center gap-2.5">
-              <span className="inline-flex items-center gap-1">
-                <BatteryCharging className="w-3.5 h-3.5 text-emerald-400" /> {st?.battery_percent || 84}%
-              </span>
-              {lanIp && <span className="font-mono">IP: {lanIp}:49218</span>}
-              {pairCode && <span className="font-mono text-sky-400 font-bold">PIN: {pairCode}</span>}
-              <span className="font-mono opacity-75">APK v{st?.apk_version || '2.0.0'} (GitHub OTA)</span>
+            <div className="text-[11px] opacity-60">
+              {st?.paired
+                ? `${st.network_label} · Батарея ${st.battery_percent}%`
+                : 'Наведите камеру телефона на QR-код или подключите по USB'}
             </div>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <a
-            href="/api/kernel/connect2/apk"
-            download="LumaConnect_2.0.apk"
-            className="px-3 py-1.5 rounded-xl bg-gradient-to-r from-sky-500 to-indigo-600 hover:brightness-110 text-white font-bold inline-flex items-center gap-1.5 cursor-pointer shadow"
-          >
-            <Download className="w-3.5 h-3.5" /> Скачать APK 2.0
-          </a>
-          <button
-            type="button"
-            onClick={() => void pairDevice('wifi_mdns')}
-            className="px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-bold inline-flex items-center gap-1.5 cursor-pointer"
-          >
-            <Wifi className="w-3.5 h-3.5" /> LAN / QR
-          </button>
-          <button
-            type="button"
-            onClick={() => void pairDevice('usb_direct')}
-            className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold inline-flex items-center gap-1.5 cursor-pointer"
-          >
-            <Usb className="w-3.5 h-3.5" /> USB Direct
-          </button>
-          {st?.paired && (
-            <button
-              type="button"
-              onClick={() => void pairDevice('wifi_mdns', true)}
-              className="px-3 py-1.5 rounded-xl bg-rose-500/20 text-rose-400 font-bold cursor-pointer"
-            >
-              Отключить
-            </button>
-          )}
+        {/* 3 Simple Tabs */}
+        <div className={`flex p-1 rounded-xl border ${isDark ? 'bg-white/[0.04] border-white/10' : 'bg-zinc-100 border-zinc-200'}`}>
+          {(
+            [
+              { id: 'connect', label: 'Подключение', icon: QrCode },
+              { id: 'screen', label: 'Экран и Связь', icon: MonitorSmartphone },
+              { id: 'files', label: 'Файлы и Буфер', icon: Upload },
+            ] as const
+          ).map((t) => {
+            const Icon = t.icon;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setTab(t.id)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition cursor-pointer ${
+                  tab === t.id ? 'bg-sky-500 text-white shadow' : 'opacity-70 hover:opacity-100'
+                }`}
+              >
+                <Icon className="w-3.5 h-3.5" /> {t.label}
+              </button>
+            );
+          })}
         </div>
       </div>
 
-      {/* Navigation Tabs */}
-      <div className="flex flex-wrap gap-1.5">
-        {(
-          [
-            ['mirror', 'Экран смартфона & APK', <Smartphone className="w-3.5 h-3.5" />],
-            ['security', 'Защита входа («Это вы?»)', <ShieldCheck className="w-3.5 h-3.5" />],
-            ['calls', 'Звонки и контакты', <Phone className="w-3.5 h-3.5" />],
-            ['sms', 'Сообщения (SMS + 2FA)', <MessageSquare className="w-3.5 h-3.5" />],
-            ['files', 'Обмен файлами и буфер', <Upload className="w-3.5 h-3.5" />],
-          ] as const
-        ).map(([id, lbl, ic]) => (
-          <button
-            key={id}
-            type="button"
-            onClick={() => setTab(id)}
-            className={`px-3.5 py-2 rounded-xl font-bold inline-flex items-center gap-1.5 cursor-pointer transition ${
-              tab === id
-                ? 'bg-blue-600 text-white shadow-sm'
-                : isDark
-                ? 'bg-white/[0.07] hover:bg-white/[0.12] text-zinc-200'
-                : 'bg-slate-200/80 hover:bg-slate-300/80 text-slate-800'
-            }`}
-          >
-            {ic} {lbl}
-          </button>
-        ))}
-      </div>
-
-      {/* TAB 1: Live Phone Screen Mirror + QR Pairing + APK */}
-      {tab === 'mirror' && (
-        <div className="grid grid-cols-1 md:grid-cols-[1fr_290px] gap-4">
-          <div className={`p-4 rounded-2xl border flex items-center justify-center gap-3 ${cardCls}`}>
-            {/* Floating Luma Liquid Glass Phone Frame */}
-            <div
-              onClick={(e) => {
-                const rect = e.currentTarget.getBoundingClientRect();
-                const rx = (e.clientX - rect.left) / Math.max(1, rect.width);
-                const ry = (e.clientY - rect.top) / Math.max(1, rect.height);
-                sendPhoneInput('tap', rx, ry);
-              }}
-              className={`rounded-[30px] border-[3px] border-white/25 bg-black shadow-2xl overflow-hidden flex flex-col transition-all cursor-pointer ${
-                landscape ? 'w-[440px] h-[240px]' : 'w-[250px] h-[460px]'
-              }`}
-            >
-              {phoneScreenOff ? (
-                <div className="flex-1 flex flex-col items-center justify-center gap-2 text-center p-4 text-white/80">
-                  <Smartphone className="w-8 h-8 text-sky-400" />
-                  <div className="font-bold">Экран смартфона выключен</div>
-                  <div className="text-[10.5px]">Экономия батареи во время работы с ПК</div>
+      {/* Main Content */}
+      <div className="flex-1 overflow-y-auto p-5">
+        {tab === 'connect' && (
+          <div className="max-w-3xl mx-auto space-y-4">
+            {/* Step-by-step Quick Pairing Card */}
+            <div className={`rounded-2xl border p-5 grid grid-cols-1 md:grid-cols-[200px_1fr] gap-6 items-center ${card}`}>
+              <div className="flex flex-col items-center gap-2">
+                <div className="p-2.5 rounded-2xl bg-white shadow-md">
+                  <img src={qrImgSrc} alt="QR Luma Connect" className="w-40 h-40 rounded-lg" />
                 </div>
-              ) : st?.live_mirror_active ? (
-                <img
-                  src="/api/kernel/connect2/phone-stream.mjpeg"
-                  alt="Живой экран смартфона"
-                  className="w-full h-full object-contain bg-black"
-                />
-              ) : (
-                <div
-                  className="flex-1 relative bg-cover bg-center p-3 flex flex-col justify-between"
-                  style={{ backgroundImage: 'url("/luma-horizon-blue.jpg")' }}
-                >
-                  <div className="flex items-center justify-between text-[10px] text-white/85 font-mono">
-                    <span>Luma Connect</span>
-                    <span>{st?.network_label || 'Wi-Fi'} · {st?.battery_percent || 84}%</span>
+                {pairCode && (
+                  <div className="text-xs font-mono font-black tracking-[0.22em] px-3 py-1 rounded-lg bg-sky-500/15 text-sky-400">
+                    PIN: {pairCode}
                   </div>
-                  <div className="my-auto text-center space-y-2 bg-black/45 backdrop-blur-md rounded-2xl p-3 border border-white/15">
-                    <Smartphone className="w-7 h-7 text-sky-300 mx-auto" />
-                    <div className="text-xs font-extrabold text-white">Ожидание трансляции APK</div>
-                    <div className="text-[10px] text-white/75 leading-relaxed">
-                      Откройте <b>Luma Connect 2.0</b> на Android, введите IP <b className="font-mono">{lanIp || 'ПК'}</b> и PIN <b className="font-mono">{pairCode || '------'}</b>, затем нажмите «Транслировать экран на ПК».
-                    </div>
-                  </div>
-                  <div className="text-center text-[10px] text-white/75">
-                    Мышь · Тач · Клавиатура ({kbdLang})
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {/* Side Hardware Toolbar: Back / Home / Menu / Screenshot / Rotate */}
-            <div className="flex flex-col gap-2">
-              {[
-                ['Назад', <ArrowLeft className="w-4 h-4" />, () => { sendPhoneInput('back'); onPushToast('Смартфон', 'Команда «Назад» отправлена', 'info'); }],
-                ['Домой', <Home className="w-4 h-4" />, () => { sendPhoneInput('home'); onPushToast('Смартфон', 'Команда «Домой» отправлена', 'info'); }],
-                ['Меню', <Square className="w-4 h-4" />, () => { sendPhoneInput('recents'); onPushToast('Смартфон', 'Недавние приложения', 'info'); }],
-                ['Скриншот', <Camera className="w-4 h-4" />, () => { sendPhoneInput('screenshot'); onPushToast('Смартфон', 'Запрос скриншота отправлен', 'success'); }],
-                ['Поворот', <RotateCw className="w-4 h-4" />, () => setLandscape((v) => !v)],
-              ].map(([title, ic, fn]) => (
-                <button
-                  key={title as string}
-                  type="button"
-                  title={title as string}
-                  onClick={fn as () => void}
-                  className={`w-10 h-10 rounded-xl flex items-center justify-center cursor-pointer transition ${
-                    isDark
-                      ? 'bg-white/10 hover:bg-blue-600 text-white'
-                      : 'bg-slate-200 hover:bg-blue-600 text-slate-800 hover:text-white'
-                  }`}
-                >
-                  {ic as React.ReactNode}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className={`p-4 rounded-2xl border space-y-3 ${cardCls}`}>
-            <div className="font-bold flex items-center gap-2">
-              <QrCode className="w-4 h-4 text-sky-400" /> Сопряжение Android APK (v2.0)
-            </div>
-
-            {/* Scannable Offline QR Code */}
-            <div className="flex flex-col items-center gap-2 p-3 rounded-2xl bg-white text-slate-900">
-              <img
-                src="/api/kernel/oxygen-connect/qr.svg"
-                alt="QR сопряжения Luma Connect 2.0"
-                className="w-36 h-36 object-contain"
-              />
-              <div className="text-[10.5px] font-mono font-bold text-slate-700 text-center">
-                {lanIp ? `${lanIp}:49218` : 'LAN :49218'} · PIN: {pairCode || '------'}
-              </div>
-            </div>
-
-            <div className="text-[11px] opacity-75 leading-relaxed">
-              Приложение <b>LumaConnect_2.0.apk</b> поддерживает просмотр экрана ПК, живую трансляцию экрана смартфона (MediaProjection), подтверждение входа «Это вы?» и автообновление через GitHub (`Tveexty/L_H-3.0`).
-            </div>
-
-            <label className="flex items-center justify-between cursor-pointer pt-1">
-              <span>Скрыть экран в окне</span>
-              <input
-                type="checkbox"
-                checked={phoneScreenOff}
-                onChange={(e) => setPhoneScreenOff(e.target.checked)}
-                className="accent-blue-500"
-              />
-            </label>
-            <div className="flex items-center justify-between">
-              <span>Раскладка ввода</span>
-              <button
-                type="button"
-                onClick={() => setKbdLang((l) => (l === 'RU' ? 'EN' : 'RU'))}
-                className="px-2.5 py-1 rounded-lg bg-blue-500/20 text-sky-400 font-mono font-bold cursor-pointer"
-              >
-                {kbdLang}
-              </button>
-            </div>
-            {pairUrl && (
-              <div className={`p-2 rounded-xl text-[10px] font-mono break-all ${isDark ? 'bg-black/30' : 'bg-slate-100'}`}>
-                {pairUrl}
-              </div>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* TAB 2: Phone Unlock Guard ("Это вы? Да / Нет") */}
-      {tab === 'security' && (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <div className={`p-5 rounded-2xl border space-y-4 ${cardCls}`}>
-            <div className="flex items-start justify-between gap-3">
-              <div className="flex items-center gap-3">
-                <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-600 text-white flex items-center justify-center shadow">
-                  <Lock className="w-5 h-5" />
-                </div>
-                <div>
-                  <div className="text-sm font-extrabold">Разблокировка только через смартфон</div>
-                  <div className="text-[11px] opacity-70">Всплывающее окно «Это вы? Да / Нет»</div>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => void toggleRequirePhoneUnlock()}
-                className={`px-3.5 py-1.5 rounded-full text-xs font-extrabold cursor-pointer transition ${
-                  st?.require_phone_unlock
-                    ? 'bg-emerald-500 text-white shadow'
-                    : isDark
-                    ? 'bg-white/10 text-zinc-300'
-                    : 'bg-slate-200 text-slate-700'
-                }`}
-              >
-                {st?.require_phone_unlock ? 'ВКЛ' : 'ВЫКЛ'}
-              </button>
-            </div>
-
-            <div className="text-[11.5px] opacity-80 leading-relaxed space-y-1.5">
-              <p>• Когда опция включена, при попытке разблокировать ПК на экране смартфона мгновенно всплывает окно: <b>«Это вы? Да / Нет»</b>.</p>
-              <p>• <b>«Да»</b> — компьютер мгновенно разблокируется.</p>
-              <p>• <b>«Нет»</b> — немедленно активируется <b>полная блокировка доступа</b> (экран блокируется, вход запрещён до подтверждения владельцем).</p>
-            </div>
-
-            <div className="flex flex-wrap gap-2">
-              <button
-                type="button"
-                onClick={() => void sendTestUnlockChallenge()}
-                className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-bold inline-flex items-center gap-1.5 cursor-pointer"
-              >
-                <ShieldCheck className="w-4 h-4" /> Отправить тестовый запрос «Это вы?»
-              </button>
-              {st?.lockdown_active && (
-                <button
-                  type="button"
-                  onClick={() => void clearLockdown()}
-                  className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold inline-flex items-center gap-1.5 cursor-pointer"
-                >
-                  <ShieldAlert className="w-4 h-4" /> Снять экстренную блокировку
-                </button>
-              )}
-            </div>
-          </div>
-
-          <div className={`p-5 rounded-2xl border space-y-3 ${cardCls}`}>
-            <div className="font-bold text-sm">Статус последнего запроса</div>
-            {st?.lockdown_active ? (
-              <div className="p-3.5 rounded-2xl border border-rose-500/40 bg-rose-500/15 text-rose-300 space-y-1">
-                <div className="font-extrabold flex items-center gap-1.5">
-                  <ShieldAlert className="w-4 h-4" /> АКТИВНА ПОЛНАЯ БЛОКИРОВКА
-                </div>
-                <div className="text-[11px]">{st.lockdown_reason || 'Отклонено со смартфона'}</div>
-              </div>
-            ) : chStatus ? (
-              <div
-                className={`p-3.5 rounded-2xl border space-y-1 ${
-                  chStatus === 'approved'
-                    ? 'border-emerald-400/40 bg-emerald-500/15 text-emerald-400'
-                    : chStatus === 'pending'
-                    ? 'border-sky-400/40 bg-sky-500/15 text-sky-400'
-                    : 'border-amber-400/40 bg-amber-500/15 text-amber-400'
-                }`}
-              >
-                <div className="font-extrabold">
-                  {chStatus === 'pending'
-                    ? 'Ожидание ответа на смартфоне («Это вы?»)...'
-                    : chStatus === 'approved'
-                    ? 'Подтверждено владельцем («Да»)'
-                    : chStatus === 'denied'
-                    ? 'Отклонено владельцем («Нет»)'
-                    : 'Время запроса истекло'}
-                </div>
-                <div className="text-[11px] opacity-80">
-                  ПК: {st?.active_unlock_challenge?.pc_name} · ID: {st?.active_unlock_challenge?.id}
-                </div>
-              </div>
-            ) : (
-              <div className="text-[11.5px] opacity-65">
-                Запросов разблокировки пока не отправлялось. Включите защиту выше или нажмите «Отправить тестовый запрос».
-              </div>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* TAB 3: Calls & Dialer */}
-      {tab === 'calls' && (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <div className={`p-4 rounded-2xl border space-y-3 ${cardCls}`}>
-            <div className="font-bold flex items-center justify-between">
-              <span className="inline-flex items-center gap-1.5">
-                <PhoneCall className="w-4 h-4 text-emerald-400" /> Телефон и вызовы с ПК
-              </span>
-              <button
-                type="button"
-                onClick={() => void callAction('simulate_incoming', '+7 916 555-82-19', 'Мария')}
-                className="px-2.5 py-1 rounded-lg bg-sky-500/20 text-sky-400 text-[10.5px] font-bold cursor-pointer"
-              >
-                Тест входящего
-              </button>
-            </div>
-
-            {st?.active_call && (
-              <div className="p-3 rounded-2xl bg-emerald-500/15 border border-emerald-400/35 flex items-center justify-between gap-2">
-                <div>
-                  <div className="font-bold text-sm flex items-center gap-1.5">
-                    <PhoneIncoming className="w-4 h-4 text-emerald-400 animate-pulse" />
-                    {st.active_call.contact}
-                  </div>
-                  <div className="text-[11px] opacity-75">
-                    {st.active_call.phone} · {st.active_call.status === 'ringing' ? 'Входящий вызов...' : 'Разговор (гарнитура ПК)'}
-                  </div>
-                </div>
-                <div className="flex gap-1.5">
-                  {st.active_call.status === 'ringing' && (
-                    <button
-                      type="button"
-                      onClick={() => void callAction('accept')}
-                      className="px-3 py-1.5 rounded-full bg-emerald-500 text-white font-bold inline-flex items-center gap-1 cursor-pointer"
-                    >
-                      <Mic className="w-3.5 h-3.5" /> Принять
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => void callAction(st.active_call?.status === 'ringing' ? 'reject' : 'hangup')}
-                    className="px-3 py-1.5 rounded-full bg-rose-500 text-white font-bold inline-flex items-center gap-1 cursor-pointer"
-                  >
-                    <PhoneOff className="w-3.5 h-3.5" /> Завершить
-                  </button>
-                </div>
-              </div>
-            )}
-
-            <input
-              value={dialInput}
-              onChange={(e) => setDialInput(e.target.value)}
-              placeholder="+7 (___) ___-__-__"
-              className={`w-full px-3 py-2.5 rounded-xl border text-sm font-mono outline-none ${
-                isDark ? 'bg-black/35 border-white/12' : 'bg-slate-100 border-slate-300'
-              }`}
-            />
-            <div className="grid grid-cols-3 gap-1.5">
-              {['1', '2', '3', '4', '5', '6', '7', '8', '9', '*', '0', '#'].map((d) => (
-                <button
-                  key={d}
-                  type="button"
-                  onClick={() => setDialInput((p) => p + d)}
-                  className={`py-2.5 rounded-xl font-mono text-sm font-bold cursor-pointer ${
-                    isDark ? 'bg-white/[0.06] hover:bg-white/[0.14]' : 'bg-slate-100 hover:bg-slate-200'
-                  }`}
-                >
-                  {d}
-                </button>
-              ))}
-            </div>
-            <button
-              type="button"
-              disabled={!dialInput.trim()}
-              onClick={() => void callAction('dial', dialInput.trim())}
-              className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white font-bold inline-flex items-center justify-center gap-2 cursor-pointer"
-            >
-              <Phone className="w-4 h-4" /> Позвонить через смартфон
-            </button>
-          </div>
-
-          <div className={`p-4 rounded-2xl border space-y-3 ${cardCls}`}>
-            <div className="font-bold">Контакты и журнал вызовов</div>
-            <div className="space-y-1.5">
-              {(st?.contacts || []).map((c) => (
-                <div
-                  key={c.id}
-                  className={`p-2.5 rounded-xl flex items-center justify-between ${
-                    isDark ? 'bg-white/[0.04]' : 'bg-slate-100'
-                  }`}
-                >
-                  <div className="flex items-center gap-2.5">
-                    <span className="w-8 h-8 rounded-full bg-blue-500/20 text-sky-400 font-bold flex items-center justify-center">
-                      {c.avatar}
-                    </span>
-                    <div>
-                      <div className="font-bold">{c.name}</div>
-                      <div className="text-[10.5px] opacity-65 font-mono">{c.phone}</div>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => void callAction('dial', c.phone, c.name)}
-                    className="p-2 rounded-full bg-emerald-500/20 hover:bg-emerald-500 text-emerald-400 hover:text-white cursor-pointer transition"
-                  >
-                    <Phone className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* TAB 4: SMS + 2FA OTP */}
-      {tab === 'sms' && (
-        <div className={`p-4 rounded-2xl border space-y-3 ${cardCls}`}>
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="font-bold">SMS-сообщения и автоматические коды 2FA</div>
-            <div className="flex items-center gap-1.5">
-              {([1, 2] as const).map((s) => (
-                <button
-                  key={s}
-                  type="button"
-                  onClick={() => setSmsSim(s)}
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer ${
-                    smsSim === s ? 'bg-blue-600 text-white' : 'opacity-70'
-                  }`}
-                >
-                  SIM {s}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="flex gap-2">
-            <input
-              value={smsPhone}
-              onChange={(e) => setSmsPhone(e.target.value)}
-              placeholder="Номер получателя"
-              className={`w-44 px-3 py-2 rounded-xl border outline-none font-mono ${
-                isDark ? 'bg-black/35 border-white/12' : 'bg-slate-100 border-slate-300'
-              }`}
-            />
-            <input
-              value={smsText}
-              onChange={(e) => setSmsText(e.target.value)}
-              onKeyDown={(e) => e.key === 'Enter' && void sendSMS()}
-              placeholder="Написать SMS прямо с клавиатуры ПК..."
-              className={`flex-1 px-3 py-2 rounded-xl border outline-none ${
-                isDark ? 'bg-black/35 border-white/12' : 'bg-slate-100 border-slate-300'
-              }`}
-            />
-            <button
-              type="button"
-              onClick={() => void sendSMS()}
-              className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-bold inline-flex items-center gap-1.5 cursor-pointer"
-            >
-              <Send className="w-3.5 h-3.5" /> Отправить
-            </button>
-          </div>
-
-          <div className="space-y-2 max-h-[300px] overflow-y-auto pr-1">
-            {(st?.messages || []).map((m) => (
-              <div
-                key={m.id}
-                className={`p-3 rounded-2xl border flex items-start justify-between gap-3 ${
-                  isDark ? 'bg-white/[0.04] border-white/[0.08]' : 'bg-slate-50 border-slate-200'
-                }`}
-              >
-                <div className="space-y-0.5 min-w-0">
-                  <div className="font-bold flex items-center gap-2">
-                    <span>{m.sender}</span>
-                    <span className="text-[10px] opacity-55 font-mono">SIM {m.sim} · {m.time}</span>
-                  </div>
-                  <div className="opacity-85 leading-relaxed">{m.text}</div>
-                </div>
-                {m.otp_code && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      navigator.clipboard?.writeText(m.otp_code || '').catch(() => {});
-                      onPushToast('2FA код скопирован', `Код ${m.otp_code} в буфере обмена`, 'success');
-                    }}
-                    className="px-2.5 py-1.5 rounded-xl bg-sky-500/20 hover:bg-sky-500/35 text-sky-400 font-mono font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer"
-                  >
-                    <ClipboardCopy className="w-3.5 h-3.5" /> {m.otp_code}
-                  </button>
                 )}
               </div>
-            ))}
-          </div>
-        </div>
-      )}
 
-      {/* TAB 5: Files & Clipboard */}
-      {tab === 'files' && (
-        <div className={`p-5 rounded-2xl border space-y-3 ${cardCls}`}>
-          <div className="font-bold text-sm">Двусторонний обмен файлами и общий буфер обмена</div>
-          <p className="opacity-75 leading-relaxed">
-            Установите <b>LumaConnect_2.0.apk</b> на Android или отсканируйте QR-код на вкладке «Экран смартфона» — фото и файлы со смартфона автоматически падают на рабочий стол и Полку Luma, а буфер обмена синхронизируется мгновенно.
-          </p>
-          <div className="flex flex-wrap gap-2">
-            <a
-              href="/api/kernel/connect2/apk"
-              download="LumaConnect_2.0.apk"
-              className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-bold inline-flex items-center gap-1.5 cursor-pointer"
-            >
-              <Download className="w-4 h-4" /> Скачать LumaConnect_2.0.apk
-            </a>
-            <button
-              type="button"
-              onClick={() => {
-                if (pairUrl) navigator.clipboard?.writeText(pairUrl).catch(() => {});
-                onPushToast('Luma Connect 2.0', 'Ссылка сопряжения скопирована', 'info');
-              }}
-              className={`px-4 py-2 rounded-xl font-bold inline-flex items-center gap-1.5 cursor-pointer ${
-                isDark ? 'bg-white/10 hover:bg-white/15' : 'bg-slate-200 hover:bg-slate-300'
-              }`}
-            >
-              <ClipboardCopy className="w-4 h-4" /> Скопировать LAN-адрес
-            </button>
+              <div className="space-y-3">
+                <div className="text-base font-black">Подключите смартфон за 10 секунд</div>
+                <ol className="text-xs space-y-1.5 opacity-80 list-decimal list-inside">
+                  <li>Отсканируйте QR-код камерой телефона или установите приложение <b>Luma Connect APK</b>.</li>
+                  <li>Убедитесь, что ПК и смартфон в одной Wi-Fi сети, либо подключите USB-кабель.</li>
+                  <li>Нажмите кнопку подключения ниже — экран, уведомления и файлы заработают сразу.</li>
+                </ol>
+
+                <div className="flex flex-wrap gap-2 pt-1">
+                  {!st?.paired ? (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => void pairDevice('wifi_mdns')}
+                        className="px-4 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-white text-xs font-extrabold flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <Wifi className="w-4 h-4" /> Подключить по Wi-Fi
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void pairDevice('usb_direct')}
+                        className="px-4 py-2 rounded-xl bg-indigo-500 hover:bg-indigo-400 text-white text-xs font-extrabold flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <Usb className="w-4 h-4" /> Подключить по USB
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => void pairDevice('wifi_mdns', true)}
+                      className="px-4 py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-400 text-xs font-extrabold cursor-pointer"
+                    >
+                      Отключить смартфон
+                    </button>
+                  )}
+
+                  <a
+                    href="/LumaConnect_2.0.apk"
+                    download="LumaConnect.apk"
+                    className={`px-3.5 py-2 rounded-xl border text-xs font-bold flex items-center gap-1.5 ${
+                      isDark ? 'border-white/15 bg-white/[0.06] hover:bg-white/10' : 'border-zinc-300 bg-zinc-100 hover:bg-zinc-200'
+                    }`}
+                  >
+                    <Download className="w-3.5 h-3.5 text-emerald-400" /> Скачать APK
+                  </a>
+                </div>
+              </div>
+            </div>
+
+            {/* Simplified Phone Unlock Guard ("Это вы?") */}
+            <div className={`rounded-2xl border p-4 flex flex-wrap items-center justify-between gap-4 ${card}`}>
+              <div className="flex items-center gap-3 min-w-0">
+                <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${st?.require_phone_unlock ? 'bg-emerald-500/20 text-emerald-400' : 'bg-white/10 opacity-70'}`}>
+                  <ShieldCheck className="w-5 h-5" />
+                </div>
+                <div className="min-w-0">
+                  <div className="text-xs font-extrabold flex items-center gap-2">
+                    Подтверждение входа с телефона («Это вы?»)
+                    {st?.lockdown_active && (
+                      <span className="text-[10px] px-2 py-0.5 rounded-full bg-rose-500 text-white">Заблокировано</span>
+                    )}
+                  </div>
+                  <div className="text-[11px] opacity-65">
+                    ПК не разблокируется, пока вы не нажмёте «Да» на телефоне. При «Нет» доступ полностью блокируется.
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2">
+                {st?.lockdown_active && (
+                  <button
+                    type="button"
+                    onClick={() => void clearLockdown()}
+                    className="px-3 py-1.5 rounded-xl bg-amber-500 text-black text-xs font-bold cursor-pointer flex items-center gap-1"
+                  >
+                    <ShieldAlert className="w-3.5 h-3.5" /> Снять блок
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => void sendTestUnlockChallenge()}
+                  className="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-bold cursor-pointer"
+                >
+                  Тест «Это вы?»
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void toggleRequirePhoneUnlock()}
+                  className={`px-4 py-1.5 rounded-xl text-xs font-extrabold cursor-pointer ${
+                    st?.require_phone_unlock ? 'bg-emerald-500 text-white' : 'bg-white/10 opacity-80 hover:opacity-100'
+                  }`}
+                >
+                  {st?.require_phone_unlock ? 'Включено' : 'Включить'}
+                </button>
+              </div>
+            </div>
           </div>
-        </div>
-      )}
+        )}
+
+        {tab === 'screen' && (
+          <div className="max-w-4xl mx-auto space-y-4">
+            <div className="flex items-center gap-2">
+              {(
+                [
+                  ['mirror', 'Экран смартфона', MonitorSmartphone],
+                  ['calls', 'Звонки', Phone],
+                  ['sms', 'Сообщения SMS', MessageSquare],
+                ] as const
+              ).map(([sid, slbl, Icon]) => (
+                <button
+                  key={sid}
+                  type="button"
+                  onClick={() => setCommSub(sid)}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer ${
+                    commSub === sid ? 'bg-sky-500 text-white' : `${card} border opacity-75 hover:opacity-100`
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5" /> {slbl}
+                </button>
+              ))}
+            </div>
+
+            {commSub === 'mirror' && (
+              <div className={`rounded-2xl border p-5 flex flex-col items-center gap-4 ${card}`}>
+                <div
+                  onClick={(e) => {
+                    const rect = e.currentTarget.getBoundingClientRect();
+                    sendPhoneInput('tap', (e.clientX - rect.left) / rect.width, (e.clientY - rect.top) / rect.height);
+                  }}
+                  className="w-64 h-[420px] rounded-[28px] border-4 border-zinc-700 bg-black relative overflow-hidden flex flex-col items-center justify-center cursor-pointer shadow-2xl"
+                >
+                  {st?.live_mirror_active ? (
+                    <img
+                      src={`/api/kernel/connect2/phone-frame?t=${st.last_phone_frame_ms || 0}`}
+                      alt="Экран телефона"
+                      className="w-full h-full object-contain"
+                    />
+                  ) : (
+                    <div className="p-5 text-center space-y-2">
+                      <Smartphone className="w-10 h-10 text-sky-400 mx-auto" />
+                      <div className="text-xs font-bold text-white">
+                        {st?.paired ? st.device_name : 'Ожидание экрана смартфона'}
+                      </div>
+                      <div className="text-[10.5px] text-zinc-400">
+                        Откройте Luma Connect на телефоне и нажмите «Транслировать экран»
+                      </div>
+                      {st?.paired && (
+                        <div className="inline-flex items-center gap-1 text-[10px] text-emerald-400 bg-emerald-500/15 px-2.5 py-1 rounded-full">
+                          <BatteryCharging className="w-3 h-3" /> {st.battery_percent}%
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                {/* Simple Android Nav Bar */}
+                <div className="flex items-center gap-3">
+                  <button type="button" onClick={() => sendPhoneInput('back')} className="p-2.5 rounded-xl bg-white/10 hover:bg-white/20 cursor-pointer" title="Назад">
+                    <ArrowLeft className="w-4 h-4" />
+                  </button>
+                  <button type="button" onClick={() => sendPhoneInput('home')} className="p-2.5 rounded-xl bg-white/10 hover:bg-white/20 cursor-pointer" title="Домой">
+                    <Home className="w-4 h-4" />
+                  </button>
+                  <button type="button" onClick={() => sendPhoneInput('recents')} className="p-2.5 rounded-xl bg-white/10 hover:bg-white/20 cursor-pointer" title="Недавние">
+                    <Square className="w-4 h-4" />
+                  </button>
+                  <button type="button" onClick={() => sendPhoneInput('lock')} className="p-2.5 rounded-xl bg-white/10 hover:bg-white/20 cursor-pointer" title="Блокировка">
+                    <Lock className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {commSub === 'calls' && (
+              <div className={`rounded-2xl border p-4 space-y-3 ${card}`}>
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={dialInput}
+                    onChange={(e) => setDialInput(e.target.value)}
+                    placeholder="+7 999 000-00-00"
+                    className="flex-1 px-3 py-2 rounded-xl bg-black/25 border border-white/10 text-xs outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => void callAction('dial', dialInput, dialInput)}
+                    className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <PhoneCall className="w-3.5 h-3.5" /> Позвонить
+                  </button>
+                </div>
+                {st?.active_call && (
+                  <div className="p-3 rounded-xl bg-emerald-500/15 border border-emerald-500/40 flex items-center justify-between">
+                    <div className="text-xs font-bold">{st.active_call.contact} · {st.active_call.phone}</div>
+                    <button
+                      type="button"
+                      onClick={() => void callAction('end')}
+                      className="px-3 py-1 rounded-lg bg-rose-500 text-white text-xs font-bold flex items-center gap-1 cursor-pointer"
+                    >
+                      <PhoneOff className="w-3.5 h-3.5" /> Сбросить
+                    </button>
+                  </div>
+                )}
+                <div className="space-y-1.5">
+                  {(st?.contacts || []).map((c) => (
+                    <div key={c.id} className="p-2.5 rounded-xl bg-white/[0.03] border border-white/5 flex items-center justify-between">
+                      <div>
+                        <div className="text-xs font-bold">{c.name}</div>
+                        <div className="text-[11px] opacity-60">{c.phone}</div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => void callAction('dial', c.phone, c.name)}
+                        className="p-2 rounded-lg bg-emerald-500/20 text-emerald-400 hover:bg-emerald-500/30 cursor-pointer"
+                      >
+                        <Phone className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {commSub === 'sms' && (
+              <div className={`rounded-2xl border p-4 space-y-3 ${card}`}>
+                <div className="flex flex-wrap gap-2">
+                  <input
+                    type="text"
+                    value={smsPhone}
+                    onChange={(e) => setSmsPhone(e.target.value)}
+                    placeholder="Номер телефона"
+                    className="w-44 px-3 py-2 rounded-xl bg-black/25 border border-white/10 text-xs outline-none"
+                  />
+                  <input
+                    type="text"
+                    value={smsText}
+                    onChange={(e) => setSmsText(e.target.value)}
+                    onKeyDown={(e) => e.key === 'Enter' && void sendSMS()}
+                    placeholder="Текст SMS..."
+                    className="flex-1 px-3 py-2 rounded-xl bg-black/25 border border-white/10 text-xs outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => void sendSMS()}
+                    className="px-4 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Send className="w-3.5 h-3.5" /> Отправить
+                  </button>
+                </div>
+                <div className="space-y-2 max-h-72 overflow-y-auto">
+                  {(st?.messages || []).map((m) => (
+                    <div key={m.id} className="p-3 rounded-xl bg-white/[0.04] border border-white/10">
+                      <div className="flex justify-between text-[11px] opacity-65 mb-1">
+                        <span className="font-bold">{m.sender} ({m.phone})</span>
+                        <span>{m.time}</span>
+                      </div>
+                      <div className="text-xs">{m.text}</div>
+                      {m.otp_code && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            void fetch('/api/kernel/clipboard', {
+                              method: 'POST',
+                              headers: { 'Content-Type': 'application/json' },
+                              body: JSON.stringify({ text: m.otp_code }),
+                            });
+                            onPushToast('Luma Connect', `Код ${m.otp_code} скопирован`, 'success');
+                          }}
+                          className="mt-2 px-2.5 py-1 rounded-lg bg-sky-500/20 text-sky-400 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <ClipboardCopy className="w-3 h-3" /> Копировать код {m.otp_code}
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {tab === 'files' && (
+          <div className="max-w-2xl mx-auto space-y-4">
+            <div className={`rounded-2xl border p-6 text-center space-y-3 ${card}`}>
+              <Upload className="w-10 h-10 text-sky-400 mx-auto" />
+              <div className="text-sm font-black">Мгновенная передача файлов и буфера</div>
+              <div className="text-xs opacity-65">
+                Выберите любой файл на ПК — он сразу отправится на подключённый смартфон по локальной сети без потери качества.
+              </div>
+              <label className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-white text-xs font-extrabold cursor-pointer">
+                <Upload className="w-4 h-4" /> Отправить файл на телефон
+                <input
+                  type="file"
+                  className="hidden"
+                  onChange={async (e) => {
+                    const file = e.target.files?.[0];
+                    if (!file) return;
+                    const fd = new FormData();
+                    fd.append('file', file);
+                    const r = await fetch('/api/kernel/oxygen-connect/upload', { method: 'POST', body: fd }).catch(() => null);
+                    onPushToast('Luma Connect', r?.ok ? `Файл «${file.name}» отправлен` : `Файл «${file.name}» поставлен в очередь`, 'success');
+                  }}
+                />
+              </label>
+              <div className="pt-3 border-t border-white/10 flex items-center justify-center gap-2 text-xs text-emerald-400">
+                <CheckCircle2 className="w-4 h-4" /> Общий буфер обмена ПК ↔ Смартфон синхронизируется автоматически
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
     </div>
   );
 };

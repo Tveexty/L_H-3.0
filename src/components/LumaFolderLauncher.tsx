@@ -186,7 +186,9 @@ export const LumaFolderLauncher: React.FC<LumaFolderLauncherProps> = ({
       { id: 'sys_explorer', name: 'Проводник', subtitle: 'Файлы и диски', category: 'system', color: 'from-amber-400 to-yellow-500', icon: <FolderOpen className="w-7 h-7 text-white" />, run: () => onOpenWindow('explorer') },
       { id: 'sys_notes', name: 'Заметки', subtitle: 'Luma Notes & Canvas', category: 'system', color: 'from-yellow-400 to-amber-500', icon: <StickyNote className="w-7 h-7 text-white" />, run: () => onOpenWindow('notes') },
       { id: 'sys_settings', name: 'Настройки', subtitle: 'Параметры ОС', category: 'system', color: 'from-zinc-500 to-zinc-700', icon: <Settings className="w-7 h-7 text-white" />, run: () => onOpenWindow('settings') },
-      { id: 'sys_ai', name: 'Luma AI 2.0', subtitle: 'Системный ИИ', category: 'system', color: 'from-sky-400 via-indigo-500 to-fuchsia-500', icon: <Sparkles className="w-7 h-7 text-white" />, run: () => onOpenAI() },
+      { id: 'sys_ai', name: 'Luma AI', subtitle: 'ИИ 2 100+ параметров', category: 'system', color: 'from-sky-400 via-indigo-500 to-fuchsia-500', icon: <Sparkles className="w-7 h-7 text-white" />, run: () => onOpenAI() },
+      { id: 'sys_broadcast', name: 'Broadcast Studio', subtitle: 'Запись и стрим (все кодеки)', category: 'system', color: 'from-rose-600 to-purple-700', icon: <Film className="w-7 h-7 text-white" />, run: () => onOpenWindow('broadcast_studio') },
+      { id: 'sys_store', name: 'Магазин Luma', subtitle: 'Приложения и GitHub OTA', category: 'system', color: 'from-blue-500 to-cyan-500', icon: <Layers className="w-7 h-7 text-white" />, run: () => onOpenWindow('app_store') },
       { id: 'sys_office', name: 'Luma Office', subtitle: 'Документы и таблицы', category: 'system', color: 'from-blue-500 to-indigo-600', icon: <FileText className="w-7 h-7 text-white" />, run: () => onOpenWindow('office') },
       { id: 'sys_photo', name: 'Photo Studio', subtitle: 'Редактор фото', category: 'system', color: 'from-pink-500 to-rose-600', icon: <ImageIcon className="w-7 h-7 text-white" />, run: () => onOpenWindow('photo_editor') },
       { id: 'sys_cut', name: 'Cut Studio', subtitle: 'Видеомонтаж', category: 'system', color: 'from-rose-500 to-orange-500', icon: <Film className="w-7 h-7 text-white" />, run: () => onOpenWindow('cut_studio') },
@@ -205,7 +207,8 @@ export const LumaFolderLauncher: React.FC<LumaFolderLauncherProps> = ({
     ];
 
     const baseDevices: DrawerEntry[] = [
-      { id: 'dev_super', name: 'Суперустройство', subtitle: 'Luma Connect 2.0', category: 'devices', color: 'from-sky-500 to-indigo-600', icon: <Smartphone className="w-7 h-7 text-white" />, run: () => onOpenWindow('superdevice') },
+      { id: 'dev_connect', name: 'Luma Connect', subtitle: 'Смартфон, QR и экран', category: 'devices', color: 'from-sky-500 to-indigo-600', icon: <Smartphone className="w-7 h-7 text-white" />, run: () => onOpenWindow('connect20') },
+      { id: 'dev_super', name: 'Суперустройство', subtitle: 'Экосистема Luma Connect', category: 'devices', color: 'from-indigo-500 to-blue-600', icon: <Smartphone className="w-7 h-7 text-white" />, run: () => onOpenWindow('superdevice') },
       { id: 'dev_monitors', name: 'Дисплеи и яркость', subtitle: 'Мониторы и DDC/CI', category: 'devices', color: 'from-cyan-500 to-blue-600', icon: <Monitor className="w-7 h-7 text-white" />, run: () => onOpenSettingsTab('display_brightness') },
       { id: 'dev_gamepad', name: 'Геймпады', subtitle: 'Контроллеры', category: 'devices', color: 'from-purple-500 to-indigo-600', icon: <Gamepad2 className="w-7 h-7 text-white" />, run: () => onOpenWindow('gamepad') },
       { id: 'dev_wifi', name: 'Wi-Fi и Сеть', subtitle: 'Беспроводная сеть', category: 'devices', color: 'from-blue-500 to-sky-500', icon: <Wifi className="w-7 h-7 text-white" />, run: () => onOpenSettingsTab('network') },

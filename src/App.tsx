@@ -6,6 +6,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
+  ShoppingBag,
   AlertTriangle,
   AppWindow,
   ArrowUpDown,
@@ -280,6 +281,13 @@ import {
   SavedWindowPlacement,
 } from './components/LumaWindowSnappingBar';
 import { LumaWatchdogPanel } from './components/LumaWatchdogPanel';
+import {
+  DEFAULT_WALLPAPER_CLOCK_CONFIG,
+  LumaWallpaperClock,
+  LumaWallpaperClockSettingsCard,
+  WallpaperClockConfig,
+} from './components/LumaWallpaperClock';
+import { LumaTaskbarWeather } from './components/LumaTaskbarWeather';
 import { getLangLocale, LUMA_LANGUAGES, LumaLangCode, tr } from './i18n/translations';
 import { useLumaAutoTranslate } from './i18n/LumaAutoTranslator';
 
@@ -395,6 +403,12 @@ const LumaCalendarWindow = withLazyWindow(() =>
 const LumaDeveloperSdkStudio = withLazyWindow(() =>
   import('./components/LumaDeveloperSdkStudio').then((m) => ({ default: m.LumaDeveloperSdkStudio }))
 );
+const LumaBroadcastStudioWindow = withLazyWindow(() =>
+  import('./components/LumaBroadcastStudioWindow').then((m) => ({ default: m.LumaBroadcastStudioWindow }))
+);
+const LumaAppStoreWindow = withLazyWindow(() =>
+  import('./components/LumaAppStoreWindow').then((m) => ({ default: m.LumaAppStoreWindow }))
+);
 
 const ICON_MAP: Record<string, React.ComponentType<{ className?: string }>> = {
   Gamepad2,
@@ -458,7 +472,9 @@ type DexWinId =
   | 'uninstaller'
   | 'oxygen_connect'
   | 'photo_editor'
-  | 'superdevice';
+  | 'superdevice'
+  | 'broadcast_studio'
+  | 'app_store';
 type AnimationPreset = 'harmony7' | 'standard' | 'spring' | 'glide' | 'silk' | 'elastic' | 'none';
 type TaskbarSizePreset = 'compact' | 'standard' | 'large';
 type FontPreset = 'sans' | 'mono' | 'rounded';
@@ -697,6 +713,8 @@ const INITIAL_WINDOWS: Record<DexWinId, DexWinState> = {
   oxygen_connect: { open: false, minimized: false, z: 20, desktop: 1 },
   photo_editor: { open: false, minimized: false, z: 20, desktop: 1 },
   superdevice: { open: false, minimized: false, z: 20, desktop: 1 },
+  broadcast_studio: { open: false, minimized: false, z: 20, desktop: 1 },
+  app_store: { open: false, minimized: false, z: 20, desktop: 1 },
 };
 
 type TaskbarElementId =
@@ -714,6 +732,7 @@ type TaskbarElementId =
   | 'notifications'
   | 'superdevice'
   | 'tray_cc'
+  | 'weather'
   | 'clock';
 
 interface DesktopTaskbarTool {
@@ -735,6 +754,7 @@ const DEFAULT_TASKBAR_ELEMENTS: TaskbarElementId[] = [
   'fullscreen',
   'keyboard',
   'tray_cc',
+  'weather',
   'clock',
   'notifications',
   'superdevice',
@@ -756,8 +776,9 @@ const TASKBAR_ELEMENT_META: Record<
   fullscreen: { label: 'Полный экран (F11)', shortLabel: 'F11', canTearOff: true, desc: 'Развернуть или свернуть на весь экран' },
   keyboard: { label: 'Раскладка клавиатуры', shortLabel: 'Язык', canTearOff: true, desc: 'Текущий язык ввода (RUS / ENG)' },
   notifications: { label: 'Уведомления', shortLabel: 'Уведомл.', canTearOff: true, desc: 'Шторка уведомлений и режим «Не беспокоить»' },
-  superdevice: { label: 'Суперустройство', shortLabel: 'Экосистема', canTearOff: true, desc: 'Подключение телефона, аудио и устройств' },
+  superdevice: { label: 'Luma Connect', shortLabel: 'Connect', canTearOff: true, desc: 'Подключение смартфона, экран и передача файлов' },
   tray_cc: { label: 'Звук, Сеть и Заряд', shortLabel: 'Трей', canTearOff: true, desc: 'Быстрый центр управления, громкость и батарея' },
+  weather: { label: 'Погода на день', shortLabel: 'Погода', canTearOff: false, desc: 'Текущая температура и почасовой прогноз на сегодня прямо в панели задач' },
   clock: { label: 'Часы и Календарь', shortLabel: 'Часы', canTearOff: true, desc: 'Текущее время, дата и календарь' },
 };
 
@@ -773,6 +794,69 @@ export default function App() {
       // ignore
     }
     return null;
+  }, []);
+
+  // --- Luma OS 2.0.2 New Features State (Wallpaper Clock, Windows Desktop Sync, Taskbar Daily Weather, App Store) ---
+  const [wallpaperClock, setWallpaperClock] = useState<WallpaperClockConfig>(() => {
+    try {
+      const raw = localStorage.getItem('luma_wallpaper_clock_v1');
+      if (raw) return { ...DEFAULT_WALLPAPER_CLOCK_CONFIG, ...JSON.parse(raw) };
+    } catch {
+      /* ignore */
+    }
+    return DEFAULT_WALLPAPER_CLOCK_CONFIG;
+  });
+  const [windowsDesktopSyncEnabled, setWindowsDesktopSyncEnabled] = useState<boolean>(() => {
+    try {
+      const raw = localStorage.getItem('luma_windows_desktop_sync_v1');
+      if (raw !== null) return raw === '1';
+    } catch {
+      /* ignore */
+    }
+    return true;
+  });
+  const [showTaskbarWeather, setShowTaskbarWeather] = useState<boolean>(() => {
+    try {
+      const raw = localStorage.getItem('luma_taskbar_weather_enabled_v1');
+      if (raw !== null) return raw === '1';
+    } catch {
+      /* ignore */
+    }
+    return true;
+  });
+  const [uninstalledStoreApps, setUninstalledStoreApps] = useState<string[]>([]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('luma_wallpaper_clock_v1', JSON.stringify(wallpaperClock));
+    } catch {
+      /* ignore */
+    }
+  }, [wallpaperClock]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('luma_windows_desktop_sync_v1', windowsDesktopSyncEnabled ? '1' : '0');
+    } catch {
+      /* ignore */
+    }
+  }, [windowsDesktopSyncEnabled]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('luma_taskbar_weather_enabled_v1', showTaskbarWeather ? '1' : '0');
+    } catch {
+      /* ignore */
+    }
+  }, [showTaskbarWeather]);
+
+  useEffect(() => {
+    fetch('/api/kernel/store/apps')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (Array.isArray(d?.uninstalled_ids)) setUninstalledStoreApps(d.uninstalled_ids);
+      })
+      .catch(() => {});
   }, []);
 
   // --- Theme, Desktop Grid & Appearance Settings (ALL Choices Preserved!) ---
@@ -2680,8 +2764,27 @@ export default function App() {
     }, 3200);
   };
 
-  // --- Luma OS 2.0 Window Controls, AI 2.0 Command Bridge & Custom Hotkeys Engine ---
-  const openWindow = (id: DexWinId, tab?: SettingsTabId) => {
+  // --- Luma OS 2.0.2 Window Controls, Store Launch Mapping, AI Command Bridge & Hotkeys ---
+  const openWindow = (rawId: DexWinId | string, tab?: SettingsTabId) => {
+    const aliasMap: Record<string, DexWinId> = {
+      connect20: 'superdevice',
+      office_suite: 'office',
+      notes_canvas: 'notes',
+      gamepad_studio: 'gamepad',
+      system_utils: 'utilities',
+      sdk_studio: 'plugins',
+    };
+    const id = (aliasMap[String(rawId)] || rawId) as DexWinId;
+    if (
+      id !== 'app_store' &&
+      id !== 'settings' &&
+      id !== 'explorer' &&
+      (uninstalledStoreApps.includes(id) || uninstalledStoreApps.includes(String(rawId)))
+    ) {
+      pushToast('Магазин приложений Luma', 'Это приложение удалено — его можно вернуть в один клик в Магазине приложений', 'info');
+      rawId = 'app_store';
+      return openWindow('app_store');
+    }
     if (id === 'ai') {
       setAi20Open(true);
       setControlCenterOpen(false);
@@ -6578,7 +6681,7 @@ export default function App() {
         pushToast('Питание', d?.error || `Не удалось выполнить: ${action}`, 'warning');
       }
     } catch {
-      pushToast('Питание', 'Доступно при запуске LumaOS_2.0.1_Pro.exe', 'info');
+      pushToast('Питание', 'Доступно при запуске LumaOS_2.0.2_Pro.exe', 'info');
     }
   };
 
@@ -7732,20 +7835,22 @@ export default function App() {
   };
 
   // Taskbar pinned + dynamic open windows (sortable via taskbarOrder & drag-and-drop!)
-  const rawTaskbarApps: { id: DexWinId; label: string; icon: React.ReactNode; pinned: boolean }[] = [
+  const allRawTaskbarApps: { id: DexWinId; label: string; icon: React.ReactNode; pinned: boolean }[] = [
     { id: 'explorer', label: t('explorer', 'Проводник'), icon: <FolderOpen className="w-5 h-5" />, pinned: true },
+    { id: 'app_store', label: 'Магазин Luma', icon: <ShoppingBag className="w-5 h-5 text-cyan-400" />, pinned: true },
+    { id: 'broadcast_studio', label: 'Broadcast Studio', icon: <Radio className="w-5 h-5 text-rose-400" />, pinned: true },
     { id: 'apps', label: t('apps', 'Приложения'), icon: <AppWindow className="w-5 h-5" />, pinned: true },
     { id: 'notes', label: 'Заметки', icon: <StickyNote className="w-5 h-5 text-amber-400" />, pinned: true },
-    { id: 'superdevice', label: 'Суперустройство', icon: <Radio className="w-5 h-5 text-blue-400" />, pinned: true },
+    { id: 'superdevice', label: 'Luma Connect', icon: <Smartphone className="w-5 h-5 text-sky-400" />, pinned: true },
     { id: 'photo_editor', label: 'Фотостудия', icon: <Image className="w-5 h-5 text-sky-400" />, pinned: true },
-    { id: 'oxygen_connect', label: 'Luma Connect', icon: <Smartphone className="w-5 h-5 text-cyan-400" />, pinned: false },
+    { id: 'oxygen_connect', label: 'Luma Connect Web', icon: <Smartphone className="w-5 h-5 text-cyan-400" />, pinned: false },
     { id: 'office', label: 'Office Studio', icon: <FileText className="w-5 h-5" />, pinned: true },
     ...(enabledFeatures.calendar ? [{ id: 'calendar' as DexWinId, label: 'Календарь', icon: <Calendar className="w-5 h-5" />, pinned: true }] : []),
     ...(enabledFeatures.codeStudio ? [{ id: 'code_studio' as DexWinId, label: 'Code Studio', icon: <Code2 className="w-5 h-5" />, pinned: true }] : []),
     ...(enabledFeatures.cutStudio ? [{ id: 'cut_studio' as DexWinId, label: 'Cut Studio', icon: <Film className="w-5 h-5" />, pinned: true }] : []),
     ...(enabledFeatures.scenarios ? [{ id: 'scenarios' as DexWinId, label: 'Сценарии', icon: <Zap className="w-5 h-5" />, pinned: true }] : []),
     ...(enabledFeatures.trash ? [{ id: 'trash' as DexWinId, label: 'Корзина', icon: <Trash2 className="w-5 h-5" />, pinned: true }] : []),
-    ...(enabledFeatures.ai ? [{ id: 'ai' as DexWinId, label: 'Luma AI 2.0', icon: <Sparkles className="w-5 h-5" />, pinned: false }] : []),
+    ...(enabledFeatures.ai ? [{ id: 'ai' as DexWinId, label: 'Luma AI', icon: <Sparkles className="w-5 h-5" />, pinned: false }] : []),
     { id: 'gamepad', label: 'Gamepad Studio', icon: <Gamepad2 className="w-5 h-5" />, pinned: true },
     { id: 'uninstaller', label: 'Очистка хвостов', icon: <Trash2 className="w-5 h-5 text-rose-400" />, pinned: true },
     { id: 'calculator', label: t('calculator', 'Калькулятор'), icon: <Calculator className="w-5 h-5" />, pinned: true },
@@ -7759,6 +7864,7 @@ export default function App() {
     { id: 'island', label: 'Luma Capsule', icon: <Disc3 className="w-5 h-5" />, pinned: false },
     { id: 'spaces', label: 'Пространства', icon: <Rocket className="w-5 h-5" />, pinned: false },
   ];
+  const rawTaskbarApps = allRawTaskbarApps.filter((app) => !uninstalledStoreApps.includes(app.id));
   const taskbarApps = [...rawTaskbarApps].sort((a, b) => {
     const ia = taskbarOrder.indexOf(a.id);
     const ib = taskbarOrder.indexOf(b.id);
@@ -8264,7 +8370,7 @@ export default function App() {
             }).catch(() => {});
             setPhoneSync((prev) => ({ ...prev, incomingCall: null }));
             openWindow('superdevice');
-            pushToast('Luma Connect 2.0', 'Вызов принят через гарнитуру ПК', 'success');
+            pushToast('Luma Connect', 'Вызов принят через гарнитуру ПК', 'success');
           }}
           onRejectCall={() => {
             void fetch('/api/kernel/connect2/call', {
@@ -8273,7 +8379,7 @@ export default function App() {
               body: JSON.stringify({ action: 'reject' }),
             }).catch(() => {});
             setPhoneSync((prev) => ({ ...prev, incomingCall: null }));
-            pushToast('Luma Connect 2.0', 'Входящий вызов отклонён', 'info');
+            pushToast('Luma Connect', 'Входящий вызов отклонён', 'info');
           }}
           onOpenPrivateDesktop={handleTogglePrivateDesktop}
           privateDesktopActive={privateDesktopActive}
@@ -8406,6 +8512,14 @@ export default function App() {
             intensity={depthConfig.dayCycleIntensity}
           />
         }
+        wallpaperClockOverlay={
+          <LumaWallpaperClock
+            config={wallpaperClock}
+            isDark={isDark}
+            accentHex={customAccentOverride || currentTheme.accentHex}
+          />
+        }
+        windowsDesktopSyncEnabled={windowsDesktopSyncEnabled}
       />
 
       {/* ==================== LAYER 1.2: LUMA OS 1.9 LIQUID GLASS DEPTH WIDGETS ==================== */}
@@ -10074,9 +10188,9 @@ export default function App() {
         <div style={{ display: isWinVisible('superdevice') ? 'contents' : 'none' }}>
           <DexWindow
             id="superdevice"
-            title="Суперустройство 2.0 · Luma Connect"
-            subtitle="Экран смартфона 60–120 FPS · Звонки с ПК · SMS & 2FA · Drag & Drop файлов · Общий буфер"
-            icon={<Radio className="w-4 h-4 text-blue-400" />}
+            title="Luma Connect"
+            subtitle="Смартфон по QR или USB · Экран · Защита входа «Это вы?» · Звонки, SMS и Файлы"
+            icon={<Smartphone className="w-4 h-4 text-sky-400" />}
             isDark={isDark}
             designStyle={designStyle}
             windowControlsStyle={windowControlsStyle}
@@ -10087,8 +10201,8 @@ export default function App() {
             zIndex={getWinZ('superdevice')}
             alwaysOnTop={Boolean(windows.superdevice.alwaysOnTop)}
             onToggleAlwaysOnTop={() => toggleWindowAlwaysOnTop('superdevice')}
-            initialWidth={1020}
-            initialHeight={700}
+            initialWidth={960}
+            initialHeight={660}
             onFocus={() => focusWindow('superdevice')}
             onMinimize={() => minimizeWindow('superdevice')}
             onClose={() => closeWindow('superdevice')}
@@ -10096,6 +10210,72 @@ export default function App() {
             <LumaConnect20Window
               isDark={isDark}
               onStatusSync={setPhoneSync}
+              onPushToast={pushToast}
+            />
+          </DexWindow>
+        </div>
+      )}
+
+      {/* WINDOW: LUMA BROADCAST STUDIO (2.0.2 FULL OBS-CLASS STUDIO WITH ALL CODECS) */}
+      {windows.broadcast_studio.open && (
+        <div style={{ display: isWinVisible('broadcast_studio') ? 'contents' : 'none' }}>
+          <DexWindow
+            id="broadcast_studio"
+            title="Luma Broadcast Studio"
+            subtitle="Сцены · Источники · Аудиомикшер · Режим студии · Все видео/аудио кодеки (NVENC/AMF/QSV/AV1/HEVC/H.264/ProRes/Opus/FLAC)"
+            icon={<Radio className="w-4 h-4 text-rose-400" />}
+            isDark={isDark}
+            designStyle={designStyle}
+            windowControlsStyle={windowControlsStyle}
+            taskbarPosition={taskbarPosition}
+            taskbarSizePx={effectiveTaskbarSizePx}
+            topBarOffsetPx={dualTaskbarMode ? 46 : 32}
+            snapCommand={snapCommands.broadcast_studio || null}
+            zIndex={getWinZ('broadcast_studio')}
+            alwaysOnTop={Boolean(windows.broadcast_studio.alwaysOnTop)}
+            onToggleAlwaysOnTop={() => toggleWindowAlwaysOnTop('broadcast_studio')}
+            initialWidth={1180}
+            initialHeight={740}
+            onFocus={() => focusWindow('broadcast_studio')}
+            onMinimize={() => minimizeWindow('broadcast_studio')}
+            onClose={() => closeWindow('broadcast_studio')}
+          >
+            <LumaBroadcastStudioWindow
+              isDark={isDark}
+              onPushToast={pushToast}
+            />
+          </DexWindow>
+        </div>
+      )}
+
+      {/* WINDOW: LUMA APP STORE (2.0.2 BUILT-IN APPS MANAGER & MODULAR GITHUB OTA UPDATES) */}
+      {windows.app_store.open && (
+        <div style={{ display: isWinVisible('app_store') ? 'contents' : 'none' }}>
+          <DexWindow
+            id="app_store"
+            title="Магазин приложений Luma"
+            subtitle="Все встроенные приложения · Версии и описания · Удаление/установка · Модульные обновления из GitHub"
+            icon={<ShoppingBag className="w-4 h-4 text-cyan-400" />}
+            isDark={isDark}
+            designStyle={designStyle}
+            windowControlsStyle={windowControlsStyle}
+            taskbarPosition={taskbarPosition}
+            taskbarSizePx={effectiveTaskbarSizePx}
+            topBarOffsetPx={dualTaskbarMode ? 46 : 32}
+            snapCommand={snapCommands.app_store || null}
+            zIndex={getWinZ('app_store')}
+            alwaysOnTop={Boolean(windows.app_store.alwaysOnTop)}
+            onToggleAlwaysOnTop={() => toggleWindowAlwaysOnTop('app_store')}
+            initialWidth={1100}
+            initialHeight={700}
+            onFocus={() => focusWindow('app_store')}
+            onMinimize={() => minimizeWindow('app_store')}
+            onClose={() => closeWindow('app_store')}
+          >
+            <LumaAppStoreWindow
+              isDark={isDark}
+              onLaunchApp={(appId) => openWindow(appId)}
+              onUninstalledIdsChange={setUninstalledStoreApps}
               onPushToast={pushToast}
             />
           </DexWindow>
@@ -11135,6 +11315,35 @@ export default function App() {
 
               {settingsTab === 'taskbar' && (
                 <div className="space-y-4 text-xs">
+                  {/* Luma OS 2.0.2: Daily Weather directly in Taskbar */}
+                  <div className={`p-4 rounded-2xl border flex flex-wrap items-center justify-between gap-3 ${surfaceCls}`}>
+                    <div>
+                      <div className="text-sm font-bold flex items-center gap-2">
+                        <Cloud className="w-4 h-4 text-sky-400" />
+                        Погода на день в панели задач
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-400">2.0.2</span>
+                      </div>
+                      <div className={`mt-0.5 ${mutedCls}`}>
+                        Отображает текущую температуру, минимум/максимум дня и подробный почасовой прогноз по клику прямо в панели задач
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowTaskbarWeather((v) => {
+                          const next = !v;
+                          pushToast('Панель задач', next ? 'Погода на день добавлена в панель задач' : 'Погода скрыта из панели задач', 'success');
+                          return next;
+                        });
+                      }}
+                      className={`px-4 py-2 rounded-xl font-bold cursor-pointer border transition ${
+                        showTaskbarWeather ? 'bg-sky-500 border-sky-400 text-white shadow' : btnCls
+                      }`}
+                    >
+                      {showTaskbarWeather ? 'Погода в панели: ВКЛ' : 'Добавить погоду в панель'}
+                    </button>
+                  </div>
+
                   <div className={`p-4 rounded-xl border flex flex-wrap items-center justify-between gap-3 ${surfaceCls}`}>
                     <div>
                       <div className="text-sm font-bold flex items-center gap-2">
@@ -12509,6 +12718,52 @@ export default function App() {
 
               {settingsTab === 'appearance' && (
                 <div className="space-y-4">
+                  {/* Luma OS 2.0.2: Full Windows Desktop Live Mirror Toggle */}
+                  <div className={`p-4 rounded-2xl border flex flex-wrap items-center justify-between gap-3 ${surfaceCls}`}>
+                    <div>
+                      <div className="text-sm font-bold flex items-center gap-2">
+                        <FolderOpen className="w-4 h-4 text-amber-400" />
+                        Синхронизация с рабочим столом Windows
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400">
+                          Двусторонняя · 2.0.2
+                        </span>
+                      </div>
+                      <div className={`text-xs mt-0.5 ${mutedCls}`}>
+                        Отображает на рабочем столе Luma OS все реальные файлы, папки и ярлыки с рабочего стола Windows с нативными иконками, открытием, переименованием и удалением в Корзину Windows
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setWindowsDesktopSyncEnabled((v) => {
+                          const next = !v;
+                          pushToast(
+                            'Рабочий стол Windows',
+                            next
+                              ? 'Включена полная синхронизация ярлыков и файлов с рабочим столом Windows'
+                              : 'Отображение файлов рабочего стола Windows скрыто',
+                            'success'
+                          );
+                          return next;
+                        });
+                      }}
+                      className={`px-4 py-2 rounded-xl text-xs font-bold cursor-pointer border transition ${
+                        windowsDesktopSyncEnabled ? 'bg-emerald-500 border-emerald-400 text-white shadow' : btnCls
+                      }`}
+                    >
+                      {windowsDesktopSyncEnabled ? 'Синхронизация: ВКЛ' : 'Включить синхронизацию'}
+                    </button>
+                  </div>
+
+                  {/* Luma OS 2.0.2: Wallpaper-Embedded Clock (NOT a widget — 6 styles + custom position!) */}
+                  <LumaWallpaperClockSettingsCard
+                    config={wallpaperClock}
+                    onChange={setWallpaperClock}
+                    isDark={isDark}
+                    wallpaperImageUrl={wallpaperImageUrl}
+                    accentHex={customAccentOverride || currentTheme.accentHex}
+                  />
+
                   {/* Design Style (Классический vs Модерн) & Taskbar Position (Bottom / Left / Top) */}
                   <div className={`p-4 rounded-xl border space-y-3 ${surfaceCls}`}>
                     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -13533,6 +13788,15 @@ export default function App() {
 
               {settingsTab === 'clock' && (
                 <div className="space-y-4">
+                  {/* Luma OS 2.0.2: Embedded Wallpaper Clock (6 versions + free screen position, NOT a widget!) */}
+                  <LumaWallpaperClockSettingsCard
+                    config={wallpaperClock}
+                    onChange={setWallpaperClock}
+                    isDark={isDark}
+                    wallpaperImageUrl={wallpaperImageUrl}
+                    accentHex={customAccentOverride || currentTheme.accentHex}
+                  />
+
                   {/* LIVE INTERACTIVE CLOCK PREVIEW (Synchronized 1:1 with Desktop Clock Widget & Taskbar!) */}
                   <div className={`p-4 rounded-xl border ${surfaceCls}`}>
                     <div className="flex items-center justify-between mb-2">
@@ -16729,6 +16993,27 @@ export default function App() {
                     </span>
                   </button>
                 </React.Fragment>
+              );
+            }
+
+            if (elId === 'weather') {
+              if (!showTaskbarWeather) return null;
+              return (
+                <div
+                  key={elId}
+                  {...makeDragHandlers(false)}
+                  onContextMenu={openElCtxMenu}
+                  className={`shrink-0 ${dropIndicatorCls} ${isBeingDragged ? 'opacity-50' : ''}`}
+                >
+                  <LumaTaskbarWeather
+                    isDark={isDark}
+                    isVertical={false}
+                    taskbarPosition={taskbarPosition}
+                    city={liveSystem?.location?.city}
+                    lat={liveSystem?.location?.latitude}
+                    lon={liveSystem?.location?.longitude}
+                  />
+                </div>
               );
             }
 

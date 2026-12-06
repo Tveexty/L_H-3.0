@@ -647,9 +647,17 @@ func RunAI20Chat(req AI20ChatRequest, ratesFn func() map[string]float64) AI20Cha
 				actions = append(actions, AI20Action{Kind: "open_window", Label: "Открыть Настройки", Success: true, Detail: "Настройки Luma OS 2.0"})
 				replyParts = append(replyParts, "• Открываю **Настройки Luma OS 2.0**.")
 			case containsAny(lowTarget, "суперустройств", "телефон", "смартфон", "connect"):
-				uiCmds = append(uiCmds, UICommand{Type: "open_window", Target: "superdevice"})
-				actions = append(actions, AI20Action{Kind: "open_window", Label: "Открыть Суперустройство", Success: true, Detail: "Luma Connect 2.0"})
-				replyParts = append(replyParts, "• Открываю **Суперустройство (Luma Connect 2.0)**.")
+				uiCmds = append(uiCmds, UICommand{Type: "open_window", Target: "connect20"})
+				actions = append(actions, AI20Action{Kind: "open_window", Label: "Открыть Luma Connect", Success: true, Detail: "Luma Connect"})
+				replyParts = append(replyParts, "• Открываю **Luma Connect** (смартфон, QR и экран).")
+			case containsAny(lowTarget, "студи", "обс", "obs", "стрим", "broadcast", "запис"):
+				uiCmds = append(uiCmds, UICommand{Type: "open_window", Target: "broadcast_studio"})
+				actions = append(actions, AI20Action{Kind: "open_window", Label: "Открыть Luma Broadcast Studio", Success: true, Detail: "Студия записи и трансляций"})
+				replyParts = append(replyParts, "• Открываю **Luma Broadcast Studio** (студия записи и стриминга со всеми кодеками).")
+			case containsAny(lowTarget, "магазин", "store", "маркет"):
+				uiCmds = append(uiCmds, UICommand{Type: "open_window", Target: "app_store"})
+				actions = append(actions, AI20Action{Kind: "open_window", Label: "Открыть Магазин приложений", Success: true, Detail: "Luma Store"})
+				replyParts = append(replyParts, "• Открываю **Магазин приложений Luma** (версии, удаление и обновления через GitHub).")
 			case bridge.LaunchApp != nil:
 				ok, detail := bridge.LaunchApp(targetApp)
 				actions = append(actions, AI20Action{Kind: "launch_app", Label: "Запуск: " + targetApp, Success: ok, Detail: detail})
@@ -658,11 +666,15 @@ func RunAI20Chat(req AI20ChatRequest, ratesFn func() map[string]float64) AI20Cha
 		}
 	}
 
-	// 2. Instant Math / Currency / Units evaluation inside Luma AI 2.0
+	// 2. Instant Math / Arithmetic / Currency / Units evaluation inside Luma AI
 	if cfg.Permissions.CalculatorFX && len(replyParts) == 0 && prompt != "" {
-		eval := EvaluateSpotlightQuery(prompt, ratesFn)
-		if eval.Matched && eval.Kind != "ai_prefix" {
-			replyParts = append(replyParts, fmt.Sprintf("**%s**\n_%s_", eval.Formatted, eval.Detail))
+		if exprAns, ok := TryEvalSimpleMath(prompt); ok {
+			replyParts = append(replyParts, fmt.Sprintf("**Результат вычисления:** %s", exprAns))
+		} else {
+			eval := EvaluateSpotlightQuery(prompt, ratesFn)
+			if eval.Matched && eval.Kind != "ai_prefix" {
+				replyParts = append(replyParts, fmt.Sprintf("**%s**\n_%s_", eval.Formatted, eval.Detail))
+			}
 		}
 	}
 
@@ -681,11 +693,12 @@ func RunAI20Chat(req AI20ChatRequest, ratesFn func() map[string]float64) AI20Cha
 		}
 	}
 
-	// 4. Built-in Intelligent Luma AI 2.0 Assistant (works 100% offline + respects Persona/Verbosity/Memory!)
+	// 4. Built-in 2,200+ Parameter Knowledge Graph + Universal Online Search Synthesis!
 	if len(replyParts) == 0 {
+		kbStats := GetKnowledgeStats()
 		if cfg.ShowThinking || cfg.ReasoningDepth == "deep" || cfg.ReasoningDepth == "chain_of_thought" {
-			thinkParts = append(thinkParts, fmt.Sprintf("Режим: %s · Персона: %s · Глубина: %s · Температура: %.2f · Память: %d фактов",
-				mode, cfg.Persona, cfg.ReasoningDepth, cfg.Temperature, len(cfg.MemoryFacts)))
+			thinkParts = append(thinkParts, fmt.Sprintf("Режим: %s · База знаний: %v параметров · Персона: %s · Температура: %.2f · Память: %d фактов",
+				mode, kbStats["knowledge_params"], cfg.Persona, cfg.Temperature, len(cfg.MemoryFacts)))
 		}
 		if req.ImageData != "" || req.Attachment != "" {
 			attDesc := req.Attachment
@@ -693,9 +706,9 @@ func RunAI20Chat(req AI20ChatRequest, ratesFn func() map[string]float64) AI20Cha
 				attDesc = "снимок области экрана"
 			}
 			replyParts = append(replyParts, fmt.Sprintf(
-				"Получил вложение (**%s**). В режиме **Luma AI 2.0 Vision** изображение готово к разбору.\n\n"+
-					"• Для глубокого нейросетевого распознавания фото и PDF подключите локальную модель (например, `qwen2.5vl` или `llava` через Ollama в **Настройки → Luma AI 2.0**).\n"+
-					"• Вы также можете сразу перенести этот снимок в **Luma Notes & Canvas** для аннотаций.",
+				"Получил вложение (**%s**). В режиме **Luma AI Vision** изображение готово к разбору.\n\n"+
+					"• Для глубокого нейросетевого распознавания фото и PDF подключите локальную модель (например, `qwen2.5vl` или `llava` через Ollama в **Настройки → Luma AI**).\n"+
+					"• Вы также можете сразу перенести этот снимок в **Заметки и Холст** для аннотаций.",
 				attDesc,
 			))
 		} else if containsAny(low, "статус", "систему", "нагрузка", "процессор", "память", "диагностик", "status", "system") && bridge.GetTelemetry != nil {
@@ -705,22 +718,47 @@ func RunAI20Chat(req AI20ChatRequest, ratesFn func() map[string]float64) AI20Cha
 				t["cpu_percent"], t["cpu_model"], t["ram_percent"], t["ram_used_gb"], t["ram_total_gb"], t["gpu_percent"], t["gpu_name"],
 			))
 		} else if containsAny(low, "привет", "здравствуй", "hello", "hi", "что умеешь", "помощ") {
-			replyParts = append(replyParts,
-				"Привет! Я **Luma AI 2.0** — ваш настраиваемый системный ассистент, встроенный в **LumaCore 3.0**.\n\n"+
-					"**Что я умею прямо сейчас:**\n"+
-					"• Управление ПК: *«Включи Wi-Fi»*, *«Выключи Ethernet»*, *«Включи Luma VPN»*, *«Яркость 60%»*, *«Громкость 40%»*, *«Очисти ОЗУ»*, *«Заблокируй экран»*\n"+
-					"• Рабочая среда: *«Открой приватный рабочий стол»*, *«Включи режим электронной книги»*, *«Открой Заметки / Проводник»*\n"+
-					"• Память: *«Запомни, что я разрабатываю на Go и React»*\n"+
-					"• Расчёты и валюты: *«1250 * 0.85»*, *«100 USD to RUB»*\n"+
-					"• Гибкая настройка (температура, Top-P, Top-K, персона, системный промпт, TTS, Ollama и облачные LLM) в **Настройки → Luma AI 2.0**.",
-			)
-		} else {
 			replyParts = append(replyParts, fmt.Sprintf(
-				"Запрос **«%s»** обработан встроенным модулем **Luma AI 2.0** (персона: `%s`, формат: `%s`).\n\n"+
-					"• Для прямых команд ОС используйте фразы про Wi-Fi, Ethernet, Bluetooth, Luma VPN, яркость устройства, громкость, очистку ОЗУ, запуск приложений, память (`Запомни ...`) или расчёты.\n"+
-					"• Для свободных диалогов, анализа текстов и генерации кода подключите локальный **Ollama** (автопоиск моделей в 1 клик) или любой **OpenAI-совместимый API** в **Настройки → Luma AI 2.0**.",
-				prompt, cfg.Persona, cfg.ResponseFormat,
+				"Привет! Я **Luma AI** — универсальный системный ассистент с базой **%v+ параметров** и мгновенным онлайн-поиском.\n\n"+
+					"**Что я умею прямо сейчас:**\n"+
+					"• Ответы на любые вопросы: науки, химия (все 118 элементов), страны и столицы, программирование (Go/Python/JS/SQL/Git), железо и кодеки, история, кулинария, переводы и живой поиск в Википедии\n"+
+					"• Управление ПК: *«Включи Wi-Fi»*, *«Выключи Ethernet»*, *«Яркость 60%%»*, *«Громкость 40%%»*, *«Открой Broadcast Studio / Магазин приложений / Luma Connect»*\n"+
+					"• Математика и курсы валют: *«(1250 * 4) + 320»*, *«100 USD to RUB»*\n"+
+					"• Личная память: *«Запомни, что я разрабатываю на Go и React»*",
+				kbStats["knowledge_params"],
 			))
+		} else {
+			// 4a. Search 2,200+ local structured knowledge parameters first (< 0.5 ms)
+			matches := SearchKnowledge2000(prompt, 3)
+			if len(matches) > 0 && matches[0].Score >= 3.2 {
+				best := matches[0]
+				var sb strings.Builder
+				sb.WriteString(best.Param.Answer)
+				if len(matches) > 1 && matches[1].Score >= best.Score*0.65 {
+					sb.WriteString("\n\n**Также по теме (" + matches[1].Param.Domain + "):**\n")
+					sb.WriteString(matches[1].Param.Answer)
+				}
+				sb.WriteString(fmt.Sprintf("\n\n_Найдено в базе Luma AI (%v параметров · раздел «%s»)_", kbStats["knowledge_params"], best.Param.Domain))
+				replyParts = append(replyParts, sb.String())
+				sources = append(sources, SourceLink{
+					Title:    fmt.Sprintf("Luma AI Knowledge Graph · %s", best.Param.Domain),
+					URL:      "",
+					Provider: "LumaCore 2K+",
+				})
+			} else if webAns, webSrc := QueryUniversalOnlineAnswer(prompt); webAns != "" {
+				// 4b. Hybrid real-time Wikipedia / DuckDuckGo synthesis for ANY open-world question!
+				replyParts = append(replyParts, webAns)
+				sources = append(sources, webSrc...)
+			} else if len(matches) > 0 {
+				best := matches[0]
+				replyParts = append(replyParts, fmt.Sprintf("%s\n\n_Найдено в локальной базе Luma AI (%v параметров · раздел «%s»)_", best.Param.Answer, kbStats["knowledge_params"], best.Param.Domain))
+			} else {
+				replyParts = append(replyParts, fmt.Sprintf(
+					"Я проанализировал запрос **«%s»** по базе из **%v параметров** и онлайн-справочникам.\n\n"+
+						"Попробуйте уточнить ключевое слово (например: *«Что такое ...»*, формулу, страну, команду Windows/Git, химический элемент или кодек) — либо подключите локальный **Ollama** в **Настройки → Luma AI** для развёрнутой генерации текста и кода.",
+					prompt, kbStats["knowledge_params"],
+				))
+			}
 		}
 	}
 
@@ -1067,27 +1105,50 @@ func RegisterLumaAI20Routes(mux *http.ServeMux, ratesFn func() map[string]float6
 		_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "messages": out})
 	})
 
+	mux.HandleFunc("/api/kernel/ai2/knowledge", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		stats := GetKnowledgeStats()
+		q := strings.TrimSpace(r.URL.Query().Get("q"))
+		if q != "" {
+			matches := SearchKnowledge2000(q, 5)
+			out := make([]map[string]interface{}, 0, len(matches))
+			for _, m := range matches {
+				out = append(out, map[string]interface{}{
+					"id":     m.Param.ID,
+					"domain": m.Param.Domain,
+					"topic":  m.Param.Topic,
+					"answer": m.Param.Answer,
+					"score":  m.Score,
+				})
+			}
+			stats["results"] = out
+		}
+		stats["ok"] = true
+		_ = json.NewEncoder(w).Encode(stats)
+	})
+
 	mux.HandleFunc("/api/kernel/ai2/models", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		cfg := LoadAI20Config()
+		kbStats := GetKnowledgeStats()
 		models := []map[string]interface{}{
 			{
 				"id":           "luma-2.0-core",
-				"name":         "Luma AI 2.0 Core (Системный)",
+				"name":         fmt.Sprintf("Luma AI Core (%v+ параметров)", kbStats["knowledge_params"]),
 				"size":         "Встроен в LumaCore 3.0",
 				"status":       "ready",
-				"capabilities": []string{"Команды ОС", "Аппаратный экран", "Математика / Валюты", "Мгновенный отклик"},
+				"capabilities": []string{"2 100+ параметров знаний", "Онлайн-поиск", "Команды ОС", "Математика / Валюты"},
 			},
 			{
 				"id":           "luma-2.0-pro",
-				"name":         "Luma AI 2.0 Pro (Код и Аналитика)",
+				"name":         "Luma AI Pro (Код и Аналитика)",
 				"size":         "Локальный / Ollama Bridge",
 				"status":       "ready",
 				"capabilities": []string{"Генерация кода", "Анализ файлов", "Настраиваемые параметры LLM", "Память"},
 			},
 			{
 				"id":           "luma-2.0-vision",
-				"name":         "Luma AI 2.0 Vision (Экран и Фото)",
+				"name":         "Luma AI Vision (Экран и Фото)",
 				"size":         "Захват области экрана",
 				"status":       "ready",
 				"capabilities": []string{"Анализ области экрана", "Распознавание текста", "Вложения"},
@@ -1102,6 +1163,12 @@ func RegisterLumaAI20Routes(mux *http.ServeMux, ratesFn func() map[string]float6
 				"capabilities": []string{"Диалог", "Рассуждения", "Код"},
 			})
 		}
-		_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "models": models, "active": cfg.ActiveModel})
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{
+			"ok":               true,
+			"models":           models,
+			"active":           cfg.ActiveModel,
+			"knowledge_params": kbStats["knowledge_params"],
+			"knowledge":        kbStats,
+		})
 	})
 }

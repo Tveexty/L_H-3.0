@@ -140,7 +140,10 @@ export type DesktopSystemWinId =
   | 'cut_studio'
   | 'office'
   | 'gamepad'
-  | 'uninstaller';
+  | 'uninstaller'
+  | 'broadcast_studio'
+  | 'app_store'
+  | 'connect20';
 
 export interface FolderEntry {
   id: string;
@@ -187,6 +190,9 @@ export interface DesktopShortcut {
   w?: number;
   h?: number;
   shape?: WidgetShape;
+  // Luma OS 2.0.2: Full Windows Desktop live mirror metadata
+  winDesktopPath?: string;
+  winDesktopSource?: 'user' | 'public';
 }
 
 // Clean Minimal Default Desktop (Leaves calm negative space!)
@@ -423,6 +429,8 @@ export interface LumaDesktopCanvasProps {
   onTakeScreenshot?: () => void;
   onCycleShellStyle?: () => void;
   dayCycleOverlay?: React.ReactNode;
+  wallpaperClockOverlay?: React.ReactNode;
+  windowsDesktopSyncEnabled?: boolean;
   hasMaximizedWindow?: boolean;
 }
 
@@ -503,6 +511,8 @@ export const LumaDesktopCanvas: React.FC<LumaDesktopCanvasProps> = React.memo(({
   onTakeScreenshot,
   onCycleShellStyle,
   dayCycleOverlay,
+  wallpaperClockOverlay,
+  windowsDesktopSyncEnabled = true,
   hasMaximizedWindow = false,
 }) => {
   const totalRows = 10;
@@ -1252,7 +1262,199 @@ export const LumaDesktopCanvas: React.FC<LumaDesktopCanvasProps> = React.memo(({
   const trackArtist = hasLiveMedia ? liveSystem!.media.artist || liveSystem!.media.source_app : currentPlayer.artist;
   const isPlaying = hasLiveMedia ? liveSystem!.media.is_playing : mediaPlaying;
 
-  // Move single widget/shortcut OR whole multi-selected group preserving relative offsets!
+  // ==================== LUMA OS 2.0.2: STRICT 2D ANTI-OVERLAP COLLISION ENGINE ====================
+  // Prevents placing or resizing ANY widget, folder, or shortcut on top of another widget, folder, or shortcut!
+  const rectsOverlap = (
+    c1: number,
+    r1: number,
+    w1: number,
+    h1: number,
+    c2: number,
+    r2: number,
+    w2: number,
+    h2: number
+  ): boolean => !(c1 + w1 <= c2 || c2 + w2 <= c1 || r1 + h1 <= r2 || r2 + h2 <= r1);
+
+  const isGridRectOccupied = (
+    col: number,
+    row: number,
+    w: number,
+    h: number,
+    excludeIds: Set<string>,
+    wList: DesktopWidgetInstance[] = widgets,
+    sList: DesktopShortcut[] = shortcuts
+  ): boolean => {
+    if (col < 1 || row < 1 || col + w - 1 > gridCols || row + h - 1 > totalRows) return true;
+    for (const wt of wList) {
+      if (excludeIds.has(wt.id)) continue;
+      if (rectsOverlap(col, row, w, h, wt.col, wt.row, wt.w, wt.h)) return true;
+    }
+    for (const sc of sList) {
+      if (excludeIds.has(sc.id)) continue;
+      const sw = sc.w || 1;
+      const sh = sc.h || 1;
+      if (rectsOverlap(col, row, w, h, sc.col, sc.row, sw, sh)) return true;
+    }
+    return false;
+  };
+
+  const findNearestFreeGridSlot = (
+    desiredCol: number,
+    desiredRow: number,
+    w: number,
+    h: number,
+    excludeIds: Set<string>,
+    wList: DesktopWidgetInstance[] = widgets,
+    sList: DesktopShortcut[] = shortcuts
+  ): { col: number; row: number } | null => {
+    const startCol = Math.max(1, Math.min(gridCols - w + 1, desiredCol));
+    const startRow = Math.max(1, Math.min(totalRows - h + 1, desiredRow));
+    if (!isGridRectOccupied(startCol, startRow, w, h, excludeIds, wList, sList)) {
+      return { col: startCol, row: startRow };
+    }
+    const maxRadius = Math.max(gridCols, totalRows);
+    for (let rad = 1; rad <= maxRadius; rad++) {
+      for (let dc = -rad; dc <= rad; dc++) {
+        for (let dr = -rad; dr <= rad; dr++) {
+          if (Math.abs(dc) !== rad && Math.abs(dr) !== rad) continue;
+          const cc = startCol + dc;
+          const rr = startRow + dr;
+          if (cc < 1 || rr < 1 || cc + w - 1 > gridCols || rr + h - 1 > totalRows) continue;
+          if (!isGridRectOccupied(cc, rr, w, h, excludeIds, wList, sList)) {
+            return { col: cc, row: rr };
+          }
+        }
+      }
+    }
+    return null;
+  };
+
+  // ==================== LUMA OS 2.0.2: LIVE TWO-WAY WINDOWS DESKTOP MIRROR ====================
+  // Automatically syncs real files, folders, and .lnk/.url shortcuts from %USERPROFILE%\Desktop & %PUBLIC%\Desktop
+  // straight onto the Luma OS Desktop Canvas with zero overlap against widgets or Luma shortcuts!
+  const winDeskSigRef = useRef<string>('');
+  const widgetsLatestRef = useRef<DesktopWidgetInstance[]>(widgets);
+  widgetsLatestRef.current = widgets;
+
+  useEffect(() => {
+    if (!windowsDesktopSyncEnabled) {
+      winDeskSigRef.current = '';
+      setShortcuts((prev) => prev.filter((s) => !s.winDesktopPath));
+      return;
+    }
+
+    let alive = true;
+    const syncWinDesktop = async () => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      try {
+        const r = await fetch('/api/kernel/desktop-sync/list');
+        if (!r.ok || !alive) return;
+        const d = await r.json();
+        if (!d?.ok || !Array.isArray(d.items)) return;
+        const sig = String(d.signature || '');
+        if (sig && sig === winDeskSigRef.current) return;
+        winDeskSigRef.current = sig;
+
+        interface ApiDeskItem {
+          id: string;
+          name: string;
+          display_name: string;
+          path: string;
+          is_dir: boolean;
+          ext: string;
+          source: 'user' | 'public';
+          target?: string;
+          icon_data?: string;
+          category: string;
+        }
+        const remoteItems: ApiDeskItem[] = d.items;
+        const remoteByPath = new Map<string, ApiDeskItem>();
+        remoteItems.forEach((it) => remoteByPath.set(it.path.toLowerCase(), it));
+
+        setShortcuts((prev) => {
+          // 1. Keep non-Windows shortcuts + Windows items that still exist on disk
+          const next: DesktopShortcut[] = [];
+          const existingPaths = new Set<string>();
+          for (const sc of prev) {
+            if (!sc.winDesktopPath) {
+              next.push(sc);
+              continue;
+            }
+            const lowPath = sc.winDesktopPath.toLowerCase();
+            const matched = remoteByPath.get(lowPath);
+            if (!matched) continue; // deleted on Windows Desktop -> remove from Luma Desktop
+            existingPaths.add(lowPath);
+            next.push({
+              ...sc,
+              label: matched.display_name || matched.name,
+              iconUrl: matched.icon_data || sc.iconUrl,
+              target: matched.path,
+            });
+          }
+
+          // 2. Append any newly discovered Windows Desktop items into non-overlapping free grid cells!
+          const curWidgets = widgetsLatestRef.current;
+          const pickIcon = (it: ApiDeskItem) => {
+            if (it.is_dir) return 'Folder';
+            if (it.category === 'image') return 'FileImage';
+            if (it.category === 'code') return 'FileCode';
+            if (it.category === 'doc') return 'FileText';
+            if (it.category === 'url') return 'Globe';
+            if (it.category === 'app') return 'AppWindow';
+            return 'File';
+          };
+
+          for (const it of remoteItems) {
+            const lowPath = it.path.toLowerCase();
+            if (existingPaths.has(lowPath)) continue;
+            // Find first non-overlapping cell scanning columns 2..gridCols (keeping col 1 tidy for core shortcuts)
+            let placed: { col: number; row: number } | null = null;
+            outer: for (let c = 2; c <= gridCols; c++) {
+              for (let r = 1; r <= totalRows; r++) {
+                if (!isGridRectOccupied(c, r, 1, 1, new Set(), curWidgets, next)) {
+                  placed = { col: c, row: r };
+                  break outer;
+                }
+              }
+            }
+            if (!placed) {
+              placed = findNearestFreeGridSlot(1, 6, 1, 1, new Set(), curWidgets, next);
+            }
+            if (!placed) continue;
+
+            next.push({
+              id: it.id,
+              kind: it.is_dir ? 'disk_folder' : it.category === 'url' && it.target ? 'url' : 'file',
+              label: it.display_name || it.name,
+              icon: pickIcon(it),
+              iconUrl: it.icon_data || undefined,
+              target: it.category === 'url' && it.target ? it.target : it.path,
+              col: placed.col,
+              row: placed.row,
+              winDesktopPath: it.path,
+              winDesktopSource: it.source,
+            });
+          }
+          return next;
+        });
+      } catch {
+        /* kernel offline */
+      }
+    };
+
+    void syncWinDesktop();
+    const id = window.setInterval(() => void syncWinDesktop(), 6000);
+    const onFocus = () => void syncWinDesktop();
+    window.addEventListener('focus', onFocus);
+    return () => {
+      alive = false;
+      window.clearInterval(id);
+      window.removeEventListener('focus', onFocus);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [windowsDesktopSyncEnabled, gridCols]);
+
+  // Move single widget/shortcut OR whole multi-selected group with STRICT non-overlap enforcement!
   const moveItemToCell = (kind: 'widget' | 'shortcut', id: string, col: number, row: number) => {
     if (selectedIds.length > 1 && selectedIds.includes(id)) {
       const anchorW = kind === 'widget' ? widgets.find((w) => w.id === id) : undefined;
@@ -1264,6 +1466,28 @@ export const LumaDesktopCanvas: React.FC<LumaDesktopCanvasProps> = React.memo(({
       if (dCol === 0 && dRow === 0) return;
 
       const selSet = new Set(selectedIds);
+      // Verify NO moved item overlaps ANY unselected widget, folder, or shortcut!
+      for (const w of widgets) {
+        if (!selSet.has(w.id)) continue;
+        const nc = Math.max(1, Math.min(gridCols - w.w + 1, w.col + dCol));
+        const nr = Math.max(1, Math.min(totalRows - w.h + 1, w.row + dRow));
+        if (isGridRectOccupied(nc, nr, w.w, w.h, selSet)) {
+          onPushToast('Защита от наложения', 'Нельзя ставить виджеты и папки поверх других элементов', 'warning');
+          return;
+        }
+      }
+      for (const s of shortcuts) {
+        if (!selSet.has(s.id)) continue;
+        const sw = s.w || 1;
+        const sh = s.h || 1;
+        const nc = Math.max(1, Math.min(gridCols - sw + 1, s.col + dCol));
+        const nr = Math.max(1, Math.min(totalRows - sh + 1, s.row + dRow));
+        if (isGridRectOccupied(nc, nr, sw, sh, selSet)) {
+          onPushToast('Защита от наложения', 'Нельзя ставить ярлыки и папки поверх виджетов или других элементов', 'warning');
+          return;
+        }
+      }
+
       setWidgets((prev) =>
         prev.map((w) => {
           if (!selSet.has(w.id)) return w;
@@ -1290,26 +1514,30 @@ export const LumaDesktopCanvas: React.FC<LumaDesktopCanvasProps> = React.memo(({
     }
 
     if (kind === 'widget') {
+      const targetW = widgets.find((w) => w.id === id);
+      if (!targetW) return;
+      const clampedCol = Math.max(1, Math.min(gridCols - targetW.w + 1, col));
+      const clampedRow = Math.max(1, Math.min(totalRows - targetW.h + 1, row));
+      if (isGridRectOccupied(clampedCol, clampedRow, targetW.w, targetW.h, new Set([id]))) {
+        onPushToast('Место занято', 'Виджет нельзя поставить поверх другого виджета, папки или ярлыка', 'warning');
+        return;
+      }
       setWidgets((prev) =>
-        prev.map((w) => {
-          if (w.id !== id) return w;
-          const clampedCol = Math.max(1, Math.min(gridCols - w.w + 1, col));
-          const clampedRow = Math.max(1, Math.min(totalRows - w.h + 1, row));
-          return { ...w, col: clampedCol, row: clampedRow };
-        })
+        prev.map((w) => (w.id === id ? { ...w, col: clampedCol, row: clampedRow } : w))
       );
     } else {
+      const targetS = shortcuts.find((s) => s.id === id);
+      if (!targetS) return;
+      const sw = targetS.w || 1;
+      const sh = targetS.h || 1;
+      const clampedCol = Math.max(1, Math.min(gridCols - sw + 1, col));
+      const clampedRow = Math.max(1, Math.min(totalRows - sh + 1, row));
+      if (isGridRectOccupied(clampedCol, clampedRow, sw, sh, new Set([id]))) {
+        onPushToast('Место занято', 'Нельзя ставить папки и ярлыки поверх виджетов или других элементов', 'warning');
+        return;
+      }
       setShortcuts((prev) =>
-        prev.map((s) => {
-          if (s.id !== id) return s;
-          const sw = s.w || 1;
-          const sh = s.h || 1;
-          return {
-            ...s,
-            col: Math.max(1, Math.min(gridCols - sw + 1, col)),
-            row: Math.max(1, Math.min(totalRows - sh + 1, row)),
-          };
-        })
+        prev.map((s) => (s.id === id ? { ...s, col: clampedCol, row: clampedRow } : s))
       );
     }
   };
@@ -1411,20 +1639,25 @@ export const LumaDesktopCanvas: React.FC<LumaDesktopCanvasProps> = React.memo(({
     onPushToast('Рабочий стол', `Удалено выбранных элементов: ${total}`, 'info');
   };
 
-  // Update size, shape or variant of any Widget or Folder (Luma Luma OSEngine)
+  // Update size, shape or variant of any Widget or Folder (with strict 2.0.2 non-overlap guard!)
   const updateWidgetProps = (id: string, patch: Partial<DesktopWidgetInstance>) => {
     setWidgets((prev) =>
       prev.map((w) => {
         if (w.id !== id) return w;
         const nw = Math.max(2, Math.min(12, patch.w ?? w.w));
         const nh = Math.max(1, Math.min(6, patch.h ?? w.h));
+        const nc = Math.max(1, Math.min(w.col, gridCols - nw + 1));
+        const nr = Math.max(1, Math.min(w.row, totalRows - nh + 1));
+        if ((nw !== w.w || nh !== w.h || nc !== w.col || nr !== w.row) && isGridRectOccupied(nc, nr, nw, nh, new Set([id]), prev, shortcuts)) {
+          return { ...w, ...patch, w: w.w, h: w.h, col: w.col, row: w.row };
+        }
         return {
           ...w,
           ...patch,
           w: nw,
           h: nh,
-          col: Math.max(1, Math.min(w.col, gridCols - nw + 1)),
-          row: Math.max(1, Math.min(w.row, totalRows - nh + 1)),
+          col: nc,
+          row: nr,
         };
       })
     );
@@ -1434,15 +1667,22 @@ export const LumaDesktopCanvas: React.FC<LumaDesktopCanvasProps> = React.memo(({
     setShortcuts((prev) =>
       prev.map((s) => {
         if (s.id !== id) return s;
-        const nw = Math.max(1, Math.min(6, patch.w ?? s.w ?? 1));
-        const nh = Math.max(1, Math.min(5, patch.h ?? s.h ?? 1));
+        const curW = s.w ?? 1;
+        const curH = s.h ?? 1;
+        const nw = Math.max(1, Math.min(6, patch.w ?? curW));
+        const nh = Math.max(1, Math.min(5, patch.h ?? curH));
+        const nc = Math.max(1, Math.min(s.col, gridCols - nw + 1));
+        const nr = Math.max(1, Math.min(s.row, totalRows - nh + 1));
+        if ((nw !== curW || nh !== curH || nc !== s.col || nr !== s.row) && isGridRectOccupied(nc, nr, nw, nh, new Set([id]), widgets, prev)) {
+          return { ...s, ...patch, w: curW, h: curH, col: s.col, row: s.row };
+        }
         return {
           ...s,
           ...patch,
           w: nw,
           h: nh,
-          col: Math.max(1, Math.min(s.col, gridCols - nw + 1)),
-          row: Math.max(1, Math.min(s.row, totalRows - nh + 1)),
+          col: nc,
+          row: nr,
         };
       })
     );
@@ -1513,6 +1753,15 @@ export const LumaDesktopCanvas: React.FC<LumaDesktopCanvasProps> = React.memo(({
   };
 
   const animatedRemoveShortcut = (id: string, label?: string) => {
+    const targetSc = shortcuts.find((s) => s.id === id);
+    if (targetSc?.winDesktopPath) {
+      // Safely move real Windows Desktop item to Recycle Bin (FOF_ALLOWUNDO)
+      void fetch('/api/kernel/desktop-sync/delete', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ path: targetSc.winDesktopPath }),
+      }).catch(() => {});
+    }
     setDeletingShortcutIds((prev) => ({ ...prev, [id]: true }));
     if (resizingTarget?.id === id) setResizingTarget(null);
     onActivityPulse?.('Удалён ярлык', label || 'Элемент убран со стола', 'trash');
@@ -1901,8 +2150,11 @@ export const LumaDesktopCanvas: React.FC<LumaDesktopCanvasProps> = React.memo(({
       return;
     }
     const id = `w_${actualType}_${Date.now()}`;
-    const c = Math.max(1, Math.min(gridCols - variant.w + 1, col));
-    const r = Math.max(1, Math.min(totalRows - variant.h + 1, row));
+    const slot = findNearestFreeGridSlot(col, row, variant.w, variant.h, new Set());
+    if (!slot) {
+      onPushToast('Рабочий стол', 'Нет свободного места для этого виджета без наложения на другие элементы', 'warning');
+      return;
+    }
     setWidgets((prev) => [
       ...prev,
       {
@@ -1910,8 +2162,8 @@ export const LumaDesktopCanvas: React.FC<LumaDesktopCanvasProps> = React.memo(({
         widgetType: actualType,
         title: variant.targetWidgetType ? variant.label : def.title,
         group: def.group,
-        col: c,
-        row: r,
+        col: slot.col,
+        row: slot.row,
         w: variant.w,
         h: variant.h,
         shape: variant.shape,
@@ -1923,6 +2175,11 @@ export const LumaDesktopCanvas: React.FC<LumaDesktopCanvasProps> = React.memo(({
   };
 
   const addAppShortcutAt = (app: AppItem, col: number, row: number) => {
+    const slot = findNearestFreeGridSlot(col, row, 1, 1, new Set());
+    if (!slot) {
+      onPushToast('Рабочий стол', 'Нет свободной ячейки без наложения', 'warning');
+      return;
+    }
     setShortcuts((prev) => [
       ...prev,
       {
@@ -1931,8 +2188,8 @@ export const LumaDesktopCanvas: React.FC<LumaDesktopCanvasProps> = React.memo(({
         label: app.name,
         icon: app.icon,
         target: app.id,
-        col: Math.max(1, Math.min(gridCols, col)),
-        row: Math.max(1, Math.min(totalRows, row)),
+        col: slot.col,
+        row: slot.row,
       },
     ]);
     setPickerModal(null);
@@ -1958,6 +2215,11 @@ export const LumaDesktopCanvas: React.FC<LumaDesktopCanvasProps> = React.memo(({
     }));
     const w = initialBig ? 2 : 1;
     const h = initialBig ? 2 : 1;
+    const slot = findNearestFreeGridSlot(col, row, w, h, new Set());
+    if (!slot) {
+      onPushToast('Папка', 'Нет свободного места для папки без наложения', 'warning');
+      return;
+    }
     setShortcuts((prev) => [
       ...prev,
       {
@@ -1967,8 +2229,8 @@ export const LumaDesktopCanvas: React.FC<LumaDesktopCanvasProps> = React.memo(({
         icon: 'Folder',
         target: 'folder',
         folderItems: starterItems,
-        col: Math.max(1, Math.min(gridCols - w + 1, col)),
-        row: Math.max(1, Math.min(totalRows - h + 1, row)),
+        col: slot.col,
+        row: slot.row,
         w,
         h,
         shape: 'squircle',
@@ -2266,6 +2528,24 @@ export const LumaDesktopCanvas: React.FC<LumaDesktopCanvasProps> = React.memo(({
       setOpenFolderId(sc.id);
       setFolderAddOpen(false);
       return;
+    }
+    if (sc.winDesktopPath && sc.kind !== 'disk_folder') {
+      try {
+        const r = await fetch('/api/kernel/desktop-sync/open', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ path: sc.winDesktopPath }),
+        });
+        if (r.ok) {
+          const d = await r.json();
+          if (d?.ok) {
+            onPushToast('Рабочий стол Windows', `Запущено: ${sc.label}`, 'info');
+            return;
+          }
+        }
+      } catch {
+        /* fallback to openAnyEntry */
+      }
     }
     await openAnyEntry({
       id: sc.id,
@@ -4893,6 +5173,9 @@ export const LumaDesktopCanvas: React.FC<LumaDesktopCanvasProps> = React.memo(({
 
       {/* Luma OS 1.9: Dynamic Day Cycle atmospheric light overlay over any static/live wallpaper */}
       {dayCycleOverlay}
+
+      {/* Luma OS 2.0.2: Embedded Wallpaper Clock (part of wallpaper layer — strictly behind icons & widgets!) */}
+      {wallpaperClockOverlay}
 
       {/* Subtle transparent texture overlay (Dots / Grid / Matte) over ANY theme */}
       {patternOverlayCls && <div className={`pointer-events-none absolute inset-0 ${patternOverlayCls}`} />}

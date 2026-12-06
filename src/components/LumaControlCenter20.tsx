@@ -1027,29 +1027,80 @@ export const LumaControlCenter20: React.FC<LumaControlCenter20Props> = (props) =
             if (isBright) props.onBrightnessChange(clamped);
             else props.onVolumeChange(clamped);
           };
+          const updateFromPointer = (clientX: number, el: HTMLDivElement) => {
+            const rect = el.getBoundingClientRect();
+            if (rect.width <= 0) return;
+            const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+            setVal(minVal + ratio * (100 - minVal));
+          };
 
           return (
             <div
               key={b.id}
+              role="slider"
+              aria-label={isBright ? 'Яркость' : 'Громкость'}
+              aria-valuemin={minVal}
+              aria-valuemax={100}
+              aria-valuenow={val}
+              onPointerDown={(e) => {
+                e.stopPropagation();
+                e.preventDefault();
+                try {
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                } catch {
+                  /* ignore */
+                }
+                e.currentTarget.dataset.dragging = '1';
+                updateFromPointer(e.clientX, e.currentTarget);
+              }}
+              onPointerMove={(e) => {
+                if (e.currentTarget.dataset.dragging !== '1') return;
+                e.stopPropagation();
+                updateFromPointer(e.clientX, e.currentTarget);
+              }}
+              onPointerUp={(e) => {
+                e.stopPropagation();
+                e.currentTarget.dataset.dragging = '0';
+                try {
+                  e.currentTarget.releasePointerCapture(e.pointerId);
+                } catch {
+                  /* ignore */
+                }
+              }}
+              onPointerCancel={(e) => {
+                e.currentTarget.dataset.dragging = '0';
+              }}
               onWheel={(e) => {
                 e.preventDefault();
+                e.stopPropagation();
                 setVal(val + (e.deltaY < 0 ? 5 : -5));
               }}
-              className={`relative h-10 rounded-full border overflow-hidden flex items-center cursor-pointer ${
-                isDark ? 'bg-black/60 border-white/[0.08]' : 'bg-zinc-200/90 border-zinc-300'
+              className={`group relative h-11 rounded-full border overflow-hidden flex items-center cursor-ew-resize select-none touch-none ${
+                isDark ? 'bg-black/60 border-white/[0.10]' : 'bg-zinc-200/90 border-zinc-300'
               }`}
             >
               <div
                 style={{
-                  width: `${Math.max(12, val)}%`,
-                  backgroundColor: isDark ? '#d4d6dc' : visual.accentHex,
+                  width: `${Math.max(10, val)}%`,
+                  backgroundColor: isDark ? '#e2e6ee' : visual.accentHex,
                 }}
-                className="absolute inset-y-0 left-0 transition-all duration-100 rounded-full"
-              />
+                className="absolute inset-y-0 left-0 rounded-full pointer-events-none transition-[width] duration-75"
+              >
+                <div
+                  className={`absolute right-1.5 top-1/2 -translate-y-1/2 w-2.5 h-5 rounded-full transition-transform group-hover:scale-110 ${
+                    isDark ? 'bg-zinc-900/35' : 'bg-white/75'
+                  }`}
+                />
+              </div>
               <button
                 type="button"
-                onClick={() => !isBright && props.onToggleMute()}
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (!isBright) props.onToggleMute();
+                }}
                 className={`relative z-10 pl-3.5 pr-2 cursor-pointer ${isDark ? 'text-zinc-900' : 'text-white'}`}
+                title={isBright ? 'Яркость экрана (тяните мышкой или крутите колёсико)' : 'Вкл / Выкл звук (тяните мышкой или крутите колёсико)'}
               >
                 {isBright ? (
                   <Sun className="w-4 h-4" />
@@ -1059,14 +1110,13 @@ export const LumaControlCenter20: React.FC<LumaControlCenter20Props> = (props) =
                   <Volume2 className="w-4 h-4" />
                 )}
               </button>
-              <input
-                type="range"
-                min={minVal}
-                max={100}
-                value={val}
-                onChange={(e) => setVal(Number(e.target.value))}
-                className="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-20"
-              />
+              <span
+                className={`relative z-10 text-[11px] font-bold pointer-events-none ${
+                  isDark ? 'mix-blend-difference text-white/90' : val > 35 ? 'text-white' : 'text-zinc-800'
+                }`}
+              >
+                {isBright ? 'Яркость' : 'Громкость'}
+              </span>
               <span
                 className={`relative z-10 ml-auto pr-3.5 text-[11px] font-mono font-bold pointer-events-none ${
                   isDark ? 'mix-blend-difference text-white' : val > 85 ? 'text-white' : 'text-zinc-900'

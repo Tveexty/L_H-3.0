@@ -202,12 +202,12 @@ export const KernelUIPanel: React.FC<{
       : liveSystem.device_model
     : 'Luma PC Workstation x64';
 
-  const exeDownloadName = isPro ? 'LumaOS_2.0.1_Pro.exe' : 'LumaOS_2.0.1_Base.exe';
+  const exeDownloadName = isPro ? 'LumaOS_2.0.2_Pro.exe' : 'LumaOS_2.0.2_Base.exe';
   const liveEngineVer = liveSystem?.kernel_engine_version || '3.0.0';
 
   return (
     <div className="space-y-4">
-      {/* Flagship Sculpted 2.5D Horizon 2.0.1 Hero Artwork — Click for Easter Egg Mini-Games! */}
+      {/* Flagship Sculpted 2.5D Horizon 2.0.2 Hero Artwork — Click for Easter Egg Mini-Games! */}
       <LumaHeliumHeroCard
         onTriggerEasterEgg={() => onTriggerEasterEgg?.()}
         kernelVersion={liveEngineVer}
@@ -223,10 +223,10 @@ export const KernelUIPanel: React.FC<{
             </div>
             <div className="min-w-0">
               <div className="text-[10px] font-mono uppercase tracking-[0.18em] text-[var(--luma-accent)] font-bold">
-                ЯДРО UI · LUMA HORIZON 2.0.1 · LUMA GLASS UI
+                ЯДРО UI · LUMA HORIZON 2.0.2 · LUMA GLASS UI
               </div>
               <div className="text-lg font-extrabold tracking-tight truncate">
-                Luma OS 2.0.1 (Horizon · {isPro ? 'Pro' : 'Base'})
+                Luma OS 2.0.2 (Horizon · {isPro ? 'Pro' : 'Base'})
               </div>
               <div className={`text-xs font-mono truncate ${mutedCls}`}>
                 LumaCore {liveEngineVer} · SDK v4.0 · LumaShield 3.2 · {kernelConnected ? 'IPC ONLINE 127.0.0.1:49215' : 'STANDALONE'}
@@ -400,7 +400,7 @@ export const KernelUIPanel: React.FC<{
           ['Оперативная память', liveSystem ? `${liveSystem.ram_used_gb.toFixed(1)} / ${liveSystem.ram_total_gb.toFixed(1)} ГБ (${liveSystem.ram_percent}%)` : '—'],
           ['Платформа / Архитектура', `${liveSystem?.os_name || 'Luma OS'} · ${liveSystem?.arch || 'amd64'}`],
           ['Ядро безопасности', 'LumaShield 3.2 · Face ID v2 DPAPI + Anti-RAT + USB Shield'],
-          ['Шина ядра / ИИ', `LumaCore ${liveEngineVer} · Luma AI 2.0 · TCP RPC :49215 · Luma Connect 2.0 :49218`],
+          ['Шина ядра / ИИ', `LumaCore ${liveEngineVer} · Luma AI (2 100+ парам.) · TCP RPC :49215 · Luma Connect :49218`],
         ].map(([k, v]) => (
           <div key={k} className={`p-3.5 rounded-xl border space-y-1 ${surfaceCls}`}>
             <div className={`text-[10px] font-mono uppercase tracking-wider ${mutedCls}`}>{k}</div>
