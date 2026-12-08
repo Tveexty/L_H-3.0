@@ -1,9 +1,9 @@
 {
-  "schema_version": 1,
-  "os_version": "2.0.4b",
+  "schema_version": 2,
+  "os_version": "2.0.5",
   "repo": "Tveexty/L_H-3.0",
   "manifest_url": "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/apps_manifest.json",
-  "updated_at": "2026-12-06T18:10:00Z",
+  "updated_at": "2026-12-08T01:15:00Z",
   "apps": [
     {
       "id": "broadcast_studio",
@@ -20,7 +20,12 @@
       "summary": "Полный аналог OBS Studio: меню, профили, коллекции сцен, фильтры, Z-порядок, расширенный аудиомикшер и все кодеки",
       "description": "Полноценная студия записи и трансляций класса OBS Studio: верхнее меню (Файл/Правка/Вид/Профиль/Коллекция сцен/Инструменты), импорт и экспорт коллекций сцен JSON, профили настроек, живые фильтры источников на холсте (Цветокоррекция, Обрезка, Круглая/скруглённая маска, Прокрутка, Хромакей), Z-порядок ↑/↓, дублирование и трансформации (Вписать/Отразить/Повернуть 90°), Матрица расширенных свойств аудио (dB, задержка мс, мониторинг, дорожки 1–6), Мастер автонастройки, скриншот вывода PNG, переходы Luma Wipe и Stinger, Режим студии (два холста) и все 28 видео/аудио кодеков.",
       "changelog": "v2.0.4: Полный функционал OBS Studio — верхняя панель меню, Профили и Коллекции сцен (экспорт/импорт JSON), живые Фильтры источников (Цветокоррекция, Crop/Pad, Маска, Прокрутка, Chroma Key), Z-порядок ↑/↓ и трансформации слоёв, Расширенные свойства аудио (матрица дорожек 1–6, задержка мс, мониторинг), Мастер автонастройки, Скриншот PNG и живые переходы Luma Wipe / Stinger.",
-      "module_url": "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/apps_manifest.json"
+      "module_url": "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/apps/broadcast_studio/module.json",
+      "standalone": true,
+      "bundle_mode": "native",
+      "bundle_url": "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/apps/broadcast_studio/bundle.html",
+      "sha256": "a1113991afa82c1b31b1f08ae04e4fe761b857198791ee3115c50ffe4826f245",
+      "bundle_sha256": "e627b90c7ca70a099c0ea9939a65ee693edf32e8a9c76c4120dacad7ad40042f"
     },
     {
       "id": "connect20",
@@ -37,7 +42,12 @@
       "summary": "Простое подключение смартфона, зеркалирование экрана, защита входа и обмен файлами",
       "description": "Обновлённый минималистичный Luma Connect: быстрое сопряжение по QR-коду или USB-кабелю, зеркалирование экрана смартфона, подтверждение входа в ПК («Это вы?»), звонки, SMS и мгновенная передача файлов и буфера обмена.",
       "changelog": "v2.0.2: Упрощённый понятный интерфейс в 3 вкладки, убран суффикс 2.0 из названия, ускорено подключение по QR.",
-      "module_url": "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/apps_manifest.json"
+      "module_url": "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/apps/connect20/module.json",
+      "standalone": true,
+      "bundle_mode": "native",
+      "bundle_url": "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/apps/connect20/bundle.html",
+      "sha256": "b7f6f6a41f89b0f8c461afec1efced28d74308a56e08bd9a97770a28256a1d63",
+      "bundle_sha256": "45552577c59564ddccbe03a489f5fc7cb9f64619cc3b523e72b330268471e7ba"
     },
     {
       "id": "ai",
@@ -54,7 +64,12 @@
       "summary": "Универсальный системный ИИ с базой 2 100+ параметров и онлайн-поиском",
       "description": "Интеллектуальный ассистент Luma OS с базой знаний более 2 100 параметров (науки, программирование, IT, железо, история, география, формулы, словарь, справочник Luma OS), онлайн-поиском ответов, управлением функциями ПК и мостом к локальному Ollama.",
       "changelog": "v2.0.2: Добавлено 2 100+ параметров поиска и ответов по всем областям знаний + гибридный онлайн-синтез.",
-      "module_url": "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/apps_manifest.json"
+      "module_url": "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/apps/ai/module.json",
+      "standalone": true,
+      "bundle_mode": "native",
+      "bundle_url": "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/apps/ai/bundle.html",
+      "sha256": "4d8a442473f4dda0640c5593dd73d890de4716e75a09653b24d39cac45cff192",
+      "bundle_sha256": "422f96c19883fe0a492b0d4e8678b71e4ee34328ecb03e3e3e5cef18d6316762"
     },
     {
       "id": "explorer",
@@ -71,41 +86,47 @@
       "summary": "Файловый менеджер с вкладками, быстрым просмотром, поиском и интеграцией с рабочим столом Windows",
       "description": "Быстрый двухпанельный и вкладочный проводник Windows с предпросмотром изображений и текста, недавними файлами, контекстным меню «Открыть с помощью» и синхронизацией рабочего стола.",
       "changelog": "v2.0.2: Прямая интеграция с файлами рабочего стола Windows.",
-      "module_url": "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/apps_manifest.json"
+      "module_url": "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/apps_manifest.json",
+      "standalone": false,
+      "bundle_mode": "native"
     },
     {
       "id": "settings",
       "name": "Настройки Luma OS",
       "category": "Система",
-      "version": "2.0.4",
+      "version": "2.0.5",
       "min_os_version": "2.0.0",
-      "size_mb": 8.1,
+      "size_mb": 8.2,
       "icon": "Settings",
       "color": "from-slate-600 to-zinc-800",
       "author": "Luma OS Core",
       "removable": false,
       "core": true,
-      "summary": "Центр управления системой, оформлением, Wallpaper Engine, бэкапом настроек, Luma VPN и OTA",
-      "description": "Все параметры Luma OS: персонализация, нативная интеграция Wallpaper Engine (Steam Workshop видео 60 FPS, WebGL и живой мост WorkerW), встроенные часы прямо в обоях (6 стилей + позиция), экспорт/импорт всех настроек, обновлённый Luma VPN 2.0.4 и прямые OTA-обновления.",
-      "changelog": "v2.0.4: Обновлённый Luma VPN Pro (8 протоколов, Double VPN, DoH DNS, Leak Test), улучшенный загрузчик патчноутов OTA и синхронизация пользовательских приложений.",
-      "module_url": "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/apps_manifest.json"
+      "summary": "Центр управления системой, Бета-тест клиентом H26.12.x, Wallpaper Engine, бэкапом настроек и всеми отчётами",
+      "description": "Все параметры Luma OS: персонализация, нативная интеграция Wallpaper Engine, встроенные часы на обоях, экспорт/импорт всех настроек, переключение канала на Бета-тест клиент H26.12.x и полная история отчётов всех версий 2.0+.",
+      "changelog": "v2.0.5: Добавлен Бета-тест клиент (канал H26.12.x), полностью удалён старый Dynamic Island, восстановлены все отчёты после версии 2.0.",
+      "module_url": "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/apps_manifest.json",
+      "standalone": false,
+      "bundle_mode": "native"
     },
     {
       "id": "app_store",
       "name": "Магазин приложений Luma",
       "category": "Система",
-      "version": "2.0.4",
+      "version": "2.0.5",
       "min_os_version": "2.0.2",
-      "size_mb": 3.8,
+      "size_mb": 4.1,
       "icon": "Store",
       "color": "from-blue-500 to-cyan-500",
       "author": "Luma OS Core",
       "removable": false,
       "core": true,
-      "summary": "Каталог встроенных и пользовательских приложений с модульными обновлениями GitHub",
-      "description": "Единый магазин приложений Luma OS: просмотр версий и патчноутов всех встроенных программ, новый раздел «Мои из Code Studio» для созданных вами системных программ, запуск, удаление/установка и модульные обновления из GitHub.",
-      "changelog": "v2.0.4: Добавлен раздел «Мои из Code Studio», запуск Luma VPN прямо из магазина и кнопка быстрого создания своего приложения.",
-      "module_url": "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/apps_manifest.json"
+      "summary": "Независимый менеджер 21 автономного приложения-дополнения с выборочным пакетным обновлением без смены версии ОС",
+      "description": "Все встроенные программы отделены от ядра Luma OS как самостоятельные модули-дополнения: можно выбрать 1, 2 или 3 приложения и обновить их напрямую из GitHub (apps/<id>/) или откатить без обновления самой системы.",
+      "changelog": "v2.0.5: Полное отделение 21 приложения от ядра ОС, мультивыбор и пакетное обновление выбранных модулей, live-загрузка автономных пакетов (LumaModularAppHost) и откат модулей.",
+      "module_url": "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/apps_manifest.json",
+      "standalone": false,
+      "bundle_mode": "native"
     },
     {
       "id": "office_suite",
@@ -122,7 +143,12 @@
       "summary": "Текстовый редактор, таблицы и презентации с экспортом в DOCX/XLSX/PDF",
       "description": "Полноценный офисный пакет: документы с форматированием, электронные таблицы с формулами и диаграммами, редактор презентаций со слайдами.",
       "changelog": "v2.0.2: Улучшена стабильность буфера обмена с внешними редакторами.",
-      "module_url": "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/apps_manifest.json"
+      "module_url": "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/apps/office_suite/module.json",
+      "standalone": true,
+      "bundle_mode": "native",
+      "bundle_url": "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/apps/office_suite/bundle.html",
+      "sha256": "67609381e48832460e6c4cb7608b4c582762a48633e06fb346621d5dd0aa0601",
+      "bundle_sha256": "017bc7209f5e74652171f03cbbf3d8b5225b45a4524f9192b53ca6b9d806338a"
     },
     {
       "id": "photo_editor",
@@ -139,7 +165,12 @@
       "summary": "Редактор изображений со слоями, цветокоррекцией, кистями и фильтрами",
       "description": "Растровый фоторедактор с кривыми, экспозицией, обрезкой, стикерами, текстом, рисованием и экспортом PNG/JPEG/WebP.",
       "changelog": "v2.0.2: Поддержка модульного обновления через Luma Store.",
-      "module_url": "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/apps_manifest.json"
+      "module_url": "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/apps/photo_editor/module.json",
+      "standalone": true,
+      "bundle_mode": "native",
+      "bundle_url": "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/apps/photo_editor/bundle.html",
+      "sha256": "061ad54014265f32dffb387ac0cd228d4fdd48bbd2267e5ceff7960d3323fe0d",
+      "bundle_sha256": "db98d9468c5ac694d52b4a327ea4ea881350ba6e5da2f58d78bb01f8a07124df"
     },
     {
       "id": "cut_studio",
@@ -156,7 +187,12 @@
       "summary": "Нелинейный видеоредактор Pro: 18 LUT, импорт из Broadcast Studio, главы YouTube, спектр звука и 2K/4K 120 FPS",
       "description": "Многодорожечный видеоредактор: прямой импорт записей из Luma Broadcast Studio в 1 клик, 18 кино-LUT, живой аудиоспектр на холсте, маркеры глав с экспортом таймкодов для YouTube, дублирование клипов, PNG-снимок кадра, ползунок виньетки, кинополосы 21:9, AI EditPilot и экспорт 720p/1080p/2K 1440p/4K до 120 FPS и 25 Мбит/с.",
       "changelog": "v2.0.4: Прямой импорт записей из Luma Broadcast Studio, +6 новых кино-LUT (18 всего), маркеры глав и копирование таймкодов YouTube, живой спектр звука на холсте, дублирование клипов, PNG-снимок кадра, виньетка, 2 новых шаблона и экспорт 2K 1440p / 120 FPS / 25 Мбит/с.",
-      "module_url": "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/apps_manifest.json"
+      "module_url": "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/apps/cut_studio/module.json",
+      "standalone": true,
+      "bundle_mode": "native",
+      "bundle_url": "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/apps/cut_studio/bundle.html",
+      "sha256": "e242e367434f51e7caa17ca6d210fe04471b80433b16a9489cad978ac3dc6ff2",
+      "bundle_sha256": "a9aaa73d6a13a7a379e230e6ef050ec6f669f07c65aafe55555a583cd9df7522"
     },
     {
       "id": "code_studio",
@@ -173,7 +209,12 @@
       "summary": "IDE + Конструктор системных приложений Luma OS (HTML/CSS/JS + LumaAppAPI) с установкой в 1 клик",
       "description": "Полноценная IDE с подсветкой синтаксиса, live-диагностикой, терминалом, Luma AI 5.0 и встроенным Конструктором «Создать приложение ОС» — пишите код или берите готовые шаблоны, тестируйте в live-превью и добавляйте собственные программы прямо в Luma OS!",
       "changelog": "v2.0.4: Встроенный Конструктор системных приложений Luma OS — 4 готовых шаблона, подхват кода из открытых вкладок, выбор иконки/цвета/размера окна, live-превью, системное API window.LumaAppAPI и установка прямо в меню Приложения, Пуск и Магазин Luma в 1 клик.",
-      "module_url": "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/apps_manifest.json"
+      "module_url": "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/apps/code_studio/module.json",
+      "standalone": true,
+      "bundle_mode": "native",
+      "bundle_url": "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/apps/code_studio/bundle.html",
+      "sha256": "800bf945c024103354ca86632c1e77b5b58ac5585012c435b1ec8a00e962c66e",
+      "bundle_sha256": "c204c6f73255b948ca23a0e05c8c798997b8e8dbb271202a70a8fa297b3d4ac4"
     },
     {
       "id": "terminal",
@@ -190,7 +231,12 @@
       "summary": "Командная оболочка PowerShell / CMD / Bash с историей и быстрыми командами",
       "description": "Интерактивный терминал Windows с поддержкой вкладок, быстрого копирования и диагностики LumaCore.",
       "changelog": "v2.0.2: Улучшена работа с буфером обмена.",
-      "module_url": "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/apps_manifest.json"
+      "module_url": "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/apps/terminal/module.json",
+      "standalone": true,
+      "bundle_mode": "native",
+      "bundle_url": "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/apps/terminal/bundle.html",
+      "sha256": "da38107e2f0d31aa865eca90825351923e009adbb1e2523cd991dc611637aed6",
+      "bundle_sha256": "93927217eeced36fac343a81015a14b9e34f81680194d2e84029f520e98e434e"
     },
     {
       "id": "taskmgr",
@@ -207,7 +253,12 @@
       "summary": "Монитор процессов CPU/GPU/RAM/Дисков/Сети в реальном времени",
       "description": "Подробная телеметрия нагрузки, графики ядер процессора, видеокарты, памяти и управление процессами Windows.",
       "changelog": "v2.0.2: Обновлённые метаданные для Luma Store.",
-      "module_url": "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/apps_manifest.json"
+      "module_url": "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/apps/taskmgr/module.json",
+      "standalone": true,
+      "bundle_mode": "native",
+      "bundle_url": "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/apps/taskmgr/bundle.html",
+      "sha256": "e592330539140c31776998fef3c3591ef19e4b7dc9eb2267aa1b7fe3e21955e7",
+      "bundle_sha256": "7bf449e94a9d7ab826f38b6090796b690100ad7a114b77fdb36fabf569ec1a3e"
     },
     {
       "id": "notes_canvas",
@@ -224,7 +275,12 @@
       "summary": "Заметки с чек-листами, тегами и бесконечным графическим холстом",
       "description": "Хранение заметок, списков задач и зарисовок с мгновенным сохранением в ядре LumaCore.",
       "changelog": "v2.0.2: Поддержка модульных обновлений Luma Store.",
-      "module_url": "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/apps_manifest.json"
+      "module_url": "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/apps/notes_canvas/module.json",
+      "standalone": true,
+      "bundle_mode": "native",
+      "bundle_url": "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/apps/notes_canvas/bundle.html",
+      "sha256": "80fad52f08f57193340f8211eb791b6370ded3dc8b6234be41512afac974dd95",
+      "bundle_sha256": "377c501562a506177910bd45dcf31423d9114c613b91fa1ae67111be5cb4f4db"
     },
     {
       "id": "calendar",
@@ -241,7 +297,12 @@
       "summary": "Календарь событий, напоминаний и планировщик недели",
       "description": "Полноэкранный календарь с событиями, праздниками и синхронизацией с всплывающим календарём панели задач.",
       "changelog": "v2.0.2: Совместимость с Luma Store.",
-      "module_url": "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/apps_manifest.json"
+      "module_url": "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/apps/calendar/module.json",
+      "standalone": true,
+      "bundle_mode": "native",
+      "bundle_url": "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/apps/calendar/bundle.html",
+      "sha256": "ffe58eb1e59d31053acdf043988f2288033f8a73a1937e42bee9d0fcdd89f670",
+      "bundle_sha256": "edaac34f9209fe7e0e6ee9a30977305b58579ac9d062f1fe23d0c3da7a673974"
     },
     {
       "id": "calculator",
@@ -258,7 +319,12 @@
       "summary": "Инженерный, программистский калькулятор и конвертер величин/валют",
       "description": "Быстрые расчёты, тригонометрия, системы счисления HEX/BIN/OCT и конвертация курсов валют.",
       "changelog": "v2.0.2: Совместимость с Luma Store.",
-      "module_url": "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/apps_manifest.json"
+      "module_url": "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/apps/calculator/module.json",
+      "standalone": true,
+      "bundle_mode": "native",
+      "bundle_url": "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/apps/calculator/bundle.html",
+      "sha256": "b712f92045de17990af7931a6c845c6ce7db10e9a36f6aef3078b5088835220f",
+      "bundle_sha256": "9c7821aff570bc92f17b3f36f09d0fa0a961d1c39ac81e60a4bf71c6cf6e3e02"
     },
     {
       "id": "gamepad_studio",
@@ -275,7 +341,12 @@
       "summary": "Настройка геймпадов, мёртвых зон, подсветки и виброотдачи",
       "description": "Тестирование стиков и триггеров, профили управления и проверка задержки контроллеров.",
       "changelog": "v2.0.2: Совместимость с Luma Store.",
-      "module_url": "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/apps_manifest.json"
+      "module_url": "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/apps/gamepad_studio/module.json",
+      "standalone": true,
+      "bundle_mode": "native",
+      "bundle_url": "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/apps/gamepad_studio/bundle.html",
+      "sha256": "c5ae2a538501b487da9b54211d72a9d080bb0358908a4254fac425891b02ab26",
+      "bundle_sha256": "c8bd15ba7ade63556d49bee9e4e2456414e75af446bc051fa47e4d92a65ea2e8"
     },
     {
       "id": "scenarios",
@@ -292,7 +363,12 @@
       "summary": "Правила «Если → То» для автоматизации Windows и Luma OS",
       "description": "Автоматический запуск игрового режима, смена яркости, плана питания и программ по расписанию или событию.",
       "changelog": "v2.0.2: Совместимость с Luma Store.",
-      "module_url": "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/apps_manifest.json"
+      "module_url": "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/apps/scenarios/module.json",
+      "standalone": true,
+      "bundle_mode": "native",
+      "bundle_url": "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/apps/scenarios/bundle.html",
+      "sha256": "c56e05daf80a49216c5a5a8345c67b3fdf11a2aaf09eb2e609b221d17df18268",
+      "bundle_sha256": "094740d1435fccd79c9e3b01481b867d204b901c969c5031d109a2f6569c79d0"
     },
     {
       "id": "tracker",
@@ -309,7 +385,12 @@
       "summary": "Помодоро-таймер, статистика экранного времени и трекер привычек",
       "description": "Отслеживание фокуса, ежедневных привычек и времени в приложениях.",
       "changelog": "v2.0.2: Совместимость с Luma Store.",
-      "module_url": "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/apps_manifest.json"
+      "module_url": "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/apps/tracker/module.json",
+      "standalone": true,
+      "bundle_mode": "native",
+      "bundle_url": "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/apps/tracker/bundle.html",
+      "sha256": "98d4942b9a1f8d5459901c1e27180c574979883f2b135a4ec829a773672ee006",
+      "bundle_sha256": "4cd0ca304887aa1dd4aca15f6d8584766762109ee109fc337763e1fc250061d9"
     },
     {
       "id": "system_utils",
@@ -326,7 +407,12 @@
       "summary": "Очистка кэша, диагностика сети, дисков, автозагрузки и служб",
       "description": "Набор инструментов для обслуживания Windows без сторонних утилит.",
       "changelog": "v2.0.2: Совместимость с Luma Store.",
-      "module_url": "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/apps_manifest.json"
+      "module_url": "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/apps/system_utils/module.json",
+      "standalone": true,
+      "bundle_mode": "native",
+      "bundle_url": "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/apps/system_utils/bundle.html",
+      "sha256": "188655b7b575826d840ce724016dd252b6b34963c846eab2a09a98123f93acba",
+      "bundle_sha256": "944d6884bb23dab05cbc44c17612f0449be59855eec0bd36550d0702a3c087cf"
     },
     {
       "id": "uninstaller",
@@ -343,7 +429,12 @@
       "summary": "Чистое удаление программ Windows с поиском остаточных файлов",
       "description": "Список всех установленных Win32/UWP приложений с быстрой деинсталляцией.",
       "changelog": "v2.0.2: Совместимость с Luma Store.",
-      "module_url": "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/apps_manifest.json"
+      "module_url": "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/apps/uninstaller/module.json",
+      "standalone": true,
+      "bundle_mode": "native",
+      "bundle_url": "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/apps/uninstaller/bundle.html",
+      "sha256": "67e5a0e9385eac187ee0c6d9c0af770fa90bb9df2a1473b8c3890c58bd5f57b4",
+      "bundle_sha256": "f617384207aae9d54f7f4d2f6e8115b65126cf80066029fc7a73dbddea3e59e6"
     },
     {
       "id": "trash",
@@ -360,7 +451,12 @@
       "summary": "Просмотр, восстановление и очистка Корзины Windows",
       "description": "Интеграция с реальной Корзиной Windows: восстановление удалённых файлов с рабочего стола и очистка одним кликом.",
       "changelog": "v2.0.2: Синхронизация удаления файлов с рабочего стола Windows.",
-      "module_url": "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/apps_manifest.json"
+      "module_url": "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/apps/trash/module.json",
+      "standalone": true,
+      "bundle_mode": "native",
+      "bundle_url": "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/apps/trash/bundle.html",
+      "sha256": "81a355a535be4e2bc3ec88a4e39131cbbff3bbd51cc008f8c5aef40770084a06",
+      "bundle_sha256": "8fc3f6b8c01b962c3ca21acdd4ddd711cf0af7c28e98e18d8a8f260dab5ab1f9"
     },
     {
       "id": "superdevice",
@@ -377,7 +473,12 @@
       "summary": "Центр подключённых устройств, беспроводных экранов и наушников",
       "description": "Управление устройствами экосистемы Luma Connect, вторыми экранами и беспроводным аудио.",
       "changelog": "v2.0.2: Обновлено название Luma Connect.",
-      "module_url": "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/apps_manifest.json"
+      "module_url": "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/apps/superdevice/module.json",
+      "standalone": true,
+      "bundle_mode": "native",
+      "bundle_url": "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/apps/superdevice/bundle.html",
+      "sha256": "c601c742390efe3d9c36ffe03ce1991d1de17bd3230a2a257680508ea741eb87",
+      "bundle_sha256": "58730c8a88f23ef784af7fde3d9d439c195176a402352477f0400e3ee7f5874c"
     },
     {
       "id": "sdk_studio",
@@ -394,7 +495,12 @@
       "summary": "SDK v4.0: живая API-песочница LumaCore 3.0, монитор FPS/событий, конструктор тем/плагинов и OTA-валидатор",
       "description": "Профессиональная студия разработчика Luma OS: 6 вкладок — Live Kernel REST API Playground (12+ пресетов), живой монитор FPS/DOM/JS Heap и событий шины, студия тем и плагинов, валидатор манифеста apps_manifest.json и полная документация SDK v4.0 / window.LumaAppAPI.",
       "changelog": "v2.0.4: Полный переход на SDK v4.0 / LumaCore 3.0 — 6 вкладок, Live REST API Playground с замером задержки мс, живой монитор FPS и Event Bus, валидатор OTA-манифеста и справочник window.LumaAppAPI.",
-      "module_url": "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/apps_manifest.json"
+      "module_url": "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/apps/sdk_studio/module.json",
+      "standalone": true,
+      "bundle_mode": "native",
+      "bundle_url": "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/apps/sdk_studio/bundle.html",
+      "sha256": "8823ce4c47d28e6ab0e55dad7cedfae3121e6fb25028457e081b2d4bc681e155",
+      "bundle_sha256": "f3bf44377133851ba57c9a698cc5faf9b8659c74f37f76daaf8e12ea3be2bc9a"
     },
     {
       "id": "luma_vpn",
@@ -406,12 +512,18 @@
       "icon": "Shield",
       "color": "from-emerald-500 to-teal-600",
       "author": "Luma OS Security",
-      "removable": false,
+      "removable": true,
       "core": false,
       "summary": "8 протоколов (WireGuard/AmneziaWG/VLESS/Hysteria2), подписки, пинг, Double VPN, DoH DNS, Leak Test и Split Domains",
       "description": "Системный VPN-клиент нового поколения: поддержка WireGuard, AmneziaWG (анти-DPI), OpenVPN, VLESS Reality, VMess, Trojan, Shadowsocks и Hysteria2; импорт подписок по URL и пакетных ключей; реальный параллельный TCP-пинг узлов и автовыбор самого быстрого сервера; Multi-Hop Double VPN; зашифрованный DNS (Cloudflare/AdGuard/Quad9/Custom); защита от утечек WebRTC/IPv6; Split Tunneling по приложениям и доменам; реальный IP/ISP Leak Test и телеметрия скорости.",
       "changelog": "v2.0.4: 8 протоколов (+AmneziaWG, VMess, Trojan, Shadowsocks, Hysteria2), импорт подписок по URL, реальный TCP-пинг всех серверов и автовыбор быстрейшего, Double VPN Multi-Hop, Encrypted DoH DNS, защита WebRTC/IPv6, Split Domains и реальный Leak Test.",
-      "module_url": "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/apps_manifest.json"
+      "module_url": "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/apps/luma_vpn/module.json",
+      "standalone": true,
+      "bundle_mode": "native",
+      "bundle_url": "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/apps/luma_vpn/bundle.html",
+      "sha256": "35acc1deaca25a27246408be22136e566310d3019026550d35de451fec1f02c2",
+      "bundle_sha256": "3b968f0dd31d47ba573e244d58a74f70535f6d06637bcaae5ca96d70c91f4b28"
     }
-  ]
+  ],
+  "architecture": "modular-standalone-v2"
 }

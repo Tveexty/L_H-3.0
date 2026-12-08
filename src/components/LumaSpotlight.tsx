@@ -481,15 +481,6 @@ export const LumaSpotlight: React.FC<LumaSpotlightProps> = ({
         run: () => openSetting('notifications'),
       },
       {
-        id: 'set_island',
-        group: 'Настройки системы',
-        title: 'Luma Capsule и Режим оболочки',
-        subtitle: 'Верхняя капсула, выбор плееров, режим оболочки Windows Shell',
-        keywords: 'динамический остров island оболочка shell автозапуск',
-        icon: <Disc3 className="w-4 h-4" />,
-        run: () => openSetting('island'),
-      },
-      {
         id: 'set_theme_toggle',
         group: 'Настройки системы',
         title: isDark ? 'Переключить на светлую тему' : 'Переключить на тёмную тему',

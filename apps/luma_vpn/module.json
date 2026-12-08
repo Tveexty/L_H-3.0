@@ -1,0 +1,19 @@
+{
+  "id": "luma_vpn",
+  "name": "Luma VPN Pro",
+  "category": "Сеть и Безопасность",
+  "version": "2.0.4",
+  "min_os_version": "2.0.0",
+  "standalone": true,
+  "bundle_mode": "native",
+  "removable": true,
+  "author": "Luma OS Security",
+  "size_mb": 5.2,
+  "summary": "8 протоколов (WireGuard/AmneziaWG/VLESS/Hysteria2), подписки, пинг, Double VPN, DoH DNS, Leak Test и Split Domains",
+  "description": "Системный VPN-клиент нового поколения: поддержка WireGuard, AmneziaWG (анти-DPI), OpenVPN, VLESS Reality, VMess, Trojan, Shadowsocks и Hysteria2; импорт подписок по URL и пакетных ключей; реальный параллельный TCP-пинг узлов и автовыбор самого быстрого сервера; Multi-Hop Double VPN; зашифрованный DNS (Cloudflare/AdGuard/Quad9/Custom); защита от утечек WebRTC/IPv6; Split Tunneling по приложениям и доменам; реальный IP/ISP Leak Test и телеметрия скорости.",
+  "changelog": "v2.0.4: 8 протоколов (+AmneziaWG, VMess, Trojan, Shadowsocks, Hysteria2), импорт подписок по URL, реальный TCP-пинг всех серверов и автовыбор быстрейшего, Double VPN Multi-Hop, Encrypted DoH DNS, защита WebRTC/IPv6, Split Domains и реальный Leak Test.",
+  "bundle_url": "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/apps/luma_vpn/bundle.html",
+  "bundle_sha256": "3b968f0dd31d47ba573e244d58a74f70535f6d06637bcaae5ca96d70c91f4b28",
+  "os_independent": true,
+  "updated_at": "2026-12-08T01:15:00Z"
+}

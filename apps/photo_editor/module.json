@@ -1,0 +1,19 @@
+{
+  "id": "photo_editor",
+  "name": "Luma Photo Studio",
+  "category": "Творчество",
+  "version": "2.0.2",
+  "min_os_version": "2.0.0",
+  "standalone": true,
+  "bundle_mode": "native",
+  "removable": true,
+  "author": "Luma OS Studio",
+  "size_mb": 9.3,
+  "summary": "Редактор изображений со слоями, цветокоррекцией, кистями и фильтрами",
+  "description": "Растровый фоторедактор с кривыми, экспозицией, обрезкой, стикерами, текстом, рисованием и экспортом PNG/JPEG/WebP.",
+  "changelog": "v2.0.2: Поддержка модульного обновления через Luma Store.",
+  "bundle_url": "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/apps/photo_editor/bundle.html",
+  "bundle_sha256": "db98d9468c5ac694d52b4a327ea4ea881350ba6e5da2f58d78bb01f8a07124df",
+  "os_independent": true,
+  "updated_at": "2026-12-08T01:15:00Z"
+}

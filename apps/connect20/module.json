@@ -1,0 +1,19 @@
+{
+  "id": "connect20",
+  "name": "Luma Connect",
+  "category": "Связь и экосистема",
+  "version": "2.0.2",
+  "min_os_version": "2.0.0",
+  "standalone": true,
+  "bundle_mode": "native",
+  "removable": true,
+  "author": "Luma OS Ecosystem",
+  "size_mb": 6.4,
+  "summary": "Простое подключение смартфона, зеркалирование экрана, защита входа и обмен файлами",
+  "description": "Обновлённый минималистичный Luma Connect: быстрое сопряжение по QR-коду или USB-кабелю, зеркалирование экрана смартфона, подтверждение входа в ПК («Это вы?»), звонки, SMS и мгновенная передача файлов и буфера обмена.",
+  "changelog": "v2.0.2: Упрощённый понятный интерфейс в 3 вкладки, убран суффикс 2.0 из названия, ускорено подключение по QR.",
+  "bundle_url": "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/apps/connect20/bundle.html",
+  "bundle_sha256": "45552577c59564ddccbe03a489f5fc7cb9f64619cc3b523e72b330268471e7ba",
+  "os_independent": true,
+  "updated_at": "2026-12-08T01:15:00Z"
+}

@@ -1,0 +1,19 @@
+{
+  "id": "code_studio",
+  "name": "Luma Code Studio",
+  "category": "Разработка",
+  "version": "2.0.4",
+  "min_os_version": "2.0.0",
+  "standalone": true,
+  "bundle_mode": "native",
+  "removable": true,
+  "author": "Luma OS DevTools",
+  "size_mb": 12.6,
+  "summary": "IDE + Конструктор системных приложений Luma OS (HTML/CSS/JS + LumaAppAPI) с установкой в 1 клик",
+  "description": "Полноценная IDE с подсветкой синтаксиса, live-диагностикой, терминалом, Luma AI 5.0 и встроенным Конструктором «Создать приложение ОС» — пишите код или берите готовые шаблоны, тестируйте в live-превью и добавляйте собственные программы прямо в Luma OS!",
+  "changelog": "v2.0.4: Встроенный Конструктор системных приложений Luma OS — 4 готовых шаблона, подхват кода из открытых вкладок, выбор иконки/цвета/размера окна, live-превью, системное API window.LumaAppAPI и установка прямо в меню Приложения, Пуск и Магазин Luma в 1 клик.",
+  "bundle_url": "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/apps/code_studio/bundle.html",
+  "bundle_sha256": "c204c6f73255b948ca23a0e05c8c798997b8e8dbb271202a70a8fa297b3d4ac4",
+  "os_independent": true,
+  "updated_at": "2026-12-08T01:15:00Z"
+}

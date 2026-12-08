@@ -5,7 +5,6 @@ import (
 	"net/http"
 	"strings"
 	"sync"
-	"time"
 )
 
 // ==================== LUMA OS 1.6.6: NATIVE ALWAYS-ON-TOP LUMA CAPSULE OVERLAY ====================
@@ -147,148 +146,56 @@ func getIslandOverlayStateSnapshot() IslandOverlayLiveState {
 }
 
 func updateIslandOverlayConfig(next IslandOverlayConfig) IslandOverlayConfig {
-	next.Position = normalizeIslandPosition(next.Position)
-	next.Size = normalizeIslandSize(next.Size)
-	next.Style = normalizeIslandStyle(next.Style)
-	if next.Opacity < 55 {
-		next.Opacity = 55
-	}
-	if next.Opacity > 100 {
-		next.Opacity = 100
-	}
-	if next.OffsetY < 0 {
-		next.OffsetY = 0
-	}
-	if next.OffsetY > 96 {
-		next.OffsetY = 96
-	}
-	if next.OffsetX < -600 {
-		next.OffsetX = -600
-	}
-	if next.OffsetX > 600 {
-		next.OffsetX = 600
-	}
-	if !strings.HasPrefix(next.AccentHex, "#") || (len(next.AccentHex) != 7 && len(next.AccentHex) != 4) {
-		next.AccentHex = "#38bdf8"
-	}
-
+	// Luma OS 2.0.5: Legacy Dynamic Island / Luma Capsule completely removed (rebuilt in Beta H26.12.x).
+	next.Enabled = false
+	next.PinOverAllWindows = false
+	next.AlwaysShowOverLuma = false
 	islandOverlayMu.Lock()
 	islandOverlayCfg = next
 	islandOverlayMu.Unlock()
-
 	applyNativeIslandOverlayConfig(next)
 	return next
 }
 
 func updateIslandOverlayLiveState(st IslandOverlayLiveState) {
-	islandOverlayMu.Lock()
-	prevPulseTitle := islandOverlayState.PulseTitle
-	prevPulseDetail := islandOverlayState.PulseDetail
-	prevPulseKind := islandOverlayState.PulseKind
-	prevPulseBar := islandOverlayState.PulseBarPct
-	prevPulseUntil := islandOverlayState.PulseUntilUnix
-	if st.PulseTitle == "" && prevPulseUntil > time.Now().UnixMilli() {
-		st.PulseTitle = prevPulseTitle
-		st.PulseDetail = prevPulseDetail
-		st.PulseKind = prevPulseKind
-		st.PulseBarPct = prevPulseBar
-		st.PulseUntilUnix = prevPulseUntil
-	}
-	if st.AccentHex == "" {
-		st.AccentHex = islandOverlayCfg.AccentHex
-	}
-	st.UpdatedAt = time.Now().UnixMilli()
-	islandOverlayState = st
-	islandOverlayMu.Unlock()
-
-	notifyNativeIslandOverlayRedraw()
+	// Legacy Dynamic Island removed in 2.0.5 — no-op.
+	_ = st
 }
 
 func triggerNativeIslandPulse(title, detail, kind string, barPct int, durationMs int) {
-	if durationMs <= 0 {
-		durationMs = 3600
-	}
-	islandOverlayMu.Lock()
-	islandOverlayState.PulseTitle = title
-	islandOverlayState.PulseDetail = detail
-	islandOverlayState.PulseKind = kind
-	islandOverlayState.PulseBarPct = barPct
-	islandOverlayState.PulseUntilUnix = time.Now().Add(time.Duration(durationMs) * time.Millisecond).UnixMilli()
-	islandOverlayMu.Unlock()
-
-	notifyNativeIslandOverlayRedraw()
+	// Legacy Dynamic Island removed in 2.0.5 — no-op.
+	_, _, _, _, _ = title, detail, kind, barPct, durationMs
 }
 
 func registerIslandOverlayRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/kernel/island/overlay/config", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		if r.Method == http.MethodPost {
-			cfg := getIslandOverlayConfigSnapshot()
-			if err := json.NewDecoder(r.Body).Decode(&cfg); err != nil {
-				w.WriteHeader(http.StatusBadRequest)
-				_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": err.Error()})
-				return
-			}
-			saved := updateIslandOverlayConfig(cfg)
-			_ = json.NewEncoder(w).Encode(map[string]interface{}{
-				"ok":            true,
-				"native_active": isNativeIslandOverlayActive(),
-				"config":        saved,
-			})
-			return
-		}
+		cfg := defaultIslandOverlayConfig()
+		cfg.Enabled = false
+		cfg.PinOverAllWindows = false
 		_ = json.NewEncoder(w).Encode(map[string]interface{}{
 			"ok":            true,
-			"native_active": isNativeIslandOverlayActive(),
-			"config":        getIslandOverlayConfigSnapshot(),
+			"removed":       true,
+			"native_active": false,
+			"config":        cfg,
 		})
 	})
 
 	mux.HandleFunc("/api/kernel/island/overlay/state", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		if r.Method == http.MethodPost {
-			var st IslandOverlayLiveState
-			st.PulseBarPct = -1
-			if err := json.NewDecoder(r.Body).Decode(&st); err != nil {
-				w.WriteHeader(http.StatusBadRequest)
-				_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": err.Error()})
-				return
-			}
-			updateIslandOverlayLiveState(st)
-			_ = json.NewEncoder(w).Encode(map[string]interface{}{
-				"ok":            true,
-				"native_active": isNativeIslandOverlayActive(),
-			})
-			return
-		}
 		_ = json.NewEncoder(w).Encode(map[string]interface{}{
 			"ok":            true,
-			"native_active": isNativeIslandOverlayActive(),
-			"state":         getIslandOverlayStateSnapshot(),
+			"removed":       true,
+			"native_active": false,
 		})
 	})
 
 	mux.HandleFunc("/api/kernel/island/overlay/pulse", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		var req struct {
-			Title      string `json:"title"`
-			Detail     string `json:"detail"`
-			Kind       string `json:"kind"`
-			BarPct     *int   `json:"bar_pct"`
-			DurationMs int    `json:"duration_ms"`
-		}
-		_ = json.NewDecoder(r.Body).Decode(&req)
-		bar := -1
-		if req.BarPct != nil {
-			bar = *req.BarPct
-		}
-		if req.Title == "" {
-			req.Title = "Luma Island"
-		}
-		triggerNativeIslandPulse(req.Title, req.Detail, req.Kind, bar, req.DurationMs)
 		_ = json.NewEncoder(w).Encode(map[string]interface{}{
 			"ok":            true,
-			"native_active": isNativeIslandOverlayActive(),
+			"removed":       true,
+			"native_active": false,
 		})
 	})
 }

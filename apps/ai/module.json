@@ -1,0 +1,19 @@
+{
+  "id": "ai",
+  "name": "Luma AI",
+  "category": "ИИ и Поиск",
+  "version": "2.0.2",
+  "min_os_version": "2.0.0",
+  "standalone": true,
+  "bundle_mode": "native",
+  "removable": true,
+  "author": "Luma OS Neural Core",
+  "size_mb": 12.2,
+  "summary": "Универсальный системный ИИ с базой 2 100+ параметров и онлайн-поиском",
+  "description": "Интеллектуальный ассистент Luma OS с базой знаний более 2 100 параметров (науки, программирование, IT, железо, история, география, формулы, словарь, справочник Luma OS), онлайн-поиском ответов, управлением функциями ПК и мостом к локальному Ollama.",
+  "changelog": "v2.0.2: Добавлено 2 100+ параметров поиска и ответов по всем областям знаний + гибридный онлайн-синтез.",
+  "bundle_url": "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/apps/ai/bundle.html",
+  "bundle_sha256": "422f96c19883fe0a492b0d4e8678b71e4ee34328ecb03e3e3e5cef18d6316762",
+  "os_independent": true,
+  "updated_at": "2026-12-08T01:15:00Z"
+}

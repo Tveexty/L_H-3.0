@@ -1,0 +1,19 @@
+{
+  "id": "tracker",
+  "name": "Трекер привычек и времени",
+  "category": "Офис и Продуктивность",
+  "version": "2.0.2",
+  "min_os_version": "2.0.0",
+  "standalone": true,
+  "bundle_mode": "native",
+  "removable": true,
+  "author": "Luma OS Productivity",
+  "size_mb": 2.9,
+  "summary": "Помодоро-таймер, статистика экранного времени и трекер привычек",
+  "description": "Отслеживание фокуса, ежедневных привычек и времени в приложениях.",
+  "changelog": "v2.0.2: Совместимость с Luma Store.",
+  "bundle_url": "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/apps/tracker/bundle.html",
+  "bundle_sha256": "4cd0ca304887aa1dd4aca15f6d8584766762109ee109fc337763e1fc250061d9",
+  "os_independent": true,
+  "updated_at": "2026-12-08T01:15:00Z"
+}

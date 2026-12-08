@@ -145,9 +145,9 @@ func CheckGitHubUpdate(repoURL string) UpdateCheckResult {
 	}
 
 	rel, err := fetchRel(fmt.Sprintf("https://api.github.com/repos/%s/%s/releases/latest", owner, repo))
-	if err != nil {
-		// Fallback 1: list of releases via GitHub REST API (e.g., if latest is prerelease or tag-only)
-		req, _ := http.NewRequest("GET", fmt.Sprintf("https://api.github.com/repos/%s/%s/releases?per_page=10", owner, repo), nil)
+	if err != nil || (rel != nil && (rel.Prerelease || strings.HasPrefix(strings.ToUpper(strings.TrimPrefix(rel.TagName, "v")), "H"))) {
+		// Fallback 1: list of releases via GitHub REST API — strictly select non-draft, non-prerelease stable 2.x.x release
+		req, _ := http.NewRequest("GET", fmt.Sprintf("https://api.github.com/repos/%s/%s/releases?per_page=15", owner, repo), nil)
 		req.Header.Set("Accept", "application/vnd.github+json")
 		req.Header.Set("User-Agent", "LumaOS-Updater/"+KernelVersion)
 		if resp, err2 := client.Do(req); err2 == nil {
@@ -155,8 +155,10 @@ func CheckGitHubUpdate(repoURL string) UpdateCheckResult {
 			if resp.StatusCode == http.StatusOK {
 				var list []ghReleasePayload
 				if err3 := json.NewDecoder(resp.Body).Decode(&list); err3 == nil && len(list) > 0 {
+					rel = nil
 					for i := range list {
-						if !list[i].Draft {
+						tagU := strings.ToUpper(strings.TrimPrefix(list[i].TagName, "v"))
+						if !list[i].Draft && !list[i].Prerelease && !strings.HasPrefix(tagU, "H") {
 							rel = &list[i]
 							break
 						}
@@ -357,6 +359,10 @@ func buildCandidateExeURLs(owner, repo, ver, primaryURL, releaseBody string) []s
 		}
 		buildSubdir := ""
 		switch {
+		case strings.HasPrefix(strings.ToUpper(baseNumVer), "H") || strings.HasPrefix(baseNumVer, "26."):
+			buildSubdir = "beta/"
+		case strings.HasPrefix(baseNumVer, "2.0"):
+			buildSubdir = "builds/2.0_Horizon/"
 		case strings.HasPrefix(baseNumVer, "1.9"):
 			buildSubdir = "builds/1.9_Fluorine/"
 		case strings.HasPrefix(baseNumVer, "1.8"):
@@ -811,8 +817,12 @@ func ListRollbackReleases(repoURL string) []RollbackReleaseEntry {
 	baseRaw := fmt.Sprintf("https://github.com/%s/%s/raw/main", owner, repo)
 
 	curated := []RollbackReleaseEntry{
-		{Version: "2.0.4b Pro", Tag: "v2.0.4b", Title: "Luma OS 2.0.4 (2.0.4b Pro · Фикс Win+L и блокировки профиля + Обновление 5 студий)", DownloadURL: baseRaw + "/LumaOS_2.0.4b_Pro.exe", Summary: "КРИТИЧЕСКИЙ ФИКС: полностью удалено кастомное окно блокировки Win+L с запросом несуществующего пароля + автоочистка реестра DisableLockWorkstation при запуске, плюс все 5 обновлённых студий 2.0.4 (Broadcast Studio OBS, Cut Studio Pro, Luma VPN Pro, Developer SDK v4.0 и Code Studio Свои Приложения ОС)"},
-		{Version: "2.0.4b Base", Tag: "v2.0.4b", Title: "Luma OS 2.0.4 (2.0.4b Base · Без UAC при старте)", DownloadURL: baseRaw + "/LumaOS_2.0.4b_Base.exe", Summary: "Обычная редакция 2.0.4b без окна UAC: полное удаление окна Win+L, автоочистка блокировки профиля Windows и все 5 обновлённых студий 2.0.4"},
+		{Version: "2.0.5 Pro", Tag: "v2.0.5", Title: "Luma OS 2.0.5 Pro (Horizon · Бета-клиент H26.12.x, Автономные модульные приложения, Удаление Dynamic Island, Все отчёты 2.0+)", DownloadURL: baseRaw + "/LumaOS_2.0.5_Pro.exe", Summary: "Еженедельный стабильный релиз 2.0.5: встроенный Бета-тест клиент (канал H26.12.x), отделение всех 20 встроенных приложений от ОС (обновление 1–3 выбранных приложений отдельно без смены версии ОС), полное удаление старого Dynamic Island (для переработки в бете) и возврат всех отчётов/истории версий после 2.0"},
+		{Version: "2.0.5 Base", Tag: "v2.0.5", Title: "Luma OS 2.0.5 Base (Horizon · Без UAC при старте)", DownloadURL: baseRaw + "/LumaOS_2.0.5_Base.exe", Summary: "Обычная редакция 2.0.5 без окна UAC: Бета-клиент H26.12.x, автономные модульные приложения, удаление Dynamic Island и все отчёты после 2.0"},
+		{Version: "H26.12.1 Pro (Beta)", Tag: "vH26.12.1", Title: "Luma OS Beta H26.12.1 Pro (Бета-тест клиент · Декабрь 2026)", DownloadURL: baseRaw + "/beta/LumaOS_H26.12.1_Pro.exe", Summary: "Официальный Бета-тест клиент (26 год · 12 месяц · билд 1) с выделенным каналом бета-обновлений H26.12.x"},
+		{Version: "H26.12.1 Base (Beta)", Tag: "vH26.12.1", Title: "Luma OS Beta H26.12.1 Base (Бета-тест клиент · Без UAC)", DownloadURL: baseRaw + "/beta/LumaOS_H26.12.1_Base.exe", Summary: "Обычная редакция Бета-тест клиента H26.12.1 без окна UAC"},
+		{Version: "2.0.4b Pro", Tag: "v2.0.4b", Title: "Luma OS 2.0.4b Pro (Архив builds/2.0_Horizon/)", DownloadURL: baseRaw + "/builds/2.0_Horizon/LumaOS_2.0.4b_Pro.exe", Summary: "Релиз 2.0.4b Pro — удаление окна Win+L + обновление 5 студий (архив для отката)"},
+		{Version: "2.0.4b Base", Tag: "v2.0.4b", Title: "Luma OS 2.0.4b Base (Архив builds/2.0_Horizon/)", DownloadURL: baseRaw + "/builds/2.0_Horizon/LumaOS_2.0.4b_Base.exe", Summary: "Релиз 2.0.4b Base (архив для отката)"},
 		{Version: "2.0.4 Pro", Tag: "v2.0.4", Title: "Luma OS 2.0.4 Pro (Архив builds/2.0_Horizon/)", DownloadURL: baseRaw + "/builds/2.0_Horizon/LumaOS_2.0.4_Pro.exe", Summary: "Релиз 2.0.4 Pro с исправлением Win+L (архив для быстрого отката)"},
 		{Version: "2.0.4 Base", Tag: "v2.0.4", Title: "Luma OS 2.0.4 Base (Архив builds/2.0_Horizon/)", DownloadURL: baseRaw + "/builds/2.0_Horizon/LumaOS_2.0.4_Base.exe", Summary: "Релиз 2.0.4 Base с исправлением Win+L (архив для быстрого отката)"},
 		{Version: "2.0.3 Pro", Tag: "v2.0.3", Title: "Luma OS 2.0.3 Pro (Архив builds/2.0_Horizon/)", DownloadURL: baseRaw + "/builds/2.0_Horizon/LumaOS_2.0.3_Pro.exe", Summary: "Релиз 2.0.3 Pro — Wallpaper Engine, погода, 120 FPS плавность, экспорт/импорт настроек (архив для отката)"},

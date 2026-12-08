@@ -1,0 +1,19 @@
+{
+  "id": "taskmgr",
+  "name": "Диспетчер задач",
+  "category": "Система",
+  "version": "2.0.2",
+  "min_os_version": "2.0.0",
+  "standalone": true,
+  "bundle_mode": "native",
+  "removable": true,
+  "author": "Luma OS Core",
+  "size_mb": 4.8,
+  "summary": "Монитор процессов CPU/GPU/RAM/Дисков/Сети в реальном времени",
+  "description": "Подробная телеметрия нагрузки, графики ядер процессора, видеокарты, памяти и управление процессами Windows.",
+  "changelog": "v2.0.2: Обновлённые метаданные для Luma Store.",
+  "bundle_url": "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/apps/taskmgr/bundle.html",
+  "bundle_sha256": "7bf449e94a9d7ab826f38b6090796b690100ad7a114b77fdb36fabf569ec1a3e",
+  "os_independent": true,
+  "updated_at": "2026-12-08T01:15:00Z"
+}

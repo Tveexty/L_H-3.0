@@ -1,0 +1,19 @@
+{
+  "id": "gamepad_studio",
+  "name": "Gamepad Studio",
+  "category": "Игры и Периферия",
+  "version": "2.0.2",
+  "min_os_version": "2.0.0",
+  "standalone": true,
+  "bundle_mode": "native",
+  "removable": true,
+  "author": "Luma OS Gaming",
+  "size_mb": 5.4,
+  "summary": "Настройка геймпадов, мёртвых зон, подсветки и виброотдачи",
+  "description": "Тестирование стиков и триггеров, профили управления и проверка задержки контроллеров.",
+  "changelog": "v2.0.2: Совместимость с Luma Store.",
+  "bundle_url": "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/apps/gamepad_studio/bundle.html",
+  "bundle_sha256": "c8bd15ba7ade63556d49bee9e4e2456414e75af446bc051fa47e4d92a65ea2e8",
+  "os_independent": true,
+  "updated_at": "2026-12-08T01:15:00Z"
+}

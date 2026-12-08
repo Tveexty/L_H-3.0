@@ -1,0 +1,19 @@
+{
+  "id": "office_suite",
+  "name": "Luma Office Suite",
+  "category": "Офис и Продуктивность",
+  "version": "2.0.2",
+  "min_os_version": "2.0.0",
+  "standalone": true,
+  "bundle_mode": "native",
+  "removable": true,
+  "author": "Luma OS Productivity",
+  "size_mb": 16.5,
+  "summary": "Текстовый редактор, таблицы и презентации с экспортом в DOCX/XLSX/PDF",
+  "description": "Полноценный офисный пакет: документы с форматированием, электронные таблицы с формулами и диаграммами, редактор презентаций со слайдами.",
+  "changelog": "v2.0.2: Улучшена стабильность буфера обмена с внешними редакторами.",
+  "bundle_url": "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/apps/office_suite/bundle.html",
+  "bundle_sha256": "017bc7209f5e74652171f03cbbf3d8b5225b45a4524f9192b53ca6b9d806338a",
+  "os_independent": true,
+  "updated_at": "2026-12-08T01:15:00Z"
+}

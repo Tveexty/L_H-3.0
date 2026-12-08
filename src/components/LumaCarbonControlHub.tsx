@@ -167,7 +167,6 @@ export const ALL_HUB_TILES: { id: ControlHubTileId; label: string; desc: string 
   { id: 'vault', label: 'Конфиденциальность', desc: 'Приватный стол AES-256' },
   { id: 'scenarios', label: 'Сценарии', desc: 'Если + И → Цепочка действий' },
   { id: 'mouse_dpi', label: 'DPI мыши', desc: 'Скорость и чувствительность' },
-  { id: 'island', label: 'Luma Island', desc: 'Живой остров сверху' },
   { id: 'dual_bar', label: 'Двойная панель', desc: 'Верх: утилиты, Низ: окна' },
   { id: 'trash', label: 'Корзина', desc: 'Удалённые файлы Luma' },
   { id: 'code_studio', label: 'Code Studio', desc: 'IDE + Диагностика + Терминал' },
@@ -206,12 +205,11 @@ export interface SystemFeaturesMap {
 }
 
 export const SYSTEM_FEATURE_META: { key: keyof SystemFeaturesMap; label: string; desc: string }[] = [
-  { key: 'ai', label: 'Luma AI 2.0', desc: 'Ollama / OpenAI стриминг, 3-уровневая память, Офис и Календарь' },
-  { key: 'dynamicIsland', label: 'Luma Island', desc: 'Живой остров с анимацией и таймером' },
-  { key: 'calendar', label: 'Календарь и задачи', desc: 'День/Неделя/Месяц/Повестка + Luma AI 2.0' },
+  { key: 'ai', label: 'Luma AI', desc: '2 100+ параметров знаний, Ollama / OpenAI, Офис и Календарь' },
+  { key: 'calendar', label: 'Календарь и задачи', desc: 'День/Неделя/Месяц/Повестка + Luma AI' },
   { key: 'scenarios', label: 'Сценарии (Автоматизация)', desc: 'Правила «Если + Условие → Цепочка действий»' },
-  { key: 'codeStudio', label: 'Luma Code Studio', desc: 'IDE с live-диагностикой ошибок и Pro терминалом' },
-  { key: 'cutStudio', label: 'Luma Cut Studio', desc: 'Видеомонтаж, маски, AI, озвучка, Design Studio' },
+  { key: 'codeStudio', label: 'Luma Code Studio', desc: 'IDE с live-диагностикой ошибок и конструктором приложений ОС' },
+  { key: 'cutStudio', label: 'Luma Cut Studio', desc: 'Видеомонтаж, 18 LUT, AI, озвучка, главы YouTube' },
   { key: 'trash', label: 'Корзина Luma OS', desc: 'Безопасная корзина с превью и восстановлением' },
   { key: 'wirelessScanner', label: 'Сканер BT / 2.4GHz', desc: 'Заряд мышек, клавиатур и наушников' },
   { key: 'privateVault', label: 'Суперконфиденциальность', desc: 'Изолированный приватный рабочий стол' },
@@ -323,7 +321,6 @@ const DEFAULT_CIRCLE_IDS: string[] = [
   'miracast',
   'game',
   'mic',
-  'island',
   'shield',
   'vault',
   'theme',
@@ -411,7 +408,10 @@ export const LumaCarbonControlHub: React.FC<LumaCarbonControlHubProps> = ({
   const [tiles, setTiles] = useState<ControlHubTileId[]>(() => {
     try {
       const saved = JSON.parse(localStorage.getItem(HUB_TILES_KEY) || 'null');
-      if (Array.isArray(saved) && saved.length > 0) return saved;
+      if (Array.isArray(saved) && saved.length > 0) {
+        const cleaned = saved.filter((id: string) => id !== 'island');
+        if (cleaned.length > 0) return cleaned;
+      }
     } catch {
       // ignore
     }
@@ -421,7 +421,10 @@ export const LumaCarbonControlHub: React.FC<LumaCarbonControlHubProps> = ({
   const [circleIds] = useState<string[]>(() => {
     try {
       const saved = JSON.parse(localStorage.getItem(HUB_CIRCLES_KEY) || 'null');
-      if (Array.isArray(saved) && saved.length > 0) return saved;
+      if (Array.isArray(saved) && saved.length > 0) {
+        const cleaned = saved.filter((id: string) => id !== 'island');
+        if (cleaned.length > 0) return cleaned;
+      }
     } catch {
       // ignore
     }

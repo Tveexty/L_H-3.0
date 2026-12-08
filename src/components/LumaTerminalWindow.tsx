@@ -590,8 +590,9 @@ export const LumaTerminalWindow: React.FC<LumaTerminalWindowProps> = ({
     }
 
     if (head === 'island') {
-      onToggleIsland();
-      appendToTab(tid, `LUMA ISLAND -> ${dynamicIslandEnabled ? 'OFF' : 'ON'}`);
+      void onToggleIsland;
+      void dynamicIslandEnabled;
+      appendToTab(tid, 'DYNAMIC ISLAND REMOVED IN LUMA OS 2.0.5 — REDESIGN SCHEDULED FOR BETA H26.12.x');
       return;
     }
 

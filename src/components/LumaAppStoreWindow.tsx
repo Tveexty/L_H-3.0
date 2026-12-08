@@ -5,6 +5,7 @@ import {
   Calculator,
   Calendar,
   CheckCircle2,
+  CheckSquare,
   Code2,
   Cpu,
   Download,
@@ -15,17 +16,20 @@ import {
   Github,
   Image,
   Info,
+  Layers,
   PackageX,
   Play,
   Radio,
   RefreshCw,
   Rocket,
+  RotateCcw,
   Search,
   Settings,
   Shield,
   ShieldCheck,
   Smartphone,
   Sparkles,
+  Square,
   StickyNote,
   Store,
   Terminal,
@@ -48,20 +52,27 @@ export interface StoreAppEntry {
   author: string;
   removable: boolean;
   core: boolean;
+  standalone?: boolean;
   summary: string;
   description: string;
   changelog: string;
   module_url?: string;
+  bundle_url?: string;
+  bundle_mode?: string;
   installed: boolean;
   installed_version: string;
   remote_version: string;
   update_available: boolean;
   has_local_module: boolean;
+  has_override_bundle?: boolean;
+  override_version?: string;
+  runtime_mode?: 'builtin' | 'standalone_override' | string;
   updated_at_ms?: number;
 }
 
 export interface LumaAppStoreWindowProps {
   isDark: boolean;
+  osVersion?: string;
   onLaunchApp: (appId: string) => void;
   onUninstalledIdsChange?: (ids: string[]) => void;
   onPushToast: (title: string, msg: string, level?: 'info' | 'success' | 'warning') => void;
@@ -126,6 +137,7 @@ const renderStoreIcon = (name: string) => {
 
 export const LumaAppStoreWindow: React.FC<LumaAppStoreWindowProps> = ({
   isDark,
+  osVersion = '2.0.5',
   onLaunchApp,
   onUninstalledIdsChange,
   onPushToast,
@@ -133,13 +145,19 @@ export const LumaAppStoreWindow: React.FC<LumaAppStoreWindowProps> = ({
   const [apps, setApps] = useState<StoreAppEntry[]>([]);
   const [customApps, setCustomApps] = useState<CustomSystemAppSpec[]>([]);
   const [selectedId, setSelectedId] = useState<string>('broadcast_studio');
+  const [selectedBatchIds, setSelectedBatchIds] = useState<string[]>([]);
+  const [batchUpdating, setBatchUpdating] = useState(false);
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState<string>('Все');
-  const [filterTab, setFilterTab] = useState<'all' | 'installed' | 'updates' | 'removed' | 'custom'>('all');
+  const [filterTab, setFilterTab] = useState<'all' | 'standalone' | 'installed' | 'updates' | 'removed' | 'custom'>('all');
   const [checking, setChecking] = useState(false);
   const [busyId, setBusyId] = useState<string>('');
   const [manifestUrl, setManifestUrl] = useState('');
   const [lastCheckMs, setLastCheckMs] = useState(0);
+
+  const notifyModulesChanged = () => {
+    window.dispatchEvent(new CustomEvent('luma-store-modules-changed'));
+  };
 
   const syncCustomApps = useCallback(async () => {
     try {
@@ -182,6 +200,12 @@ export const LumaAppStoreWindow: React.FC<LumaAppStoreWindowProps> = ({
     return () => window.removeEventListener('luma-custom-apps-changed', onCustomChanged);
   }, [syncApps, syncCustomApps]);
 
+  const toggleBatchSelect = (appId: string) => {
+    setSelectedBatchIds((prev) =>
+      prev.includes(appId) ? prev.filter((id) => id !== appId) : [...prev, appId]
+    );
+  };
+
   const deleteCustomApp = async (app: CustomSystemAppSpec) => {
     const r = await fetch('/api/kernel/custom-apps/delete', {
       method: 'POST',
@@ -212,7 +236,7 @@ export const LumaAppStoreWindow: React.FC<LumaAppStoreWindowProps> = ({
         setLastCheckMs(Date.now());
       }
       if (d?.ok) {
-        onPushToast('Магазин приложений Luma', d.detail || 'Каталог GitHub синхронизирован', 'success');
+        onPushToast('Магазин приложений Luma', d.detail || 'Каталог GitHub синхронизирован без изменения ОС', 'success');
       } else {
         onPushToast('Магазин приложений Luma', d?.error || 'Нет связи с GitHub', 'warning');
       }
@@ -223,7 +247,7 @@ export const LumaAppStoreWindow: React.FC<LumaAppStoreWindowProps> = ({
     }
   };
 
-  const applyStoreAction = async (app: StoreAppEntry, action: 'install' | 'uninstall' | 'update') => {
+  const applyStoreAction = async (app: StoreAppEntry, action: 'install' | 'uninstall' | 'update' | 'rollback') => {
     setBusyId(app.id);
     try {
       const r = await fetch(`/api/kernel/store/${action}`, {
@@ -239,12 +263,19 @@ export const LumaAppStoreWindow: React.FC<LumaAppStoreWindowProps> = ({
             d.apps.filter((a: StoreAppEntry) => !a.installed).map((a: StoreAppEntry) => a.id)
           );
         }
+        notifyModulesChanged();
         if (action === 'uninstall') {
-          onPushToast('Luma Store', `«${app.name}» удалено (можно вернуть в любой момент)`, 'info');
+          onPushToast('Luma Store', `Дополнение «${app.name}» удалено (можно вернуть в любой момент)`, 'info');
         } else if (action === 'install') {
-          onPushToast('Luma Store', `«${app.name}» установлено и готово к запуску`, 'success');
+          onPushToast('Luma Store', `Дополнение «${app.name}» установлено и готово к запуску`, 'success');
+        } else if (action === 'rollback') {
+          onPushToast('Luma Store · Откат модуля', d?.detail || `Модуль «${app.name}» сброшен к встроенной версии`, 'info');
         } else {
-          onPushToast('Luma Store · GitHub OTA', d?.detail || `«${app.name}» обновлено до v${app.remote_version}`, 'success');
+          onPushToast(
+            'Luma Store · Независимое обновление',
+            d?.detail || `«${app.name}» обновлено до v${app.remote_version} (ОС осталась v${osVersion})`,
+            'success'
+          );
         }
       } else {
         onPushToast('Luma Store', d?.error || 'Операция не выполнена', 'warning');
@@ -256,15 +287,48 @@ export const LumaAppStoreWindow: React.FC<LumaAppStoreWindowProps> = ({
     }
   };
 
+  const runBatchUpdate = async (idsToUpdate: string[]) => {
+    const unique = Array.from(new Set(idsToUpdate.filter(Boolean)));
+    if (unique.length === 0) return;
+    setBatchUpdating(true);
+    try {
+      const r = await fetch('/api/kernel/store/update-batch', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ids: unique }),
+      });
+      const d = await r.json();
+      if (Array.isArray(d?.apps)) {
+        setApps(d.apps);
+        onUninstalledIdsChange?.(
+          d.apps.filter((a: StoreAppEntry) => !a.installed).map((a: StoreAppEntry) => a.id)
+        );
+      }
+      setSelectedBatchIds([]);
+      notifyModulesChanged();
+      if (d?.ok) {
+        onPushToast(
+          'Пакетное обновление дополнений',
+          `${d.detail || `Обновлено: ${unique.length}`} · Luma OS v${osVersion} без изменений`,
+          'success'
+        );
+      } else {
+        onPushToast('Пакетное обновление', d?.error || 'Часть модулей не удалось обновить', 'warning');
+      }
+    } catch {
+      onPushToast('Пакетное обновление', 'Ошибка связи с LumaCore', 'warning');
+    } finally {
+      setBatchUpdating(false);
+    }
+  };
+
   const updateAllAvailable = async () => {
-    const toUpd = apps.filter((a) => a.update_available);
+    const toUpd = apps.filter((a) => a.update_available).map((a) => a.id);
     if (toUpd.length === 0) {
       await checkGitHubUpdates();
       return;
     }
-    for (const a of toUpd) {
-      await applyStoreAction(a, 'update');
-    }
+    await runBatchUpdate(toUpd);
   };
 
   const categories = useMemo(() => {
@@ -276,6 +340,7 @@ export const LumaAppStoreWindow: React.FC<LumaAppStoreWindowProps> = ({
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     return apps.filter((a) => {
+      if (filterTab === 'standalone' && a.core) return false;
       if (filterTab === 'installed' && !a.installed) return false;
       if (filterTab === 'updates' && !a.update_available) return false;
       if (filterTab === 'removed' && a.installed) return false;
@@ -294,6 +359,7 @@ export const LumaAppStoreWindow: React.FC<LumaAppStoreWindowProps> = ({
 
   const updatesCount = apps.filter((a) => a.update_available).length;
   const removedCount = apps.filter((a) => !a.installed).length;
+  const standaloneCount = apps.filter((a) => !a.core).length;
 
   const bgMain = isDark ? 'bg-[#0b0e14] text-zinc-100' : 'bg-[#f6f7fb] text-zinc-900';
   const cardBg = isDark ? 'bg-white/[0.04] border-white/10' : 'bg-white border-zinc-200/90';
@@ -307,14 +373,17 @@ export const LumaAppStoreWindow: React.FC<LumaAppStoreWindowProps> = ({
             <Store className="w-5 h-5 text-white" />
           </div>
           <div>
-            <div className="text-sm font-black tracking-tight flex items-center gap-2">
+            <div className="text-sm font-black tracking-tight flex items-center gap-2 flex-wrap">
               Магазин приложений Luma
               <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400 flex items-center gap-1">
-                <Github className="w-3 h-3" /> Модульные OTA
+                <Github className="w-3 h-3" /> Независимые дополнения
+              </span>
+              <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-sky-500/15 text-sky-400">
+                ОС v{osVersion} (не меняется)
               </span>
             </div>
-            <div className="text-[11px] opacity-60">
-              Обновление отдельных приложений через GitHub без переустановки всей ОС · {apps.length} модулей
+            <div className="text-[11px] opacity-65">
+              {standaloneCount} автономных приложений отделены от ОС · выбирайте галочкой 1–3 модуля и обновляйте их отдельно через GitHub
             </div>
           </div>
         </div>
@@ -325,7 +394,7 @@ export const LumaAppStoreWindow: React.FC<LumaAppStoreWindowProps> = ({
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Поиск приложений..."
+            placeholder="Поиск дополнений..."
             className={`w-full pl-9 pr-3 py-1.5 rounded-xl text-xs border outline-none ${
               isDark
                 ? 'bg-white/[0.06] border-white/10 focus:border-sky-500 text-white'
@@ -356,9 +425,22 @@ export const LumaAppStoreWindow: React.FC<LumaAppStoreWindowProps> = ({
           {checking ? 'Проверка GitHub…' : 'Проверить обновления'}
         </button>
 
-        {updatesCount > 0 && (
+        {selectedBatchIds.length > 0 && (
           <button
             type="button"
+            disabled={batchUpdating}
+            onClick={() => void runBatchUpdate(selectedBatchIds)}
+            className="px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:brightness-110 text-white text-xs font-black flex items-center gap-1.5 cursor-pointer shadow-lg shadow-emerald-500/20 disabled:opacity-60"
+          >
+            <Layers className="w-3.5 h-3.5" />
+            {batchUpdating ? 'Обновление…' : `Обновить выбранные (${selectedBatchIds.length})`}
+          </button>
+        )}
+
+        {updatesCount > 0 && selectedBatchIds.length === 0 && (
+          <button
+            type="button"
+            disabled={batchUpdating}
             onClick={() => void updateAllAvailable()}
             className="px-3.5 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
           >
@@ -368,11 +450,45 @@ export const LumaAppStoreWindow: React.FC<LumaAppStoreWindowProps> = ({
         )}
       </div>
 
+      {/* Independent Architecture & Multi-Select Info Strip */}
+      <div className={`px-4 py-1.5 border-b flex flex-wrap items-center justify-between gap-2 text-[11px] ${isDark ? 'border-white/[0.06] bg-emerald-950/20 text-emerald-200/90' : 'border-emerald-200/70 bg-emerald-50 text-emerald-900'}`}>
+        <div className="flex items-center gap-2">
+          <Layers className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+          <span>
+            <b>Архитектура модульных дополнений:</b> все {standaloneCount} приложений обновляются независимо из <code className="font-mono">apps/&lt;id&gt;/</code> — версия Luma OS <b>v{osVersion}</b> остаётся прежней!
+          </span>
+        </div>
+        <div className="flex items-center gap-2">
+          {selectedBatchIds.length > 0 ? (
+            <button
+              type="button"
+              onClick={() => setSelectedBatchIds([])}
+              className="px-2 py-0.5 rounded-md bg-white/10 hover:bg-white/20 font-bold cursor-pointer"
+            >
+              Снять выбор ({selectedBatchIds.length})
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => {
+                const updIds = apps.filter((a) => !a.core && a.update_available).map((a) => a.id);
+                if (updIds.length > 0) setSelectedBatchIds(updIds);
+                else setSelectedBatchIds(apps.filter((a) => !a.core && a.installed).slice(0, 3).map((a) => a.id));
+              }}
+              className="px-2 py-0.5 rounded-md bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-400 font-bold cursor-pointer"
+            >
+              Выбрать для пакетного обновления
+            </button>
+          )}
+        </div>
+      </div>
+
       {/* Filter Tabs + Category Pills */}
       <div className={`px-4 py-2 border-b flex flex-wrap items-center gap-2 ${isDark ? 'border-white/[0.07]' : 'border-zinc-200/80'}`}>
         {(
           [
             { id: 'all', label: `Все (${apps.length + customApps.length})` },
+            { id: 'standalone', label: `Дополнения ОС (${standaloneCount})` },
             { id: 'installed', label: `Установленные (${apps.length - removedCount})` },
             { id: 'updates', label: `Обновления (${updatesCount})` },
             { id: 'custom', label: `Мои из Code Studio (${customApps.length})` },
@@ -469,16 +585,40 @@ export const LumaAppStoreWindow: React.FC<LumaAppStoreWindowProps> = ({
           {filterTab !== 'custom' && filtered.map((app) => {
             const isSel = selected?.id === app.id;
             const isBusy = busyId === app.id;
+            const isChecked = selectedBatchIds.includes(app.id);
             return (
               <div
                 key={app.id}
                 onClick={() => setSelectedId(app.id)}
                 className={`rounded-2xl border p-3.5 transition cursor-pointer flex items-start gap-3 ${cardBg} ${
-                  isSel ? 'ring-2 ring-sky-500/70 border-sky-500/60' : 'hover:border-sky-500/40'
+                  isChecked
+                    ? 'ring-2 ring-emerald-500/80 border-emerald-500/60'
+                    : isSel
+                    ? 'ring-2 ring-sky-500/70 border-sky-500/60'
+                    : 'hover:border-sky-500/40'
                 } ${!app.installed ? 'opacity-70' : ''}`}
               >
-                <div className={`w-12 h-12 rounded-2xl bg-gradient-to-br ${app.color} flex items-center justify-center shrink-0 shadow-md`}>
-                  {renderStoreIcon(app.icon)}
+                <div className="flex flex-col items-center gap-2 shrink-0">
+                  <div className={`w-12 h-12 rounded-2xl bg-gradient-to-br ${app.color} flex items-center justify-center shadow-md`}>
+                    {renderStoreIcon(app.icon)}
+                  </div>
+                  {!app.core && app.installed && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        toggleBatchSelect(app.id);
+                      }}
+                      title="Выбрать для выборочного обновления без обновления ОС"
+                      className={`p-1 rounded-lg transition cursor-pointer ${
+                        isChecked
+                          ? 'text-emerald-400 bg-emerald-500/15'
+                          : 'opacity-50 hover:opacity-100 hover:bg-white/10'
+                      }`}
+                    >
+                      {isChecked ? <CheckSquare className="w-4 h-4" /> : <Square className="w-4 h-4" />}
+                    </button>
+                  )}
                 </div>
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center justify-between gap-2">
@@ -487,11 +627,24 @@ export const LumaAppStoreWindow: React.FC<LumaAppStoreWindowProps> = ({
                       v{app.installed_version}
                     </span>
                   </div>
-                  <div className="text-[10.5px] opacity-60 mt-0.5 flex items-center gap-2">
+                  <div className="text-[10.5px] opacity-65 mt-0.5 flex items-center gap-1.5 flex-wrap">
                     <span>{app.category}</span>
                     <span>·</span>
                     <span>{app.size_mb.toFixed(1)} МБ</span>
-                    {app.core && <span className="text-amber-400 font-semibold">· Ядро</span>}
+                    {app.core ? (
+                      <span className="px-1.5 py-0.2 rounded bg-amber-500/15 text-amber-400 font-semibold text-[9.5px]">
+                        Ядро оболочки
+                      </span>
+                    ) : (
+                      <span className="px-1.5 py-0.2 rounded bg-emerald-500/15 text-emerald-400 font-semibold text-[9.5px]">
+                        Дополнение ОС
+                      </span>
+                    )}
+                    {app.runtime_mode === 'standalone_override' && (
+                      <span className="px-1.5 py-0.2 rounded bg-cyan-500/20 text-cyan-300 font-semibold text-[9.5px]">
+                        Hot-OTA
+                      </span>
+                    )}
                   </div>
                   <div className="text-[11px] opacity-80 mt-1.5 line-clamp-2 leading-snug">{app.summary}</div>
 
@@ -524,7 +677,7 @@ export const LumaAppStoreWindow: React.FC<LumaAppStoreWindowProps> = ({
                           }`}
                         >
                           <ArrowDownToLine className="w-3 h-3" />
-                          {isBusy ? '…' : app.update_available ? `Обновить до ${app.remote_version}` : 'Синхр. GitHub'}
+                          {isBusy ? '…' : app.update_available ? `Обновить до ${app.remote_version}` : 'Синхр. модуль'}
                         </button>
                         {app.removable && (
                           <button
@@ -575,7 +728,7 @@ export const LumaAppStoreWindow: React.FC<LumaAppStoreWindowProps> = ({
               <div className="min-w-0">
                 <div className="text-base font-black leading-tight">{selected.name}</div>
                 <div className="text-xs opacity-65 mt-0.5">{selected.author} · {selected.category}</div>
-                <div className="flex items-center gap-1.5 mt-1">
+                <div className="flex items-center gap-1.5 mt-1 flex-wrap">
                   <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-400 font-bold">
                     Локально v{selected.installed_version}
                   </span>
@@ -602,7 +755,7 @@ export const LumaAppStoreWindow: React.FC<LumaAppStoreWindowProps> = ({
                     onClick={() => void applyStoreAction(selected, 'update')}
                     className="flex-1 py-2 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-400 text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer"
                   >
-                    <Download className="w-3.5 h-3.5" /> Обновить
+                    <Download className="w-3.5 h-3.5" /> Обновить модуль
                   </button>
                 </>
               ) : (
@@ -633,8 +786,20 @@ export const LumaAppStoreWindow: React.FC<LumaAppStoreWindowProps> = ({
 
             <div className={`rounded-xl border p-3 text-[11px] space-y-1.5 ${cardBg}`}>
               <div className="flex justify-between">
+                <span className="opacity-60">Тип пакета</span>
+                <span className={selected.core ? 'text-amber-400 font-bold' : 'text-emerald-400 font-bold'}>
+                  {selected.core ? 'Ядро оболочки' : 'Автономное дополнение'}
+                </span>
+              </div>
+              <div className="flex justify-between">
                 <span className="opacity-60">ID модуля</span>
                 <span className="font-mono font-bold">{selected.id}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="opacity-60">Режим запуска</span>
+                <span className="font-mono text-sky-400 font-semibold">
+                  {selected.runtime_mode === 'standalone_override' ? 'Hot-OTA Bundle' : 'Встроенный / Синхр.'}
+                </span>
               </div>
               <div className="flex justify-between">
                 <span className="opacity-60">Размер</span>
@@ -645,18 +810,27 @@ export const LumaAppStoreWindow: React.FC<LumaAppStoreWindowProps> = ({
                 <span className="font-mono">v{selected.min_os_version}</span>
               </div>
               <div className="flex justify-between">
-                <span className="opacity-60">Удаление пользователем</span>
-                <span className={selected.removable ? 'text-emerald-400 font-semibold' : 'text-amber-400 font-semibold'}>
-                  {selected.removable ? 'Разрешено' : 'Системный компонент'}
-                </span>
+                <span className="opacity-60">Обновление без смены ОС</span>
+                <span className="text-emerald-400 font-semibold">Да (apps/{selected.id}/)</span>
               </div>
               <div className="flex justify-between">
-                <span className="opacity-60">GitHub OTA-модуль</span>
+                <span className="opacity-60">Локальный пакет</span>
                 <span className="text-sky-400 font-semibold flex items-center gap-1">
-                  <ShieldCheck className="w-3 h-3" /> {selected.has_local_module ? 'Кэширован' : 'Готов'}
+                  <ShieldCheck className="w-3 h-3" /> {selected.has_local_module ? 'Загружен' : 'Готов к OTA'}
                 </span>
               </div>
             </div>
+
+            {selected.has_local_module && !selected.core && selected.installed && (
+              <button
+                type="button"
+                disabled={busyId === selected.id}
+                onClick={() => void applyStoreAction(selected, 'rollback')}
+                className="w-full py-2 rounded-xl border border-amber-500/35 bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5" /> Сбросить модуль к встроенной версии
+              </button>
+            )}
 
             {selected.removable && selected.installed && (
               <button
@@ -665,12 +839,12 @@ export const LumaAppStoreWindow: React.FC<LumaAppStoreWindowProps> = ({
                 onClick={() => void applyStoreAction(selected, 'uninstall')}
                 className="w-full py-2 rounded-xl border border-rose-500/40 bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
               >
-                <Trash2 className="w-3.5 h-3.5" /> Удалить «{selected.name}» из системы
+                <Trash2 className="w-3.5 h-3.5" /> Удалить дополнение «{selected.name}»
               </button>
             )}
 
             <div className="text-[10px] opacity-50 leading-relaxed pt-2 border-t border-white/10">
-              Манифест обновлений: <span className="font-mono break-all">{manifestUrl || 'GitHub apps_manifest.json'}</span>
+              Манифест дополнений: <span className="font-mono break-all">{manifestUrl || 'GitHub apps_manifest.json'}</span>
               {lastCheckMs > 0 && (
                 <div className="mt-1">Последняя проверка: {new Date(lastCheckMs).toLocaleTimeString('ru-RU')}</div>
               )}

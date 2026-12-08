@@ -1,0 +1,19 @@
+{
+  "id": "scenarios",
+  "name": "Сценарии автоматизации",
+  "category": "Утилиты",
+  "version": "2.0.2",
+  "min_os_version": "2.0.0",
+  "standalone": true,
+  "bundle_mode": "native",
+  "removable": true,
+  "author": "Luma OS Automation",
+  "size_mb": 4.0,
+  "summary": "Правила «Если → То» для автоматизации Windows и Luma OS",
+  "description": "Автоматический запуск игрового режима, смена яркости, плана питания и программ по расписанию или событию.",
+  "changelog": "v2.0.2: Совместимость с Luma Store.",
+  "bundle_url": "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/apps/scenarios/bundle.html",
+  "bundle_sha256": "094740d1435fccd79c9e3b01481b867d204b901c969c5031d109a2f6569c79d0",
+  "os_independent": true,
+  "updated_at": "2026-12-08T01:15:00Z"
+}

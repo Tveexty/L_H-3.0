@@ -584,15 +584,6 @@ export const LumaOneUIGridBody: React.FC<LumaOneUIGridBodyProps> = (props) => {
       onClick: onToggleMute,
     },
     {
-      id: 'island',
-      label: 'Остров',
-      status: dynamicIslandEnabled ? 'Вкл.' : 'Выкл.',
-      cat: 'controls',
-      active: dynamicIslandEnabled,
-      icon: <Sparkles size={16} />,
-      onClick: onToggleIsland,
-    },
-    {
       id: 'shield',
       label: 'Защита',
       status: 'LumaShield',

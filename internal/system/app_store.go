@@ -34,11 +34,15 @@ type StoreAppManifestEntry struct {
 	Author       string  `json:"author"`
 	Removable    bool    `json:"removable"`
 	Core         bool    `json:"core"`
+	Standalone   bool    `json:"standalone"`
 	Summary      string  `json:"summary"`
 	Description  string  `json:"description"`
 	Changelog    string  `json:"changelog"`
 	ModuleURL    string  `json:"module_url,omitempty"`
+	BundleURL    string  `json:"bundle_url,omitempty"`
+	BundleMode   string  `json:"bundle_mode,omitempty"` // "native" | "standalone"
 	SHA256       string  `json:"sha256,omitempty"`
+	BundleSHA256 string  `json:"bundle_sha256,omitempty"`
 }
 
 type StoreManifestFile struct {
@@ -52,17 +56,21 @@ type StoreManifestFile struct {
 
 type StoreAppView struct {
 	StoreAppManifestEntry
-	Installed        bool   `json:"installed"`
-	InstalledVersion string `json:"installed_version"`
-	RemoteVersion    string `json:"remote_version"`
-	UpdateAvailable  bool   `json:"update_available"`
-	HasLocalModule   bool   `json:"has_local_module"`
-	UpdatedAtMs      int64  `json:"updated_at_ms,omitempty"`
+	Installed         bool   `json:"installed"`
+	InstalledVersion  string `json:"installed_version"`
+	RemoteVersion     string `json:"remote_version"`
+	UpdateAvailable   bool   `json:"update_available"`
+	HasLocalModule    bool   `json:"has_local_module"`
+	HasOverrideBundle bool   `json:"has_override_bundle"`
+	OverrideVersion   string `json:"override_version,omitempty"`
+	RuntimeMode       string `json:"runtime_mode"` // "builtin" | "standalone_override"
+	UpdatedAtMs       int64  `json:"updated_at_ms,omitempty"`
 }
 
 type storePersistedState struct {
 	Uninstalled       map[string]bool   `json:"uninstalled"`
 	InstalledVersions map[string]string `json:"installed_versions"`
+	OverrideModes     map[string]string `json:"override_modes"` // "native" | "standalone"
 	UpdatedAtMs       map[string]int64  `json:"updated_at_ms"`
 	LastCheckMs       int64             `json:"last_check_ms"`
 	ManifestURL       string            `json:"manifest_url"`
@@ -96,6 +104,7 @@ func loadAppStoreStateLocked() *storePersistedState {
 	st := &storePersistedState{
 		Uninstalled:       map[string]bool{},
 		InstalledVersions: map[string]string{},
+		OverrideModes:     map[string]string{},
 		UpdatedAtMs:       map[string]int64{},
 		ManifestURL:       DefaultAppStoreManifestURL,
 	}
@@ -106,6 +115,9 @@ func loadAppStoreStateLocked() *storePersistedState {
 		}
 		if st.InstalledVersions == nil {
 			st.InstalledVersions = map[string]string{}
+		}
+		if st.OverrideModes == nil {
+			st.OverrideModes = map[string]string{}
 		}
 		if st.UpdatedAtMs == nil {
 			st.UpdatedAtMs = map[string]int64{}
@@ -187,21 +199,21 @@ func defaultBuiltinStoreCatalog() []StoreAppManifestEntry {
 			ModuleURL:   DefaultAppStoreManifestURL,
 		},
 		{
-			ID: "settings", Name: "Настройки Luma OS", Category: "Система", Version: "2.0.4",
-			MinOSVersion: "2.0.0", SizeMB: 8.1, Icon: "Settings", Color: "from-slate-600 to-zinc-800",
+			ID: "settings", Name: "Настройки Luma OS", Category: "Система", Version: "2.0.5",
+			MinOSVersion: "2.0.0", SizeMB: 8.2, Icon: "Settings", Color: "from-slate-600 to-zinc-800",
 			Author: "Luma OS Core", Removable: false, Core: true,
-			Summary:     "Центр управления системой, оформлением, Wallpaper Engine, бэкапом настроек, Luma VPN и OTA",
-			Description: "Все параметры Luma OS: персонализация, нативная интеграция Wallpaper Engine, встроенные часы на обоях, экспорт/импорт всех настроек, обновлённый Luma VPN 2.0.4 и прямые OTA-обновления.",
-			Changelog:   "v2.0.4: Обновлённый Luma VPN Pro, улучшенный загрузчик патчноутов OTA и синхронизация пользовательских приложений.",
+			Summary:     "Центр управления системой, Бета-тест клиентом H26.12.x, Wallpaper Engine, бэкапом настроек и всеми отчётами",
+			Description: "Все параметры Luma OS: персонализация, нативная интеграция Wallpaper Engine, встроенные часы на обоях, экспорт/импорт всех настроек, переключение канала на Бета-тест клиент H26.12.x и полная история отчётов всех версий 2.0+.",
+			Changelog:   "v2.0.5: Добавлен Бета-тест клиент (канал H26.12.x), полностью удалён старый Dynamic Island, восстановлены все отчёты после версии 2.0.",
 			ModuleURL:   DefaultAppStoreManifestURL,
 		},
 		{
-			ID: "app_store", Name: "Магазин приложений Luma", Category: "Система", Version: "2.0.4",
-			MinOSVersion: "2.0.2", SizeMB: 3.8, Icon: "Store", Color: "from-blue-500 to-cyan-500",
+			ID: "app_store", Name: "Магазин приложений Luma", Category: "Система", Version: "2.0.5",
+			MinOSVersion: "2.0.2", SizeMB: 4.1, Icon: "Store", Color: "from-blue-500 to-cyan-500",
 			Author: "Luma OS Core", Removable: false, Core: true,
-			Summary:     "Каталог встроенных и пользовательских приложений с модульными обновлениями GitHub",
-			Description: "Просмотр версий и патчноутов всех программ Luma OS, раздел «Мои из Code Studio» для созданных пользователем приложений, запуск, удаление/установка и модульные обновления из GitHub.",
-			Changelog:   "v2.0.4: Добавлен раздел «Мои из Code Studio», запуск Luma VPN прямо из магазина и кнопка быстрого создания своего приложения.",
+			Summary:     "Независимый менеджер 21 автономного приложения-дополнения с выборочным пакетным обновлением без смены версии ОС",
+			Description: "Все встроенные программы отделены от ядра Luma OS как самостоятельные модули-дополнения: можно выбрать 1, 2 или 3 приложения и обновить их напрямую из GitHub (apps/<id>/) или откатить без обновления самой системы.",
+			Changelog:   "v2.0.5: Полное отделение 21 приложения от ядра ОС, мультивыбор и пакетное обновление выбранных модулей, live-загрузка автономных пакетов (LumaModularAppHost) и откат модулей.",
 			ModuleURL:   DefaultAppStoreManifestURL,
 		},
 		{
@@ -360,7 +372,7 @@ func defaultBuiltinStoreCatalog() []StoreAppManifestEntry {
 		{
 			ID: "luma_vpn", Name: "Luma VPN Pro", Category: "Сеть и Безопасность", Version: "2.0.4",
 			MinOSVersion: "2.0.0", SizeMB: 5.2, Icon: "Shield", Color: "from-emerald-500 to-teal-600",
-			Author: "Luma OS Security", Removable: false, Core: false,
+			Author: "Luma OS Security", Removable: true, Core: false,
 			Summary:     "8 протоколов (WireGuard/AmneziaWG/VLESS/Hysteria2), подписки, пинг, Double VPN, DoH DNS, Leak Test и Split Domains",
 			Description: "Системный VPN-клиент нового поколения: поддержка WireGuard, AmneziaWG (анти-DPI), OpenVPN, VLESS Reality, VMess, Trojan, Shadowsocks и Hysteria2; импорт подписок по URL и пакетных ключей; реальный параллельный TCP-пинг узлов и автовыбор самого быстрого сервера; Multi-Hop Double VPN; зашифрованный DNS (Cloudflare/AdGuard/Quad9/Custom); защита от утечек WebRTC/IPv6; Split Tunneling по приложениям и доменам; реальный IP/ISP Leak Test и телеметрия скорости.",
 			Changelog:   "v2.0.4: 8 протоколов (+AmneziaWG, VMess, Trojan, Shadowsocks, Hysteria2), импорт подписок по URL, реальный TCP-пинг всех серверов и автовыбор быстрейшего, Double VPN Multi-Hop, Encrypted DoH DNS, защита WebRTC/IPv6, Split Domains и реальный Leak Test.",
@@ -394,17 +406,42 @@ func compareSemverStrings(a, b string) int {
 	return 0
 }
 
+const DefaultAppModulesBaseURL = "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/apps"
+
+func normalizeStandaloneAppEntry(entry StoreAppManifestEntry) StoreAppManifestEntry {
+	if !entry.Core {
+		entry.Standalone = true
+		if entry.ModuleURL == "" || entry.ModuleURL == DefaultAppStoreManifestURL {
+			entry.ModuleURL = fmt.Sprintf("%s/%s/module.json", DefaultAppModulesBaseURL, entry.ID)
+		}
+		if entry.BundleURL == "" {
+			entry.BundleURL = fmt.Sprintf("%s/%s/bundle.html", DefaultAppModulesBaseURL, entry.ID)
+		}
+		if entry.BundleMode == "" {
+			entry.BundleMode = "native"
+		}
+	} else {
+		entry.Standalone = false
+		if entry.BundleMode == "" {
+			entry.BundleMode = "native"
+		}
+	}
+	return entry
+}
+
 func buildAppStoreViewsLocked() []StoreAppView {
 	st := loadAppStoreStateLocked()
 	base := loadBuiltinStoreCatalogLocked()
 	merged := make([]StoreAppManifestEntry, 0, len(base)+4)
 	seen := map[string]bool{}
 	for _, b := range base {
-		entry := b
+		entry := normalizeStandaloneAppEntry(b)
 		if rem, ok := appStoreRemoteCache[b.ID]; ok {
-			// Preserve remote changelog/description/module URL if newer
 			if rem.Description != "" {
 				entry.Description = rem.Description
+			}
+			if rem.Summary != "" {
+				entry.Summary = rem.Summary
 			}
 			if rem.Changelog != "" {
 				entry.Changelog = rem.Changelog
@@ -412,9 +449,22 @@ func buildAppStoreViewsLocked() []StoreAppView {
 			if rem.ModuleURL != "" {
 				entry.ModuleURL = rem.ModuleURL
 			}
+			if rem.BundleURL != "" {
+				entry.BundleURL = rem.BundleURL
+			}
+			if rem.BundleMode != "" {
+				entry.BundleMode = rem.BundleMode
+			}
 			if rem.SHA256 != "" {
 				entry.SHA256 = rem.SHA256
 			}
+			if rem.BundleSHA256 != "" {
+				entry.BundleSHA256 = rem.BundleSHA256
+			}
+			if rem.Standalone {
+				entry.Standalone = true
+			}
+			entry = normalizeStandaloneAppEntry(entry)
 		}
 		seen[b.ID] = true
 		merged = append(merged, entry)
@@ -422,7 +472,7 @@ func buildAppStoreViewsLocked() []StoreAppView {
 	// Also surface brand-new apps published later in GitHub apps_manifest.json!
 	for id, rem := range appStoreRemoteCache {
 		if !seen[id] {
-			merged = append(merged, rem)
+			merged = append(merged, normalizeStandaloneAppEntry(rem))
 		}
 	}
 
@@ -442,7 +492,17 @@ func buildAppStoreViewsLocked() []StoreAppView {
 			remVer = rem.Version
 		}
 		updAvail := installed && compareSemverStrings(instVer, remVer) < 0
-		_, modStatErr := os.Stat(filepath.Join(modRoot, m.ID, "module.json"))
+		modDir := filepath.Join(modRoot, m.ID)
+		_, modStatErr := os.Stat(filepath.Join(modDir, "module.json"))
+		_, bundleStatErr := os.Stat(filepath.Join(modDir, "bundle.html"))
+		hasOverride := bundleStatErr == nil
+		overrideMode := st.OverrideModes[m.ID]
+		runtimeMode := "builtin"
+		overrideVer := ""
+		if hasOverride && overrideMode == "standalone" && !m.Core {
+			runtimeMode = "standalone_override"
+			overrideVer = instVer
+		}
 		views = append(views, StoreAppView{
 			StoreAppManifestEntry: m,
 			Installed:             installed,
@@ -450,6 +510,9 @@ func buildAppStoreViewsLocked() []StoreAppView {
 			RemoteVersion:         remVer,
 			UpdateAvailable:       updAvail,
 			HasLocalModule:        modStatErr == nil,
+			HasOverrideBundle:     hasOverride,
+			OverrideVersion:       overrideVer,
+			RuntimeMode:           runtimeMode,
 			UpdatedAtMs:           st.UpdatedAtMs[m.ID],
 		})
 	}
@@ -466,7 +529,7 @@ func fetchRemoteAppStoreManifest(manifestURL string) (*StoreManifestFile, error)
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("User-Agent", "LumaOS-AppStore/2.0.4")
+	req.Header.Set("User-Agent", "LumaOS-AppStore/2.0.5")
 	req.Header.Set("Cache-Control", "no-cache")
 	resp, err := client.Do(req)
 	if err != nil {
@@ -487,7 +550,230 @@ func fetchRemoteAppStoreManifest(manifestURL string) (*StoreManifestFile, error)
 	return &mf, nil
 }
 
-// RegisterAppStoreRoutes registers the Luma App Store & GitHub Per-App OTA endpoints.
+type singleAppUpdateResult struct {
+	OK              bool   `json:"ok"`
+	ID              string `json:"id"`
+	Name            string `json:"name,omitempty"`
+	Version         string `json:"version,omitempty"`
+	RuntimeMode     string `json:"runtime_mode,omitempty"`
+	DownloadedBytes int    `json:"downloaded_bytes"`
+	BundleBytes     int    `json:"bundle_bytes"`
+	SHA256          string `json:"sha256,omitempty"`
+	BundleSHA256    string `json:"bundle_sha256,omitempty"`
+	Source          string `json:"source,omitempty"`
+	Detail          string `json:"detail,omitempty"`
+	Error           string `json:"error,omitempty"`
+}
+
+func readLocalOrRemoteModuleArtifact(appID, fileName, remoteURL string, client *http.Client) ([]byte, string) {
+	// 1. Try remote GitHub URL first for real OTA per-app delivery
+	if strings.HasPrefix(remoteURL, "http://") || strings.HasPrefix(remoteURL, "https://") {
+		if req, err := http.NewRequest(http.MethodGet, remoteURL, nil); err == nil {
+			req.Header.Set("User-Agent", "LumaOS-AppStore/2.0.5")
+			req.Header.Set("Cache-Control", "no-cache")
+			if resp, err := client.Do(req); err == nil {
+				defer resp.Body.Close()
+				if resp.StatusCode == http.StatusOK {
+					if raw, rErr := io.ReadAll(io.LimitReader(resp.Body, 16*1024*1024)); rErr == nil && len(raw) > 0 {
+						return raw, "github"
+					}
+				}
+			}
+		}
+	}
+	// 2. Fallback to local apps/<id>/<fileName> (offline / local dev / bundled mirror)
+	for _, cand := range []string{
+		filepath.Join("apps", filepath.Base(appID), fileName),
+		filepath.Join("..", "apps", filepath.Base(appID), fileName),
+	} {
+		if raw, err := os.ReadFile(cand); err == nil && len(raw) > 0 {
+			return raw, "local"
+		}
+	}
+	return nil, ""
+}
+
+func performSingleAppUpdate(appID string, forceStandalone bool) singleAppUpdateResult {
+	appStoreMu.RLock()
+	views := buildAppStoreViewsLocked()
+	var target *StoreAppView
+	for i := range views {
+		if views[i].ID == appID {
+			cp := views[i]
+			target = &cp
+			break
+		}
+	}
+	appStoreMu.RUnlock()
+
+	if target == nil {
+		return singleAppUpdateResult{
+			OK:    false,
+			ID:    appID,
+			Error: "Приложение не найдено в каталоге",
+		}
+	}
+
+	modDir := filepath.Join(appStoreBaseDir(), "modules", filepath.Base(target.ID))
+	_ = os.MkdirAll(modDir, 0o755)
+	client := &http.Client{Timeout: 10 * time.Second}
+
+	dlURL := strings.TrimSpace(target.ModuleURL)
+	if dlURL == "" {
+		dlURL = fmt.Sprintf("%s/%s/module.json", DefaultAppModulesBaseURL, target.ID)
+	}
+	bundleURL := strings.TrimSpace(target.BundleURL)
+	if bundleURL == "" {
+		bundleURL = fmt.Sprintf("%s/%s/bundle.html", DefaultAppModulesBaseURL, target.ID)
+	}
+
+	downloadedBytes := 0
+	downloadedSHA := ""
+	source := "builtin"
+
+	if raw, src := readLocalOrRemoteModuleArtifact(target.ID, "module.json", dlURL, client); len(raw) > 0 {
+		sum := sha256.Sum256(raw)
+		downloadedSHA = hex.EncodeToString(sum[:])
+		if target.SHA256 != "" && !strings.EqualFold(target.SHA256, downloadedSHA) {
+			return singleAppUpdateResult{
+				OK:    false,
+				ID:    target.ID,
+				Name:  target.Name,
+				Error: "Ошибка контрольной суммы SHA-256 при загрузке метаданных модуля",
+			}
+		}
+		downloadedBytes = len(raw)
+		source = src
+		_ = os.WriteFile(filepath.Join(modDir, "remote_module.json"), raw, 0o644)
+	}
+
+	bundleBytes := 0
+	bundleSHA := ""
+	if !target.Core {
+		if rawB, srcB := readLocalOrRemoteModuleArtifact(target.ID, "bundle.html", bundleURL, client); len(rawB) > 0 {
+			sum := sha256.Sum256(rawB)
+			bundleSHA = hex.EncodeToString(sum[:])
+			if target.BundleSHA256 != "" && !strings.EqualFold(target.BundleSHA256, bundleSHA) {
+				return singleAppUpdateResult{
+					OK:    false,
+					ID:    target.ID,
+					Name:  target.Name,
+					Error: "Ошибка контрольной суммы SHA-256 при загрузке пакета bundle.html",
+				}
+			}
+			bundleBytes = len(rawB)
+			if source == "builtin" {
+				source = srcB
+			}
+			_ = os.WriteFile(filepath.Join(modDir, "bundle.html"), rawB, 0o644)
+		}
+	}
+
+	effectiveMode := "native"
+	if !target.Core && bundleBytes > 0 && (strings.EqualFold(target.BundleMode, "standalone") || forceStandalone) {
+		effectiveMode = "standalone"
+	}
+
+	modMeta := map[string]interface{}{
+		"id":               target.ID,
+		"name":             target.Name,
+		"version":          target.RemoteVersion,
+		"standalone":       target.Standalone,
+		"bundle_mode":      effectiveMode,
+		"source_url":       dlURL,
+		"bundle_url":       bundleURL,
+		"source":           source,
+		"sha256":           downloadedSHA,
+		"bundle_sha256":    bundleSHA,
+		"downloaded_bytes": downloadedBytes,
+		"bundle_bytes":     bundleBytes,
+		"os_unchanged":     true,
+		"updated_at":       time.Now().Format(time.RFC3339),
+	}
+	if rawMeta, err := json.MarshalIndent(modMeta, "", "  "); err == nil {
+		_ = os.WriteFile(filepath.Join(modDir, "module.json"), rawMeta, 0o644)
+	}
+
+	appStoreMu.Lock()
+	st := loadAppStoreStateLocked()
+	delete(st.Uninstalled, target.ID)
+	st.InstalledVersions[target.ID] = target.RemoteVersion
+	st.OverrideModes[target.ID] = effectiveMode
+	st.UpdatedAtMs[target.ID] = time.Now().UnixMilli()
+	saveAppStoreStateLocked()
+	appStoreMu.Unlock()
+
+	runtimeMode := "builtin"
+	if effectiveMode == "standalone" {
+		runtimeMode = "standalone_override"
+	}
+	return singleAppUpdateResult{
+		OK:              true,
+		ID:              target.ID,
+		Name:            target.Name,
+		Version:         target.RemoteVersion,
+		RuntimeMode:     runtimeMode,
+		DownloadedBytes: downloadedBytes,
+		BundleBytes:     bundleBytes,
+		SHA256:          downloadedSHA,
+		BundleSHA256:    bundleSHA,
+		Source:          source,
+		Detail:          fmt.Sprintf("Модуль «%s» обновлён до v%s без изменения версии Luma OS", target.Name, target.RemoteVersion),
+	}
+}
+
+func buildStandaloneModuleRunHTML(appID string, bundleHTML string, view *StoreAppView) string {
+	meta := map[string]interface{}{
+		"id":          appID,
+		"name":        appID,
+		"version":     "2.0.5",
+		"standalone":  true,
+		"runtimeMode": "standalone_override",
+	}
+	if view != nil {
+		meta["name"] = view.Name
+		meta["version"] = view.InstalledVersion
+		meta["summary"] = view.Summary
+		meta["category"] = view.Category
+		meta["author"] = view.Author
+		meta["runtimeMode"] = view.RuntimeMode
+	}
+	metaJSON, _ := json.Marshal(meta)
+	bridgeScript := fmt.Sprintf(`<script>
+window.LumaModuleMeta = %s;
+window.LumaAppAPI = {
+  appId: window.LumaModuleMeta.id,
+  version: window.LumaModuleMeta.version,
+  async kernel(path, opts) {
+    const res = await fetch(path, opts);
+    const ct = (res.headers.get('content-type') || '');
+    return ct.includes('application/json') ? res.json() : res.text();
+  },
+  async status() {
+    return this.kernel('/api/kernel/status');
+  },
+  async storeApps() {
+    return this.kernel('/api/kernel/store/apps');
+  },
+  notify(title, message) {
+    try { window.parent.postMessage({ type: 'luma-module-notify', appId: window.LumaModuleMeta.id, title, message }, '*'); } catch(e) {}
+  },
+  requestBuiltinMode() {
+    try { window.parent.postMessage({ type: 'luma-module-fallback', appId: window.LumaModuleMeta.id }, '*'); } catch(e) {}
+  }
+};
+</script>`, string(metaJSON))
+
+	if strings.Contains(bundleHTML, "</head>") {
+		return strings.Replace(bundleHTML, "</head>", bridgeScript+"\n</head>", 1)
+	}
+	if strings.Contains(bundleHTML, "<body") {
+		return strings.Replace(bundleHTML, "<body", bridgeScript+"\n<body", 1)
+	}
+	return "<!doctype html><html><head><meta charset=\"utf-8\">" + bridgeScript + "</head><body>" + bundleHTML + "</body></html>"
+}
+
+// RegisterAppStoreRoutes registers the Luma App Store & Standalone Per-App OTA endpoints.
 func RegisterAppStoreRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/kernel/store/apps", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
@@ -499,23 +785,40 @@ func RegisterAppStoreRoutes(mux *http.ServeMux) {
 		appStoreMu.Unlock()
 
 		updatesCount := 0
+		standaloneCount := 0
+		coreCount := 0
+		overrideCount := 0
 		uninstalled := make([]string, 0)
 		for _, a := range apps {
 			if a.UpdateAvailable {
 				updatesCount++
+			}
+			if a.Standalone {
+				standaloneCount++
+			}
+			if a.Core {
+				coreCount++
+			}
+			if a.RuntimeMode == "standalone_override" {
+				overrideCount++
 			}
 			if !a.Installed {
 				uninstalled = append(uninstalled, a.ID)
 			}
 		}
 		_ = json.NewEncoder(w).Encode(map[string]interface{}{
-			"ok":               true,
-			"apps":             apps,
-			"updates_count":    updatesCount,
-			"uninstalled_ids":  uninstalled,
-			"manifest_url":     mfURL,
-			"last_check_ms":    lastChk,
-			"github_ota_ready": true,
+			"ok":                     true,
+			"apps":                   apps,
+			"updates_count":          updatesCount,
+			"standalone_count":       standaloneCount,
+			"core_count":             coreCount,
+			"active_overrides_count": overrideCount,
+			"os_independent":         true,
+			"app_store_architecture": "modular-standalone-v2",
+			"uninstalled_ids":        uninstalled,
+			"manifest_url":           mfURL,
+			"last_check_ms":          lastChk,
+			"github_ota_ready":       true,
 		})
 	})
 
@@ -540,10 +843,11 @@ func RegisterAppStoreRoutes(mux *http.ServeMux) {
 			apps := buildAppStoreViewsLocked()
 			appStoreMu.Unlock()
 			_ = json.NewEncoder(w).Encode(map[string]interface{}{
-				"ok":           false,
-				"error":        "Не удалось проверить GitHub-манифест: " + err.Error(),
-				"apps":         apps,
-				"manifest_url": mfURL,
+				"ok":             false,
+				"error":          "Не удалось проверить GitHub-манифест: " + err.Error(),
+				"apps":           apps,
+				"manifest_url":   mfURL,
+				"os_independent": true,
 			})
 			return
 		}
@@ -567,13 +871,14 @@ func RegisterAppStoreRoutes(mux *http.ServeMux) {
 			}
 		}
 		_ = json.NewEncoder(w).Encode(map[string]interface{}{
-			"ok":            true,
-			"apps":          apps,
-			"updates_count": updatesCount,
-			"remote_os":     mf.OSVersion,
-			"updated_at":    mf.UpdatedAt,
-			"manifest_url":  mfURL,
-			"detail":        fmt.Sprintf("Проверено %d приложений в GitHub (%d обновлений доступно)", len(apps), updatesCount),
+			"ok":             true,
+			"apps":           apps,
+			"updates_count":  updatesCount,
+			"remote_os":      mf.OSVersion,
+			"updated_at":     mf.UpdatedAt,
+			"manifest_url":   mfURL,
+			"os_independent": true,
+			"detail":         fmt.Sprintf("Проверено %d модулей в GitHub (%d обновлений доступно · ОС обновлять не нужно)", len(apps), updatesCount),
 		})
 	})
 
@@ -601,6 +906,7 @@ func RegisterAppStoreRoutes(mux *http.ServeMux) {
 		}
 		st := loadAppStoreStateLocked()
 		st.Uninstalled[req.ID] = true
+		delete(st.OverrideModes, req.ID)
 		saveAppStoreStateLocked()
 		_ = os.RemoveAll(filepath.Join(appStoreBaseDir(), "modules", filepath.Base(req.ID)))
 		nextApps := buildAppStoreViewsLocked()
@@ -635,9 +941,91 @@ func RegisterAppStoreRoutes(mux *http.ServeMux) {
 		})
 	})
 
-	// Standalone per-app GitHub OTA updater: downloads module package/metadata from GitHub into
-	// ~/.luma_os/app_store/modules/<id>/ without replacing the whole OS executable!
+	// Standalone per-app GitHub OTA updater: downloads module metadata + bundle.html into
+	// ~/.config/LumaOS/app_store/modules/<id>/ without replacing or changing the OS version!
 	mux.HandleFunc("/api/kernel/store/update", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		var req struct {
+			ID              string `json:"id"`
+			ForceStandalone bool   `json:"force_standalone"`
+		}
+		if err := json.NewDecoder(io.LimitReader(r.Body, 16*1024)).Decode(&req); err != nil || req.ID == "" {
+			w.WriteHeader(http.StatusBadRequest)
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": "Не указан id приложения"})
+			return
+		}
+		res := performSingleAppUpdate(req.ID, req.ForceStandalone)
+		appStoreMu.Lock()
+		nextApps := buildAppStoreViewsLocked()
+		appStoreMu.Unlock()
+
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{
+			"ok":               res.OK,
+			"id":               res.ID,
+			"version":          res.Version,
+			"runtime_mode":     res.RuntimeMode,
+			"downloaded_bytes": res.DownloadedBytes,
+			"bundle_bytes":     res.BundleBytes,
+			"sha256":           res.SHA256,
+			"bundle_sha256":    res.BundleSHA256,
+			"source":           res.Source,
+			"os_unchanged":     true,
+			"detail":           res.Detail,
+			"error":            res.Error,
+			"apps":             nextApps,
+		})
+	})
+
+	// Selective batch per-app updater: update 1, 2, 3 or more chosen apps independently
+	// WITHOUT updating or changing the Luma OS version!
+	mux.HandleFunc("/api/kernel/store/update-batch", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		var req struct {
+			IDs             []string `json:"ids"`
+			ForceStandalone bool     `json:"force_standalone"`
+		}
+		if err := json.NewDecoder(io.LimitReader(r.Body, 64*1024)).Decode(&req); err != nil || len(req.IDs) == 0 {
+			w.WriteHeader(http.StatusBadRequest)
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": "Укажите список id приложений для обновления"})
+			return
+		}
+		results := make([]singleAppUpdateResult, 0, len(req.IDs))
+		updatedIDs := make([]string, 0, len(req.IDs))
+		failedIDs := make([]string, 0)
+		seen := map[string]bool{}
+		for _, rawID := range req.IDs {
+			id := strings.TrimSpace(rawID)
+			if id == "" || seen[id] {
+				continue
+			}
+			seen[id] = true
+			res := performSingleAppUpdate(id, req.ForceStandalone)
+			results = append(results, res)
+			if res.OK {
+				updatedIDs = append(updatedIDs, id)
+			} else {
+				failedIDs = append(failedIDs, id)
+			}
+		}
+
+		appStoreMu.Lock()
+		nextApps := buildAppStoreViewsLocked()
+		appStoreMu.Unlock()
+
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{
+			"ok":            len(failedIDs) == 0 && len(updatedIDs) > 0,
+			"updated_ids":   updatedIDs,
+			"failed_ids":    failedIDs,
+			"updated_count": len(updatedIDs),
+			"results":       results,
+			"os_unchanged":  true,
+			"detail":        fmt.Sprintf("Обновлено модулей: %d (версия ОС не изменилась)", len(updatedIDs)),
+			"apps":          nextApps,
+		})
+	})
+
+	// Rollback a standalone app module override back to the built-in bundled version
+	mux.HandleFunc("/api/kernel/store/rollback", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		var req struct {
 			ID string `json:"id"`
@@ -647,93 +1035,75 @@ func RegisterAppStoreRoutes(mux *http.ServeMux) {
 			_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": "Не указан id приложения"})
 			return
 		}
+		appStoreMu.Lock()
+		st := loadAppStoreStateLocked()
+		delete(st.OverrideModes, req.ID)
+		delete(st.InstalledVersions, req.ID)
+		saveAppStoreStateLocked()
+		_ = os.RemoveAll(filepath.Join(appStoreBaseDir(), "modules", filepath.Base(req.ID)))
+		nextApps := buildAppStoreViewsLocked()
+		appStoreMu.Unlock()
+
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{
+			"ok":           true,
+			"id":           req.ID,
+			"os_unchanged": true,
+			"detail":       fmt.Sprintf("Модуль «%s» сброшен к встроенной версии без изменения ОС", req.ID),
+			"apps":         nextApps,
+		})
+	})
+
+	// Live standalone app execution host: serves bundle.html with injected window.LumaAppAPI bridge
+	mux.HandleFunc("/api/kernel/store/module-run/", func(w http.ResponseWriter, r *http.Request) {
+		appID := filepath.Base(strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/api/kernel/store/module-run/"), "/"))
+		if appID == "" || appID == "." || appID == "/" {
+			http.NotFound(w, r)
+			return
+		}
 
 		appStoreMu.RLock()
 		views := buildAppStoreViewsLocked()
 		var target *StoreAppView
 		for i := range views {
-			if views[i].ID == req.ID {
+			if views[i].ID == appID {
 				cp := views[i]
 				target = &cp
 				break
 			}
 		}
 		appStoreMu.RUnlock()
-		if target == nil {
-			_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": "Приложение не найдено в каталоге"})
-			return
-		}
 
-		// Download module artifact from GitHub (if ModuleURL points to GitHub)
-		dlURL := strings.TrimSpace(target.ModuleURL)
-		if dlURL == "" {
-			dlURL = DefaultAppStoreManifestURL
+		var rawBundle []byte
+		candidates := []string{
+			filepath.Join(appStoreBaseDir(), "modules", appID, "bundle.html"),
+			filepath.Join("apps", appID, "bundle.html"),
+			filepath.Join("..", "apps", appID, "bundle.html"),
 		}
-		modDir := filepath.Join(appStoreBaseDir(), "modules", filepath.Base(target.ID))
-		_ = os.MkdirAll(modDir, 0o755)
-
-		downloadedBytes := 0
-		downloadedSHA := ""
-		client := &http.Client{Timeout: 12 * time.Second}
-		if resp, err := client.Get(dlURL); err == nil {
-			defer resp.Body.Close()
-			if resp.StatusCode == http.StatusOK {
-				raw, rErr := io.ReadAll(io.LimitReader(resp.Body, 16*1024*1024))
-				if rErr == nil && len(raw) > 0 {
-					sum := sha256.Sum256(raw)
-					downloadedSHA = hex.EncodeToString(sum[:])
-					if target.SHA256 != "" && !strings.EqualFold(target.SHA256, downloadedSHA) {
-						_ = json.NewEncoder(w).Encode(map[string]interface{}{
-							"ok":    false,
-							"error": "Ошибка контрольной суммы SHA-256 при загрузке модуля из GitHub",
-						})
-						return
-					}
-					downloadedBytes = len(raw)
-					ext := filepath.Ext(dlURL)
-					if ext == "" || len(ext) > 8 {
-						ext = ".json"
-					}
-					_ = os.WriteFile(filepath.Join(modDir, "bundle"+ext), raw, 0o644)
-				}
+		for _, p := range candidates {
+			if b, err := os.ReadFile(p); err == nil && len(b) > 0 {
+				rawBundle = b
+				break
 			}
 		}
-
-		// Write per-app local module descriptor
-		modMeta := map[string]interface{}{
-			"id":               target.ID,
-			"name":             target.Name,
-			"version":          target.RemoteVersion,
-			"source_url":       dlURL,
-			"sha256":           downloadedSHA,
-			"downloaded_bytes": downloadedBytes,
-			"updated_at":       time.Now().Format(time.RFC3339),
-		}
-		if rawMeta, err := json.MarshalIndent(modMeta, "", "  "); err == nil {
-			_ = os.WriteFile(filepath.Join(modDir, "module.json"), rawMeta, 0o644)
+		if len(rawBundle) == 0 {
+			name := appID
+			ver := "2.0.5"
+			if target != nil {
+				name = target.Name
+				ver = target.InstalledVersion
+			}
+			rawBundle = []byte(fmt.Sprintf(
+				`<!doctype html><html lang="ru"><head><meta charset="utf-8"><title>%s</title><style>body{margin:0;background:#0b1120;color:#e2e8f0;font-family:Inter,system-ui,sans-serif;display:grid;place-items:center;min-height:100vh}.card{max-width:480px;padding:24px;border-radius:18px;background:rgba(30,41,59,.85);border:1px solid rgba(148,163,184,.25)}</style></head><body><div class="card"><h2>%s <small>v%s</small></h2><p>Автономный модуль Luma OS готов к независимым обновлениям без смены версии системы.</p></div></body></html>`,
+				name, name, ver,
+			))
 		}
 
-		appStoreMu.Lock()
-		st := loadAppStoreStateLocked()
-		delete(st.Uninstalled, target.ID)
-		st.InstalledVersions[target.ID] = target.RemoteVersion
-		st.UpdatedAtMs[target.ID] = time.Now().UnixMilli()
-		saveAppStoreStateLocked()
-		nextApps := buildAppStoreViewsLocked()
-		appStoreMu.Unlock()
-
-		_ = json.NewEncoder(w).Encode(map[string]interface{}{
-			"ok":               true,
-			"id":               target.ID,
-			"version":          target.RemoteVersion,
-			"downloaded_bytes": downloadedBytes,
-			"sha256":           downloadedSHA,
-			"detail":           fmt.Sprintf("Приложение «%s» обновлено до v%s напрямую из GitHub", target.Name, target.RemoteVersion),
-			"apps":             nextApps,
-		})
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		_, _ = w.Write([]byte(buildStandaloneModuleRunHTML(appID, string(rawBundle), target)))
 	})
 
-	// Serve locally installed modular app bundles for future per-app UI/logic hot-updates
+	// Serve raw locally installed modular app bundle files
 	mux.HandleFunc("/api/kernel/store/module/", func(w http.ResponseWriter, r *http.Request) {
 		rel := strings.TrimPrefix(r.URL.Path, "/api/kernel/store/module/")
 		parts := strings.SplitN(rel, "/", 2)

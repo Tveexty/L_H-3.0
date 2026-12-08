@@ -22,13 +22,29 @@ import (
 // ==================== LUMA OS 1.7.2 (OXYGEN · O-8) — BASE & PRO EDITIONS, PHOTO STUDIO, ====================
 // ==================== SYSTEM-WIDE FILE HANDLERS, MARKET RATES & SUPERDEVICE ECOSYSTEM ====================
 
-// KernelEdition is injected at build time via:
-//   -ldflags="-X main.KernelEdition=base"  -> LumaOS_1.7.2_Base.exe
-//   -ldflags="-X main.KernelEdition=pro"   -> LumaOS_1.7.2_Pro.exe
-var KernelEdition = "pro"
+// KernelEdition / KernelChannel / KernelBetaVersion are injected at build time via -ldflags:
+//   Stable Pro:  -X main.KernelEdition=pro
+//   Stable Base: -X main.KernelEdition=base
+//   Beta Pro:    -X main.KernelEdition=pro -X github.com/Tveexty/L_H-3.0/internal/core.KernelChannel=beta -X github.com/Tveexty/L_H-3.0/internal/core.KernelBetaVersion=H26.12.1
+var (
+	KernelEdition     = "pro"
+	KernelChannel     = "stable" // "stable" (2.x.x) | "beta" (H26.12.x)
+	KernelBetaVersion = ""       // e.g. "H26.12.1" when built as Beta Test Client
+)
 
 func isProEdition() bool {
 	return strings.EqualFold(strings.TrimSpace(KernelEdition), "pro")
+}
+
+func isBetaChannel() bool {
+	return strings.EqualFold(strings.TrimSpace(KernelChannel), "beta") && strings.TrimSpace(KernelBetaVersion) != ""
+}
+
+func getActiveOSVersion() string {
+	if isBetaChannel() {
+		return strings.TrimSpace(KernelBetaVersion)
+	}
+	return KernelVersion
 }
 
 func getEditionNormalized() string {
@@ -39,17 +55,27 @@ func getEditionNormalized() string {
 }
 
 func getEditionDisplayName() string {
+	ver := getActiveOSVersion()
+	suffix := "Base"
 	if isProEdition() {
-		return "Luma OS " + KernelVersion + " Pro"
+		suffix = "Pro"
 	}
-	return "Luma OS " + KernelVersion + " Base"
+	if isBetaChannel() {
+		return "Luma OS Beta " + ver + " " + suffix
+	}
+	return "Luma OS " + ver + " " + suffix
 }
 
 func getLumaWindowTitle() string {
+	ver := getActiveOSVersion()
+	suffix := "Base"
 	if isProEdition() {
-		return "Luma OS " + KernelVersion + " Pro (" + KernelCodename + ")"
+		suffix = "Pro"
 	}
-	return "Luma OS " + KernelVersion + " Base (" + KernelCodename + ")"
+	if isBetaChannel() {
+		return "Luma OS Beta " + ver + " " + suffix + " (Beta Test Client)"
+	}
+	return "Luma OS " + ver + " " + suffix + " (" + KernelCodename + ")"
 }
 
 type EditionSnapshot struct {

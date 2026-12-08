@@ -1,0 +1,19 @@
+{
+  "id": "terminal",
+  "name": "Терминал Luma",
+  "category": "Разработка",
+  "version": "2.0.2",
+  "min_os_version": "2.0.0",
+  "standalone": true,
+  "bundle_mode": "native",
+  "removable": true,
+  "author": "Luma OS Core",
+  "size_mb": 4.2,
+  "summary": "Командная оболочка PowerShell / CMD / Bash с историей и быстрыми командами",
+  "description": "Интерактивный терминал Windows с поддержкой вкладок, быстрого копирования и диагностики LumaCore.",
+  "changelog": "v2.0.2: Улучшена работа с буфером обмена.",
+  "bundle_url": "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/apps/terminal/bundle.html",
+  "bundle_sha256": "93927217eeced36fac343a81015a14b9e34f81680194d2e84029f520e98e434e",
+  "os_independent": true,
+  "updated_at": "2026-12-08T01:15:00Z"
+}

@@ -53,7 +53,7 @@ class LumaRootErrorBoundary extends React.Component<{ children: React.ReactNode 
             }}
           >
             <div style={{ fontSize: '18px', fontWeight: 800, marginBottom: '8px' }}>
-              Защита Luma OS 2.0.4b — Восстановление сессии
+              Защита Luma OS 2.0.5 — Восстановление сессии
             </div>
             <div style={{ fontSize: '13px', opacity: 0.78, marginBottom: '14px', lineHeight: 1.5 }}>
               Произошёл сбой в одном из модулей интерфейса. Все данные сохранены — нажмите кнопку ниже для мгновенного восстановления.

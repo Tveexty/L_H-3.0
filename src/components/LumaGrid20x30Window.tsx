@@ -1207,32 +1207,12 @@ export const LumaGrid20x30Window: React.FC<LumaGrid20x30Props> = ({
                   Быстрое управление Luma Pulse
                 </span>
               </div>
-              <span className="text-[10px] font-mono text-emerald-500 font-bold">
-                Остров: {dynamicIslandEnabled ? 'ВКЛ' : 'ВЫКЛ'}
+              <span className="text-[10px] font-mono text-sky-400 font-bold">
+                Luma OS 2.0.5
               </span>
             </div>
 
-            <div className="grid grid-cols-3 gap-1.5 my-auto">
-              {/* Luma Island ON/OFF Pill */}
-              <button
-                onClick={onToggleDynamicIsland}
-                className={`p-2 rounded-[18px] border text-left transition-all flex items-center gap-2 cursor-pointer ${
-                  dynamicIslandEnabled
-                    ? 'bg-emerald-500/25 border-emerald-400/70 text-emerald-400 shadow-sm'
-                    : innerBtnCls
-                }`}
-              >
-                <Disc3 className="w-4 h-4 shrink-0" />
-                <div className="min-w-0">
-                  <div className={`text-[11px] font-bold truncate ${dynamicIslandEnabled ? titleTextCls : ''}`}>
-                    Luma Island
-                  </div>
-                  <div className="text-[9px] opacity-80 truncate">
-                    {dynamicIslandEnabled ? 'Активен' : 'Выключен'}
-                  </div>
-                </div>
-              </button>
-
+            <div className="grid grid-cols-2 gap-1.5 my-auto">
               {/* DND Pill */}
               <button
                 onClick={onToggleDnd}

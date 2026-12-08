@@ -1,0 +1,19 @@
+{
+  "id": "notes_canvas",
+  "name": "Заметки и Холст",
+  "category": "Офис и Продуктивность",
+  "version": "2.0.2",
+  "min_os_version": "2.0.0",
+  "standalone": true,
+  "bundle_mode": "native",
+  "removable": true,
+  "author": "Luma OS Productivity",
+  "size_mb": 3.8,
+  "summary": "Заметки с чек-листами, тегами и бесконечным графическим холстом",
+  "description": "Хранение заметок, списков задач и зарисовок с мгновенным сохранением в ядре LumaCore.",
+  "changelog": "v2.0.2: Поддержка модульных обновлений Luma Store.",
+  "bundle_url": "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/apps/notes_canvas/bundle.html",
+  "bundle_sha256": "377c501562a506177910bd45dcf31423d9114c613b91fa1ae67111be5cb4f4db",
+  "os_independent": true,
+  "updated_at": "2026-12-08T01:15:00Z"
+}

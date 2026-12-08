@@ -1,0 +1,19 @@
+{
+  "id": "calculator",
+  "name": "Калькулятор Pro",
+  "category": "Утилиты",
+  "version": "2.0.2",
+  "min_os_version": "2.0.0",
+  "standalone": true,
+  "bundle_mode": "native",
+  "removable": true,
+  "author": "Luma OS Utilities",
+  "size_mb": 2.1,
+  "summary": "Инженерный, программистский калькулятор и конвертер величин/валют",
+  "description": "Быстрые расчёты, тригонометрия, системы счисления HEX/BIN/OCT и конвертация курсов валют.",
+  "changelog": "v2.0.2: Совместимость с Luma Store.",
+  "bundle_url": "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/apps/calculator/bundle.html",
+  "bundle_sha256": "9c7821aff570bc92f17b3f36f09d0fa0a961d1c39ac81e60a4bf71c6cf6e3e02",
+  "os_independent": true,
+  "updated_at": "2026-12-08T01:15:00Z"
+}

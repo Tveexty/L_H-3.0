@@ -1,88 +1,91 @@
 <div align="center">
 
-<img src="public/luma-horizon-blue.jpg" alt="Luma OS 2.0.4 (Horizon · LumaCore 3.0 · Base & Pro)" width="100%" style="border-radius: 18px;" />
+<img src="public/luma-horizon-blue.jpg" alt="Luma OS 2.0.5 (Horizon · LumaCore 3.0 · Base & Pro)" width="100%" style="border-radius: 18px;" />
 
 <br />
 
-# Luma OS 2.0.4 (2.0.4b) — **Horizon · LumaCore 3.0 (`Base` & `Pro`)**
+# Luma OS 2.0.5 — **Horizon · LumaCore 3.0 (`Base` & `Pro`) + Бета-тест клиент `H26.12.x`**
 
-**Критическое исправление `Win + L` (полное удаление кастомного окна блокировки + автоочистка реестра Windows) и мега-обновление 5 ключевых студий: Luma Broadcast Studio с полным функционалом OBS Studio, Luma Cut Studio Pro, Luma VPN Pro, Developer SDK Studio v4.0 и Luma Code Studio с Конструктором собственных приложений ОС.**
+**Новый двухканальный цикл релизов (еженедельные стабильные `2.x.x` + Бета-тест клиент `H26.12.x`), полное отделение всех 21 встроенных приложений от ядра ОС с независимым выборочным обновлением без смены версии системы, полное удаление старого Dynamic Island (для переработки с нуля в Бета) и возврат всех отчётов 2.0+.**
 
 <p>
-  <a href="https://github.com/Tveexty/L_H-3.0/releases/tag/v2.0.4b"><img src="https://img.shields.io/badge/Release-v2.0.4b%20Horizon%20(Base%20%26%20Pro)-2563eb?style=for-the-badge" alt="Release v2.0.4b" /></a>
-  <img src="https://img.shields.io/badge/Broadcast-Full%20OBS%20Studio-e11d48?style=for-the-badge" alt="Broadcast Studio" />
-  <img src="https://img.shields.io/badge/Cut%20Studio-18%20LUT%20%C2%B7%204K120-8b5cf6?style=for-the-badge" alt="Cut Studio" />
-  <img src="https://img.shields.io/badge/Luma%20VPN-8%20Protocols%20%C2%B7%20DoH-10b981?style=for-the-badge" alt="Luma VPN" />
-  <img src="https://img.shields.io/badge/Code%20Studio-OS%20App%20Builder-0ea5e9?style=for-the-badge" alt="Code Studio" />
+  <a href="https://github.com/Tveexty/L_H-3.0/releases/tag/v2.0.5"><img src="https://img.shields.io/badge/Stable-v2.0.5%20Horizon%20(Weekly)-2563eb?style=for-the-badge" alt="Release v2.0.5" /></a>
+  <a href="https://github.com/Tveexty/L_H-3.0/releases/tag/vH26.12.1"><img src="https://img.shields.io/badge/Beta%20Client-H26.12.1-c026d3?style=for-the-badge" alt="Beta H26.12.1" /></a>
+  <img src="https://img.shields.io/badge/Apps-21%20Standalone%20Modules-10b981?style=for-the-badge" alt="21 Standalone Apps" />
+  <img src="https://img.shields.io/badge/LumaCore-3.0%20%C2%B7%20SDK%20v4.0-0ea5e9?style=for-the-badge" alt="LumaCore 3.0" />
 </p>
 
 <h3>
-  <a href="https://github.com/Tveexty/L_H-3.0/raw/main/LumaOS_2.0.4b_Pro.exe">👑 Скачать LumaOS_2.0.4b_Pro.exe (Pro · Полные права)</a>
+  <a href="https://github.com/Tveexty/L_H-3.0/raw/main/LumaOS_2.0.5_Pro.exe">👑 Скачать LumaOS_2.0.5_Pro.exe (Pro · Полные права)</a>
   &nbsp;&nbsp;·&nbsp;&nbsp;
-  <a href="https://github.com/Tveexty/L_H-3.0/raw/main/LumaOS_2.0.4b_Base.exe">⬇️ Скачать LumaOS_2.0.4b_Base.exe (Base)</a>
+  <a href="https://github.com/Tveexty/L_H-3.0/raw/main/LumaOS_2.0.5_Base.exe">⬇️ Скачать LumaOS_2.0.5_Base.exe (Base)</a>
   <br />
-  <a href="https://github.com/Tveexty/L_H-3.0/releases/tag/v2.0.4b">📦 Релиз v2.0.4b</a>
+  <a href="https://github.com/Tveexty/L_H-3.0/raw/main/beta/LumaOS_H26.12.1_Pro.exe">🧪 Бета-клиент H26.12.1 Pro</a>
   &nbsp;&nbsp;·&nbsp;&nbsp;
-  <a href="docs/patch_notes/PATCH_NOTES_2.0.4b.md">📝 Полный патч-ноут 2.0.4 / 2.0.4b</a>
+  <a href="https://github.com/Tveexty/L_H-3.0/raw/main/beta/LumaOS_H26.12.1_Base.exe">🧪 Бета-клиент H26.12.1 Base</a>
+  <br />
+  <a href="https://github.com/Tveexty/L_H-3.0/releases/tag/v2.0.5">📦 Релиз v2.0.5</a>
   &nbsp;&nbsp;·&nbsp;&nbsp;
-  <a href="docs/patch_notes/PATCH_NOTES_2.0.3.md">📋 Патч-ноут 2.0.3</a>
+  <a href="docs/patch_notes/PATCH_NOTES_2.0.5.md">📝 Патч-ноут 2.0.5</a>
+  &nbsp;&nbsp;·&nbsp;&nbsp;
+  <a href="docs/patch_notes/PATCH_NOTES_H26.12.1.md">🧪 Патч-ноут Beta H26.12.1</a>
   &nbsp;&nbsp;·&nbsp;&nbsp;
   <a href="CHANGELOG.md">📜 Полный Changelog</a>
-  &nbsp;&nbsp;·&nbsp;&nbsp;
-  <a href="LumaConnect_Android/README.md">📱 Luma Connect (Android)</a>
 </h3>
 
 </div>
 
 > [!WARNING]
 > **⚠️ Нестабильные старые сборки `1.6.4` – `1.6.6b`:**
-> Старые сборки ветки `1.6.4`–`1.6.6b` помечены как нестабильные (подробности в [`builds/1.6_Nitrogen/WARNING.md`](builds/1.6_Nitrogen/WARNING.md)). Рекомендуем использовать актуальную **[Luma OS 2.0.4b Pro / Base](https://github.com/Tveexty/L_H-3.0/releases/tag/v2.0.4b)** или стабильную [`1.9`](builds/1.9_Fluorine/LumaOS_1.9_Pro.exe).
+> Старые сборки ветки `1.6.4`–`1.6.6b` помечены как нестабильные (подробности в [`builds/1.6_Nitrogen/WARNING.md`](builds/1.6_Nitrogen/WARNING.md)). Рекомендуем использовать актуальную **[Luma OS 2.0.5 Pro / Base](https://github.com/Tveexty/L_H-3.0/releases/tag/v2.0.5)** или стабильную [`1.9`](builds/1.9_Fluorine/LumaOS_1.9_Pro.exe).
 
 ---
 
-## Что нового в **Luma OS 2.0.4 (2.0.4b · Horizon · LumaCore 3.0 · `Base` & `Pro`)**
+## Что нового в **Luma OS 2.0.5 + Бета-тест клиент `H26.12.1`**
 
 | Функция | Описание |
 | :--- | :--- |
-| **🚨 Критический фикс `Win + L` (2.0.4b)** | **Полностью удалено кастомное окно блокировки `Win + L`** с запросом несуществующего пароля, убран перехват `Win + L` из хука клавиатуры Windows и добавлено **автоматическое удаление `DisableLockWorkstation` из реестра** при каждом запуске — профиль Windows больше никогда не блокируется сторонним экраном. |
-| **🎥 Luma Broadcast Studio — Полный OBS Studio (2.0.4)** | Верхнее меню OBS (`Файл/Правка/Вид/Профиль/Коллекция сцен/Инструменты`), Профили и экспорт/импорт Коллекций сцен JSON, живые **Фильтры источников на холсте** (Цветокоррекция, Crop/Pad, Круглая/скруглённая маска, Прокрутка, Chroma Key), Z-порядок **↑/↓**, дублирование и трансформации (Вписать/Отразить/90°), **Расширенные свойства аудио** (dB, задержка мс, мониторинг, матрица дорожек 1–6), **Мастер автонастройки**, PNG-снимок вывода и живые переходы **Luma Wipe / Stinger**. |
-| **🎬 Luma Cut Studio 2.0.4 Pro** | **Прямой импорт записей из Broadcast Studio в 1 клик**, **18 кино-LUT** (+6 новых), **маркеры глав + экспорт таймкодов для YouTube**, живой **Аудиоспектр** на холсте, дублирование клипов, PNG-снимок кадра, ползунок виньетки, 2 новых шаблона и экспорт **2K 1440p / 4K / 120 FPS / 25 Мбит/с**. |
-| **🛡️ Luma VPN 2.0.4 Pro** | **8 протоколов** (`WireGuard`, `AmneziaWG`, `OpenVPN`, `VLESS`, `VMess`, `Trojan`, `Shadowsocks`, `Hysteria2`), импорт подписок по URL, **реальный параллельный TCP-пинг** и автовыбор самого быстрого узла, **Double VPN (Multi-Hop)**, зашифрованный **DoH DNS** (`Cloudflare/AdGuard/Quad9`), защита от утечек **WebRTC/IPv6**, **Split Tunneling по приложениям и доменам** и реальный **IP/ISP Leak Test**. |
-| **🧪 Developer SDK Studio v4.0 (2.0.4)** | 6 профессиональных вкладок: **Live Kernel REST API Playground** (12+ пресетов, GET/POST, замер мс), **живой монитор FPS/DOM/JS Heap и Event Bus**, Студия тем, Студия плагинов, **Валидатор OTA-манифеста `apps_manifest.json`** и документация `window.LumaAppAPI`. |
-| **🚀 Luma Code Studio — Свои приложения для ОС (2.0.4)** | Встроенный визуальный **Конструктор системных приложений ОС** (4 шаблона, подхват открытых вкладок HTML/CSS/JS, live-превью, настройка иконки/размера окна и системный мост `window.LumaAppAPI`) — созданные приложения устанавливаются прямо в **Приложения**, **Пуск** и **Магазин Luma** и открываются в нативных окнах ОС! |
-| **🌌 Wallpaper Engine, Бэкап настроек & 120 FPS (2.0.3)** | Нативная интеграция Wallpaper Engine (Steam Workshop + WorkerW), экспорт/импорт всех настроек, чистая панель задач без иконки Luma, идеальное окно погоды и 60–120 FPS GPU-плавность окон. |
+| **🧪 Бета-тест клиент `H26.12.x`** | Выделенный бета-канал в формате `H<год>.<месяц>.<сборка>` (например, **`H26.12.1`**), переключатель каналов в **Настройки → Обновления и откат** (`Стабильный 2.x.x` ↔ `Бета H26.12.x`), живой манифест [`beta_manifest.json`](beta_manifest.json), отдельные сборки в `beta/` и мгновенный возврат на стабильную ветку. |
+| **📦 21 автономное приложение-дополнение (`apps/<id>/`)** | Все 21 встроенных приложения полностью отделены от ядра ОС: выбирайте галочкой 1, 2 или 3 нужных модуля в **Магазине приложений Luma** и обновляйте их напрямую из GitHub (`POST /api/kernel/store/update-batch`) **без изменения версии Luma OS (`2.0.5`)** + живая подгрузка `LumaModularAppHost` и откат модулей. |
+| **🧹 Полное удаление старого Dynamic Island** | Вся старая реализация Dynamic Island / Luma Capsule вырезана из интерфейса, Настроек, Панели управления, Панели задач, Spotlight и Win32-ядра — чистая платформа для полного переосмысления нового острова в Бета-тест клиенте `H26.12.x`. |
+| **📜 Все отчёты 2.0+ внутри системы** | В Настройках в истории версий восстановлены подробные отчёты всех релизов после 2.0 (`2.0.1`, `2.0.2`, `2.0.3`, `2.0.4`, `2.0.4b`, `H26.12.1 Beta` и `2.0.5`) и исправлена подсветка актуальной версии. |
+| **🚨 Безопасный `Win + L` (2.0.4b) + 5 студий Pro (2.0.4)** | Полностью сохранены нативный `Win + L` Windows с автоочисткой реестра, Luma Broadcast Studio (OBS), Cut Studio Pro (18 LUT / 4K 120 FPS), Luma VPN Pro (8 протоколов / DoH / Leak Test), Developer SDK v4.0 и Code Studio App Builder. |
 
 ---
 
-## Сравнение редакций **Luma OS 2.0.4b `Base` vs `Pro`**
+## Сравнение каналов и редакций **Luma OS `2.0.5` & Beta `H26.12.1`**
 
-| Возможности | `Luma OS 2.0.4b Base` | `Luma OS 2.0.4b Pro` |
-| :--- | :---: | :---: |
-| **Фикс `Win+L` + Все 5 обновлённых студий 2.0.4 (Broadcast Studio OBS, Cut Studio Pro, Luma VPN Pro, Developer SDK v4.0, Code Studio App Builder)** | ✅ Полностью | ✅ Полностью |
-| **Права в Windows** | Пользователь (без UAC при старте) | **Полные права Администратора (UAC)** |
-| **Отключение виртуальной памяти (0 МБ), Ядро в ОЗУ, глубокая оптимизация** | ✅ | ✅ **Полное системное применение** |
-| **Провод (Ethernet/LAN), Wi-Fi, Steam-трекер, Второй экран 60 FPS** | ✅ | ✅ **Pro-маршрутизация и ускорение** |
-| **Нативная блокировка Windows + Safe Recovery** | ✅ | ✅ **Полная системная интеграция** |
+| Возможности | `Luma OS 2.0.5 Base` | `Luma OS 2.0.5 Pro` | `Beta H26.12.1 (Base/Pro)` |
+| :--- | :---: | :---: | :---: |
+| **Цикл обновлений** | Еженедельный стабильный `2.x.x` | Еженедельный стабильный `2.x.x` | Личные тестовые задачи `H26.12.x` |
+| **21 автономное приложение (обновляются без ОС)** | ✅ Полностью | ✅ Полностью | ✅ Полностью |
+| **Права в Windows** | Пользователь (без UAC) | **Полные права Администратора (UAC)** | Base или Pro на выбор |
+| **Чистая база без старого Dynamic Island** | ✅ | ✅ | ✅ Полигон для нового острова |
 
 ---
 
-## Скачать актуальную версию (`2.0.3`)
+## Скачать актуальную версию (`2.0.5`) и Бета-клиент (`H26.12.1`)
 
 Файлы полностью автономны (установка не требуется — просто скачайте и запустите):
 
-| Редакция | Описание | Прямая ссылка |
+| Сборка | Описание | Прямая ссылка |
 | :--- | :--- | :--- |
-| **👑 Luma OS 2.0.3 Pro (Рекомендуем)** | Полные права Администратора (UAC) и максимум системных модулей | [**LumaOS_2.0.3_Pro.exe**](https://github.com/Tveexty/L_H-3.0/raw/main/LumaOS_2.0.3_Pro.exe) |
-| **⬇️ Luma OS 2.0.3 Base** | Обычная версия без окна UAC при старте со всеми новыми функциями `2.0.3` | [**LumaOS_2.0.3_Base.exe**](https://github.com/Tveexty/L_H-3.0/raw/main/LumaOS_2.0.3_Base.exe) |
+| **👑 Luma OS 2.0.5 Pro (Стабильная · Рекомендуем)** | Полные права Администратора (UAC), 21 автономный модуль, Бета-переключатель | [**LumaOS_2.0.5_Pro.exe**](https://github.com/Tveexty/L_H-3.0/raw/main/LumaOS_2.0.5_Pro.exe) |
+| **⬇️ Luma OS 2.0.5 Base (Стабильная)** | Версия без окна UAC при старте со всеми возможностями `2.0.5` | [**LumaOS_2.0.5_Base.exe**](https://github.com/Tveexty/L_H-3.0/raw/main/LumaOS_2.0.5_Base.exe) |
+| **🧪 Beta H26.12.1 Pro** | Бета-тест клиент с полными правами UAC | [**beta/LumaOS_H26.12.1_Pro.exe**](https://github.com/Tveexty/L_H-3.0/raw/main/beta/LumaOS_H26.12.1_Pro.exe) |
+| **🧪 Beta H26.12.1 Base** | Бета-тест клиент без UAC | [**beta/LumaOS_H26.12.1_Base.exe**](https://github.com/Tveexty/L_H-3.0/raw/main/beta/LumaOS_H26.12.1_Base.exe) |
 
 <details>
-<summary><strong>Архив версий для отката (все 70 прошлых сборок сохранены в <code>builds/</code>)</strong></summary>
+<summary><strong>Архив версий для отката (все 76 прошлых сборок сохранены в <code>builds/</code>)</strong></summary>
 
 <br />
 
 > Все прошлые сборки сохранены без удалений — вы можете в любой момент скачать нужную версию или откатиться внутри самой Luma OS через **Настройки → Обновления и откат**.
 
-### Ветка `2.0_Horizon` (`builds/2.0_Horizon/` — 6 сборок)
+### Ветка `2.0_Horizon` (`builds/2.0_Horizon/` — 12 сборок)
+- **2.0.4b:** [Pro](https://github.com/Tveexty/L_H-3.0/raw/main/builds/2.0_Horizon/LumaOS_2.0.4b_Pro.exe) · [Base](https://github.com/Tveexty/L_H-3.0/raw/main/builds/2.0_Horizon/LumaOS_2.0.4b_Base.exe) ([Патч-ноут](docs/patch_notes/PATCH_NOTES_2.0.4b.md))
+- **2.0.4:** [Pro](https://github.com/Tveexty/L_H-3.0/raw/main/builds/2.0_Horizon/LumaOS_2.0.4_Pro.exe) · [Base](https://github.com/Tveexty/L_H-3.0/raw/main/builds/2.0_Horizon/LumaOS_2.0.4_Base.exe) ([Патч-ноут](docs/patch_notes/PATCH_NOTES_2.0.4.md))
+- **2.0.3:** [Pro](https://github.com/Tveexty/L_H-3.0/raw/main/builds/2.0_Horizon/LumaOS_2.0.3_Pro.exe) · [Base](https://github.com/Tveexty/L_H-3.0/raw/main/builds/2.0_Horizon/LumaOS_2.0.3_Base.exe) ([Патч-ноут](docs/patch_notes/PATCH_NOTES_2.0.3.md))
 - **2.0.2:** [Pro](https://github.com/Tveexty/L_H-3.0/raw/main/builds/2.0_Horizon/LumaOS_2.0.2_Pro.exe) · [Base](https://github.com/Tveexty/L_H-3.0/raw/main/builds/2.0_Horizon/LumaOS_2.0.2_Base.exe) ([Патч-ноут](docs/patch_notes/PATCH_NOTES_2.0.2.md))
 - **2.0.1:** [Pro](https://github.com/Tveexty/L_H-3.0/raw/main/builds/2.0_Horizon/LumaOS_2.0.1_Pro.exe) · [Base](https://github.com/Tveexty/L_H-3.0/raw/main/builds/2.0_Horizon/LumaOS_2.0.1_Base.exe) ([Патч-ноут](docs/patch_notes/PATCH_NOTES_2.0.1.md))
 - **2.0.0:** [Pro](https://github.com/Tveexty/L_H-3.0/raw/main/builds/2.0_Horizon/LumaOS_2.0.0_Pro.exe) · [Base](https://github.com/Tveexty/L_H-3.0/raw/main/builds/2.0_Horizon/LumaOS_2.0.0_Base.exe) ([Патч-ноут](docs/patch_notes/PATCH_NOTES_2.0.md))

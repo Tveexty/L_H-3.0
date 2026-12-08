@@ -1,0 +1,19 @@
+{
+  "id": "uninstaller",
+  "name": "Менеджер удаления программ",
+  "category": "Система",
+  "version": "2.0.2",
+  "min_os_version": "2.0.0",
+  "standalone": true,
+  "bundle_mode": "native",
+  "removable": true,
+  "author": "Luma OS Core",
+  "size_mb": 3.1,
+  "summary": "Чистое удаление программ Windows с поиском остаточных файлов",
+  "description": "Список всех установленных Win32/UWP приложений с быстрой деинсталляцией.",
+  "changelog": "v2.0.2: Совместимость с Luma Store.",
+  "bundle_url": "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/apps/uninstaller/bundle.html",
+  "bundle_sha256": "f617384207aae9d54f7f4d2f6e8115b65126cf80066029fc7a73dbddea3e59e6",
+  "os_independent": true,
+  "updated_at": "2026-12-08T01:15:00Z"
+}

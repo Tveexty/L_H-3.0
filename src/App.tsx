@@ -4,6 +4,7 @@
  */
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { LumaModularAppHost } from './components/LumaModularAppHost';
 import {
   Activity,
   ShoppingBag,
@@ -1717,6 +1718,19 @@ export default function App() {
 
   // --- Real GitHub OTA Update Checker, Daily Auto-Notify Popup & Cinematic Progress ---
   const [updateInfo, setUpdateInfo] = useState<GitHubUpdateCheck | null>(null);
+  const [updateChannel, setUpdateChannel] = useState<'stable' | 'beta'>('stable');
+  const [betaInfo, setBetaInfo] = useState<{
+    ok?: boolean;
+    has_update?: boolean;
+    latest_beta_version?: string;
+    build_date?: string;
+    summary?: string;
+    highlights?: string[];
+    download_url?: string;
+    error?: string;
+  } | null>(null);
+  const [checkingBeta, setCheckingBeta] = useState<boolean>(false);
+  const [switchingChannel, setSwitchingChannel] = useState<boolean>(false);
   const [updatePopupOpen, setUpdatePopupOpen] = useState<boolean>(false);
   const [pluginRunResults, setPluginRunResults] = useState<
     Record<string, { loading?: boolean; summary?: string; latency?: number; ok?: boolean }>
@@ -2573,9 +2587,7 @@ export default function App() {
   const [isMuted, setIsMuted] = useState<boolean>(savedState?.isMuted ?? false);
   const audioPostTimerRef = useRef<number | null>(null);
 
-  const [dynamicIslandEnabled, setDynamicIslandEnabled] = useState<boolean>(
-    savedState?.dynamicIslandEnabled ?? false
-  );
+  const [dynamicIslandEnabled, setDynamicIslandEnabled] = useState<boolean>(false);
   const [dndEnabled, setDndEnabled] = useState<boolean>(savedState?.dndEnabled ?? false);
   const [islandTab, setIslandTab] = useState<
     'overview' | 'clipboard' | 'scratchpad' | 'notifications' | 'player' | 'timer' | 'stopwatch' | 'settings'
@@ -6776,11 +6788,8 @@ export default function App() {
   };
 
   const handleToggleDynamicIsland = () => {
-    setDynamicIslandEnabled((prev) => {
-      const next = !prev;
-      bcRef.current?.postMessage({ dynamicIslandEnabled: next });
-      return next;
-    });
+    setDynamicIslandEnabled(false);
+    bcRef.current?.postMessage({ dynamicIslandEnabled: false });
   };
 
   const handleRefreshLocation = async () => {
@@ -6819,7 +6828,7 @@ export default function App() {
         pushToast('Питание', d?.error || `Не удалось выполнить: ${action}`, 'warning');
       }
     } catch {
-      pushToast('Питание', 'Доступно при запуске LumaOS_2.0.4b_Pro.exe', 'info');
+      pushToast('Питание', 'Доступно при запуске LumaOS_2.0.5_Pro.exe', 'info');
     }
   };
 
@@ -7205,6 +7214,78 @@ export default function App() {
       setCheckingGithub(false);
     }
   };
+
+  const handleCheckBetaUpdates = async (silent = false) => {
+    setCheckingBeta(true);
+    try {
+      const r = await fetch('/api/kernel/update/beta-check', { cache: 'no-store' });
+      const d = await r.json();
+      setBetaInfo(d);
+      if (!silent) {
+        if (d?.ok) {
+          pushToast(
+            'Бета-тест клиент H26.12.x',
+            d.has_update
+              ? `Доступна бета-сборка ${d.latest_beta_version}!`
+              : `Актуальная бета-сборка: ${d.latest_beta_version || 'H26.12.1'}`,
+            'info'
+          );
+        } else {
+          pushToast('Бета-тест клиент', d?.error || 'Не удалось проверить бета-сборки', 'warning');
+        }
+      }
+    } catch {
+      if (!silent) {
+        pushToast('Бета-тест клиент', 'Нет ответа от LumaCore', 'warning');
+      }
+    } finally {
+      setCheckingBeta(false);
+    }
+  };
+
+  const handleSwitchUpdateChannel = async (ch: 'stable' | 'beta') => {
+    setSwitchingChannel(true);
+    try {
+      const r = await fetch('/api/kernel/update/channel', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ channel: ch }),
+      });
+      const d = await r.json();
+      if (d?.ok) {
+        setUpdateChannel(ch);
+        pushToast(
+          'Канал обновлений Luma OS',
+          ch === 'beta'
+            ? 'Выбран Бета-тест клиент (H26.12.x) — проверьте и установите сборку ниже'
+            : 'Выбран Стабильный канал (еженедельные релизы 2.x.x)',
+          'success'
+        );
+        if (ch === 'beta') {
+          void handleCheckBetaUpdates(true);
+        } else {
+          void handleCheckGitHubUpdates(true);
+        }
+      }
+    } catch {
+      setUpdateChannel(ch);
+    } finally {
+      setSwitchingChannel(false);
+    }
+  };
+
+  useEffect(() => {
+    if (settingsTab !== 'updater' || !windows.settings.open) return;
+    fetch('/api/kernel/update/channel')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d?.channel === 'beta' || d?.channel === 'stable') {
+          setUpdateChannel(d.channel);
+        }
+      })
+      .catch(() => {});
+    void handleCheckBetaUpdates(true);
+  }, [settingsTab, windows.settings.open]);
 
   // Automatic Daily GitHub Release Check (runs once every 24h when auto-update is enabled)
   useEffect(() => {
@@ -8033,7 +8114,6 @@ export default function App() {
     { id: 'settings', label: t('settings', 'Настройки'), icon: <Settings className="w-5 h-5" />, pinned: true },
     { id: 'taskmgr', label: t('taskmgrFull', 'Диспетчер задач'), icon: <Activity className="w-5 h-5" />, pinned: false },
     { id: 'plugins', label: 'Расширения', icon: <Puzzle className="w-5 h-5" />, pinned: false },
-    { id: 'island', label: 'Luma Capsule', icon: <Disc3 className="w-5 h-5" />, pinned: false },
     { id: 'spaces', label: 'Пространства', icon: <Rocket className="w-5 h-5" />, pinned: false },
   ];
   const rawTaskbarApps = allRawTaskbarApps.filter((app) => !uninstalledStoreApps.includes(app.id));
@@ -8856,237 +8936,7 @@ export default function App() {
         </div>
       )}
 
-      {/* ==================== LAYER 2: LUMA CAPSULE 2.5 (ALWAYS-ON-TOP z-[9400] + 6 POSITIONS + 4 THEMES + NATIVE WIN32 OVERLAY) ==================== */}
-      {dynamicIslandEnabled && !(islandPinOverAllWindows && islandAlwaysOverLuma && nativeIslandOverlayActive) && (
-        <div
-          onClick={(e) => e.stopPropagation()}
-          style={{
-            ...islandAnchorStyle,
-            opacity: Math.max(0.55, Math.min(1, islandOpacity / 100)),
-          }}
-          className={`fixed ${islandHorizontalCls} z-[9400] flex items-center gap-1.5 luma-noise-surface ${
-            islandClickThrough ? 'pointer-events-none' : ''
-          } ${
-            visualNoiseHidden && !islandShowInFullscreen
-              ? isIslandBottom
-                ? 'luma-noise-hidden-bottom'
-                : 'luma-noise-hidden-top'
-              : ''
-          }`}
-        >
-          <div
-            key={islandPulse ? `pulse_${islandPulse.id}` : 'island_idle'}
-            onClick={() => openIslandTab('overview')}
-            role="button"
-            tabIndex={0}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' || e.key === ' ') openIslandTab('overview');
-            }}
-            style={
-              islandGlowEnabled || displayMediaPlaying || islandRubberPhase !== 'idle'
-                ? { boxShadow: '0 0 28px -2px var(--luma-accent-border), 0 12px 30px rgba(0,0,0,0.52)' }
-                : undefined
-            }
-            className={`luma-island-pill ${islandHeightCls} pl-3 pr-2.5 rounded-full border shadow-xl flex items-center gap-2.5 cursor-pointer whitespace-nowrap transition-transform duration-200 ${islandSurfaceThemeCls} ${
-              islandHoverExpand ? 'hover:scale-[1.035]' : ''
-            } ${
-              islandRubberPhase === 'expand'
-                ? 'luma-island-rubber-expand border-sky-400/80 px-4'
-                : islandRubberPhase === 'snap'
-                ? 'luma-island-rubber-snap border-[var(--luma-accent)]/70'
-                : islandPulse
-                ? 'luma-island-pulse border-[var(--luma-accent)]/70'
-                : displayMediaPlaying
-                ? 'luma-island-playing border-[var(--luma-accent)]/45'
-                : ''
-            }`}
-          >
-            {islandPulse ? (
-              <>
-                <span
-                  className={`w-5 h-5 rounded-full flex items-center justify-center shrink-0 ${
-                    islandPulse.kind === 'telegram'
-                      ? 'bg-sky-500/25 text-sky-400'
-                      : islandPulse.kind === 'discord'
-                      ? 'bg-indigo-500/25 text-indigo-400'
-                      : islandPulse.kind === 'whatsapp'
-                      ? 'bg-emerald-500/25 text-emerald-400'
-                      : 'bg-[var(--luma-accent)]/20 text-[var(--luma-accent)]'
-                  }`}
-                >
-                  {islandPulse.kind === 'volume' ? (
-                    islandPulse.barPct === 0 ? <VolumeX className="w-3 h-3" /> : <Volume2 className="w-3 h-3" />
-                  ) : islandPulse.kind === 'audio' ? (
-                    <Headphones className="w-3 h-3" />
-                  ) : islandPulse.kind === 'keyboard' ? (
-                    <Keyboard className="w-3 h-3" />
-                  ) : islandPulse.kind === 'trash' ? (
-                    <Trash2 className="w-3 h-3" />
-                  ) : islandPulse.kind === 'media' ? (
-                    <Music className="w-3 h-3" />
-                  ) : islandPulse.kind === 'rollback' ? (
-                    <History className="w-3 h-3" />
-                  ) : islandPulse.kind === 'telegram' ||
-                    islandPulse.kind === 'discord' ||
-                    islandPulse.kind === 'whatsapp' ||
-                    islandPulse.kind === 'messenger' ? (
-                    <MessageSquare className="w-3 h-3" />
-                  ) : islandPulse.kind === 'notification' || islandPulse.kind === 'system' ? (
-                    <Bell className="w-3 h-3" />
-                  ) : (
-                    <Sparkles className="w-3 h-3" />
-                  )}
-                </span>
-                <div className="flex items-center gap-2 min-w-0">
-                  <span className="text-[11px] font-bold truncate max-w-[200px]">
-                    {islandPulse.title}
-                  </span>
-                  {islandPulse.detail && (
-                    <span className="text-[10px] font-mono opacity-80 truncate max-w-[180px]">
-                      {islandPulse.detail}
-                    </span>
-                  )}
-                  {typeof islandPulse.barPct === 'number' && (
-                    <div className="w-16 h-1.5 rounded-full bg-white/15 overflow-hidden">
-                      <div
-                        className="h-full rounded-full bg-[var(--luma-accent)] transition-all duration-150"
-                        style={{ width: `${Math.max(0, Math.min(100, islandPulse.barPct))}%` }}
-                      />
-                    </div>
-                  )}
-                </div>
-              </>
-            ) : (
-              <>
-                {islandShowEq && displayMediaPlaying ? (
-                  <div className="flex items-center gap-2">
-                    <span className="w-4 h-4 rounded-full bg-gradient-to-tr from-[var(--luma-accent)] via-zinc-700 to-white/60 border border-white/25 flex items-center justify-center luma-vinyl-spin shrink-0">
-                      <span className="w-1.5 h-1.5 rounded-full bg-[#0a0a0c]" />
-                    </span>
-                    <div className="flex items-end gap-[2px] h-3.5" aria-label="Audio spectrum">
-                      {[0, 0.12, 0.24, 0.08, 0.32, 0.18, 0.4].map((delay, i) => (
-                        <span
-                          key={i}
-                          className={`w-[2px] h-full rounded-full luma-wave-bar ${
-                            i % 2 === 0 ? 'bg-[var(--luma-accent)]' : islandStyle === 'frosted' ? 'bg-slate-700' : 'bg-white/90'
-                          }`}
-                          style={{ animationDelay: `${delay}s`, animationDuration: `${0.58 + (i % 3) * 0.16}s` }}
-                        />
-                      ))}
-                    </div>
-                  </div>
-                ) : (
-                  <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${dndEnabled ? 'bg-zinc-400' : 'bg-[var(--luma-accent)]'}`} />
-                )}
-
-                <span className={`text-[11px] font-mono truncate ${islandSize === 'expanded' ? 'max-w-[240px]' : islandSize === 'compact' ? 'max-w-[120px]' : 'max-w-[180px]'}`}>
-                  {islandShowDownloads && activeIslandProgress
-                    ? `${activeIslandProgress.label} · ${activeIslandProgress.percent}%`
-                    : islandTimerRunning
-                    ? `⏱ ${formatLiveClock(islandTimerRemainingSec)}`
-                    : islandStopwatchRunning
-                    ? `⏱ ${formatLiveClock(islandStopwatchSec)}`
-                    : displayMediaPlaying || hasLiveOsMedia
-                    ? displayTrackTitle
-                    : islandShowWeather && liveSystem?.location?.city
-                    ? liveSystem.location.city
-                    : clipboardHistory[0]?.text
-                    ? `Буфер: ${clipboardHistory[0].text}`
-                    : `События: ${unreadNotifCount}`}
-                </span>
-
-                {islandShowDownloads && activeIslandProgress && (
-                  <div className="w-12 h-1.5 rounded-full bg-white/15 overflow-hidden shrink-0">
-                    <div
-                      className="h-full rounded-full bg-[var(--luma-accent)] transition-all duration-200"
-                      style={{ width: `${Math.max(4, Math.min(100, activeIslandProgress.percent))}%` }}
-                    />
-                  </div>
-                )}
-
-                {islandShowTelemetry && islandSize !== 'compact' && (
-                  <span className="hidden md:inline-flex items-center gap-1.5 text-[10px] font-mono opacity-80 pl-1.5 border-l border-current/15">
-                    <span>CPU {Math.round(cpuLoad)}%</span>
-                    <span>RAM {Math.round(ramLoad)}%</span>
-                  </span>
-                )}
-
-                {islandShowBattery && islandSize !== 'compact' && (
-                  <span className="hidden sm:inline-flex items-center gap-1 text-[10px] font-mono opacity-80 pl-1.5 border-l border-current/15">
-                    <BatteryCharging className={`w-3 h-3 ${isCharging ? 'text-[var(--luma-accent)]' : ''}`} />
-                    {batteryLevel}%
-                  </span>
-                )}
-
-                {islandShowClock && (
-                  <span className="inline-flex items-center text-[10px] font-mono font-bold pl-1.5 border-l border-current/15">
-                    {now.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit', hour12: timeFormat === '12' })}
-                  </span>
-                )}
-
-                {islandShowClip && (
-                  <button
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      openIslandTab('clipboard');
-                    }}
-                    title={`Буфер обмена Luma Island (${clipboardHistory.length})`}
-                    className="px-1.5 py-0.5 rounded-full bg-current/10 hover:bg-current/20 text-[10px] font-mono inline-flex items-center gap-1 cursor-pointer transition"
-                  >
-                    <Clipboard className="w-3 h-3 text-[var(--luma-accent)]" />
-                    <span>{clipboardHistory.length}</span>
-                  </button>
-                )}
-
-                {liveMediaSessionsList.length > 1 && (
-                  <button
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      openIslandTab('player');
-                    }}
-                    title="Выбрать активный плеер"
-                    className="px-1.5 py-0.5 rounded-full bg-[var(--luma-accent)]/25 text-[var(--luma-accent)] border border-[var(--luma-accent)]/40 text-[10px] font-mono font-bold inline-flex items-center gap-1 cursor-pointer hover:bg-[var(--luma-accent)] hover:text-white transition"
-                  >
-                    <Music className="w-2.5 h-2.5" />
-                    <span>{liveMediaSessionsList.length}</span>
-                  </button>
-                )}
-
-                {islandShowEq && (
-                  <div
-                    className="flex items-center gap-0.5 pl-1.5 border-l border-current/15"
-                    onClick={(e) => e.stopPropagation()}
-                  >
-                    <button onClick={handlePrevTrack} className="p-1 rounded-full hover:bg-current/15 cursor-pointer">
-                      <SkipBack className="w-3 h-3" />
-                    </button>
-                    <button onClick={handleToggleMediaPlay} className="p-1 rounded-full bg-[var(--luma-accent)] text-white cursor-pointer">
-                      {displayMediaPlaying ? <Pause className="w-2.5 h-2.5" /> : <Play className="w-2.5 h-2.5" />}
-                    </button>
-                    <button onClick={handleNextTrack} className="p-1 rounded-full hover:bg-current/15 cursor-pointer">
-                      <SkipForward className="w-3 h-3" />
-                    </button>
-                  </div>
-                )}
-              </>
-            )}
-          </div>
-
-          {!islandClickThrough && (
-            <button
-              onClick={handleToggleDynamicIsland}
-              title="Скрыть Luma Island"
-              className={`w-7 h-7 rounded-full border flex items-center justify-center cursor-pointer transition ${
-                islandStyle === 'frosted'
-                  ? 'bg-white/90 text-slate-600 hover:text-slate-900 border-slate-300'
-                  : 'bg-[#0a0a0c]/90 text-zinc-400 hover:text-white border-white/15'
-              }`}
-            >
-              <X className="w-3 h-3" />
-            </button>
-          )}
-        </div>
-      )}
+      {/* LAYER 2: Legacy Dynamic Island completely removed in Luma OS 2.0.5 — rebuilt in Beta H26.12.x */}
 
       {/* ==================== LAYER 3: REAL DRAGGABLE & RESIZABLE DEX WINDOWS ==================== */}
 
@@ -9610,7 +9460,8 @@ export default function App() {
           onMinimize={() => minimizeWindow('taskmgr')}
           onClose={() => closeWindow('taskmgr')}
         >
-          <LumaTaskManagerWindow
+          <LumaModularAppHost appId="taskmgr">
+            <LumaTaskManagerWindow
             isDark={isDark}
             liveSystem={liveSystem}
             cpuLoad={cpuLoad}
@@ -9639,6 +9490,7 @@ export default function App() {
             onRotateKey={() => callLumaKernelRpc('security.rotate_key')}
             onPushToast={pushToast}
           />
+          </LumaModularAppHost>
         </DexWindow>
       )}
 
@@ -9667,7 +9519,8 @@ export default function App() {
           onMinimize={() => minimizeWindow('terminal')}
           onClose={() => closeWindow('terminal')}
         >
-          <LumaTerminalWindow
+          <LumaModularAppHost appId="terminal">
+            <LumaTerminalWindow
             isDark={isDark}
             designStyle={designStyle}
             taskbarPosition={taskbarPosition}
@@ -9697,6 +9550,7 @@ export default function App() {
             onCallRpc={(m) => callLumaKernelRpc(m)}
             onClipboardUpdated={pushClipboardText}
           />
+          </LumaModularAppHost>
         </DexWindow>
       )}
 
@@ -10081,12 +9935,14 @@ export default function App() {
             onMinimize={() => minimizeWindow('trash')}
             onClose={() => closeWindow('trash')}
           >
+            <LumaModularAppHost appId="trash">
             <LumaTrashWindow
               isDark={isDark}
               deleteAnimStyle={deleteAnimStyle}
               onCountChange={(c) => setTrashCount(c)}
               onNotify={(title, msg, kind) => pushToast(title, msg, kind === 'warn' ? 'warning' : kind || 'info')}
             />
+          </LumaModularAppHost>
           </DexWindow>
         </div>
       )}
@@ -10114,12 +9970,14 @@ export default function App() {
             onMinimize={() => minimizeWindow('scenarios')}
             onClose={() => closeWindow('scenarios')}
           >
+            <LumaModularAppHost appId="scenarios">
             <LumaScenariosWindow
               isDark={isDark}
               scenarios={scenarios}
               onChangeScenarios={setScenarios}
               onExecuteScenario={executeScenarioRule}
             />
+          </LumaModularAppHost>
           </DexWindow>
         </div>
       )}
@@ -10147,10 +10005,12 @@ export default function App() {
             onMinimize={() => minimizeWindow('code_studio')}
             onClose={() => closeWindow('code_studio')}
           >
+            <LumaModularAppHost appId="code_studio">
             <LumaCodeStudioWindow
               isDark={isDark}
               onNotify={(title, msg, kind) => pushToast(title, msg, kind === 'warn' ? 'warning' : kind || 'info')}
             />
+          </LumaModularAppHost>
           </DexWindow>
         </div>
       )}
@@ -10178,10 +10038,12 @@ export default function App() {
             onMinimize={() => minimizeWindow('cut_studio')}
             onClose={() => closeWindow('cut_studio')}
           >
+            <LumaModularAppHost appId="cut_studio">
             <LumaCutStudioWindow
               isDark={isDark}
               onNotify={(title, msg, kind) => pushToast(title, msg, kind === 'warn' ? 'warning' : kind || 'info')}
             />
+          </LumaModularAppHost>
           </DexWindow>
         </div>
       )}
@@ -10209,6 +10071,7 @@ export default function App() {
             onMinimize={() => minimizeWindow('office')}
             onClose={() => closeWindow('office')}
           >
+            <LumaModularAppHost appId="office_suite">
             <LumaOfficeSuiteWindow
               isDark={isDark}
               onNotify={(title, body, level) =>
@@ -10219,6 +10082,7 @@ export default function App() {
                 )
               }
             />
+          </LumaModularAppHost>
           </DexWindow>
         </div>
       )}
@@ -10247,11 +10111,13 @@ export default function App() {
             onMinimize={() => minimizeWindow('gamepad')}
             onClose={() => closeWindow('gamepad')}
           >
+            <LumaModularAppHost appId="gamepad_studio">
             <LumaGamepadStudioWindow
               kernelBase=""
               isDarkTheme={isDark}
               onNotify={(title, msg) => pushToast(title, msg, 'success')}
             />
+          </LumaModularAppHost>
           </DexWindow>
         </div>
       )}
@@ -10280,11 +10146,13 @@ export default function App() {
             onMinimize={() => minimizeWindow('uninstaller')}
             onClose={() => closeWindow('uninstaller')}
           >
+            <LumaModularAppHost appId="uninstaller">
             <LumaUninstallerWindow
               kernelBase=""
               isDarkTheme={isDark}
               onNotify={(title, msg) => pushToast(title, msg, 'success')}
             />
+          </LumaModularAppHost>
           </DexWindow>
         </div>
       )}
@@ -10346,6 +10214,7 @@ export default function App() {
             onMinimize={() => minimizeWindow('photo_editor')}
             onClose={() => closeWindow('photo_editor')}
           >
+            <LumaModularAppHost appId="photo_editor">
             <LumaPhotoEditorWindow
               key={photoEditorKey}
               initialPath={photoEditorPath}
@@ -10354,6 +10223,7 @@ export default function App() {
               onSetWallpaper={(url) => setWallpaperImageUrl(url)}
               onPushToast={pushToast}
             />
+          </LumaModularAppHost>
           </DexWindow>
         </div>
       )}
@@ -10382,11 +10252,13 @@ export default function App() {
             onMinimize={() => minimizeWindow('superdevice')}
             onClose={() => closeWindow('superdevice')}
           >
+            <LumaModularAppHost appId="connect20">
             <LumaConnect20Window
               isDark={isDark}
               onStatusSync={setPhoneSync}
               onPushToast={pushToast}
             />
+          </LumaModularAppHost>
           </DexWindow>
         </div>
       )}
@@ -10415,21 +10287,23 @@ export default function App() {
             onMinimize={() => minimizeWindow('broadcast_studio')}
             onClose={() => closeWindow('broadcast_studio')}
           >
-            <LumaBroadcastStudioWindow
-              isDark={isDark}
-              onPushToast={pushToast}
-            />
+            <LumaModularAppHost appId="broadcast_studio">
+              <LumaBroadcastStudioWindow
+                isDark={isDark}
+                onPushToast={pushToast}
+              />
+            </LumaModularAppHost>
           </DexWindow>
         </div>
       )}
 
-      {/* WINDOW: LUMA APP STORE (2.0.4 BUILT-IN + CUSTOM APPS & MODULAR GITHUB OTA UPDATES) */}
+      {/* WINDOW: LUMA APP STORE (2.0.5 STANDALONE MODULAR ADD-ONS & BATCH PER-APP GITHUB OTA) */}
       {windows.app_store.open && (
         <div style={{ display: isWinVisible('app_store') ? 'contents' : 'none' }}>
           <DexWindow
             id="app_store"
             title="Магазин приложений Luma"
-            subtitle="Все встроенные и пользовательские приложения · Версии и патчноуты · Модульные обновления из GitHub"
+            subtitle="21 автономное дополнение · Выборочное обновление 1–3 модулей без смены версии ОС"
             icon={<ShoppingBag className="w-4 h-4 text-cyan-400" />}
             isDark={isDark}
             designStyle={designStyle}
@@ -10449,6 +10323,7 @@ export default function App() {
           >
             <LumaAppStoreWindow
               isDark={isDark}
+              osVersion={liveSystem?.version || '2.0.5'}
               onLaunchApp={(appId) => openWindow(appId)}
               onUninstalledIdsChange={setUninstalledStoreApps}
               onPushToast={pushToast}
@@ -10552,17 +10427,19 @@ export default function App() {
             onMinimize={() => minimizeWindow('notes')}
             onClose={() => closeWindow('notes')}
           >
-            <LumaNotesCanvasWindow isDark={isDark} onPushToast={pushToast} />
+            <LumaModularAppHost appId="notes_canvas">
+              <LumaNotesCanvasWindow isDark={isDark} onPushToast={pushToast} />
+            </LumaModularAppHost>
           </DexWindow>
         </div>
       )}
 
-      {/* WINDOW 5: UNIFIED SYSTEM SETTINGS 2.0 (HORIZON · LUMACORE 3.0) */}
+      {/* WINDOW 5: UNIFIED SYSTEM SETTINGS 2.0.5 (HORIZON · LUMACORE 3.0) */}
       {isWinVisible('settings') && (
         <DexWindow
           id="settings"
           title={t('settings', 'Настройки системы')}
-          subtitle="Luma OS 2.0 (Horizon · LumaCore 3.0 · Luma Glass UI · LumaShield)"
+          subtitle={`Luma OS ${liveSystem?.version || '2.0.5'} (${liveSystem?.is_beta ? 'Бета-тест клиент' : 'Horizon'} · LumaCore 3.0 · Luma Glass UI)`}
           icon={<Settings className="w-4 h-4" />}
           isDark={isDark}
           designStyle={designStyle}
@@ -10666,7 +10543,6 @@ export default function App() {
                       items: [
                         ['appearance', 'Рабочий стол и обои', <Palette className="w-3.5 h-3.5 text-white" />, 'bg-violet-500', 'темы обои horizon nebula flow живые виджеты прозрачность акцент фон wallpaper'],
                         ['display_brightness', 'Экран и яркость · AOD', <Sun className="w-3.5 h-3.5 text-white" />, 'bg-amber-500', 'экран яркость монитор мультимонитор гибрид защита зрения ebook электронная книга шрифт масштаб aod always on display'],
-                        ['island', 'Звук и Luma Capsule', <Disc3 className="w-3.5 h-3.5 text-white" />, 'bg-pink-500', 'звук медиа luma capsule плееры таймер эквалайзер'],
                         ['notifications', 'Уведомления и статус-бар', <Bell className="w-3.5 h-3.5 text-white" />, 'bg-rose-500', 'уведомления оповещения звук dnd не беспокоить статус-бар'],
                         ['taskbar', 'Панель задач и управления', <LayoutPanelLeft className="w-3.5 h-3.5 text-white" />, 'bg-cyan-600', 'панель задач папка luma dock автоскрытие конструктор'],
                       ],
@@ -12687,281 +12563,7 @@ export default function App() {
                 </div>
               )}
 
-              {settingsTab === 'island' && (
-                <div className="space-y-4">
-                  <div
-                    onClick={handleToggleDynamicIsland}
-                    className={`p-4 rounded-xl border flex items-center justify-between cursor-pointer ${surfaceCls}`}
-                  >
-                    <div>
-                      <div className="text-sm font-bold flex items-center gap-2">
-                        <span>Luma Island (Динамический остров)</span>
-                        <span className="px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-400 text-[9px] font-mono">1.6.7</span>
-                      </div>
-                      <div className={`text-xs ${mutedCls}`}>Плавающая капсула с эквалайзером, телеметрией, часами, загрузками, таймером и буфером обмена</div>
-                    </div>
-                    <StatusPill active={dynamicIslandEnabled} />
-                  </div>
-
-                  {/* Flagship 1.6.7: Real Native Win32 Always-On-Top Luma Capsule Over Chrome & All Windows Apps */}
-                  <div className={`p-4 rounded-xl border space-y-3 text-xs ${
-                    islandPinOverAllWindows
-                      ? 'border-[var(--luma-accent)] bg-[var(--luma-accent-soft)]'
-                      : surfaceCls
-                  }`}>
-                    <div
-                      onClick={() => {
-                        setIslandPinOverAllWindows((v) => {
-                          const next = !v;
-                          pushToast(
-                            'Luma Island · Поверх окон',
-                            next
-                              ? 'Динамический остров прикреплён поверх Chrome и всех окон Windows!'
-                              : 'Режим поверх всех окон Windows отключён',
-                            'success'
-                          );
-                          return next;
-                        });
-                      }}
-                      className="flex items-center justify-between gap-3 cursor-pointer"
-                    >
-                      <div className="min-w-0">
-                        <div className="text-sm font-bold flex items-center gap-2 flex-wrap">
-                          <span>Поверх всех окон Windows и Chrome (Прилипший оверлей)</span>
-                          <span className="px-1.5 py-0.5 rounded-md bg-[var(--luma-accent)] text-white text-[9px] font-mono">
-                            HWND_TOPMOST
-                          </span>
-                        </div>
-                        <div className={`text-[11px] mt-0.5 ${mutedCls}`}>
-                          Нативная капсула LumaCore 2.1.0 остаётся прилипшей к выбранной части экрана поверх Google Chrome, игр, Telegram и всех программ Windows без перехвата фокуса
-                        </div>
-                      </div>
-                      <StatusPill active={islandPinOverAllWindows} />
-                    </div>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                      {[
-                        {
-                          label: 'Блокировка позиции (прилипание)',
-                          sub: islandLocked ? 'Жёстко приклеена к зоне экрана' : 'Разблокировано: тяните капсулу мышью',
-                          active: islandLocked,
-                          toggle: () => setIslandLocked((v) => !v),
-                        },
-                        {
-                          label: 'Поверх полноэкранных игр и видео',
-                          sub: 'Не скрывать оверлей в F11 / YouTube / играх',
-                          active: islandShowInFullscreen,
-                          toggle: () => setIslandShowInFullscreen((v) => !v),
-                        },
-                        {
-                          label: 'Пропускать клики мыши (Click-Through)',
-                          sub: 'Клики проходят сквозь остров по вкладкам Chrome',
-                          active: islandClickThrough,
-                          toggle: () => setIslandClickThrough((v) => !v),
-                        },
-                        {
-                          label: 'Нативный оверлей даже поверх Luma',
-                          sub: 'Использовать единую Win32-капсулу везде',
-                          active: islandAlwaysOverLuma,
-                          toggle: () => setIslandAlwaysOverLuma((v) => !v),
-                        },
-                      ].map((row) => (
-                        <div
-                          key={row.label}
-                          onClick={row.toggle}
-                          className={`p-2.5 rounded-xl border flex items-center justify-between gap-2 cursor-pointer ${surfaceCls}`}
-                        >
-                          <div className="min-w-0">
-                            <div className="font-bold truncate">{row.label}</div>
-                            <div className={`text-[10px] truncate ${mutedCls}`}>{row.sub}</div>
-                          </div>
-                          <StatusPill active={row.active} />
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-
-                  {/* 6-Zone Screen Anchor + Edge Offset Slider */}
-                  <div className={`p-4 rounded-xl border space-y-3 text-xs ${surfaceCls}`}>
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="font-bold">Положение на экране (6 зон прилипания)</div>
-                      <span className="text-[10px] font-mono text-[var(--luma-accent)] font-bold">
-                        {islandAnchor} · отступ {islandOffsetY}px
-                      </span>
-                    </div>
-                    <div className="grid grid-cols-3 gap-1.5">
-                      {(
-                        [
-                          ['top-left', '↖ Сверху слева'],
-                          ['top-center', '↑ Сверху по центру'],
-                          ['top-right', '↗ Сверху справа'],
-                          ['bottom-left', '↙ Снизу слева'],
-                          ['bottom-center', '↓ Снизу по центру'],
-                          ['bottom-right', '↘ Снизу справа'],
-                        ] as const
-                      ).map(([pos, label]) => (
-                        <button
-                          key={pos}
-                          onClick={() => {
-                            setIslandAnchor(pos);
-                            setIslandPosition(pos.startsWith('bottom') ? 'bottom' : 'top');
-                          }}
-                          className={`py-2 px-2 rounded-xl border font-semibold cursor-pointer transition ${
-                            islandAnchor === pos
-                              ? 'bg-[var(--luma-accent)] border-[var(--luma-accent)] text-white'
-                              : btnCls
-                          }`}
-                        >
-                          {label}
-                        </button>
-                      ))}
-                    </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-                      <div className="space-y-1">
-                        <div className="flex justify-between text-[11px]">
-                          <span className={mutedCls}>Отступ от края экрана</span>
-                          <span className="font-mono font-bold">{islandOffsetY} px</span>
-                        </div>
-                        <input
-                          type="range"
-                          min={0}
-                          max={64}
-                          value={islandOffsetY}
-                          onChange={(e) => setIslandOffsetY(Number(e.target.value))}
-                          className="w-full accent-[var(--luma-accent)] cursor-pointer"
-                        />
-                      </div>
-                      <div className="space-y-1">
-                        <div className="flex justify-between text-[11px]">
-                          <span className={mutedCls}>Прозрачность капсулы</span>
-                          <span className="font-mono font-bold">{islandOpacity}%</span>
-                        </div>
-                        <input
-                          type="range"
-                          min={55}
-                          max={100}
-                          value={islandOpacity}
-                          onChange={(e) => setIslandOpacity(Number(e.target.value))}
-                          className="w-full accent-[var(--luma-accent)] cursor-pointer"
-                        />
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Size & 4 Visual Capsule Themes */}
-                  <div className={`p-4 rounded-xl border grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs ${surfaceCls}`}>
-                    <div className="space-y-1.5">
-                      <div className={mutedCls}>Размер капсулы:</div>
-                      <div className="flex gap-1">
-                        {(
-                          [
-                            ['compact', 'Компакт'],
-                            ['standard', 'Стандарт'],
-                            ['expanded', 'Широкий'],
-                          ] as const
-                        ).map(([sz, label]) => (
-                          <button
-                            key={sz}
-                            onClick={() => setIslandSize(sz)}
-                            className={`flex-1 py-1.5 rounded-lg border font-semibold cursor-pointer ${
-                              islandSize === sz ? 'bg-[var(--luma-accent)] border-[var(--luma-accent)] text-white' : btnCls
-                            }`}
-                          >
-                            {label}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-
-                    <div className="space-y-1.5">
-                      <div className={mutedCls}>Стиль капсулы:</div>
-                      <div className="grid grid-cols-2 gap-1">
-                        {(
-                          [
-                            ['obsidian', 'Obsidian'],
-                            ['cryo', 'Cryo-Glass'],
-                            ['frosted', 'Frosted'],
-                            ['oled', 'Pure OLED'],
-                          ] as const
-                        ).map(([st, label]) => (
-                          <button
-                            key={st}
-                            onClick={() => setIslandStyle(st)}
-                            className={`py-1.5 rounded-lg border font-semibold cursor-pointer ${
-                              islandStyle === st ? 'bg-[var(--luma-accent)] border-[var(--luma-accent)] text-white' : btnCls
-                            }`}
-                          >
-                            {label}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Island Modules & Behavior Toggles */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
-                    {[
-                      { label: 'Живые часы в капсуле', sub: 'Точное время справа в острове', active: islandShowClock, toggle: () => setIslandShowClock((v) => !v) },
-                      { label: 'Телеметрия CPU / RAM', sub: 'Нагрузка процессора и памяти в реальном времени', active: islandShowTelemetry, toggle: () => setIslandShowTelemetry((v) => !v) },
-                      { label: 'Медиа и эквалайзер', sub: '7-полосный спектр и кнопки ⏮ ⏯ ⏭', active: islandShowEq, toggle: () => setIslandShowEq((v) => !v) },
-                      { label: 'Индикатор загрузок и рендера', sub: 'Шкала прогресса обновлений и Cut Studio', active: islandShowDownloads, toggle: () => setIslandShowDownloads((v) => !v) },
-                      { label: 'Погода и регион', sub: 'Отображать город в режиме ожидания', active: islandShowWeather, toggle: () => setIslandShowWeather((v) => !v) },
-                      { label: 'Индикатор батареи', sub: 'Показывать заряд и статус сети в капсуле', active: islandShowBattery, toggle: () => setIslandShowBattery((v) => !v) },
-                      { label: 'Буфер обмена в острове', sub: 'Быстрая кнопка истории клипов', active: islandShowClip, toggle: () => setIslandShowClip((v) => !v) },
-                      { label: 'Авто-захват буфера ОС', sub: 'Сохранять скопированное из Windows', active: islandAutoClipboard, toggle: () => setIslandAutoClipboard((v) => !v) },
-                      { label: 'Подсветка контура (Glow)', sub: 'Мягкий неоновый акцент вокруг капсулы', active: islandGlowEnabled, toggle: () => setIslandGlowEnabled((v) => !v) },
-                      { label: 'Расширение при наведении', sub: 'Пружинный отклик при подведении курсора', active: islandHoverExpand, toggle: () => setIslandHoverExpand((v) => !v) },
-                      { label: 'Оповещения в Острове', sub: 'Показывать живые импульсы событий', active: islandShowNotifications, toggle: () => setIslandShowNotifications((v) => !v) },
-                      { label: 'Режим «Не беспокоить»', sub: 'Скрывать всплывающие оповещения', active: dndEnabled, toggle: () => setDndEnabled((v) => !v) },
-                    ].map((row) => (
-                      <div
-                        key={row.label}
-                        onClick={row.toggle}
-                        className={`p-3 rounded-xl border flex items-center justify-between gap-2 cursor-pointer ${surfaceCls}`}
-                      >
-                        <div className="min-w-0">
-                          <div className="font-bold truncate">{row.label}</div>
-                          <div className={`text-[10px] truncate ${mutedCls}`}>{row.sub}</div>
-                        </div>
-                        <StatusPill active={row.active} />
-                      </div>
-                    ))}
-                  </div>
-
-                  <div className="flex flex-wrap gap-2">
-                    <button
-                      onClick={() => {
-                        if (!dynamicIslandEnabled) setDynamicIslandEnabled(true);
-                        triggerIslandPulse('Luma Island 1.6.7', 'Поверх всех окон Chrome и Windows', 'info', 82);
-                      }}
-                      className="px-4 py-2 rounded-xl bg-[var(--luma-accent)] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
-                    >
-                      <Sparkles className="w-3.5 h-3.5" />
-                      Тест импульса Острова
-                    </button>
-                    <button
-                      onClick={() => openIslandTab('clipboard')}
-                      className={`px-4 py-2 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer ${btnCls}`}
-                    >
-                      <Clipboard className="w-3.5 h-3.5" />
-                      Открыть буфер обмена ({clipboardHistory.length})
-                    </button>
-                    <button
-                      onClick={() => openIslandTab('scratchpad')}
-                      className={`px-4 py-2 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer ${btnCls}`}
-                    >
-                      <StickyNote className="w-3.5 h-3.5" />
-                      Быстрая заметка
-                    </button>
-                    <button
-                      onClick={() => openIslandTab('overview')}
-                      className={`px-4 py-2 rounded-xl border text-xs font-semibold cursor-pointer ${btnCls}`}
-                    >
-                      Центр Luma Island
-                    </button>
-                  </div>
-                </div>
-              )}
+              {/* Legacy Dynamic Island settings tab removed in 2.0.5 */}
 
               {settingsTab === 'appearance' && (
                 <div className="space-y-4">
@@ -14233,6 +13835,137 @@ export default function App() {
 
               {settingsTab === 'updater' && (
                 <div className="space-y-4">
+                  {/* Luma OS 2.0.5: Dual-Channel Beta Test Client (H26.12.x) & Weekly Stable 2.x.x */}
+                  <div className={`p-4 rounded-2xl border space-y-3.5 ${updateChannel === 'beta' || liveSystem?.is_beta ? 'border-fuchsia-500/45 bg-fuchsia-500/[0.06]' : surfaceCls}`}>
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div>
+                        <div className="text-sm font-black flex items-center gap-2 flex-wrap">
+                          <Rocket className="w-4 h-4 text-fuchsia-400" />
+                          <span>Бета-тест клиент Luma OS (H26.12.x)</span>
+                          <span className={`text-[10px] font-mono font-bold px-2 py-0.5 rounded-full ${liveSystem?.is_beta ? 'bg-fuchsia-500/25 text-fuchsia-300 border border-fuchsia-400/40' : 'bg-sky-500/20 text-sky-400'}`}>
+                            {liveSystem?.is_beta ? `АКТИВЕН BETA ${liveSystem.version}` : `ТЕКУЩАЯ: STABLE v${liveSystem?.version || '2.0.5'}`}
+                          </span>
+                        </div>
+                        <div className={`text-xs mt-0.5 ${mutedCls}`}>
+                          Еженедельные стабильные релизы <b>2.x.x</b> + личный бета-канал <b>H26.12.x</b> (26 год · 12 месяц · сборка N) для тестирования новых задач и нового Dynamic Island.
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={checkingBeta}
+                        onClick={() => void handleCheckBetaUpdates(false)}
+                        className="px-3.5 py-1.5 rounded-xl bg-fuchsia-600 hover:bg-fuchsia-500 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                      >
+                        <RefreshCw className={`w-3.5 h-3.5 ${checkingBeta ? 'animate-spin' : ''}`} />
+                        {checkingBeta ? 'Проверка бета…' : 'Проверить бета-сборки'}
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+                      <button
+                        type="button"
+                        disabled={switchingChannel}
+                        onClick={() => void handleSwitchUpdateChannel('stable')}
+                        className={`p-3 rounded-xl border text-left transition cursor-pointer ${
+                          updateChannel === 'stable'
+                            ? 'border-sky-500 bg-sky-500/15 ring-1 ring-sky-500/40'
+                            : btnCls
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-extrabold">Стабильный канал (2.x.x)</span>
+                          <StatusPill active={updateChannel === 'stable'} />
+                        </div>
+                        <div className={`text-[11px] mt-1 ${mutedCls}`}>
+                          Выходит раз в неделю. Максимальная надёжность и проверенные функции.
+                        </div>
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={switchingChannel}
+                        onClick={() => void handleSwitchUpdateChannel('beta')}
+                        className={`p-3 rounded-xl border text-left transition cursor-pointer ${
+                          updateChannel === 'beta'
+                            ? 'border-fuchsia-500 bg-fuchsia-500/15 ring-1 ring-fuchsia-500/40'
+                            : btnCls
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-extrabold text-fuchsia-300">Бета-тест клиент (H26.12.x)</span>
+                          <StatusPill active={updateChannel === 'beta'} />
+                        </div>
+                        <div className={`text-[11px] mt-1 ${mutedCls}`}>
+                          Тестовые сборки H26.12.1 / H26.12.2+ сразу из GitHub (beta_manifest.json).
+                        </div>
+                      </button>
+                    </div>
+
+                    {betaInfo && (
+                      <div className={`p-3.5 rounded-xl border space-y-2 text-xs ${btnCls}`}>
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div>
+                            <div className="font-extrabold flex items-center gap-2 flex-wrap">
+                              <span className="text-fuchsia-300">
+                                Доступная бета-сборка: {betaInfo.latest_beta_version || 'H26.12.1'}
+                              </span>
+                              {betaInfo.build_date && (
+                                <span className="text-[10px] font-mono opacity-65">{betaInfo.build_date}</span>
+                              )}
+                            </div>
+                            {betaInfo.summary && (
+                              <div className={`text-[11px] mt-0.5 ${mutedCls}`}>{betaInfo.summary}</div>
+                            )}
+                          </div>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {betaInfo.download_url && (
+                              <button
+                                type="button"
+                                disabled={updateProgress.running}
+                                onClick={() =>
+                                  void handleStartGitHubUpdate(
+                                    betaInfo.download_url,
+                                    betaInfo.latest_beta_version || 'H26.12.1'
+                                  )
+                                }
+                                className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-fuchsia-600 to-violet-600 hover:brightness-110 text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                              >
+                                <Download className="w-3.5 h-3.5" />
+                                {liveSystem?.is_beta && liveSystem.version === betaInfo.latest_beta_version
+                                  ? `Переустановить ${betaInfo.latest_beta_version}`
+                                  : `Установить Бета-клиент ${betaInfo.latest_beta_version || 'H26.12.1'}`}
+                              </button>
+                            )}
+                            {liveSystem?.is_beta && (
+                              <button
+                                type="button"
+                                disabled={updateProgress.running}
+                                onClick={() =>
+                                  void handleStartGitHubUpdate(
+                                    editionInfo.is_pro
+                                      ? 'https://github.com/Tveexty/L_H-3.0/raw/main/LumaOS_2.0.5_Pro.exe'
+                                      : 'https://github.com/Tveexty/L_H-3.0/raw/main/LumaOS_2.0.5_Base.exe',
+                                    '2.0.5'
+                                  )
+                                }
+                                className="px-3 py-2 rounded-xl border border-sky-400/40 bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 text-xs font-bold cursor-pointer disabled:opacity-50"
+                              >
+                                Вернуться на 2.0.5
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                        {Array.isArray(betaInfo.highlights) && betaInfo.highlights.length > 0 && (
+                          <ul className="space-y-0.5 list-disc pl-4 text-[11px] opacity-85">
+                            {betaInfo.highlights.slice(0, 5).map((h, i) => (
+                              <li key={i}>{h}</li>
+                            ))}
+                          </ul>
+                        )}
+                      </div>
+                    )}
+                  </div>
+
                   {/* Real GitHub OTA Update Checker & Seamless Self-Updater */}
                   <div className={`p-4 rounded-2xl border space-y-3.5 ${surfaceCls}`}>
                     <div className="flex flex-wrap items-center justify-between gap-3">
@@ -14254,19 +13987,19 @@ export default function App() {
                       </button>
                     </div>
 
-                    {/* SemVer X.Y.Z Update Level Legend */}
+                    {/* Dual-Channel + Standalone Apps Legend */}
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-[11px]">
                       <div className={`p-2.5 rounded-xl border ${btnCls}`}>
-                        <div className="font-mono font-bold text-rose-400">X.0.0 · 1-я цифра</div>
-                        <div className={mutedCls}>Глобальное обновление архитектуры</div>
+                        <div className="font-mono font-bold text-sky-400">2.x.x · Стабильный</div>
+                        <div className={mutedCls}>Еженедельные проверенные релизы ОС</div>
                       </div>
                       <div className={`p-2.5 rounded-xl border ${btnCls}`}>
-                        <div className="font-mono font-bold text-violet-400">1.Y.0 · 2-я цифра</div>
-                        <div className={mutedCls}>Большое обновление версии</div>
+                        <div className="font-mono font-bold text-fuchsia-400">H26.12.x · Бета-клиент</div>
+                        <div className={mutedCls}>Личный тест задач (год·месяц·сборка)</div>
                       </div>
                       <div className={`p-2.5 rounded-xl border ${btnCls}`}>
-                        <div className="font-mono font-bold text-emerald-400">1.2.Z · 3-я цифра</div>
-                        <div className={mutedCls}>Патч исправлений и улучшений</div>
+                        <div className="font-mono font-bold text-emerald-400">apps/&lt;id&gt; · Дополнения</div>
+                        <div className={mutedCls}>21 приложение обновляется отдельно без смены ОС</div>
                       </div>
                     </div>
 
@@ -14636,26 +14369,39 @@ export default function App() {
 
                   {Object.entries(VERSION_HISTORY)
                     .filter(([ver]) => changelogFilter === 'all' || changelogFilter === ver)
-                    .map(([ver, items]) => (
-                      <div
-                        key={ver}
-                        className={`p-4 rounded-xl border space-y-2 ${
-                          ver === '1.6.1 (Nitrogen)' ? 'border-[var(--luma-accent)]/60 bg-[var(--luma-accent)]/[0.06]' : surfaceCls
-                        }`}
-                      >
-                        <div className="flex items-center justify-between">
-                          <span className="text-xs font-mono font-bold">
-                            Версия {ver}
-                          </span>
-                          {ver === '1.6.1 (Nitrogen)' && <StatusPill active={true} />}
+                    .map(([ver, items], idx) => {
+                      const isLatest = idx === 0 && changelogFilter === 'all';
+                      const isBetaEntry = ver.startsWith('H26.');
+                      return (
+                        <div
+                          key={ver}
+                          className={`p-4 rounded-xl border space-y-2 ${
+                            isLatest
+                              ? 'border-[var(--luma-accent)]/60 bg-[var(--luma-accent)]/[0.06]'
+                              : isBetaEntry
+                              ? 'border-fuchsia-500/40 bg-fuchsia-500/[0.05]'
+                              : surfaceCls
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-mono font-bold flex items-center gap-2 flex-wrap">
+                              <span>Версия {ver}</span>
+                              {isBetaEntry && (
+                                <span className="px-1.5 py-0.5 rounded bg-fuchsia-500/20 text-fuchsia-300 text-[10px] font-black">
+                                  BETA
+                                </span>
+                              )}
+                            </span>
+                            {isLatest && <StatusPill active={true} />}
+                          </div>
+                          <ul className="space-y-1 text-xs leading-relaxed">
+                            {items.map((line, i) => (
+                              <li key={i}>{line}</li>
+                            ))}
+                          </ul>
                         </div>
-                        <ul className="space-y-1 text-xs leading-relaxed">
-                          {items.map((line, i) => (
-                            <li key={i}>{line}</li>
-                          ))}
-                        </ul>
-                      </div>
-                    ))}
+                      );
+                    })}
                 </div>
               )}
             </div>
@@ -14723,7 +14469,8 @@ export default function App() {
             </div>
 
             {pluginsTab === 'sdk_studio' ? (
-              <LumaDeveloperSdkStudio
+              <LumaModularAppHost appId="sdk_studio">
+            <LumaDeveloperSdkStudio
                 isDark={isDark}
                 surfaceCls={surfaceCls}
                 btnCls={btnCls}
@@ -14744,6 +14491,7 @@ export default function App() {
                 onRunPlugin={(p) => void handleRunPluginV2(p)}
                 onNotify={pushToast}
               />
+          </LumaModularAppHost>
             ) : (
             <div className="space-y-5">
             <div className="space-y-2">
@@ -14935,663 +14683,7 @@ export default function App() {
         </DexWindow>
       )}
 
-      {/* WINDOW 7: SUPERCHARGED LUMA ISLAND HUB (MEDIA + CLIPBOARD MANAGER + SCRATCHPAD + TIMER + SETTINGS) */}
-      {isWinVisible('island') && (
-        <DexWindow
-          id="island"
-          title="Luma Island"
-          subtitle="Буфер обмена, медиа, заметка, таймер"
-          icon={<Disc3 className="w-4 h-4" />}
-          isDark={isDark}
-          designStyle={designStyle}
-          windowControlsStyle={windowControlsStyle}
-          taskbarPosition={taskbarPosition}
-          taskbarSizePx={effectiveTaskbarSizePx}
-          topBarOffsetPx={dualTaskbarMode ? 46 : 0}
-          snapCommand={snapCommands.island || null}
-          zIndex={getWinZ('island')}
-          alwaysOnTop={Boolean(windows.island.alwaysOnTop)}
-          onToggleAlwaysOnTop={() => toggleWindowAlwaysOnTop('island')}
-          initialWidth={780}
-          initialHeight={560}
-          onFocus={() => focusWindow('island')}
-          onMinimize={() => minimizeWindow('island')}
-          onClose={() => closeWindow('island')}
-        >
-          <div className="p-5 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className={`flex flex-wrap items-center gap-1 p-0.5 rounded-lg border ${btnCls}`}>
-                {(
-                  [
-                    ['overview', 'Обзор'],
-                    ['clipboard', `Буфер (${clipboardHistory.length})`],
-                    ['scratchpad', 'Заметка'],
-                    ['player', 'Медиа'],
-                    ['notifications', `События (${notifications.length})`],
-                    ['timer', 'Таймер'],
-                    ['stopwatch', 'Секундомер'],
-                    ['settings', 'Настройки'],
-                  ] as const
-                ).map(([k, l]) => (
-                  <button
-                    key={k}
-                    onClick={() => {
-                      setIslandTab(k);
-                      if (k === 'overview' || k === 'player') {
-                        void refreshOsMediaSessions();
-                      }
-                    }}
-                    className={`px-2.5 py-1 rounded-md text-xs font-medium cursor-pointer ${
-                      islandTab === k ? 'bg-[var(--luma-accent)] text-white' : ''
-                    }`}
-                  >
-                    {l}
-                  </button>
-                ))}
-              </div>
-              <button onClick={handleToggleDynamicIsland} className="cursor-pointer">
-                <StatusPill active={dynamicIslandEnabled} />
-              </button>
-            </div>
-
-            {(islandTab === 'overview' || islandTab === 'player') && (
-              <div className={`p-4 rounded-xl border space-y-3.5 ${surfaceCls}`}>
-                <div className="flex items-center justify-between gap-3">
-                  <div className="min-w-0">
-                    <div className="text-[10px] font-mono uppercase text-[var(--luma-accent)] font-bold flex items-center gap-1.5">
-                      <span className={`w-1.5 h-1.5 rounded-full ${displayMediaPlaying ? 'bg-emerald-400 animate-pulse' : 'bg-zinc-500'}`} />
-                      {displayMediaSourceLabel}
-                      {selectedMediaSourceApp && (
-                        <span className="px-1.5 py-0.5 rounded bg-[var(--luma-accent)]/20 text-[9px]">ВЫБРАН ОСНОВНЫМ</span>
-                      )}
-                    </div>
-                    <div className="text-base font-bold truncate">{displayTrackTitle}</div>
-                    <div className={`text-xs truncate ${mutedCls}`}>{displayTrackArtist}</div>
-                  </div>
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <button onClick={handlePrevTrack} className={`p-2.5 rounded-full border cursor-pointer ${btnCls}`} title="Предыдущий трек">
-                      <SkipBack className="w-4 h-4" />
-                    </button>
-                    <button onClick={handleToggleMediaPlay} className="p-3 rounded-full bg-[var(--luma-accent)] text-white cursor-pointer" title={displayMediaPlaying ? 'Пауза' : 'Воспроизвести'}>
-                      {displayMediaPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
-                    </button>
-                    <button onClick={handleNextTrack} className={`p-2.5 rounded-full border cursor-pointer ${btnCls}`} title="Следующий трек">
-                      <SkipForward className="w-4 h-4" />
-                    </button>
-                  </div>
-                </div>
-
-                {/* Multi-Player OS Control Panel: Choose which open player to play/pause/skip or make primary! */}
-                <div className={`pt-3 border-t space-y-2 ${isDark ? 'border-white/10' : 'border-zinc-900/10'}`}>
-                  <div className="flex items-center justify-between gap-2 text-xs">
-                    <span className="font-bold inline-flex items-center gap-1.5">
-                      <Music className="w-3.5 h-3.5 text-[var(--luma-accent)]" />
-                      Открытые плееры устройства ({liveMediaSessionsList.length})
-                    </span>
-                    <button
-                      onClick={() => void refreshOsMediaSessions()}
-                      disabled={loadingMediaSessions}
-                      className={`px-2 py-1 rounded-lg border text-[10px] font-mono inline-flex items-center gap-1 cursor-pointer ${btnCls}`}
-                    >
-                      <RefreshCw className={`w-3 h-3 ${loadingMediaSessions ? 'animate-spin' : ''}`} />
-                      Обновить
-                    </button>
-                  </div>
-
-                  {liveMediaSessionsList.length > 0 ? (
-                    <div className="space-y-1.5">
-                      {liveMediaSessionsList.map((sess) => {
-                        const isPicked = selectedOsSession?.source_app === sess.source_app;
-                        return (
-                          <div
-                            key={`${sess.id}_${sess.source_app}`}
-                            className={`p-2.5 rounded-xl border flex items-center justify-between gap-2.5 transition ${
-                              isPicked
-                                ? 'border-[var(--luma-accent)] bg-[var(--luma-accent-soft)]'
-                                : isDark
-                                ? 'bg-black/20 border-white/10'
-                                : 'bg-black/[0.03] border-zinc-900/10'
-                            }`}
-                          >
-                            <button
-                              onClick={() =>
-                                setSelectedMediaSourceApp((cur) => (cur === sess.source_app ? '' : sess.source_app))
-                              }
-                              className="min-w-0 flex-1 text-left cursor-pointer"
-                              title="Нажмите, чтобы закрепить этот плеер основным на Luma Capsule"
-                            >
-                              <div className="flex items-center gap-1.5 text-[11px] font-bold">
-                                <span
-                                  className={`w-2 h-2 rounded-full shrink-0 ${
-                                    sess.is_playing ? 'bg-emerald-400 animate-pulse' : 'bg-zinc-500'
-                                  }`}
-                                />
-                                <span className="truncate">{sess.display_name}</span>
-                                <span
-                                  className={`px-1.5 py-0.5 rounded text-[9px] font-mono uppercase shrink-0 ${
-                                    sess.is_playing
-                                      ? 'bg-emerald-500/20 text-emerald-400'
-                                      : 'bg-zinc-500/20 text-zinc-400'
-                                  }`}
-                                >
-                                  {sess.is_playing ? 'Играет' : 'Пауза'}
-                                </span>
-                                {isPicked && (
-                                  <span className="px-1.5 py-0.5 rounded text-[9px] font-mono bg-[var(--luma-accent)] text-white shrink-0">
-                                    Основной
-                                  </span>
-                                )}
-                              </div>
-                              <div className={`text-[11px] truncate mt-0.5 ${mutedCls}`}>
-                                {sess.title || sess.display_name}
-                                {sess.artist ? ` · ${sess.artist}` : ''}
-                              </div>
-                            </button>
-
-                            <div className="flex items-center gap-1 shrink-0">
-                              <button
-                                onClick={() => void handleControlSpecificPlayer(sess.source_app, 'prev', sess.display_name)}
-                                title="Предыдущий трек в этом плеере"
-                                className={`p-1.5 rounded-lg border cursor-pointer ${btnCls}`}
-                              >
-                                <SkipBack className="w-3 h-3" />
-                              </button>
-                              <button
-                                onClick={() =>
-                                  void handleControlSpecificPlayer(
-                                    sess.source_app,
-                                    sess.is_playing ? 'pause' : 'play',
-                                    sess.display_name
-                                  )
-                                }
-                                title={sess.is_playing ? 'Выключить (пауза)' : 'Включить (играть)'}
-                                className={`px-2 py-1.5 rounded-lg text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer ${
-                                  sess.is_playing
-                                    ? 'bg-amber-500/20 text-amber-300 border border-amber-400/40 hover:bg-amber-500/30'
-                                    : 'bg-[var(--luma-accent)] text-white'
-                                }`}
-                              >
-                                {sess.is_playing ? <Pause className="w-3 h-3" /> : <Play className="w-3 h-3" />}
-                                <span>{sess.is_playing ? 'Пауза' : 'Вкл'}</span>
-                              </button>
-                              <button
-                                onClick={() => void handleControlSpecificPlayer(sess.source_app, 'next', sess.display_name)}
-                                title="Следующий трек в этом плеере"
-                                className={`p-1.5 rounded-lg border cursor-pointer ${btnCls}`}
-                              >
-                                <SkipForward className="w-3 h-3" />
-                              </button>
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  ) : (
-                    <div className={`text-[11px] px-2.5 py-2 rounded-lg border ${btnCls} ${mutedCls}`}>
-                      Запустите музыку или видео в браузере, Spotify, VLC или Telegram — все активные плееры появятся здесь с отдельным управлением.
-                    </div>
-                  )}
-                </div>
-
-                <div className={`flex flex-wrap gap-1.5 pt-2 border-t ${isDark ? 'border-white/10' : 'border-zinc-900/10'}`}>
-                  {islandPlayers.map((pl, idx) => (
-                    <button
-                      key={pl.id}
-                      onClick={() => {
-                        setSelectedMediaSourceApp('');
-                        setActivePlayerIndex(idx);
-                      }}
-                      className={`px-2.5 py-1 rounded-lg border text-xs cursor-pointer ${
-                        !selectedMediaSourceApp && activePlayerIndex === idx
-                          ? 'bg-[var(--luma-accent)] border-[var(--luma-accent)] text-white'
-                          : btnCls
-                      }`}
-                    >
-                      {pl.name}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {/* Overview Quick Clipboard Preview */}
-            {islandTab === 'overview' && (
-              <div className={`p-4 rounded-xl border space-y-2.5 ${surfaceCls}`}>
-                <div className="flex items-center justify-between text-xs">
-                  <span className="font-bold inline-flex items-center gap-1.5">
-                    <Clipboard className="w-3.5 h-3.5 text-[var(--luma-accent)]" />
-                    Последние записи буфера обмена
-                  </span>
-                  <button
-                    onClick={() => setIslandTab('clipboard')}
-                    className="text-[11px] font-mono text-[var(--luma-accent)] cursor-pointer hover:underline"
-                  >
-                    Открыть всё ({clipboardHistory.length})
-                  </button>
-                </div>
-                <div className="space-y-1.5">
-                  {clipboardHistory.slice(0, 4).map((c) => (
-                    <button
-                      key={c.id}
-                      onClick={() => copyTextToClipboard(c.text)}
-                      className={`w-full px-3 py-2 rounded-lg border text-left text-xs flex items-center justify-between gap-2 cursor-pointer transition ${btnCls}`}
-                    >
-                      <span className="truncate font-mono">{c.text}</span>
-                      <span className={`text-[10px] font-mono shrink-0 ${mutedCls}`}>{c.time}</span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {/* REAL OS CLIPBOARD MANAGER TAB */}
-            {islandTab === 'clipboard' && (
-              <div className="space-y-3">
-                <div className="flex flex-wrap items-center gap-2">
-                  <div className={`flex-1 min-w-[180px] flex items-center gap-2 px-3 py-1.5 rounded-xl border ${btnCls}`}>
-                    <Search className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
-                    <input
-                      value={clipSearch}
-                      onChange={(e) => setClipSearch(e.target.value)}
-                      placeholder="Поиск по истории буфера..."
-                      className="w-full bg-transparent text-xs outline-none placeholder:text-zinc-500"
-                    />
-                  </div>
-                  <button
-                    onClick={() => readOsClipboardNow(false)}
-                    className="px-3 py-1.5 rounded-xl bg-[var(--luma-accent)] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <RefreshCw className="w-3.5 h-3.5" />
-                    Считать ОС
-                  </button>
-                  <button
-                    onClick={() => setClipboardHistory((prev) => prev.filter((c) => c.pinned))}
-                    className={`px-3 py-1.5 rounded-xl border text-xs cursor-pointer ${btnCls}`}
-                    title="Удалить все незакреплённые записи"
-                  >
-                    Очистить
-                  </button>
-                </div>
-
-                {/* Add Manual Clip Snippet */}
-                <form
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    if (!manualClipInput.trim()) return;
-                    copyTextToClipboard(manualClipInput.trim());
-                    setManualClipInput('');
-                  }}
-                  className="flex gap-2"
-                >
-                  <input
-                    value={manualClipInput}
-                    onChange={(e) => setManualClipInput(e.target.value)}
-                    placeholder="Сохранить текст / ссылку / шаблон в буфер обмена..."
-                    className={`flex-1 px-3 py-2 rounded-xl border text-xs outline-none ${btnCls}`}
-                  />
-                  <button
-                    type="submit"
-                    className={`px-3.5 py-2 rounded-xl border text-xs font-semibold cursor-pointer ${btnCls}`}
-                  >
-                    + В буфер
-                  </button>
-                </form>
-
-                {/* Clipboard Entries List */}
-                <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
-                  {clipboardHistory
-                    .filter((c) => !clipSearch.trim() || c.text.toLowerCase().includes(clipSearch.trim().toLowerCase()))
-                    .sort((a, b) => Number(b.pinned) - Number(a.pinned))
-                    .map((entry) => (
-                      <div
-                        key={entry.id}
-                        className={`p-3 rounded-xl border flex items-start justify-between gap-3 text-xs ${surfaceCls} ${
-                          entry.pinned ? 'border-[var(--luma-accent-border)]' : ''
-                        }`}
-                      >
-                        <div
-                          onClick={() => copyTextToClipboard(entry.text)}
-                          className="min-w-0 flex-1 cursor-pointer space-y-1"
-                        >
-                          <div className="font-mono break-all line-clamp-3 leading-relaxed">{entry.text}</div>
-                          <div className={`text-[10px] font-mono flex items-center gap-2 ${mutedCls}`}>
-                            <span>{entry.time}</span>
-                            <span>·</span>
-                            <span>{entry.text.length} симв.</span>
-                            {entry.pinned && <span className="text-[var(--luma-accent)] font-bold">ЗАКРЕПЛЕНО</span>}
-                          </div>
-                        </div>
-                        <div className="flex items-center gap-1 shrink-0">
-                          <button
-                            onClick={() => copyTextToClipboard(entry.text)}
-                            title="Скопировать в ОС"
-                            className={`p-1.5 rounded-lg border cursor-pointer ${btnCls}`}
-                          >
-                            <ClipboardCheck className="w-3.5 h-3.5 text-[var(--luma-accent)]" />
-                          </button>
-                          <button
-                            onClick={() =>
-                              setClipboardHistory((prev) =>
-                                prev.map((c) => (c.id === entry.id ? { ...c, pinned: !c.pinned } : c))
-                              )
-                            }
-                            title={entry.pinned ? 'Открепить' : 'Закрепить'}
-                            className={`p-1.5 rounded-lg border cursor-pointer ${
-                              entry.pinned ? 'bg-[var(--luma-accent)] border-[var(--luma-accent)] text-white' : btnCls
-                            }`}
-                          >
-                            {entry.pinned ? <PinOff className="w-3.5 h-3.5" /> : <Pin className="w-3.5 h-3.5" />}
-                          </button>
-                          <button
-                            onClick={() => setClipboardHistory((prev) => prev.filter((c) => c.id !== entry.id))}
-                            title="Удалить"
-                            className="p-1.5 rounded-lg hover:bg-[var(--luma-accent-soft)] text-zinc-500 hover:text-[var(--luma-accent)] cursor-pointer"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      </div>
-                    ))}
-                  {clipboardHistory.length === 0 && (
-                    <div className={`py-8 text-center text-xs font-mono ${mutedCls}`}>История буфера обмена пуста</div>
-                  )}
-                </div>
-              </div>
-            )}
-
-            {/* SCRATCHPAD QUICK NOTE TAB */}
-            {islandTab === 'scratchpad' && (
-              <div className={`p-4 rounded-xl border space-y-3 ${surfaceCls}`}>
-                <div className="flex items-center justify-between text-xs">
-                  <span className="font-bold">Быстрая заметка Luma Island</span>
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      onClick={() => islandScratchpad.trim() && copyTextToClipboard(islandScratchpad)}
-                      className={`px-2.5 py-1 rounded-lg border text-[11px] inline-flex items-center gap-1 cursor-pointer ${btnCls}`}
-                    >
-                      <Copy className="w-3 h-3" /> В буфер
-                    </button>
-                    <button
-                      onClick={() => setIslandScratchpad('')}
-                      className={`px-2.5 py-1 rounded-lg border text-[11px] cursor-pointer ${btnCls}`}
-                    >
-                      Очистить
-                    </button>
-                  </div>
-                </div>
-                <textarea
-                  rows={10}
-                  value={islandScratchpad}
-                  onChange={(e) => setIslandScratchpad(e.target.value)}
-                  placeholder="Черновик, быстрые заметки, команды, ссылки — сохраняются автоматически..."
-                  className={`w-full p-3 rounded-xl border text-xs font-mono outline-none resize-none leading-relaxed ${btnCls}`}
-                />
-                <div className={`text-[10px] font-mono ${mutedCls}`}>
-                  Символов: {islandScratchpad.length} · Автосохранение активно
-                </div>
-              </div>
-            )}
-
-            {islandTab === 'notifications' && (
-              <div className="space-y-2">
-                <div className="flex justify-end gap-2 text-xs">
-                  <button onClick={() => setNotifications((p) => p.map((x) => ({ ...x, unread: false })))} className={`px-2.5 py-1 rounded-lg border cursor-pointer ${btnCls}`}>
-                    Прочитать все
-                  </button>
-                  <button onClick={() => setNotifications([])} className={`px-2.5 py-1 rounded-lg border cursor-pointer ${btnCls}`}>
-                    Очистить
-                  </button>
-                </div>
-                {notifications.length === 0 ? (
-                  <div className={`py-8 text-center text-xs font-mono ${mutedCls}`}>Нет уведомлений</div>
-                ) : (
-                  notifications.map((n) => (
-                    <div key={n.id} className={`p-3 rounded-xl border text-xs ${surfaceCls}`}>
-                      <div className="flex justify-between font-bold">
-                        <span>{n.title}</span>
-                        <span className={`font-mono font-normal ${mutedCls}`}>{n.time}</span>
-                      </div>
-                      <div className={`mt-1 ${mutedCls}`}>{n.message}</div>
-                    </div>
-                  ))
-                )}
-              </div>
-            )}
-
-            {islandTab === 'timer' && (
-              <div className={`p-5 rounded-xl border text-center space-y-4 ${surfaceCls}`}>
-                <div className="text-5xl font-mono font-bold tabular-nums">{formatLiveClock(islandTimerRemainingSec)}</div>
-                <div className="flex justify-center gap-2">
-                  {[60, 300, 900, 1500].map((sec) => (
-                    <button
-                      key={sec}
-                      onClick={() => {
-                        setIslandTimerTotalSec(sec);
-                        setIslandTimerRemainingSec(sec);
-                        setIslandTimerRunning(false);
-                      }}
-                      className={`px-3 py-1 rounded-lg border text-xs font-mono cursor-pointer ${btnCls}`}
-                    >
-                      {sec / 60} мин
-                    </button>
-                  ))}
-                </div>
-                <div className="flex justify-center gap-2">
-                  <button
-                    onClick={() => setIslandTimerRunning((v) => !v)}
-                    className="px-5 py-2 rounded-xl bg-[var(--luma-accent)] text-white text-xs font-mono font-bold cursor-pointer"
-                  >
-                    {islandTimerRunning ? 'ПАУЗА' : 'СТАРТ'}
-                  </button>
-                  <button
-                    onClick={() => {
-                      setIslandTimerRunning(false);
-                      setIslandTimerRemainingSec(islandTimerTotalSec);
-                    }}
-                    className={`px-4 py-2 rounded-xl border text-xs font-mono cursor-pointer ${btnCls}`}
-                  >
-                    СБРОС
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {islandTab === 'stopwatch' && (
-              <div className={`p-5 rounded-xl border text-center space-y-4 ${surfaceCls}`}>
-                <div className="text-5xl font-mono font-bold tabular-nums">{formatLiveClock(islandStopwatchSec)}</div>
-                <div className="flex justify-center gap-2">
-                  <button
-                    onClick={() => setIslandStopwatchRunning((v) => !v)}
-                    className="px-5 py-2 rounded-xl bg-[var(--luma-accent)] text-white text-xs font-mono font-bold cursor-pointer"
-                  >
-                    {islandStopwatchRunning ? 'СТОП' : 'СТАРТ'}
-                  </button>
-                  <button
-                    onClick={() => setIslandStopwatchLaps((p) => [formatLiveClock(islandStopwatchSec), ...p])}
-                    className={`px-4 py-2 rounded-xl border text-xs font-mono cursor-pointer inline-flex items-center gap-1 ${btnCls}`}
-                  >
-                    <Flag className="w-3.5 h-3.5" /> КРУГ
-                  </button>
-                  <button
-                    onClick={() => {
-                      setIslandStopwatchRunning(false);
-                      setIslandStopwatchSec(0);
-                      setIslandStopwatchLaps([]);
-                    }}
-                    className={`px-4 py-2 rounded-xl border text-xs font-mono cursor-pointer ${btnCls}`}
-                  >
-                    СБРОС
-                  </button>
-                </div>
-                {islandStopwatchLaps.length > 0 && (
-                  <div className="text-xs font-mono space-y-1 max-h-28 overflow-y-auto">
-                    {islandStopwatchLaps.map((lap, idx) => (
-                      <div key={idx} className={mutedCls}>
-                        #{islandStopwatchLaps.length - idx} — {lap}
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* INLINE ISLAND SETTINGS TAB (LUMA OS 1.6.7) */}
-            {islandTab === 'settings' && (
-              <div className="space-y-3 text-xs">
-                <div
-                  onClick={() => setIslandPinOverAllWindows((v) => !v)}
-                  className={`p-3.5 rounded-xl border flex items-center justify-between gap-2 cursor-pointer ${
-                    islandPinOverAllWindows
-                      ? 'border-[var(--luma-accent)] bg-[var(--luma-accent-soft)]'
-                      : surfaceCls
-                  }`}
-                >
-                  <div className="min-w-0">
-                    <div className="font-bold flex items-center gap-1.5">
-                      <span>Поверх Chrome и всех окон Windows</span>
-                      <span className="px-1.5 py-0.5 rounded bg-[var(--luma-accent)] text-white text-[9px] font-mono">TOPMOST</span>
-                    </div>
-                    <div className={`text-[10px] ${mutedCls}`}>Прилипший нативный Win32-оверлей без перехвата фокуса</div>
-                  </div>
-                  <StatusPill active={islandPinOverAllWindows} />
-                </div>
-
-                <div className={`p-3.5 rounded-xl border space-y-2 ${surfaceCls}`}>
-                  <div className="flex items-center justify-between">
-                    <span className={mutedCls}>Положение на экране (6 зон)</span>
-                    <span className="font-mono text-[10px] text-[var(--luma-accent)] font-bold">{islandAnchor}</span>
-                  </div>
-                  <div className="grid grid-cols-3 gap-1">
-                    {(
-                      [
-                        ['top-left', '↖ В. лево'],
-                        ['top-center', '↑ В. центр'],
-                        ['top-right', '↗ В. право'],
-                        ['bottom-left', '↙ Н. лево'],
-                        ['bottom-center', '↓ Н. центр'],
-                        ['bottom-right', '↘ Н. право'],
-                      ] as const
-                    ).map(([pos, label]) => (
-                      <button
-                        key={pos}
-                        onClick={() => {
-                          setIslandAnchor(pos);
-                          setIslandPosition(pos.startsWith('bottom') ? 'bottom' : 'top');
-                        }}
-                        className={`py-1.5 px-1.5 rounded-lg border font-semibold cursor-pointer ${
-                          islandAnchor === pos ? 'bg-[var(--luma-accent)] border-[var(--luma-accent)] text-white' : btnCls
-                        }`}
-                      >
-                        {label}
-                      </button>
-                    ))}
-                  </div>
-                  <div className="grid grid-cols-2 gap-2.5 pt-1">
-                    <div className="space-y-1">
-                      <div className="flex justify-between text-[10px]">
-                        <span className={mutedCls}>Отступ</span>
-                        <span className="font-mono font-bold">{islandOffsetY}px</span>
-                      </div>
-                      <input
-                        type="range"
-                        min={0}
-                        max={64}
-                        value={islandOffsetY}
-                        onChange={(e) => setIslandOffsetY(Number(e.target.value))}
-                        className="w-full accent-[var(--luma-accent)] cursor-pointer"
-                      />
-                    </div>
-                    <div className="space-y-1">
-                      <div className="flex justify-between text-[10px]">
-                        <span className={mutedCls}>Прозрачность</span>
-                        <span className="font-mono font-bold">{islandOpacity}%</span>
-                      </div>
-                      <input
-                        type="range"
-                        min={55}
-                        max={100}
-                        value={islandOpacity}
-                        onChange={(e) => setIslandOpacity(Number(e.target.value))}
-                        className="w-full accent-[var(--luma-accent)] cursor-pointer"
-                      />
-                    </div>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  <div className={`p-3 rounded-xl border space-y-1.5 ${surfaceCls}`}>
-                    <div className={mutedCls}>Размер капсулы</div>
-                    <div className="flex gap-1">
-                      {(['compact', 'standard', 'expanded'] as const).map((s) => (
-                        <button
-                          key={s}
-                          onClick={() => setIslandSize(s)}
-                          className={`flex-1 py-1.5 rounded-lg border font-semibold cursor-pointer ${
-                            islandSize === s ? 'bg-[var(--luma-accent)] border-[var(--luma-accent)] text-white' : btnCls
-                          }`}
-                        >
-                          {s === 'compact' ? 'Компакт' : s === 'standard' ? 'Станд.' : 'Широкий'}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                  <div className={`p-3 rounded-xl border space-y-1.5 ${surfaceCls}`}>
-                    <div className={mutedCls}>Стиль капсулы</div>
-                    <div className="grid grid-cols-2 gap-1">
-                      {(
-                        [
-                          ['obsidian', 'Obsidian'],
-                          ['cryo', 'Cryo-Glass'],
-                          ['frosted', 'Frosted'],
-                          ['oled', 'Pure OLED'],
-                        ] as const
-                      ).map(([st, label]) => (
-                        <button
-                          key={st}
-                          onClick={() => setIslandStyle(st)}
-                          className={`py-1 rounded-lg border font-semibold cursor-pointer ${
-                            islandStyle === st ? 'bg-[var(--luma-accent)] border-[var(--luma-accent)] text-white' : btnCls
-                          }`}
-                        >
-                          {label}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  {[
-                    { label: 'Блокировка позиции', active: islandLocked, toggle: () => setIslandLocked((v) => !v) },
-                    { label: 'Поверх F11 / игр', active: islandShowInFullscreen, toggle: () => setIslandShowInFullscreen((v) => !v) },
-                    { label: 'Пропускать клики', active: islandClickThrough, toggle: () => setIslandClickThrough((v) => !v) },
-                    { label: 'Живые часы', active: islandShowClock, toggle: () => setIslandShowClock((v) => !v) },
-                    { label: 'Телеметрия CPU / RAM', active: islandShowTelemetry, toggle: () => setIslandShowTelemetry((v) => !v) },
-                    { label: 'Загрузки и рендер', active: islandShowDownloads, toggle: () => setIslandShowDownloads((v) => !v) },
-                    { label: 'Медиа и эквалайзер', active: islandShowEq, toggle: () => setIslandShowEq((v) => !v) },
-                    { label: 'Буфер обмена', active: islandShowClip, toggle: () => setIslandShowClip((v) => !v) },
-                    { label: 'Авто-захват буфера ОС', active: islandAutoClipboard, toggle: () => setIslandAutoClipboard((v) => !v) },
-                    { label: 'Индикатор заряда', active: islandShowBattery, toggle: () => setIslandShowBattery((v) => !v) },
-                    { label: 'Свечение контура', active: islandGlowEnabled, toggle: () => setIslandGlowEnabled((v) => !v) },
-                    { label: 'Расширение при наведении', active: islandHoverExpand, toggle: () => setIslandHoverExpand((v) => !v) },
-                    { label: 'Оповещения в Острове', active: islandShowNotifications, toggle: () => setIslandShowNotifications((v) => !v) },
-                    { label: 'Не беспокоить (DND)', active: dndEnabled, toggle: () => setDndEnabled((v) => !v) },
-                  ].map((opt) => (
-                    <button
-                      key={opt.label}
-                      onClick={opt.toggle}
-                      className={`p-2.5 rounded-xl border flex items-center justify-between cursor-pointer ${surfaceCls}`}
-                    >
-                      <span className="font-semibold truncate pr-2">{opt.label}</span>
-                      <StatusPill active={opt.active} />
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-          </div>
-        </DexWindow>
-      )}
+      {/* Dynamic Island / Luma Capsule window removed in 2.0.5 — redesigned from scratch in Beta H26.12.x */}
 
       {/* WINDOW 8: LUMA SPACES */}
       {isWinVisible('spaces') && (
@@ -15674,21 +14766,23 @@ export default function App() {
           onMinimize={() => minimizeWindow('utilities')}
           onClose={() => closeWindow('utilities')}
         >
-          <LumaSystemUtilitiesWindow
-            isDark={isDark}
-            lang={lang}
-            surfaceCls={surfaceCls}
-            btnCls={btnCls}
-            mutedCls={mutedCls}
-            volume={volume}
-            isMuted={isMuted}
-            disks={liveSystem?.disks}
-            wirelessDevices={wirelessBatteries}
-            onChangeVolume={handleVolumeChange}
-            onToggleMute={handleToggleMute}
-            onOpenCalculator={() => openWindow('calculator')}
-            onPushToast={pushToast}
-          />
+          <LumaModularAppHost appId="system_utils">
+            <LumaSystemUtilitiesWindow
+              isDark={isDark}
+              lang={lang}
+              surfaceCls={surfaceCls}
+              btnCls={btnCls}
+              mutedCls={mutedCls}
+              volume={volume}
+              isMuted={isMuted}
+              disks={liveSystem?.disks}
+              wirelessDevices={wirelessBatteries}
+              onChangeVolume={handleVolumeChange}
+              onToggleMute={handleToggleMute}
+              onOpenCalculator={() => openWindow('calculator')}
+              onPushToast={pushToast}
+            />
+          </LumaModularAppHost>
         </DexWindow>
       )}
 
@@ -15717,7 +14811,9 @@ export default function App() {
           onMinimize={() => minimizeWindow('calculator')}
           onClose={() => closeWindow('calculator')}
         >
-          <LumaCalculatorWindow isDark={isDark} lang={lang} />
+          <LumaModularAppHost appId="calculator">
+            <LumaCalculatorWindow isDark={isDark} lang={lang} />
+          </LumaModularAppHost>
         </DexWindow>
       )}
 
@@ -15746,11 +14842,13 @@ export default function App() {
           onMinimize={() => minimizeWindow('calendar')}
           onClose={() => closeWindow('calendar')}
         >
-          <LumaCalendarWindow
-            isDark={isDark}
-            accentHex={customAccentOverride || currentTheme.accentHex}
-            onNotify={pushToast}
-          />
+          <LumaModularAppHost appId="calendar">
+            <LumaCalendarWindow
+              isDark={isDark}
+              accentHex={customAccentOverride || currentTheme.accentHex}
+              onNotify={pushToast}
+            />
+          </LumaModularAppHost>
         </DexWindow>
       )}
 
@@ -17205,16 +16303,6 @@ export default function App() {
                         </button>
                       );
                     })}
-
-                  {!dynamicIslandEnabled && (
-                    <button
-                      onClick={handleToggleDynamicIsland}
-                      title="Включить Luma Island"
-                      className={`w-8 h-8 ${isPixel ? 'rounded-full' : 'rounded-xl'} border flex items-center justify-center cursor-pointer shrink-0 ${btnCls}`}
-                    >
-                      <Disc3 className="w-3.5 h-3.5" />
-                    </button>
-                  )}
 
                   <button
                     {...makeDragHandlers(true)}

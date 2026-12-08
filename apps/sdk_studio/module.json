@@ -1,0 +1,19 @@
+{
+  "id": "sdk_studio",
+  "name": "Developer SDK Studio",
+  "category": "Разработка",
+  "version": "2.0.4",
+  "min_os_version": "2.0.0",
+  "standalone": true,
+  "bundle_mode": "native",
+  "removable": true,
+  "author": "Luma OS DevTools",
+  "size_mb": 4.5,
+  "summary": "SDK v4.0: живая API-песочница LumaCore 3.0, монитор FPS/событий, конструктор тем/плагинов и OTA-валидатор",
+  "description": "Профессиональная студия разработчика Luma OS: 6 вкладок — Live Kernel REST API Playground (12+ пресетов), живой монитор FPS/DOM/JS Heap и событий шины, студия тем и плагинов, валидатор манифеста apps_manifest.json и полная документация SDK v4.0 / window.LumaAppAPI.",
+  "changelog": "v2.0.4: Полный переход на SDK v4.0 / LumaCore 3.0 — 6 вкладок, Live REST API Playground с замером задержки мс, живой монитор FPS и Event Bus, валидатор OTA-манифеста и справочник window.LumaAppAPI.",
+  "bundle_url": "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/apps/sdk_studio/bundle.html",
+  "bundle_sha256": "f3bf44377133851ba57c9a698cc5faf9b8659c74f37f76daaf8e12ea3be2bc9a",
+  "os_independent": true,
+  "updated_at": "2026-12-08T01:15:00Z"
+}

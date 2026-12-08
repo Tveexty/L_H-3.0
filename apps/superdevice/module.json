@@ -1,0 +1,19 @@
+{
+  "id": "superdevice",
+  "name": "Суперустройство",
+  "category": "Связь и экосистема",
+  "version": "2.0.2",
+  "min_os_version": "2.0.0",
+  "standalone": true,
+  "bundle_mode": "native",
+  "removable": true,
+  "author": "Luma OS Ecosystem",
+  "size_mb": 4.1,
+  "summary": "Центр подключённых устройств, беспроводных экранов и наушников",
+  "description": "Управление устройствами экосистемы Luma Connect, вторыми экранами и беспроводным аудио.",
+  "changelog": "v2.0.2: Обновлено название Luma Connect.",
+  "bundle_url": "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/apps/superdevice/bundle.html",
+  "bundle_sha256": "58730c8a88f23ef784af7fde3d9d439c195176a402352477f0400e3ee7f5874c",
+  "os_independent": true,
+  "updated_at": "2026-12-08T01:15:00Z"
+}

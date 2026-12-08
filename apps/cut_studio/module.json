@@ -1,0 +1,19 @@
+{
+  "id": "cut_studio",
+  "name": "Luma Cut Studio",
+  "category": "Творчество",
+  "version": "2.0.4",
+  "min_os_version": "2.0.0",
+  "standalone": true,
+  "bundle_mode": "native",
+  "removable": true,
+  "author": "Luma OS Studio",
+  "size_mb": 14.9,
+  "summary": "Нелинейный видеоредактор Pro: 18 LUT, импорт из Broadcast Studio, главы YouTube, спектр звука и 2K/4K 120 FPS",
+  "description": "Многодорожечный видеоредактор: прямой импорт записей из Luma Broadcast Studio в 1 клик, 18 кино-LUT, живой аудиоспектр на холсте, маркеры глав с экспортом таймкодов для YouTube, дублирование клипов, PNG-снимок кадра, ползунок виньетки, кинополосы 21:9, AI EditPilot и экспорт 720p/1080p/2K 1440p/4K до 120 FPS и 25 Мбит/с.",
+  "changelog": "v2.0.4: Прямой импорт записей из Luma Broadcast Studio, +6 новых кино-LUT (18 всего), маркеры глав и копирование таймкодов YouTube, живой спектр звука на холсте, дублирование клипов, PNG-снимок кадра, виньетка, 2 новых шаблона и экспорт 2K 1440p / 120 FPS / 25 Мбит/с.",
+  "bundle_url": "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/apps/cut_studio/bundle.html",
+  "bundle_sha256": "a9aaa73d6a13a7a379e230e6ef050ec6f669f07c65aafe55555a583cd9df7522",
+  "os_independent": true,
+  "updated_at": "2026-12-08T01:15:00Z"
+}

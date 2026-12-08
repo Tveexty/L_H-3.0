@@ -3286,13 +3286,12 @@ export const LumaDesktopCanvas: React.FC<LumaDesktopCanvasProps> = React.memo(({
         const items = [
           { label: isMuted ? 'Выкл' : `${volume}%`, active: !isMuted, icon: isMuted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />, onClick: onToggleMute },
           { label: 'DND', active: dndEnabled, icon: <BellOff className="w-3.5 h-3.5" />, onClick: onToggleDnd },
-          { label: 'Остров', active: dynamicIslandEnabled, icon: <Disc3 className="w-3.5 h-3.5" />, onClick: onToggleIsland },
           { label: isDark ? 'Ночь' : 'День', active: isDark, icon: isDark ? <Moon className="w-3.5 h-3.5" /> : <Sun className="w-3.5 h-3.5" />, onClick: onToggleTheme },
         ];
         return (
           <div className="h-full flex flex-col justify-between gap-1.5">
             <div className={`text-[10px] font-mono uppercase tracking-[0.14em] ${mutedCls}`}>УПРАВЛЕНИЕ</div>
-            <div className={`grid ${variant === 'square_grid' ? 'grid-cols-2 flex-1' : 'grid-cols-4'} gap-1.5`}>
+            <div className={`grid ${variant === 'square_grid' ? 'grid-cols-2 flex-1' : 'grid-cols-3'} gap-1.5`}>
               {items.map((b) => (
                 <button
                   key={b.label}

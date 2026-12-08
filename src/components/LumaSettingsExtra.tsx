@@ -202,12 +202,21 @@ export const KernelUIPanel: React.FC<{
       : liveSystem.device_model
     : 'Luma PC Workstation x64';
 
-  const exeDownloadName = isPro ? 'LumaOS_2.0.4b_Pro.exe' : 'LumaOS_2.0.4b_Base.exe';
+  const isBetaBuild = Boolean(liveSystem?.is_beta);
+  const activeVersion = liveSystem?.version || '2.0.5';
+  const exeDownloadName = isBetaBuild
+    ? isPro
+      ? `LumaOS_${activeVersion}_Pro.exe`
+      : `LumaOS_${activeVersion}_Base.exe`
+    : isPro
+    ? 'LumaOS_2.0.5_Pro.exe'
+    : 'LumaOS_2.0.5_Base.exe';
+  const exeDownloadHref = isBetaBuild ? `/beta/${exeDownloadName}` : `/${exeDownloadName}`;
   const liveEngineVer = liveSystem?.kernel_engine_version || '3.0.0';
 
   return (
     <div className="space-y-4">
-      {/* Flagship Sculpted 2.5D Horizon 2.0.4b Hero Artwork — Click for Easter Egg Mini-Games! */}
+      {/* Flagship Sculpted 2.5D Horizon 2.0.5 Hero Artwork — Click for Easter Egg Mini-Games! */}
       <LumaHeliumHeroCard
         onTriggerEasterEgg={() => onTriggerEasterEgg?.()}
         kernelVersion={liveEngineVer}
@@ -218,15 +227,20 @@ export const KernelUIPanel: React.FC<{
       <div className={`p-5 rounded-2xl border space-y-4 luma-glass-edge ${surfaceCls}`}>
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3.5 min-w-0">
-            <div className="w-12 h-12 rounded-2xl bg-[var(--luma-accent)] text-white flex items-center justify-center font-mono font-black text-xl shrink-0">
-              H
+            <div className={`w-12 h-12 rounded-2xl ${isBetaBuild ? 'bg-gradient-to-br from-fuchsia-600 to-amber-500' : 'bg-[var(--luma-accent)]'} text-white flex items-center justify-center font-mono font-black text-xl shrink-0`}>
+              {isBetaBuild ? 'β' : 'H'}
             </div>
             <div className="min-w-0">
-              <div className="text-[10px] font-mono uppercase tracking-[0.18em] text-[var(--luma-accent)] font-bold">
-                ЯДРО UI · LUMA HORIZON 2.0.4b · LUMA GLASS UI
+              <div className="text-[10px] font-mono uppercase tracking-[0.18em] text-[var(--luma-accent)] font-bold flex items-center gap-2 flex-wrap">
+                <span>ЯДРО UI · LUMA HORIZON {activeVersion} · LUMA GLASS UI</span>
+                {isBetaBuild && (
+                  <span className="px-2 py-0.5 rounded-full bg-fuchsia-500/20 border border-fuchsia-400/40 text-fuchsia-300 text-[9px] font-black tracking-wider">
+                    BETA CLIENT
+                  </span>
+                )}
               </div>
               <div className="text-lg font-extrabold tracking-tight truncate">
-                Luma OS 2.0.4b (Horizon · {isPro ? 'Pro' : 'Base'})
+                Luma OS {activeVersion} ({isBetaBuild ? 'Бета-тест клиент' : 'Horizon'} · {isPro ? 'Pro' : 'Base'})
               </div>
               <div className={`text-xs font-mono truncate ${mutedCls}`}>
                 LumaCore {liveEngineVer} · SDK v4.0 · LumaShield 3.2 · {kernelConnected ? 'IPC ONLINE 127.0.0.1:49215' : 'STANDALONE'}
@@ -251,7 +265,7 @@ export const KernelUIPanel: React.FC<{
               Ускорить ОЗУ
             </button>
             <a
-              href={`/${exeDownloadName}`}
+              href={exeDownloadHref}
               download={exeDownloadName}
               className="px-3.5 py-2 rounded-xl bg-[var(--luma-accent)] text-white text-xs font-mono font-bold inline-flex items-center gap-1.5 shrink-0"
             >
@@ -310,8 +324,10 @@ export const KernelUIPanel: React.FC<{
 
           {/* 3. Версия ПО */}
           <div className={`p-3.5 rounded-xl border space-y-1.5 ${isDark ? 'bg-black/25 border-white/[0.08]' : 'bg-black/[0.03] border-zinc-900/10'}`}>
-            <div className={`text-[10px] font-mono uppercase tracking-wider ${mutedCls}`}>Версия ПО</div>
-            <div className="text-sm font-mono font-bold">2.0 (Horizon · Luma Glass UI)</div>
+            <div className={`text-[10px] font-mono uppercase tracking-wider ${mutedCls}`}>Версия ПО и канал</div>
+            <div className="text-sm font-mono font-bold">
+              {activeVersion} ({isBetaBuild ? 'Бета-тест H26.12.x' : 'Horizon · Стабильный'})
+            </div>
           </div>
 
           {/* 4. Версия Ядра (3.0.0) */}

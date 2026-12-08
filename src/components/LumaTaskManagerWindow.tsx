@@ -1401,13 +1401,7 @@ export const LumaTaskManagerWindow: React.FC<{
         {tab === 'services' && (
           <div className="flex-1 overflow-y-auto p-4 space-y-3">
             {/* Core Luma Quick Controls */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
-              <button onClick={onToggleIsland} className={`p-3 rounded-xl border flex items-center justify-between cursor-pointer ${surfaceCls}`}>
-                <span className="font-semibold">Luma Island</span>
-                <span className={dynamicIslandEnabled ? 'text-emerald-500 font-mono font-bold' : mutedCls}>
-                  {dynamicIslandEnabled ? 'ВКЛ' : 'ВЫКЛ'}
-                </span>
-              </button>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
               <button onClick={onToggleAutoClip} className={`p-3 rounded-xl border flex items-center justify-between cursor-pointer ${surfaceCls}`}>
                 <span className="font-semibold">Авто-буфер</span>
                 <span className={islandAutoClipboard ? 'text-emerald-500 font-mono font-bold' : mutedCls}>

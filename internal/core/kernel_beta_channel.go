@@ -1,0 +1,332 @@
+package core
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+// ==================== LUMA OS 2.0.5: BETA TEST CLIENT CHANNEL (H26.12.x) ====================
+// Dual-channel release engine:
+//   - Stable Channel: weekly releases (2.x.x -> e.g. 2.0.5)
+//   - Beta Test Client Channel: calendar-versioned test builds HYY.MM.N (e.g. H26.12.1 = 2026, Dec, #1)
+// Allows switching between Stable 2.x.x and Beta H26.12.x in 1 click inside Settings -> Updates.
+
+const DefaultBetaManifestURL = "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/beta_manifest.json"
+
+type BetaBuildEntry struct {
+	Version string `json:"version"` // e.g. "H26.12.1"
+	Tag     string `json:"tag"`     // e.g. "vH26.12.1"
+	Date    string `json:"date"`
+	ProURL  string `json:"pro_url"`
+	BaseURL string `json:"base_url"`
+	Summary string `json:"summary"`
+}
+
+type BetaManifestFile struct {
+	SchemaVersion int              `json:"schema_version"`
+	Channel       string           `json:"channel"`
+	LatestVersion string           `json:"latest_version"`
+	Tag           string           `json:"tag"`
+	BaseOSVersion string           `json:"base_os_version"`
+	Title         string           `json:"title"`
+	PublishedAt   string           `json:"published_at"`
+	ProURL        string           `json:"pro_url"`
+	BaseURL       string           `json:"base_url"`
+	NotesURL      string           `json:"notes_url"`
+	Changelog     []string         `json:"changelog"`
+	Builds        []BetaBuildEntry `json:"builds"`
+}
+
+var (
+	updateChannelMu   sync.RWMutex
+	updateChannelPref string // "stable" | "beta"
+)
+
+func updateChannelFilePath() string {
+	cfgDir, err := os.UserConfigDir()
+	if err != nil || cfgDir == "" {
+		cfgDir = os.TempDir()
+	}
+	dir := filepath.Join(cfgDir, "LumaOS")
+	_ = os.MkdirAll(dir, 0o755)
+	return filepath.Join(dir, "update_channel.json")
+}
+
+func getUpdateChannel() string {
+	updateChannelMu.RLock()
+	if updateChannelPref != "" {
+		ch := updateChannelPref
+		updateChannelMu.RUnlock()
+		return ch
+	}
+	updateChannelMu.RUnlock()
+
+	updateChannelMu.Lock()
+	defer updateChannelMu.Unlock()
+	if updateChannelPref != "" {
+		return updateChannelPref
+	}
+	if raw, err := os.ReadFile(updateChannelFilePath()); err == nil {
+		var saved struct {
+			Channel string `json:"channel"`
+		}
+		if json.Unmarshal(raw, &saved) == nil {
+			if saved.Channel == "beta" || saved.Channel == "stable" {
+				updateChannelPref = saved.Channel
+				return updateChannelPref
+			}
+		}
+	}
+	if isBetaChannel() {
+		updateChannelPref = "beta"
+	} else {
+		updateChannelPref = "stable"
+	}
+	return updateChannelPref
+}
+
+func setUpdateChannel(ch string) string {
+	ch = strings.ToLower(strings.TrimSpace(ch))
+	if ch != "beta" {
+		ch = "stable"
+	}
+	updateChannelMu.Lock()
+	updateChannelPref = ch
+	updateChannelMu.Unlock()
+	if raw, err := json.MarshalIndent(map[string]string{
+		"channel":    ch,
+		"updated_at": time.Now().Format(time.RFC3339),
+	}, "", "  "); err == nil {
+		_ = os.WriteFile(updateChannelFilePath(), raw, 0o644)
+	}
+	return ch
+}
+
+// parseBetaVersion extracts (year, month, build) from strings like "H26.12.1", "vH26.12.1", "26.12.2".
+func parseBetaVersion(v string) (int, int, int, bool) {
+	clean := strings.TrimSpace(strings.ToUpper(v))
+	clean = strings.TrimPrefix(clean, "V")
+	clean = strings.TrimPrefix(clean, "H")
+	re := regexp.MustCompile(`^(\d{2})\.(\d{1,2})\.(\d+)$`)
+	m := re.FindStringSubmatch(clean)
+	if len(m) != 4 {
+		return 0, 0, 0, false
+	}
+	yy, _ := strconv.Atoi(m[1])
+	mm, _ := strconv.Atoi(m[2])
+	nn, _ := strconv.Atoi(m[3])
+	return yy, mm, nn, true
+}
+
+func compareBetaVersion(a, b string) int {
+	aY, aM, aN, okA := parseBetaVersion(a)
+	bY, bM, bN, okB := parseBetaVersion(b)
+	if !okA && !okB {
+		return compareSemver(a, b)
+	}
+	if okA && !okB {
+		// Moving from stable (2.x.x) to beta (H26.12.x) counts as an available beta switch
+		return 1
+	}
+	if !okA && okB {
+		return -1
+	}
+	if aY != bY {
+		if aY > bY {
+			return 1
+		}
+		return -1
+	}
+	if aM != bM {
+		if aM > bM {
+			return 1
+		}
+		return -1
+	}
+	if aN != bN {
+		if aN > bN {
+			return 1
+		}
+		return -1
+	}
+	return 0
+}
+
+func defaultEmbeddedBetaManifest(owner, repo string) *BetaManifestFile {
+	baseRaw := fmt.Sprintf("https://github.com/%s/%s/raw/main", owner, repo)
+	rawGit := fmt.Sprintf("https://raw.githubusercontent.com/%s/%s/main", owner, repo)
+	return &BetaManifestFile{
+		SchemaVersion: 1,
+		Channel:       "beta",
+		LatestVersion: "H26.12.1",
+		Tag:           "vH26.12.1",
+		BaseOSVersion: KernelVersion,
+		Title:         "Luma OS Beta H26.12.1 (Декабрь 2026 · Тестовый клиент)",
+		PublishedAt:   "2026-12-08T09:00:00Z",
+		ProURL:        baseRaw + "/beta/LumaOS_H26.12.1_Pro.exe",
+		BaseURL:       baseRaw + "/beta/LumaOS_H26.12.1_Base.exe",
+		NotesURL:      rawGit + "/docs/patch_notes/PATCH_NOTES_H26.12.1.md",
+		Changelog: []string{
+			"Первый выпуск Бета-тест клиента Luma OS на календаризованной схеме версий H26.12.1 (26 год · 12 месяц · 1-я сборка)",
+			"Отдельный Бета-канал обновлений H26.12.x с переключением Stable ↔ Beta в 1 клик",
+			"Чистая база без старого Dynamic Island — готова к установке нового поколения острова в H26.12.2+",
+			"Полная поддержка независимых модульных приложений (обновляйте 1–3 приложения без смены версии ОС)",
+		},
+		Builds: []BetaBuildEntry{
+			{
+				Version: "H26.12.1",
+				Tag:     "vH26.12.1",
+				Date:    "2026-12-08",
+				ProURL:  baseRaw + "/beta/LumaOS_H26.12.1_Pro.exe",
+				BaseURL: baseRaw + "/beta/LumaOS_H26.12.1_Base.exe",
+				Summary: "Стартовая сборка Бета-тест клиента (H26.12.1) на базе Luma OS 2.0.5",
+			},
+		},
+	}
+}
+
+func fetchBetaManifest(repoURL string) (*BetaManifestFile, string) {
+	owner, repo := extractRepoOwnerName(repoURL)
+	mfURL := fmt.Sprintf("https://raw.githubusercontent.com/%s/%s/main/beta_manifest.json", owner, repo)
+	client := &http.Client{Timeout: 8 * time.Second}
+	if req, err := http.NewRequest("GET", mfURL, nil); err == nil {
+		req.Header.Set("User-Agent", "LumaOS-BetaClient/"+getActiveOSVersion())
+		req.Header.Set("Cache-Control", "no-cache")
+		if resp, err := client.Do(req); err == nil {
+			defer resp.Body.Close()
+			if resp.StatusCode == http.StatusOK {
+				if raw, rerr := io.ReadAll(io.LimitReader(resp.Body, 2*1024*1024)); rerr == nil {
+					var mf BetaManifestFile
+					if json.Unmarshal(raw, &mf) == nil && mf.LatestVersion != "" {
+						return &mf, "github"
+					}
+				}
+			}
+		}
+	}
+	// Local fallback if running inside repository directory
+	if raw, err := os.ReadFile("beta_manifest.json"); err == nil {
+		var mf BetaManifestFile
+		if json.Unmarshal(raw, &mf) == nil && mf.LatestVersion != "" {
+			return &mf, "local"
+		}
+	}
+	return defaultEmbeddedBetaManifest(owner, repo), "embedded"
+}
+
+func CheckBetaChannelUpdate(repoURL string) map[string]interface{} {
+	owner, repo := extractRepoOwnerName(repoURL)
+	mf, src := fetchBetaManifest(repoURL)
+	dlURL := mf.ProURL
+	if !isProEdition() && mf.BaseURL != "" {
+		dlURL = mf.BaseURL
+	}
+	notesBody := ""
+	if mf.NotesURL != "" {
+		client := &http.Client{Timeout: 5 * time.Second}
+		if resp, err := client.Get(mf.NotesURL); err == nil {
+			defer resp.Body.Close()
+			if resp.StatusCode == http.StatusOK {
+				if data, rerr := io.ReadAll(io.LimitReader(resp.Body, 48*1024)); rerr == nil {
+					notesBody = string(data)
+				}
+			}
+		}
+	}
+	if notesBody == "" {
+		notesBody = strings.Join(mf.Changelog, "\n• ")
+	}
+	curVer := getActiveOSVersion()
+	hasUpdate := !isBetaChannel() || compareBetaVersion(mf.LatestVersion, curVer) > 0
+	buildDate := ""
+	summary := mf.Title
+	if len(mf.Builds) > 0 {
+		if mf.Builds[0].Date != "" {
+			buildDate = mf.Builds[0].Date
+		}
+		if mf.Builds[0].Summary != "" {
+			summary = mf.Builds[0].Summary
+		}
+	}
+	if buildDate == "" && len(mf.PublishedAt) >= 10 {
+		buildDate = mf.PublishedAt[:10]
+	}
+	return map[string]interface{}{
+		"ok":                   true,
+		"channel":              "beta",
+		"running_channel":      KernelChannel,
+		"is_running_beta":      isBetaChannel(),
+		"is_beta_client":       isBetaChannel(),
+		"source":               src,
+		"current_version":      curVer,
+		"current_name":         getEditionDisplayName(),
+		"latest_version":       mf.LatestVersion,
+		"latest_beta_version":  mf.LatestVersion,
+		"latest_tag":           mf.Tag,
+		"base_os_version":      mf.BaseOSVersion,
+		"build_date":           buildDate,
+		"summary":              summary,
+		"release_title":        mf.Title,
+		"release_notes":        notesBody,
+		"release_url":          fmt.Sprintf("https://github.com/%s/%s/releases/tag/%s", owner, repo, mf.Tag),
+		"download_url":         dlURL,
+		"pro_url":              mf.ProURL,
+		"base_url":             mf.BaseURL,
+		"published_at":         mf.PublishedAt,
+		"checked_at":           time.Now().Format("15:04:05"),
+		"has_update":           hasUpdate,
+		"update_level":         "beta",
+		"update_level_label":   "Бета-клиент " + mf.LatestVersion,
+		"highlights":           mf.Changelog,
+		"changelog_highlights": mf.Changelog,
+		"builds":               mf.Builds,
+		"stable_return_url": fmt.Sprintf("https://github.com/%s/%s/raw/main/LumaOS_%s_%s.exe", owner, repo, KernelVersion, func() string {
+			if isProEdition() {
+				return "Pro"
+			}
+			return "Base"
+		}()),
+		"stable_version": KernelVersion,
+	}
+}
+
+func RegisterBetaChannelRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("/api/kernel/update/channel", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		if r.Method == http.MethodPost {
+			var req struct {
+				Channel string `json:"channel"`
+			}
+			_ = json.NewDecoder(io.LimitReader(r.Body, 8*1024)).Decode(&req)
+			setUpdateChannel(req.Channel)
+		}
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{
+			"ok":                true,
+			"channel":           getUpdateChannel(),
+			"running_channel":   KernelChannel,
+			"is_running_beta":   isBetaChannel(),
+			"current_version":   getActiveOSVersion(),
+			"stable_version":    KernelVersion,
+			"beta_version":      KernelBetaVersion,
+			"beta_manifest_url": DefaultBetaManifestURL,
+		})
+	})
+
+	mux.HandleFunc("/api/kernel/update/beta-check", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		repo := r.URL.Query().Get("repo")
+		if repo == "" {
+			repo = "https://github.com/Tveexty/L_H-3.0"
+		}
+		_ = json.NewEncoder(w).Encode(CheckBetaChannelUpdate(repo))
+	})
+}

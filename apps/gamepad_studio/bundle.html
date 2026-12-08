@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Gamepad Studio · Luma Standalone Module</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; background: radial-gradient(circle at top right, #1e293b, #090d16 70%);
+    color: #f1f5f9; font-family: 'Inter', 'Segoe UI', system-ui, sans-serif;
+    padding: 20px; display: flex; flex-direction: column; gap: 16px;
+  }
+  .hero {
+    border-radius: 20px; padding: 20px 24px;
+    background: linear-gradient(135deg, rgba(59,130,246,.22), rgba(168,85,247,.16));
+    border: 1px solid rgba(148,163,184,.22); backdrop-filter: blur(18px);
+    display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap;
+  }
+  .badge {
+    display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px;
+    border-radius: 999px; font-size: 11px; font-weight: 700; letter-spacing: .04em;
+    background: rgba(16,185,129,.18); color: #6ee7b7; border: 1px solid rgba(16,185,129,.35);
+  }
+  h1 { margin: 6px 0 4px; font-size: 22px; font-weight: 800; }
+  p { margin: 0; color: #cbd5e1; font-size: 13px; line-height: 1.55; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+  .card {
+    border-radius: 16px; padding: 16px; background: rgba(15,23,42,.72);
+    border: 1px solid rgba(148,163,184,.18);
+  }
+  .label { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: #94a3b8; margin-bottom: 6px; }
+  .val { font-size: 14px; font-weight: 700; color: #f8fafc; }
+  .actions { display: flex; gap: 10px; flex-wrap: wrap; }
+  button {
+    cursor: pointer; border: 0; border-radius: 12px; padding: 10px 16px;
+    font-size: 13px; font-weight: 700; color: #fff;
+    background: linear-gradient(135deg, #2563eb, #4f46e5);
+    transition: transform .15s ease, opacity .15s ease;
+  }
+  button.secondary { background: rgba(51,65,85,.85); border: 1px solid rgba(148,163,184,.25); }
+  button:hover { transform: translateY(-1px); opacity: .95; }
+  pre {
+    margin: 0; padding: 12px; border-radius: 12px; background: rgba(2,6,23,.75);
+    border: 1px solid rgba(51,65,85,.6); font-size: 12px; color: #93c5fd; overflow: auto;
+  }
+</style>
+</head>
+<body>
+  <div class="hero">
+    <div>
+      <span class="badge">● АВТОНОМНОЕ ДОПОЛНЕНИЕ LUMA OS · Игры и Периферия</span>
+      <h1>Gamepad Studio <span style="opacity:.65;font-weight:600">v2.0.2</span></h1>
+      <p>Настройка геймпадов, мёртвых зон, подсветки и виброотдачи</p>
+    </div>
+    <div class="actions">
+      <button onclick="checkKernel()">Проверить связь с LumaCore</button>
+      <button class="secondary" onclick="window.LumaAppAPI && window.LumaAppAPI.requestBuiltinMode()">Встроенный режим</button>
+    </div>
+  </div>
+  <div class="grid">
+    <div class="card"><div class="label">Идентификатор модуля</div><div class="val">gamepad_studio</div></div>
+    <div class="card"><div class="label">Версия модуля</div><div class="val">v2.0.2</div></div>
+    <div class="card"><div class="label">Автор</div><div class="val">Luma OS Gaming</div></div>
+    <div class="card"><div class="label">Версия Luma OS (не зависит)</div><div class="val" id="osVer">Загрузка...</div></div>
+  </div>
+  <div class="card">
+    <div class="label">Описание автономного пакета</div>
+    <p>Тестирование стиков и триггеров, профили управления и проверка задержки контроллеров.</p>
+    <div class="label" style="margin-top:12px">История изменений модуля</div>
+    <p>v2.0.2: Совместимость с Luma Store.</p>
+  </div>
+  <div class="card">
+    <div class="label">Телеметрия LumaAppAPI</div>
+    <pre id="out">Инициализация моста window.LumaAppAPI...</pre>
+  </div>
+<script>
+async function checkKernel() {
+  const out = document.getElementById('out');
+  const osEl = document.getElementById('osVer');
+  try {
+    const st = window.LumaAppAPI ? await window.LumaAppAPI.status() : await fetch('/api/kernel/status').then(r => r.json());
+    osEl.textContent = (st.version || '2.0.5') + (st.is_beta ? ' (Beta)' : ' (Stable)');
+    out.textContent = JSON.stringify({ module: window.LumaModuleMeta || { id: 'gamepad_studio' }, kernel_version: st.version, channel: st.channel, cpu_percent: st.cpu_percent, mem_percent: st.mem_percent }, null, 2);
+  } catch (e) {
+    osEl.textContent = 'Автономный режим';
+    out.textContent = 'LumaAppAPI: ' + String(e);
+  }
+}
+checkKernel();
+</script>
+</body>
+</html>

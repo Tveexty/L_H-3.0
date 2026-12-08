@@ -252,7 +252,7 @@ export const DESKTOP_WIDGET_CATALOG: WidgetCatalogDef[] = [
     defaultH: 2,
     defaultVariant: 'wide_quick',
     defaultShape: 'squircle',
-    summary: 'Звук, DND, Luma Island и тема в 1 клик',
+    summary: 'Звук, DND и смена темы в 1 клик',
     variants: [
       { id: 'wide_quick', label: 'Ряд 4 кнопки', desc: 'Горизонтальный блок управления', w: 5, h: 2, shape: 'squircle', previewKind: 'wide' },
       { id: 'square_grid', label: 'Матрица 2×2', desc: 'Квадратная сетка 3×3', w: 3, h: 3, shape: 'squircle', previewKind: 'square' },

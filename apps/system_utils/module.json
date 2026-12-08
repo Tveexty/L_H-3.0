@@ -1,0 +1,19 @@
+{
+  "id": "system_utils",
+  "name": "Системные утилиты",
+  "category": "Система",
+  "version": "2.0.2",
+  "min_os_version": "2.0.0",
+  "standalone": true,
+  "bundle_mode": "native",
+  "removable": true,
+  "author": "Luma OS Core",
+  "size_mb": 4.6,
+  "summary": "Очистка кэша, диагностика сети, дисков, автозагрузки и служб",
+  "description": "Набор инструментов для обслуживания Windows без сторонних утилит.",
+  "changelog": "v2.0.2: Совместимость с Luma Store.",
+  "bundle_url": "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/apps/system_utils/bundle.html",
+  "bundle_sha256": "944d6884bb23dab05cbc44c17612f0449be59855eec0bd36550d0702a3c087cf",
+  "os_independent": true,
+  "updated_at": "2026-12-08T01:15:00Z"
+}
