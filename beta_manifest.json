@@ -1,22 +1,29 @@
 {
   "schema_version": 1,
   "channel": "beta",
-  "latest_version": "H26.12.2",
-  "tag": "vH26.12.2",
+  "latest_version": "H26.12.3",
+  "tag": "vH26.12.3",
   "base_os_version": "2.0.5",
-  "title": "Luma OS Beta H26.12.2 (Dynamic Island 2.0 · Arusaky v1.7.4 Reference · Декабрь 2026)",
-  "published_at": "2026-12-08T10:30:00Z",
-  "pro_url": "https://github.com/Tveexty/L_H-3.0/raw/main/beta/LumaOS_H26.12.2_Pro.exe",
-  "base_url": "https://github.com/Tveexty/L_H-3.0/raw/main/beta/LumaOS_H26.12.2_Base.exe",
-  "notes_url": "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/docs/patch_notes/PATCH_NOTES_H26.12.2.md",
+  "title": "Luma OS Beta H26.12.3 (Фикс видимости Dynamic Island 2.0, Скрытие/Наведение строки состояния, Фикс определения музыки GSMTC · Декабрь 2026)",
+  "published_at": "2026-12-08T11:30:00Z",
+  "pro_url": "https://github.com/Tveexty/L_H-3.0/raw/main/beta/LumaOS_H26.12.3_Pro.exe",
+  "base_url": "https://github.com/Tveexty/L_H-3.0/raw/main/beta/LumaOS_H26.12.3_Base.exe",
+  "notes_url": "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/docs/patch_notes/PATCH_NOTES_H26.12.3.md",
   "changelog": [
-    "Новый Dynamic Island 2.0 с нуля по референсу Arusaky/Dynamic-Island- v1.7.4: Zero-Flicker topmost Win32-оверлей с фиксированным холстом, динамическим WM_NCHITTEST и настройкой геометрии с шагом 0.5 px",
-    "Пружинный физический движок (60+ FPS) с 4 пресетами («Как Фрукт», «Пружина», «Плавно», «Без анимации»), «Жидкое раскрытие» из лёгкого blur и 2 материала корпуса: Classic Pitch Black (#0A0A0C + обводка под обложку) и Liquid Glass с курсорным бликом",
-    "Менеджер состояний с 7 приоритетами и «Второй пузырь» (Dual Activity) с эффектом отрывающейся капли (SVG metaball)",
-    "Полные модули карточек: Музыка GSMTC («Классика» / «Волны» с винилом + синхронный текст песен lrclib.net + переключение аудиовыхода), Таймер/Секундомер/Будильник (дуга сна), Уведомления с Inline Reply и Звонки, Загрузки и сеть, Пустой остров (быстрая панель + Скриншот без острова) и короткие системные события (Заряд, Bluetooth, USB, Wi-Fi, Звук, Микрофон, DND)",
-    "Полный движок жестов (клик/двойной клик/долгое нажатие, потянуть вниз, свайп вверх, свайп влево/вправо для смены трека) и игровой режим с автоскрытием в полноэкранных играх (Ctrl+Shift+I)"
+    "Исправлена полная невидимость Dynamic Island 2.0 в полноэкранной Luma OS: детектор полноэкранных игр (detectFullscreenGameOS) теперь использует shell32!SHQueryUserNotificationState и исключает собственное окно/PID Luma OS, а внутри сфокусированной Luma OS остров гарантированно отображается поверх верхней строки состояния (z-index 9750)",
+    "Добавлена настройка режима отображения верхней строки состояния (Status Bar): «Всегда видна», «Только при наведении курсора» (плавно выезжает по левому/правому верхнему краю без конфликта с Dynamic Island 2.0 и автоматически прячется) и «Всегда скрыта» (освобождает верх экрана и 32 px рабочего пространства) — доступна в Настройках «Уведомления и статус-бар» и «Dynamic Island 2.0»",
+    "Полностью исправлен баг с определением играющей музыки Windows (GSMTC): убран устаревший вызов /api/kernel/island/toggle, который отключал опрос музыки на старте; внедрён единый постоянный фоновый WinRT SMTC-наблюдатель (обновление каждые 1.2с, <0.05% ЦП, без перезапусков PowerShell), который видит все плееры (Spotify, Яндекс Музыка, VK, Chrome, Edge, Firefox, Opera, Apple Music, AIMP, VLC, Telegram) даже свёрнутыми в трей",
+    "Умный приоритет медиа-сессий (активно играющий трек всегда приоритетнее стоящей на паузе вкладки), компенсация живого прогресса трека по LastUpdatedTime, встроенное кэширование обложек без лишних процессов, защита от мигания при смене трека (debounce) и исправленное действие playpause в ControlMedia"
   ],
   "builds": [
+    {
+      "version": "H26.12.3",
+      "tag": "vH26.12.3",
+      "date": "2026-12-08",
+      "pro_url": "https://github.com/Tveexty/L_H-3.0/raw/main/beta/LumaOS_H26.12.3_Pro.exe",
+      "base_url": "https://github.com/Tveexty/L_H-3.0/raw/main/beta/LumaOS_H26.12.3_Base.exe",
+      "summary": "Фикс видимости Dynamic Island 2.0, настройка строки состояния (Всегда видна / При наведении / Всегда скрыта) и надёжное мгновенное определение музыки GSMTC (включая плееры в трее)"
+    },
     {
       "version": "H26.12.2",
       "tag": "vH26.12.2",

@@ -1979,6 +1979,37 @@ export default function App() {
   const [notificationSoundEnabled, setNotificationSoundEnabled] = useState<boolean>(
     savedState?.notificationSoundEnabled ?? false
   );
+  const [topStatusBarMode, setTopStatusBarMode] = useState<'always' | 'hover' | 'hidden'>(() => {
+    try {
+      const ls = localStorage.getItem('luma_top_statusbar_mode_v1');
+      if (ls === 'always' || ls === 'hover' || ls === 'hidden') return ls;
+    } catch {
+      // ignore
+    }
+    const sv = (savedState as Record<string, unknown> | null)?.topStatusBarMode;
+    return sv === 'hover' || sv === 'hidden' ? sv : 'always';
+  });
+
+  const handleSetTopStatusBarMode = useCallback((mode: 'always' | 'hover' | 'hidden') => {
+    setTopStatusBarMode(mode);
+    try {
+      localStorage.setItem('luma_top_statusbar_mode_v1', mode);
+    } catch {
+      // ignore
+    }
+    window.dispatchEvent(new CustomEvent('luma-top-statusbar-mode-changed', { detail: mode }));
+  }, []);
+
+  useEffect(() => {
+    const onModeChange = (ev: Event) => {
+      const m = (ev as CustomEvent)?.detail;
+      if (m === 'always' || m === 'hover' || m === 'hidden') {
+        setTopStatusBarMode(m);
+      }
+    };
+    window.addEventListener('luma-top-statusbar-mode-changed', onModeChange);
+    return () => window.removeEventListener('luma-top-statusbar-mode-changed', onModeChange);
+  }, []);
 
   // --- 18 Clock Styles & Fine Clock Customization (ALL Preserved!) ---
   const [clockStyle, setClockStyle] = useState<ClockStyleKey>(savedState?.clockStyle || 'nothing_dot');
@@ -3987,14 +4018,7 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dynamicIslandEnabled, islandAutoClipboard, syncClipboardFromBackend]);
 
-  // Notify LumaCore 1.4 backend when Luma Capsule is toggled so SMTC media polling stops completely when Island is off
-  useEffect(() => {
-    fetch('/api/kernel/island/toggle', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ enabled: dynamicIslandEnabled }),
-    }).catch(() => {});
-  }, [dynamicIslandEnabled]);
+  // GSMTC media polling stays continuously enabled for Dynamic Island 2.0 & desktop media widgets!
 
   // --- LumaCore 1.4 Zero-GPU Idle Saver (freezes all CSS animations & background polling while hidden/minimized) ---
   useEffect(() => {
@@ -4229,6 +4253,7 @@ export default function App() {
       notificationsEnabled,
       toastBannersEnabled,
       notificationSoundEnabled,
+      topStatusBarMode,
       uiDensity,
       cardBorderRadius,
       cardColumns,
@@ -4374,6 +4399,7 @@ export default function App() {
     liveWallpaper,
     aiEnabled,
     notificationSoundEnabled,
+    topStatusBarMode,
     uiDensity,
     cardBorderRadius,
     cardColumns,
@@ -8598,6 +8624,7 @@ export default function App() {
       {!dualTaskbarMode && (
         <LumaTopStatusBar
           isDark={isDark}
+          visibilityMode={topStatusBarMode}
           netDownMbps={liveSystem?.net_down_mbps ?? 0}
           netUpMbps={liveSystem?.net_up_mbps ?? 0}
           wifiEnabled={wifiStatus ? wifiStatus.enabled : true}
@@ -8741,7 +8768,7 @@ export default function App() {
         onOpenSettingsTab={(tab) => openWindow('settings', tab as SettingsTabId)}
         onTriggerEasterEgg={() => enabledFeatures.easterEgg && setEasterEggOpen(true)}
         deleteAnimStyle={deleteAnimStyle}
-        topBarOffsetPx={dualTaskbarMode ? 46 : 32}
+        topBarOffsetPx={dualTaskbarMode ? 46 : topStatusBarMode === 'always' ? 32 : 0}
         hasMaximizedWindow={(Object.keys(windows) as DexWinId[]).some((k) => windows[k].open && !windows[k].minimized)}
         onOpenCustomWidgetBuilder={(editWidgetId, spec) =>
           setCustomWidgetModal({ open: true, editWidgetId, spec: spec || null })
@@ -10256,7 +10283,7 @@ export default function App() {
             windowControlsStyle={windowControlsStyle}
             taskbarPosition={taskbarPosition}
             taskbarSizePx={effectiveTaskbarSizePx}
-            topBarOffsetPx={dualTaskbarMode ? 46 : 32}
+            topBarOffsetPx={dualTaskbarMode ? 46 : topStatusBarMode === 'always' ? 32 : 0}
             snapCommand={snapCommands.superdevice || null}
             zIndex={getWinZ('superdevice')}
             alwaysOnTop={Boolean(windows.superdevice.alwaysOnTop)}
@@ -10291,7 +10318,7 @@ export default function App() {
             windowControlsStyle={windowControlsStyle}
             taskbarPosition={taskbarPosition}
             taskbarSizePx={effectiveTaskbarSizePx}
-            topBarOffsetPx={dualTaskbarMode ? 46 : 32}
+            topBarOffsetPx={dualTaskbarMode ? 46 : topStatusBarMode === 'always' ? 32 : 0}
             snapCommand={snapCommands.broadcast_studio || null}
             zIndex={getWinZ('broadcast_studio')}
             alwaysOnTop={Boolean(windows.broadcast_studio.alwaysOnTop)}
@@ -10325,7 +10352,7 @@ export default function App() {
             windowControlsStyle={windowControlsStyle}
             taskbarPosition={taskbarPosition}
             taskbarSizePx={effectiveTaskbarSizePx}
-            topBarOffsetPx={dualTaskbarMode ? 46 : 32}
+            topBarOffsetPx={dualTaskbarMode ? 46 : topStatusBarMode === 'always' ? 32 : 0}
             snapCommand={snapCommands.app_store || null}
             zIndex={getWinZ('app_store')}
             alwaysOnTop={Boolean(windows.app_store.alwaysOnTop)}
@@ -10363,7 +10390,7 @@ export default function App() {
             windowControlsStyle={windowControlsStyle}
             taskbarPosition={taskbarPosition}
             taskbarSizePx={effectiveTaskbarSizePx}
-            topBarOffsetPx={dualTaskbarMode ? 46 : 32}
+            topBarOffsetPx={dualTaskbarMode ? 46 : topStatusBarMode === 'always' ? 32 : 0}
             snapCommand={null}
             zIndex={winEntry.z}
             alwaysOnTop={false}
@@ -10431,7 +10458,7 @@ export default function App() {
             windowControlsStyle={windowControlsStyle}
             taskbarPosition={taskbarPosition}
             taskbarSizePx={effectiveTaskbarSizePx}
-            topBarOffsetPx={dualTaskbarMode ? 46 : 32}
+            topBarOffsetPx={dualTaskbarMode ? 46 : topStatusBarMode === 'always' ? 32 : 0}
             snapCommand={snapCommands.notes || null}
             zIndex={getWinZ('notes')}
             alwaysOnTop={Boolean(windows.notes.alwaysOnTop)}
@@ -10461,7 +10488,7 @@ export default function App() {
           windowControlsStyle={windowControlsStyle}
           taskbarPosition={taskbarPosition}
           taskbarSizePx={effectiveTaskbarSizePx}
-          topBarOffsetPx={dualTaskbarMode ? 46 : 32}
+          topBarOffsetPx={dualTaskbarMode ? 46 : topStatusBarMode === 'always' ? 32 : 0}
           snapCommand={snapCommands.settings || null}
           zIndex={getWinZ('settings')}
           alwaysOnTop={Boolean(windows.settings.alwaysOnTop)}
@@ -12518,6 +12545,8 @@ export default function App() {
                   onToggleToastBanners={() => setToastBannersEnabled((v) => !v)}
                   notificationSoundEnabled={notificationSoundEnabled}
                   onToggleNotificationSound={() => setNotificationSoundEnabled((v) => !v)}
+                  topStatusBarMode={topStatusBarMode}
+                  onChangeTopStatusBarMode={handleSetTopStatusBarMode}
                   notifications={notifications}
                   onClearNotifications={() => setNotifications([])}
                   onMarkAllRead={() => setNotifications((p) => p.map((x) => ({ ...x, unread: false })))}

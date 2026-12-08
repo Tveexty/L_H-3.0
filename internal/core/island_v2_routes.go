@@ -129,6 +129,11 @@ func RegisterIslandV2Routes(mux *http.ServeMux, kernel *LumaKernel, notifBridge 
 			_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "output_id": req.OutputID})
 			return
 		}
+		if req.Action == "refresh" {
+			_ = kernel.probe.RefreshMediaSessions()
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "media": getIslandV2MediaState(kernel)})
+			return
+		}
 		var err error
 		if strings.TrimSpace(req.SourceApp) != "" {
 			_, err = kernel.probe.ControlMediaSession(req.SourceApp, req.Action)

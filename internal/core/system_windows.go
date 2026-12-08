@@ -3,8 +3,10 @@
 package core
 
 import (
+	"bufio"
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"encoding/xml"
 	"fmt"
@@ -376,6 +378,9 @@ type platformProbe struct {
 	prevNetStamp        time.Time
 	media               MediaSessionInfo
 	mediaPollEnabled    bool
+	mediaEmptyStreak    int
+	mediaThumbKey       string
+	mediaThumbRaw       []byte
 	cachedWindows       []HostWindowItem
 	cachedDisks         []DiskMetric
 	cachedDisksT        time.Time
@@ -410,16 +415,27 @@ func newPlatformProbe() *platformProbe {
 	p.pollNetworkNative()
 	p.fetchStaticSpecs() // <1ms pure Win32 Registry + SetupDi (ZERO WMI, ZERO PowerShell!)
 	go p.backgroundLoop()
+	go p.runPersistentMediaWatcher()
 	return p
 }
 
 func (p *platformProbe) SetMediaPollingEnabled(enabled bool) {
 	p.mu.Lock()
-	p.mediaPollEnabled = enabled
-	if !enabled {
-		p.media.IsPlaying = false
-	}
+	// Always keep GSMTC active for Dynamic Island 2.0, media widget & taskbar controls
+	p.mediaPollEnabled = true
+	_ = enabled
 	p.mu.Unlock()
+}
+
+func (p *platformProbe) GetCachedMediaThumbnail(key string) []byte {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	if key != "" && p.mediaThumbKey == key && len(p.mediaThumbRaw) > 64 {
+		out := make([]byte, len(p.mediaThumbRaw))
+		copy(out, p.mediaThumbRaw)
+		return out
+	}
+	return nil
 }
 
 func runHiddenPowerShell(script string) (string, error) {
@@ -525,8 +541,8 @@ func (p *platformProbe) hasActiveMediaOrBrowserWindow() bool {
 	return false
 }
 
-// backgroundLoop (LumaCore 1.4.7): 100% pure Win32 syscalls for CPU, GPU Chip+VRAM, Network, Adaptive Keyboard & Open Windows (<0.05% CPU, 0% WMI!),
-// with panic-proof ticks, adaptive pacing when host CPU > 80%, and single-flight 30s SMTC media polling!
+// backgroundLoop (LumaCore H26.12.3): 100% pure Win32 syscalls for CPU, GPU Chip+VRAM, Network, Adaptive Keyboard & Open Windows (<0.05% CPU, 0% WMI!),
+// paired with a single persistent WinRT SMTC watcher (runPersistentMediaWatcher) for instant music detection across ALL players & tray apps!
 func (p *platformProbe) backgroundLoop() {
 	defer func() { _ = recover() }()
 	safeCall := func(fn func()) {
@@ -537,11 +553,11 @@ func (p *platformProbe) backgroundLoop() {
 	cpuNetTicker := time.NewTicker(1 * time.Second)
 	kbdTicker := time.NewTicker(120 * time.Millisecond)
 	winTicker := time.NewTicker(1600 * time.Millisecond)
-	mediaTicker := time.NewTicker(30 * time.Second)
+	mediaFallbackTicker := time.NewTicker(12 * time.Second)
 	defer cpuNetTicker.Stop()
 	defer kbdTicker.Stop()
 	defer winTicker.Stop()
-	defer mediaTicker.Stop()
+	defer mediaFallbackTicker.Stop()
 
 	safeCall(p.refreshOpenWindows)
 	safeCall(p.pollActiveKbdFast)
@@ -566,11 +582,12 @@ func (p *platformProbe) backgroundLoop() {
 			safeCall(p.pollActiveKbdFast)
 		case <-winTicker.C:
 			safeCall(p.refreshOpenWindows)
-		case <-mediaTicker.C:
+		case <-mediaFallbackTicker.C:
+			// Safety fallback ONLY if the persistent WinRT SMTC watcher hasn't updated in >10s
 			p.mu.RLock()
-			allowMedia := p.mediaPollEnabled
+			stale := time.Now().Unix()-p.media.UpdatedAt > 10
 			p.mu.RUnlock()
-			if allowMedia && p.hasActiveMediaOrBrowserWindow() && atomic.CompareAndSwapInt32(&mediaInFlight, 0, 1) {
+			if stale && atomic.CompareAndSwapInt32(&mediaInFlight, 0, 1) {
 				go func() {
 					defer atomic.StoreInt32(&mediaInFlight, 0)
 					defer func() { _ = recover() }()
@@ -724,78 +741,169 @@ func cleanMediaPlayerDisplayName(raw string) string {
 	return clean
 }
 
-// pollMediaAndNetwork queries WinRT SMTC for ALL active media sessions across every player/browser on the device (including live timeline position & duration!).
-func (p *platformProbe) pollMediaAndNetwork() {
-	script := `
+// runPersistentMediaWatcher runs ONE lightweight hidden PowerShell process that loads WinRT SMTC ONCE
+// and streams live JSON updates every 1.2s (<0.05% CPU, ZERO process respawn spikes!).
+// Detects ALL players (Spotify, Yandex Music, VK Music, Chrome, Edge, Firefox, Opera, Apple Music, Telegram, AIMP, VLC)
+// even when minimized to the Windows system tray, prioritizes actively playing sessions over paused ones,
+// compensates timeline drift via LastUpdatedTime, and caches album cover thumbnails automatically!
+func (p *platformProbe) runPersistentMediaWatcher() {
+	defer func() { _ = recover() }()
+	watcherScript := `
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
-$res = @{ title = ""; artist = ""; app = ""; playing = $false; hasMedia = $false; position_sec = 0; duration_sec = 0; sessions = @() }
-try {
-  Add-Type -AssemblyName System.Runtime.WindowsRuntime | Out-Null
-  $asTaskGeneric = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation` + "`" + `1' })[0]
-  Function Await($WinRtTask, $ResultType) {
+$ErrorActionPreference = 'SilentlyContinue'
+Add-Type -AssemblyName System.Runtime.WindowsRuntime | Out-Null
+$asTaskGeneric = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation` + "`" + `1' })[0]
+Function Await($WinRtTask, $ResultType, $TimeoutMs) {
+  if (-not $WinRtTask) { return $null }
+  try {
     $asTask = $asTaskGeneric.MakeGenericMethod($ResultType)
     $netTask = $asTask.Invoke($null, @($WinRtTask))
-    $netTask.Wait(1200) | Out-Null
-    $netTask.Result
-  }
-  $mgrType = [Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager, Windows.Media.Control, ContentType=WindowsRuntime]
-  $propsType = [Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMediaProperties, Windows.Media.Control, ContentType=WindowsRuntime]
-  $mgr = Await ($mgrType::RequestAsync()) ($mgrType)
-  if ($mgr) {
-    $cur = $mgr.GetCurrentSession()
-    $curId = ""
-    if ($cur) { $curId = [string]$cur.SourceAppUserModelId }
-    $all = $mgr.GetSessions()
-    $list = @()
-    foreach ($s in $all) {
-      try {
-        $pb = $s.GetPlaybackInfo()
-        $tl = $s.GetTimelineProperties()
-        $props = Await ($s.TryGetMediaPropertiesAsync()) ($propsType)
-        $src = [string]$s.SourceAppUserModelId
-        $t = ""
-        $a = ""
-        if ($props) {
-          $t = [string]$props.Title
-          $a = [string]$props.Artist
-        }
-        $posSec = 0.0
-        $durSec = 0.0
-        if ($tl) {
-          $posSec = [math]::Max(0, [math]::Round($tl.Position.TotalSeconds, 1))
-          $durSec = [math]::Max(0, [math]::Round($tl.EndTime.TotalSeconds, 1))
-        }
-        $pl = ($pb -and $pb.PlaybackStatus.ToString() -eq 'Playing')
-        $isCur = ($curId -ne '' -and $src -eq $curId)
-        $list += [PSCustomObject]@{
-          source_app = $src
-          title = $t
-          artist = $a
-          playing = $pl
-          is_current = $isCur
-          position_sec = $posSec
-          duration_sec = $durSec
-        }
-        if ($isCur -or (-not $res.hasMedia -and ($t -ne '' -or $a -ne ''))) {
-          $res.title = $t
-          $res.artist = $a
-          $res.app = $src
-          $res.playing = $pl
-          $res.position_sec = $posSec
-          $res.duration_sec = $durSec
-          $res.hasMedia = ($t -ne '' -or $a -ne '' -or $pl)
-        }
-      } catch {}
+    if ($netTask.Wait($TimeoutMs)) { return $netTask.Result }
+  } catch {}
+  return $null
+}
+$mgrType = [Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager, Windows.Media.Control, ContentType=WindowsRuntime]
+$propsType = [Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMediaProperties, Windows.Media.Control, ContentType=WindowsRuntime]
+$streamType = [Windows.Storage.Streams.IRandomAccessStreamWithContentType, Windows.Storage.Streams, ContentType=WindowsRuntime]
+$mgr = $null
+$lastThumbKey = ""
+
+while ($true) {
+  try {
+    if (-not $mgr) {
+      $mgr = Await ($mgrType::RequestAsync()) ($mgrType) 3500
     }
-    $res.sessions = $list
+    $res = @{ title = ""; artist = ""; app = ""; playing = $false; hasMedia = $false; position_sec = 0.0; duration_sec = 0.0; thumb_b64 = ""; sessions = @() }
+    if ($mgr) {
+      $cur = $mgr.GetCurrentSession()
+      $curId = ""
+      if ($cur) { $curId = [string]$cur.SourceAppUserModelId }
+      $all = $mgr.GetSessions()
+      $list = @()
+      $bestScore = -1
+      $bestProps = $null
+      $bestKey = ""
+
+      if ($all) {
+        foreach ($s in $all) {
+          try {
+            $pb = $s.GetPlaybackInfo()
+            $tl = $s.GetTimelineProperties()
+            $props = Await ($s.TryGetMediaPropertiesAsync()) ($propsType) 1500
+            $src = [string]$s.SourceAppUserModelId
+            $t = ""
+            $a = ""
+            if ($props) {
+              $t = [string]$props.Title
+              $a = [string]$props.Artist
+            }
+            $pl = $false
+            if ($pb) {
+              $stNum = [int]$pb.PlaybackStatus
+              $stStr = [string]$pb.PlaybackStatus
+              $pl = ($stNum -eq 4 -or $stStr -eq 'Playing')
+            }
+            $posSec = 0.0
+            $durSec = 0.0
+            if ($tl) {
+              $durSec = [math]::Max(0.0, [math]::Round($tl.EndTime.TotalSeconds, 1))
+              $basePos = [math]::Max(0.0, $tl.Position.TotalSeconds)
+              if ($pl -and $tl.LastUpdatedTime.Year -gt 2000) {
+                $delta = ([DateTimeOffset]::UtcNow - $tl.LastUpdatedTime).TotalSeconds
+                if ($delta -gt 0 -and $delta -lt 7200) { $basePos = $basePos + $delta }
+              }
+              if ($durSec -gt 0 -and $basePos -gt $durSec) { $basePos = $durSec }
+              $posSec = [math]::Round($basePos, 1)
+            }
+            $isCur = ($curId -ne '' -and $src -eq $curId)
+            $hasMeta = ($t.Trim() -ne '' -or $a.Trim() -ne '')
+            $list += [PSCustomObject]@{
+              source_app = $src
+              title = $t
+              artist = $a
+              playing = $pl
+              is_current = $isCur
+              position_sec = $posSec
+              duration_sec = $durSec
+            }
+            # Strict priority: Playing+Meta (100+) > Playing (80+) > Current+Meta (60) > Any+Meta (40) > Current (20) > Any (10)
+            $score = 10
+            if ($pl -and $hasMeta) { $score = 100; if ($isCur) { $score = 110 } }
+            elseif ($pl) { $score = 80; if ($isCur) { $score = 85 } }
+            elseif ($isCur -and $hasMeta) { $score = 60 }
+            elseif ($hasMeta) { $score = 40 }
+            elseif ($isCur) { $score = 20 }
+
+            if ($score -gt $bestScore) {
+              $bestScore = $score
+              $res.title = $t
+              $res.artist = $a
+              $res.app = $src
+              $res.playing = $pl
+              $res.position_sec = $posSec
+              $res.duration_sec = $durSec
+              $res.hasMedia = ($hasMeta -or $pl)
+              $bestProps = $props
+              $bestKey = ($t.Trim() + "|" + $a.Trim())
+            }
+          } catch {}
+        }
+      }
+      if ($bestKey -ne "|" -and $bestKey -ne "" -and $bestKey -ne $lastThumbKey) {
+        $lastThumbKey = $bestKey
+        if ($bestProps -and $bestProps.Thumbnail) {
+          try {
+            $st = Await ($bestProps.Thumbnail.OpenReadAsync()) ($streamType) 1500
+            if ($st) {
+              $ns = [System.IO.WindowsRuntimeStreamExtensions]::AsStreamForRead($st)
+              $ms = New-Object System.IO.MemoryStream
+              $ns.CopyTo($ms)
+              $bytes = $ms.ToArray()
+              if ($bytes.Length -gt 64 -and $bytes.Length -lt 1500000) {
+                $res.thumb_b64 = [Convert]::ToBase64String($bytes)
+              }
+              $ms.Dispose()
+              $ns.Dispose()
+            }
+          } catch {}
+        }
+      }
+      $res.sessions = $list
+    }
+    [Console]::Out.WriteLine(($res | ConvertTo-Json -Depth 4 -Compress))
+    [Console]::Out.Flush()
+  } catch {
+    $mgr = $null
   }
-} catch {}
-$res | ConvertTo-Json -Depth 4 -Compress
+  Start-Sleep -Milliseconds 1200
+}
 `
-	out, err := runHiddenPowerShell(script)
-	if err != nil || out == "" {
-		return
+	for {
+		cmd := exec.Command("powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", watcherScript)
+		cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+		stdout, err := cmd.StdoutPipe()
+		if err != nil {
+			time.Sleep(3 * time.Second)
+			continue
+		}
+		if err := cmd.Start(); err != nil {
+			time.Sleep(3 * time.Second)
+			continue
+		}
+		scanner := bufio.NewScanner(stdout)
+		scanner.Buffer(make([]byte, 64*1024), 4*1024*1024)
+		for scanner.Scan() {
+			line := strings.TrimSpace(scanner.Text())
+			if line != "" && strings.HasPrefix(line, "{") {
+				p.applyMediaJSON(line)
+			}
+		}
+		_ = cmd.Wait()
+		time.Sleep(3 * time.Second)
 	}
+}
+
+func (p *platformProbe) applyMediaJSON(out string) {
 	var data struct {
 		Title       string  `json:"title"`
 		Artist      string  `json:"artist"`
@@ -804,6 +912,7 @@ $res | ConvertTo-Json -Depth 4 -Compress
 		HasMedia    bool    `json:"hasMedia"`
 		PositionSec float64 `json:"position_sec"`
 		DurationSec float64 `json:"duration_sec"`
+		ThumbB64    string  `json:"thumb_b64"`
 		Sessions    []struct {
 			SourceApp   string  `json:"source_app"`
 			Title       string  `json:"title"`
@@ -823,7 +932,7 @@ $res | ConvertTo-Json -Depth 4 -Compress
 		disp := cleanMediaPlayerDisplayName(s.SourceApp)
 		title := strings.TrimSpace(s.Title)
 		artist := strings.TrimSpace(s.Artist)
-		if title == "" && artist == "" && !s.Playing {
+		if title == "" && artist == "" {
 			title = disp
 		}
 		sessions = append(sessions, MediaSessionItem{
@@ -840,31 +949,176 @@ $res | ConvertTo-Json -Depth 4 -Compress
 	}
 
 	cleanApp := cleanMediaPlayerDisplayName(data.App)
+	title := strings.TrimSpace(data.Title)
+	artist := strings.TrimSpace(data.Artist)
+	playing := data.Playing
+	posSec := data.PositionSec
+	durSec := data.DurationSec
+
+	// Enforce strict Go-side playing-session priority as a second safety net
+	if len(sessions) > 0 && (!playing || title == "") {
+		for _, s := range sessions {
+			if s.IsPlaying && (s.Title != "" || s.Artist != "") {
+				title = s.Title
+				artist = s.Artist
+				cleanApp = s.DisplayName
+				playing = true
+				posSec = s.PositionSec
+				durSec = s.DurationSec
+				data.HasMedia = true
+				break
+			}
+		}
+	}
 	if len(sessions) > 0 && !data.HasMedia {
 		data.HasMedia = true
-		if data.Title == "" {
-			data.Title = sessions[0].Title
-			data.Artist = sessions[0].Artist
+		if title == "" {
+			title = sessions[0].Title
+			artist = sessions[0].Artist
 			cleanApp = sessions[0].DisplayName
-			data.Playing = sessions[0].IsPlaying
-			data.PositionSec = sessions[0].PositionSec
-			data.DurationSec = sessions[0].DurationSec
+			playing = sessions[0].IsPlaying
+			posSec = sessions[0].PositionSec
+			durSec = sessions[0].DurationSec
+		}
+	}
+	if playing && title == "" {
+		title = cleanApp
+	}
+
+	avail := data.HasMedia || len(sessions) > 0 || playing || title != ""
+
+	var rawThumb []byte
+	if len(data.ThumbB64) > 64 {
+		if decoded, err := base64.StdEncoding.DecodeString(strings.TrimSpace(data.ThumbB64)); err == nil && len(decoded) > 64 {
+			rawThumb = decoded
 		}
 	}
 
 	p.mu.Lock()
+	if !avail && p.media.Available && p.mediaEmptyStreak < 2 {
+		// Debounce 2 consecutive empty WinRT polls so track transitions never flicker music out!
+		p.mediaEmptyStreak++
+		p.media.UpdatedAt = time.Now().Unix()
+		p.mu.Unlock()
+		return
+	}
+	if avail {
+		p.mediaEmptyStreak = 0
+	} else {
+		p.mediaEmptyStreak = 2
+	}
+	if len(rawThumb) > 64 && title != "" {
+		p.mediaThumbKey = title + "|" + artist
+		p.mediaThumbRaw = rawThumb
+	}
 	p.media = MediaSessionInfo{
-		Available:   data.HasMedia || len(sessions) > 0,
-		IsPlaying:   data.Playing,
-		Title:       strings.TrimSpace(data.Title),
-		Artist:      strings.TrimSpace(data.Artist),
+		Available:   avail,
+		IsPlaying:   playing,
+		Title:       title,
+		Artist:      artist,
 		SourceApp:   strings.TrimSpace(cleanApp),
-		PositionSec: data.PositionSec,
-		DurationSec: data.DurationSec,
+		PositionSec: posSec,
+		DurationSec: durSec,
 		UpdatedAt:   time.Now().Unix(),
 		Sessions:    sessions,
 	}
 	p.mu.Unlock()
+}
+
+// pollMediaAndNetwork queries WinRT SMTC on demand (used by RefreshMediaSessions, ControlMediaSession & safety fallback).
+func (p *platformProbe) pollMediaAndNetwork() {
+	script := `
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+$res = @{ title = ""; artist = ""; app = ""; playing = $false; hasMedia = $false; position_sec = 0.0; duration_sec = 0.0; sessions = @() }
+try {
+  Add-Type -AssemblyName System.Runtime.WindowsRuntime | Out-Null
+  $asTaskGeneric = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation` + "`" + `1' })[0]
+  Function Await($WinRtTask, $ResultType) {
+    if (-not $WinRtTask) { return $null }
+    $asTask = $asTaskGeneric.MakeGenericMethod($ResultType)
+    $netTask = $asTask.Invoke($null, @($WinRtTask))
+    if ($netTask.Wait(3000)) { return $netTask.Result }
+    return $null
+  }
+  $mgrType = [Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager, Windows.Media.Control, ContentType=WindowsRuntime]
+  $propsType = [Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMediaProperties, Windows.Media.Control, ContentType=WindowsRuntime]
+  $mgr = Await ($mgrType::RequestAsync()) ($mgrType)
+  if ($mgr) {
+    $cur = $mgr.GetCurrentSession()
+    $curId = ""
+    if ($cur) { $curId = [string]$cur.SourceAppUserModelId }
+    $all = $mgr.GetSessions()
+    $list = @()
+    $bestScore = -1
+    foreach ($s in $all) {
+      try {
+        $pb = $s.GetPlaybackInfo()
+        $tl = $s.GetTimelineProperties()
+        $props = Await ($s.TryGetMediaPropertiesAsync()) ($propsType)
+        $src = [string]$s.SourceAppUserModelId
+        $t = ""
+        $a = ""
+        if ($props) {
+          $t = [string]$props.Title
+          $a = [string]$props.Artist
+        }
+        $pl = $false
+        if ($pb) {
+          $stNum = [int]$pb.PlaybackStatus
+          $stStr = [string]$pb.PlaybackStatus
+          $pl = ($stNum -eq 4 -or $stStr -eq 'Playing')
+        }
+        $posSec = 0.0
+        $durSec = 0.0
+        if ($tl) {
+          $durSec = [math]::Max(0.0, [math]::Round($tl.EndTime.TotalSeconds, 1))
+          $basePos = [math]::Max(0.0, $tl.Position.TotalSeconds)
+          if ($pl -and $tl.LastUpdatedTime.Year -gt 2000) {
+            $delta = ([DateTimeOffset]::UtcNow - $tl.LastUpdatedTime).TotalSeconds
+            if ($delta -gt 0 -and $delta -lt 7200) { $basePos = $basePos + $delta }
+          }
+          if ($durSec -gt 0 -and $basePos -gt $durSec) { $basePos = $durSec }
+          $posSec = [math]::Round($basePos, 1)
+        }
+        $isCur = ($curId -ne '' -and $src -eq $curId)
+        $hasMeta = ($t.Trim() -ne '' -or $a.Trim() -ne '')
+        $list += [PSCustomObject]@{
+          source_app = $src
+          title = $t
+          artist = $a
+          playing = $pl
+          is_current = $isCur
+          position_sec = $posSec
+          duration_sec = $durSec
+        }
+        $score = 10
+        if ($pl -and $hasMeta) { $score = 100; if ($isCur) { $score = 110 } }
+        elseif ($pl) { $score = 80; if ($isCur) { $score = 85 } }
+        elseif ($isCur -and $hasMeta) { $score = 60 }
+        elseif ($hasMeta) { $score = 40 }
+        elseif ($isCur) { $score = 20 }
+        if ($score -gt $bestScore) {
+          $bestScore = $score
+          $res.title = $t
+          $res.artist = $a
+          $res.app = $src
+          $res.playing = $pl
+          $res.position_sec = $posSec
+          $res.duration_sec = $durSec
+          $res.hasMedia = ($hasMeta -or $pl)
+        }
+      } catch {}
+    }
+    $res.sessions = $list
+  }
+} catch {}
+$res | ConvertTo-Json -Depth 4 -Compress
+`
+	out, err := runHiddenPowerShell(script)
+	if err != nil || out == "" {
+		return
+	}
+	p.applyMediaJSON(out)
 }
 
 func (p *platformProbe) readDisks() []DiskMetric {
@@ -1215,7 +1469,7 @@ func sendVirtualKey(vk uintptr) {
 
 func (p *platformProbe) ControlMedia(action string) (MediaSessionInfo, error) {
 	switch strings.ToLower(strings.TrimSpace(action)) {
-	case "play_pause", "play", "pause":
+	case "play_pause", "playpause", "toggle", "play", "pause":
 		sendVirtualKey(vkMediaPlayPause)
 	case "next":
 		sendVirtualKey(vkMediaNextTrack)

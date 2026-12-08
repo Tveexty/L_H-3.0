@@ -270,6 +270,40 @@ func deterministicAlbumColor(seed string) string {
 func getIslandV2MediaState(kernel *LumaKernel) IslandV2MediaState {
 	snap := kernel.SystemSnapshot()
 	m := snap.Media
+
+	// Double-check all sessions: if any session is actively playing, ALWAYS prefer it over a paused/empty top-level slot!
+	if (!m.IsPlaying || strings.TrimSpace(m.Title) == "") && len(m.Sessions) > 0 {
+		for _, s := range m.Sessions {
+			if s.IsPlaying && (strings.TrimSpace(s.Title) != "" || strings.TrimSpace(s.Artist) != "") {
+				m.Available = true
+				m.IsPlaying = true
+				m.Title = strings.TrimSpace(s.Title)
+				m.Artist = strings.TrimSpace(s.Artist)
+				m.SourceApp = firstNonEmpty(strings.TrimSpace(s.DisplayName), strings.TrimSpace(s.SourceApp), m.SourceApp)
+				m.PositionSec = s.PositionSec
+				m.DurationSec = s.DurationSec
+				break
+			}
+		}
+		if strings.TrimSpace(m.Title) == "" {
+			for _, s := range m.Sessions {
+				if s.IsPlaying || strings.TrimSpace(s.Title) != "" {
+					m.Available = true
+					m.IsPlaying = s.IsPlaying
+					m.Title = firstNonEmpty(strings.TrimSpace(s.Title), strings.TrimSpace(s.DisplayName), "Воспроизведение")
+					m.Artist = strings.TrimSpace(s.Artist)
+					m.SourceApp = firstNonEmpty(strings.TrimSpace(s.DisplayName), strings.TrimSpace(s.SourceApp), m.SourceApp)
+					m.PositionSec = s.PositionSec
+					m.DurationSec = s.DurationSec
+					break
+				}
+			}
+		}
+	}
+	if m.IsPlaying && strings.TrimSpace(m.Title) == "" {
+		m.Title = firstNonEmpty(strings.TrimSpace(m.SourceApp), "Музыка")
+	}
+
 	key := strings.TrimSpace(m.Title) + "|" + strings.TrimSpace(m.Artist)
 
 	islandThumbMu.RLock()
@@ -280,27 +314,41 @@ func getIslandV2MediaState(kernel *LumaKernel) IslandV2MediaState {
 	islandThumbMu.RUnlock()
 
 	if m.Title != "" && (key != cachedKey || (thumb == "" && time.Since(lastFetch) > 8*time.Second)) {
-		islandThumbMu.Lock()
-		islandThumbKey = key
-		islandThumbFetched = time.Now()
-		islandThumbMu.Unlock()
-		go func(k, title string) {
-			rawImg := fetchWindowsGSMTCThumbnailOS()
-			newThumb := ""
-			newHex := deterministicAlbumColor(title)
-			if len(rawImg) > 64 {
-				newThumb = "data:image/png;base64," + base64.StdEncoding.EncodeToString(rawImg)
-				newHex = extractDominantHexFromImageBytes(rawImg)
-			}
+		// Fast path: check thumbnail already captured inside the persistent WinRT SMTC watcher (0 extra PowerShell spawns!)
+		if rawFast := kernel.probe.GetCachedMediaThumbnail(key); len(rawFast) > 64 {
+			newThumb := "data:image/png;base64," + base64.StdEncoding.EncodeToString(rawFast)
+			newHex := extractDominantHexFromImageBytes(rawFast)
 			islandThumbMu.Lock()
-			if islandThumbKey == k {
-				islandThumbBase64 = newThumb
-				islandThumbDomHex = newHex
-			}
+			islandThumbKey = key
+			islandThumbFetched = time.Now()
+			islandThumbBase64 = newThumb
+			islandThumbDomHex = newHex
 			islandThumbMu.Unlock()
-		}(key, m.Title)
-		if domHex == "" {
-			domHex = deterministicAlbumColor(m.Title)
+			thumb = newThumb
+			domHex = newHex
+		} else {
+			islandThumbMu.Lock()
+			islandThumbKey = key
+			islandThumbFetched = time.Now()
+			islandThumbMu.Unlock()
+			go func(k, title string) {
+				rawImg := fetchWindowsGSMTCThumbnailOS()
+				newThumb := ""
+				newHex := deterministicAlbumColor(title)
+				if len(rawImg) > 64 {
+					newThumb = "data:image/png;base64," + base64.StdEncoding.EncodeToString(rawImg)
+					newHex = extractDominantHexFromImageBytes(rawImg)
+				}
+				islandThumbMu.Lock()
+				if islandThumbKey == k {
+					islandThumbBase64 = newThumb
+					islandThumbDomHex = newHex
+				}
+				islandThumbMu.Unlock()
+			}(key, m.Title)
+			if domHex == "" || key != cachedKey {
+				domHex = deterministicAlbumColor(m.Title)
+			}
 		}
 	}
 	if m.Title == "" {
@@ -318,11 +366,11 @@ func getIslandV2MediaState(kernel *LumaKernel) IslandV2MediaState {
 	}
 
 	return IslandV2MediaState{
-		Available:       m.Available || m.Title != "",
+		Available:       m.Available || m.IsPlaying || strings.TrimSpace(m.Title) != "",
 		IsPlaying:       m.IsPlaying,
-		Title:           m.Title,
-		Artist:          m.Artist,
-		SourceApp:       m.SourceApp,
+		Title:           strings.TrimSpace(m.Title),
+		Artist:          strings.TrimSpace(m.Artist),
+		SourceApp:       strings.TrimSpace(m.SourceApp),
 		PositionSec:     m.PositionSec,
 		DurationSec:     m.DurationSec,
 		ThumbnailBase64: thumb,

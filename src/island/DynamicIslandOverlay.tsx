@@ -70,7 +70,26 @@ export const DynamicIslandOverlay: React.FC<DynamicIslandOverlayProps> = ({
   const [tempHiddenForShot, setTempHiddenForShot] = useState(false);
   const [manualGameHide, setManualGameHide] = useState(false);
   const [topEdgeHovered, setTopEdgeHovered] = useState(false);
+  const [windowFocused, setWindowFocused] = useState<boolean>(() =>
+    typeof document === 'undefined' ? true : document.hasFocus()
+  );
   const [now, setNow] = useState<Date>(() => new Date());
+
+  // Track browser / WebView2 focus reactively so in-Luma overlay is ALWAYS visible when Luma OS is focused,
+  // and Win32 native overlay seamlessly takes over the instant the user switches to an external Windows app!
+  useEffect(() => {
+    const onFocus = () => setWindowFocused(true);
+    const onBlur = () => setWindowFocused(false);
+    const onVis = () => setWindowFocused(!document.hidden && document.hasFocus());
+    window.addEventListener('focus', onFocus);
+    window.addEventListener('blur', onBlur);
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      window.removeEventListener('focus', onFocus);
+      window.removeEventListener('blur', onBlur);
+      document.removeEventListener('visibilitychange', onVis);
+    };
+  }, []);
 
   // Cursor-tracking specular sheen coordinates for Liquid Glass material
   const [sheenPos, setSheenPos] = useState<{ x: number; y: number; active: boolean }>({ x: 50, y: 50, active: false });
@@ -148,8 +167,10 @@ export const DynamicIslandOverlay: React.FC<DynamicIslandOverlayProps> = ({
     }
   }, [secondary, swappedBubble]);
 
-  // Auto-hide check (idle autohide, game fullscreen auto-hide, manual Ctrl+Shift+I hide, or 1-frame screenshot hide)
-  const hiddenByGame = (config.game_auto_hide && !config.show_in_fullscreen && fullscreenGame) || manualGameHide;
+  // CRITICAL FIX (H26.12.3): Never hide the in-Luma Dynamic Island when Luma OS itself is focused!
+  // Only hide on external fullscreen games (!windowFocused) or explicit manual Ctrl+Shift+I toggle.
+  const hiddenByGame =
+    (config.game_auto_hide && !config.show_in_fullscreen && fullscreenGame && !windowFocused) || manualGameHide;
   const hiddenByIdleAutoHide =
     !expanded && config.idle_display === 'autohide' && primary.kind === 'idle' && !topEdgeHovered;
 
@@ -179,7 +200,7 @@ export const DynamicIslandOverlay: React.FC<DynamicIslandOverlayProps> = ({
     eventShakeKey
   );
 
-  // Sync live geometry & state to native Win32 Zero-Flicker Overlay (throttled ~4Hz when external Windows apps active)
+  // Sync live geometry & state to native Win32 Zero-Flicker Overlay (activates seamlessly when external Windows apps are focused)
   useEffect(() => {
     if (!config.enabled || !config.native_overlay_enabled) return;
     const id = window.setTimeout(() => {
@@ -187,7 +208,7 @@ export const DynamicIslandOverlay: React.FC<DynamicIslandOverlayProps> = ({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          visible: isVisible && !document.hasFocus(),
+          visible: isVisible && !windowFocused,
           expanded,
           capsule_w: springBox.width,
           capsule_h: springBox.height,
@@ -213,6 +234,7 @@ export const DynamicIslandOverlay: React.FC<DynamicIslandOverlayProps> = ({
     config.native_overlay_enabled,
     config.material,
     isVisible,
+    windowFocused,
     expanded,
     primary.kind,
     primary.urgentRed,
@@ -430,7 +452,7 @@ export const DynamicIslandOverlay: React.FC<DynamicIslandOverlayProps> = ({
       {config.idle_display === 'autohide' && !hiddenByGame && (
         <div
           onMouseEnter={() => setTopEdgeHovered(true)}
-          className="fixed top-0 left-1/2 -translate-x-1/2 w-64 h-3 z-[9640] pointer-events-auto"
+          className="fixed top-0 left-1/2 -translate-x-1/2 w-64 h-3 z-[9740] pointer-events-auto"
         />
       )}
 
@@ -438,7 +460,7 @@ export const DynamicIslandOverlay: React.FC<DynamicIslandOverlayProps> = ({
       {expanded && (
         <div
           onPointerDown={() => setExpanded(false)}
-          className="fixed inset-0 z-[9630] bg-transparent cursor-default"
+          className="fixed inset-0 z-[9730] bg-transparent cursor-default"
         />
       )}
 
@@ -453,7 +475,7 @@ export const DynamicIslandOverlay: React.FC<DynamicIslandOverlayProps> = ({
           opacity: isVisible ? 1 : 0,
           transition: 'opacity 180ms ease, transform 120ms cubic-bezier(0.22,1,0.36,1)',
         }}
-        className="fixed left-1/2 z-[9650] pointer-events-none flex items-start justify-center"
+        className="fixed left-1/2 z-[9750] pointer-events-none flex items-start justify-center"
       >
         <div className="relative flex items-center justify-center">
           {/* Gooey Metaball Bridge Silhouette (only during bubble separation animation!) */}

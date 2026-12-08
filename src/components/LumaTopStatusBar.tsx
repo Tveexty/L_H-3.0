@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Bluetooth,
   Camera,
@@ -14,6 +14,8 @@ import {
   WifiOff,
   X,
 } from 'lucide-react';
+
+export type TopStatusBarMode = 'always' | 'hover' | 'hidden';
 
 export interface SensorAppUsage {
   name: string;
@@ -42,6 +44,7 @@ export interface PrivacySensorsSnapshot {
 
 export interface LumaTopStatusBarProps {
   isDark: boolean;
+  visibilityMode?: TopStatusBarMode;
   netDownMbps: number;
   netUpMbps: number;
   wifiEnabled: boolean;
@@ -73,6 +76,7 @@ function formatTimer(sec: number): string {
 
 export const LumaTopStatusBar: React.FC<LumaTopStatusBarProps> = React.memo(({
   isDark,
+  visibilityMode = 'always',
   netDownMbps,
   netUpMbps,
   wifiEnabled,
@@ -96,8 +100,32 @@ export const LumaTopStatusBar: React.FC<LumaTopStatusBarProps> = React.memo(({
   const [sensors, setSensors] = useState<PrivacySensorsSnapshot | null>(null);
   const [inspectorOpen, setInspectorOpen] = useState(false);
   const [inspectorTab, setInspectorTab] = useState<InspectorTab>('all');
+  const [hoverRevealed, setHoverRevealed] = useState(false);
+  const hideTimerRef = useRef<number | null>(null);
+
+  const revealHoverBar = () => {
+    if (hideTimerRef.current) {
+      window.clearTimeout(hideTimerRef.current);
+      hideTimerRef.current = null;
+    }
+    setHoverRevealed(true);
+  };
+
+  const scheduleHideHoverBar = () => {
+    if (hideTimerRef.current) window.clearTimeout(hideTimerRef.current);
+    hideTimerRef.current = window.setTimeout(() => {
+      setHoverRevealed(false);
+    }, 450);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (hideTimerRef.current) window.clearTimeout(hideTimerRef.current);
+    };
+  }, []);
 
   const pollSensors = async () => {
+    if (visibilityMode === 'hidden') return;
     try {
       const r = await fetch('/api/kernel/system/privacy-sensors');
       if (r.ok) {
@@ -248,13 +276,45 @@ export const LumaTopStatusBar: React.FC<LumaTopStatusBarProps> = React.memo(({
     );
   };
 
+  if (visibilityMode === 'hidden') {
+    return null;
+  }
+
+  const isHoverMode = visibilityMode === 'hover';
+  const barShown = !isHoverMode || hoverRevealed || inspectorOpen || Boolean(incomingCall) || recordingActive;
+
   return (
-    <div
-      style={{ backdropFilter: 'blur(20px) saturate(160%)' }}
-      onClick={(e) => e.stopPropagation()}
-      onMouseDown={(e) => e.stopPropagation()}
-      className={`fixed top-0 left-0 right-0 h-8 z-[420] border-b px-3 flex items-center justify-between text-[11px] select-none transition-colors ${barCls}`}
-    >
+    <>
+      {/* In hover mode, place invisible top-edge hover strips on LEFT and RIGHT edges (leaving center 280px open for Dynamic Island 2.0!) */}
+      {isHoverMode && !barShown && (
+        <>
+          <div
+            onMouseEnter={revealHoverBar}
+            style={{ width: 'calc(50% - 140px)' }}
+            className="fixed top-0 left-0 h-2.5 z-[430] pointer-events-auto"
+          />
+          <div
+            onMouseEnter={revealHoverBar}
+            style={{ width: 'calc(50% - 140px)' }}
+            className="fixed top-0 right-0 h-2.5 z-[430] pointer-events-auto"
+          />
+        </>
+      )}
+
+      <div
+        style={{
+          backdropFilter: 'blur(20px) saturate(160%)',
+          transform: barShown ? 'translate3d(0, 0, 0)' : 'translate3d(0, -105%, 0)',
+          opacity: barShown ? 1 : 0,
+        }}
+        onMouseEnter={isHoverMode ? revealHoverBar : undefined}
+        onMouseLeave={isHoverMode ? scheduleHideHoverBar : undefined}
+        onClick={(e) => e.stopPropagation()}
+        onMouseDown={(e) => e.stopPropagation()}
+        className={`fixed top-0 left-0 right-0 h-8 z-[420] border-b px-3 flex items-center justify-between text-[11px] select-none transition-[transform,opacity,background-color] duration-200 ease-out ${
+          barShown ? 'pointer-events-auto' : 'pointer-events-none'
+        } ${barCls}`}
+      >
       {/* Left: STRICTLY HIDE Mic when unused! Only show live active Privacy Pills (Mic / Cam / GPS / Recording) */}
       <div className="flex items-center gap-1.5 min-w-0">
         {recordingActive ? (
@@ -604,5 +664,6 @@ export const LumaTopStatusBar: React.FC<LumaTopStatusBarProps> = React.memo(({
         </div>
       )}
     </div>
+    </>
   );
 });

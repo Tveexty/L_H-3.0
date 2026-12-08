@@ -2532,14 +2532,14 @@ func Run(edition string, distFS fs.FS, srcFS fs.FS) {
 		})
 	})
 
-	// Luma OS 2.0.5: Legacy Dynamic Island / Luma Capsule removed (rebuilt in Beta H26.12.x)
+	// Legacy Dynamic Island toggle endpoint — keep GSMTC media polling ALWAYS enabled for Dynamic Island 2.0 & media widget
 	mux.HandleFunc("/api/kernel/island/toggle", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		kernel.probe.SetMediaPollingEnabled(false)
+		kernel.probe.SetMediaPollingEnabled(true)
 		_ = json.NewEncoder(w).Encode(map[string]interface{}{
 			"ok":      true,
-			"enabled": false,
-			"removed": true,
+			"enabled": true,
+			"v2":      true,
 		})
 	})
 
@@ -3788,7 +3788,7 @@ func Run(edition string, distFS fs.FS, srcFS fs.FS) {
 
 	// Serve standalone executable download for LumaOS_2.0.5 (plus beta H26.12.x & builds/ archive)
 	serveExe := func(w http.ResponseWriter, r *http.Request) {
-		for _, candidate := range []string{"LumaOS_2.0.5_Pro.exe", "LumaOS_2.0.5_Base.exe", "LumaOS_H26.12.2_Pro.exe", "LumaOS_H26.12.2_Base.exe", "LumaOS_H26.12.1_Pro.exe", "LumaOS_H26.12.1_Base.exe", "LumaOS_2.0.4b_Pro.exe", "LumaOS_2.0.4b_Base.exe", "LumaOS_2.0.4_Pro.exe", "LumaOS_2.0.4_Base.exe", "LumaOS_2.0.3_Pro.exe", "LumaOS_2.0.3_Base.exe", "LumaOS_2.0.2_Pro.exe", "LumaOS_2.0.2_Base.exe", "LumaOS_2.0.1_Pro.exe", "LumaOS_2.0.1_Base.exe", "LumaOS_2.0.0_Pro.exe", "LumaOS_2.0.0_Base.exe", "LumaOS_1.9_Pro.exe", "LumaOS_1.9_Base.exe"} {
+		for _, candidate := range []string{"LumaOS_2.0.5_Pro.exe", "LumaOS_2.0.5_Base.exe", "LumaOS_H26.12.3_Pro.exe", "LumaOS_H26.12.3_Base.exe", "LumaOS_H26.12.2_Pro.exe", "LumaOS_H26.12.2_Base.exe", "LumaOS_H26.12.1_Pro.exe", "LumaOS_H26.12.1_Base.exe", "LumaOS_2.0.4b_Pro.exe", "LumaOS_2.0.4b_Base.exe", "LumaOS_2.0.4_Pro.exe", "LumaOS_2.0.4_Base.exe", "LumaOS_2.0.3_Pro.exe", "LumaOS_2.0.3_Base.exe", "LumaOS_2.0.2_Pro.exe", "LumaOS_2.0.2_Base.exe", "LumaOS_2.0.1_Pro.exe", "LumaOS_2.0.1_Base.exe", "LumaOS_2.0.0_Pro.exe", "LumaOS_2.0.0_Base.exe", "LumaOS_1.9_Pro.exe", "LumaOS_1.9_Base.exe"} {
 			if found := resolveExeOnDisk(candidate); found != "" {
 				w.Header().Set("Content-Type", "application/vnd.microsoft.portable-executable")
 				w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, filepath.Base(found)))
@@ -3818,6 +3818,10 @@ func Run(edition string, distFS fs.FS, srcFS fs.FS) {
 	}
 	mux.HandleFunc("/LumaOS_2.0.5_Pro.exe", serveNamedExe("LumaOS_2.0.5_Pro.exe"))
 	mux.HandleFunc("/LumaOS_2.0.5_Base.exe", serveNamedExe("LumaOS_2.0.5_Base.exe"))
+	mux.HandleFunc("/beta/LumaOS_H26.12.3_Pro.exe", serveNamedExe("LumaOS_H26.12.3_Pro.exe"))
+	mux.HandleFunc("/beta/LumaOS_H26.12.3_Base.exe", serveNamedExe("LumaOS_H26.12.3_Base.exe"))
+	mux.HandleFunc("/LumaOS_H26.12.3_Pro.exe", serveNamedExe("LumaOS_H26.12.3_Pro.exe"))
+	mux.HandleFunc("/LumaOS_H26.12.3_Base.exe", serveNamedExe("LumaOS_H26.12.3_Base.exe"))
 	mux.HandleFunc("/beta/LumaOS_H26.12.2_Pro.exe", serveNamedExe("LumaOS_H26.12.2_Pro.exe"))
 	mux.HandleFunc("/beta/LumaOS_H26.12.2_Base.exe", serveNamedExe("LumaOS_H26.12.2_Base.exe"))
 	mux.HandleFunc("/LumaOS_H26.12.2_Pro.exe", serveNamedExe("LumaOS_H26.12.2_Pro.exe"))

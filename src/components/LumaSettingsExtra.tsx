@@ -1657,6 +1657,8 @@ export const SettingsNotificationsPanel: React.FC<{
   onToggleToastBanners: () => void;
   notificationSoundEnabled: boolean;
   onToggleNotificationSound: () => void;
+  topStatusBarMode?: 'always' | 'hover' | 'hidden';
+  onChangeTopStatusBarMode?: (mode: 'always' | 'hover' | 'hidden') => void;
   notifications: WindowsNotificationItem[];
   onClearNotifications: () => void;
   onMarkAllRead: () => void;
@@ -1673,6 +1675,8 @@ export const SettingsNotificationsPanel: React.FC<{
   onToggleToastBanners,
   notificationSoundEnabled,
   onToggleNotificationSound,
+  topStatusBarMode = 'always',
+  onChangeTopStatusBarMode,
   notifications,
   onClearNotifications,
   onMarkAllRead,
@@ -1683,6 +1687,46 @@ export const SettingsNotificationsPanel: React.FC<{
 }) => {
   return (
     <div className="space-y-4">
+      {/* Top Status Bar Visibility Mode (Always / Hover Reveal / Always Hidden) */}
+      {onChangeTopStatusBarMode && (
+        <div className={`p-4 rounded-xl border space-y-2.5 text-xs ${surfaceCls}`}>
+          <div>
+            <div className="font-extrabold">Верхняя строка состояния (Status Bar)</div>
+            <div className={`text-[11px] mt-0.5 ${mutedCls}`}>
+              Настройте отображение верхней панели с датчиками, скоростью сети, Wi-Fi, Bluetooth и VPN
+            </div>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            {(
+              [
+                ['always', 'Всегда видна', 'Классическая верхняя строка состояния'],
+                ['hover', 'Только при наведении', 'Скрыта по умолчанию; выезжает при подведении курсора к верху экрана'],
+                ['hidden', 'Всегда скрыта', 'Полностью скрыта — максимум пространства для Dynamic Island 2.0'],
+              ] as ['always' | 'hover' | 'hidden', string, string][]
+            ).map(([modeId, title, desc]) => (
+              <button
+                key={modeId}
+                type="button"
+                onClick={() => onChangeTopStatusBarMode(modeId)}
+                className={`p-3 rounded-xl border text-left transition cursor-pointer ${
+                  topStatusBarMode === modeId
+                    ? 'border-[var(--luma-accent)] bg-[var(--luma-accent)]/15'
+                    : btnCls
+                }`}
+              >
+                <div className="font-bold flex items-center justify-between gap-1">
+                  <span>{title}</span>
+                  {topStatusBarMode === modeId && (
+                    <span className="w-2 h-2 rounded-full bg-[var(--luma-accent)] shrink-0" />
+                  )}
+                </div>
+                <div className={`text-[10.5px] mt-0.5 leading-snug ${mutedCls}`}>{desc}</div>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
         {[
           { label: 'Уведомления системы', sub: 'Разрешить системные и прикладные оповещения', active: notificationsEnabled, toggle: onToggleNotificationsEnabled },

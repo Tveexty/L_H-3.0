@@ -5,6 +5,7 @@ package core
 import (
 	"encoding/base64"
 	"math"
+	"os"
 	"runtime"
 	"strconv"
 	"strings"
@@ -14,7 +15,7 @@ import (
 	"unsafe"
 )
 
-// ==================== LUMA OS BETA H26.12.2: ZERO-FLICKER WIN32 ISLAND WINDOW MANAGER ====================
+// ==================== LUMA OS BETA H26.12.3: ZERO-FLICKER WIN32 ISLAND WINDOW MANAGER ====================
 // Implements a fixed-canvas topmost Win32 layered overlay (WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED)
 // spanning 640x320 px at the top of the primary monitor so spring overshoot and Compact<->Expanded transitions
 // NEVER resize the Win32 HWND (zero DWM frame flicker!).
@@ -32,10 +33,14 @@ const (
 )
 
 var (
-	procIsl2GetLogicalDrives = islKernel32.NewProc("GetLogicalDrives")
-	procIsl2GetDriveTypeW    = islKernel32.NewProc("GetDriveTypeW")
-	procIsl2GetClassNameW    = islUser32DLL.NewProc("GetClassNameW")
-	procIsl2ScreenToClient   = islUser32DLL.NewProc("ScreenToClient")
+	isl2Shell32DLL                     = syscall.NewLazyDLL("shell32.dll")
+	procIsl2SHQueryUserNotifState      = isl2Shell32DLL.NewProc("SHQueryUserNotificationState")
+	procIsl2GetLogicalDrives           = islKernel32.NewProc("GetLogicalDrives")
+	procIsl2GetDriveTypeW              = islKernel32.NewProc("GetDriveTypeW")
+	procIsl2GetClassNameW              = islUser32DLL.NewProc("GetClassNameW")
+	procIsl2GetWindowTextW             = islUser32DLL.NewProc("GetWindowTextW")
+	procIsl2GetWindowThreadProcessId   = islUser32DLL.NewProc("GetWindowThreadProcessId")
+	procIsl2ScreenToClient             = islUser32DLL.NewProc("ScreenToClient")
 
 	// Strictly ONE permanent package-level callback singleton
 	isl2WndProcCb = syscall.NewCallback(isl2WndProc)
@@ -537,10 +542,19 @@ $ErrorActionPreference='SilentlyContinue'
 Add-Type -AssemblyName System.Runtime.WindowsRuntime
 $null = [Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager, Windows.Media.Control, ContentType=WindowsRuntime]
 $asTask = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation` + "`1" + `' })[0]
-function Await($op, $t) { $t2 = $asTask.MakeGenericMethod($t).Invoke($null, @($op)); $t2.Wait(2000) | Out-Null; return $t2.Result }
+function Await($op, $t) { $t2 = $asTask.MakeGenericMethod($t).Invoke($null, @($op)); $t2.Wait(2800) | Out-Null; if ($t2.IsCompleted) { return $t2.Result }; return $null }
 $mgr = Await ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager]::RequestAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager])
 if (-not $mgr) { exit }
-$sess = $mgr.GetCurrentSession()
+$sess = $null
+$all = $mgr.GetSessions()
+if ($all) {
+  foreach ($cand in $all) {
+    $pb = $cand.GetPlaybackInfo()
+    if ($pb -and ($pb.PlaybackStatus -eq 4 -or $pb.PlaybackStatus.ToString() -eq 'Playing')) { $sess = $cand; break }
+  }
+}
+if (-not $sess) { $sess = $mgr.GetCurrentSession() }
+if (-not $sess -and $all -and $all.Count -gt 0) { $sess = $all[0] }
 if (-not $sess) { exit }
 $props = Await ($sess.TryGetMediaPropertiesAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMediaProperties])
 if (-not $props -or -not $props.Thumbnail) { exit }
@@ -567,20 +581,74 @@ $netStream.CopyTo($ms)
 }
 
 // ---------- Real Windows Fullscreen Game / App Detector ----------
+// CRITICAL FIX (H26.12.3): Exclude Luma OS's own fullscreen shell / WebView2 / browser window
+// so Dynamic Island 2.0 NEVER hides itself while the user is using Luma OS!
+
+func isLumaOrDesktopWindow(hwnd uintptr) bool {
+	if hwnd == 0 {
+		return true
+	}
+	// 1. Exclude our own Luma OS Go/WebView2 process
+	var pid uint32
+	_, _, _ = procIsl2GetWindowThreadProcessId.Call(hwnd, uintptr(unsafe.Pointer(&pid)))
+	if pid != 0 && int(pid) == os.Getpid() {
+		return true
+	}
+	// 2. Exclude Windows shell / desktop / Dynamic Island classes
+	var clsBuf [128]uint16
+	n, _, _ := procIsl2GetClassNameW.Call(hwnd, uintptr(unsafe.Pointer(&clsBuf[0])), uintptr(len(clsBuf)))
+	if n > 0 {
+		cls := syscall.UTF16ToString(clsBuf[:n])
+		switch cls {
+		case "Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd",
+			"LumaDynamicIslandV2ZeroFlicker", "TaskListThumbnailWnd",
+			"Windows.UI.Core.CoreWindow", "XamlExplorerHostIslandWindow",
+			"ApplicationManager_DesktopShellWindow":
+			return true
+		}
+	}
+	// 3. Exclude any Edge/Chrome/WebView2 window hosting Luma OS UI (fullscreen desktop mode!)
+	var titleBuf [256]uint16
+	tn, _, _ := procIsl2GetWindowTextW.Call(hwnd, uintptr(unsafe.Pointer(&titleBuf[0])), uintptr(len(titleBuf)))
+	if tn > 0 {
+		lowTitle := strings.ToLower(syscall.UTF16ToString(titleBuf[:tn]))
+		if strings.Contains(lowTitle, "luma os") ||
+			strings.Contains(lowTitle, "luma_os") ||
+			strings.Contains(lowTitle, "luma horizon") ||
+			strings.Contains(lowTitle, "127.0.0.1:") ||
+			strings.Contains(lowTitle, "localhost:") {
+			return true
+		}
+	}
+	return false
+}
 
 func detectFullscreenGameOS() bool {
 	fg, _, _ := procIslGetForegroundWindow.Call()
-	if fg == 0 {
+	if isLumaOrDesktopWindow(fg) {
 		return false
 	}
-	var clsBuf [128]uint16
-	n, _, _ := procIsl2GetClassNameW.Call(fg, uintptr(unsafe.Pointer(&clsBuf[0])), uintptr(len(clsBuf)))
-	if n > 0 {
-		cls := syscall.UTF16ToString(clsBuf[:n])
-		if cls == "Progman" || cls == "WorkerW" || cls == "Shell_TrayWnd" || cls == "LumaDynamicIslandV2ZeroFlicker" {
-			return false
+
+	// Authoritative Windows Shell check: QUNS_RUNNING_D3D_FULL_SCREEN (3) = true exclusive Direct3D/Vulkan game!
+	var quns uint32
+	if hr, _, _ := procIsl2SHQueryUserNotifState.Call(uintptr(unsafe.Pointer(&quns))); hr == 0 {
+		if quns == 3 {
+			return true
+		}
+		// QUNS_ACCEPTS_NOTIFICATIONS (5) means normal desktop state, unless a borderless game covers full screen
+		if quns == 5 {
+			// Check if foreground is a borderless fullscreen game (exclude normal browsers/Explorer)
+			var clsBuf [128]uint16
+			cn, _, _ := procIsl2GetClassNameW.Call(fg, uintptr(unsafe.Pointer(&clsBuf[0])), uintptr(len(clsBuf)))
+			if cn > 0 {
+				cls := syscall.UTF16ToString(clsBuf[:cn])
+				if cls == "Chrome_WidgetWin_1" || cls == "MozillaWindowClass" || cls == "CabinetWClass" || cls == "ApplicationFrameWindow" {
+					return false
+				}
+			}
 		}
 	}
+
 	var r islRect
 	ok, _, _ := procIslGetWindowRect.Call(fg, uintptr(unsafe.Pointer(&r)))
 	if ok == 0 {
@@ -593,7 +661,7 @@ func detectFullscreenGameOS() bool {
 	}
 	w := int(r.Right - r.Left)
 	h := int(r.Bottom - r.Top)
-	// Fullscreen coverage check (within 4px tolerance)
+	// Fullscreen coverage check (within 4px tolerance) for non-Luma borderless fullscreen games
 	return r.Left <= 2 && r.Top <= 2 && w >= int(scrW)-4 && h >= int(scrH)-4
 }
 
