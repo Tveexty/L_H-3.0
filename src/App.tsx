@@ -5,6 +5,8 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { LumaModularAppHost } from './components/LumaModularAppHost';
+import { DynamicIslandOverlay } from './island/DynamicIslandOverlay';
+import { DynamicIslandSettingsPanel } from './island/DynamicIslandSettingsPanel';
 import {
   Activity,
   ShoppingBag,
@@ -8936,7 +8938,20 @@ export default function App() {
         </div>
       )}
 
-      {/* LAYER 2: Legacy Dynamic Island completely removed in Luma OS 2.0.5 — rebuilt in Beta H26.12.x */}
+      {/* LAYER 2: DYNAMIC ISLAND 2.0 (BETA H26.12.2 · ARUSAKY v1.7.4 REFERENCE) */}
+      <DynamicIslandOverlay
+        systemAccentHex={customAccentOverride || currentTheme.accentHex}
+        volume={volume}
+        isMuted={isMuted}
+        dndEnabled={dndEnabled}
+        city={liveSystem?.location?.city}
+        onLaunchApp={(appId) => openWindow(appId as DexWinId)}
+        onLockPC={() => void handleExecutePowerAction('lock')}
+        onOpenIslandSettings={() => {
+          setSettingsTab('island');
+          openWindow('settings');
+        }}
+      />
 
       {/* ==================== LAYER 3: REAL DRAGGABLE & RESIZABLE DEX WINDOWS ==================== */}
 
@@ -10543,6 +10558,7 @@ export default function App() {
                       items: [
                         ['appearance', 'Рабочий стол и обои', <Palette className="w-3.5 h-3.5 text-white" />, 'bg-violet-500', 'темы обои horizon nebula flow живые виджеты прозрачность акцент фон wallpaper'],
                         ['display_brightness', 'Экран и яркость · AOD', <Sun className="w-3.5 h-3.5 text-white" />, 'bg-amber-500', 'экран яркость монитор мультимонитор гибрид защита зрения ebook электронная книга шрифт масштаб aod always on display'],
+                        ['island', 'Dynamic Island 2.0 (Beta)', <Disc3 className="w-3.5 h-3.5 text-white" />, 'bg-fuchsia-600', 'динамический остров dynamic island 2.0 liquid glass пружина пузырь тексты lrclib жесты'],
                         ['notifications', 'Уведомления и статус-бар', <Bell className="w-3.5 h-3.5 text-white" />, 'bg-rose-500', 'уведомления оповещения звук dnd не беспокоить статус-бар'],
                         ['taskbar', 'Панель задач и управления', <LayoutPanelLeft className="w-3.5 h-3.5 text-white" />, 'bg-cyan-600', 'панель задач папка luma dock автоскрытие конструктор'],
                       ],
@@ -12563,7 +12579,14 @@ export default function App() {
                 </div>
               )}
 
-              {/* Legacy Dynamic Island settings tab removed in 2.0.5 */}
+              {settingsTab === 'island' && (
+                <DynamicIslandSettingsPanel
+                  isDark={isDark}
+                  surfaceCls={surfaceCls}
+                  btnCls={btnCls}
+                  mutedCls={mutedCls}
+                />
+              )}
 
               {settingsTab === 'appearance' && (
                 <div className="space-y-4">

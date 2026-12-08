@@ -1,22 +1,30 @@
 {
   "schema_version": 1,
   "channel": "beta",
-  "latest_version": "H26.12.1",
-  "tag": "vH26.12.1",
+  "latest_version": "H26.12.2",
+  "tag": "vH26.12.2",
   "base_os_version": "2.0.5",
-  "title": "Luma OS Beta H26.12.1 (Декабрь 2026 · Тестовый клиент)",
-  "published_at": "2026-12-08T09:00:00Z",
-  "pro_url": "https://github.com/Tveexty/L_H-3.0/raw/main/beta/LumaOS_H26.12.1_Pro.exe",
-  "base_url": "https://github.com/Tveexty/L_H-3.0/raw/main/beta/LumaOS_H26.12.1_Base.exe",
-  "notes_url": "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/docs/patch_notes/PATCH_NOTES_H26.12.1.md",
+  "title": "Luma OS Beta H26.12.2 (Dynamic Island 2.0 · Arusaky v1.7.4 Reference · Декабрь 2026)",
+  "published_at": "2026-12-08T10:30:00Z",
+  "pro_url": "https://github.com/Tveexty/L_H-3.0/raw/main/beta/LumaOS_H26.12.2_Pro.exe",
+  "base_url": "https://github.com/Tveexty/L_H-3.0/raw/main/beta/LumaOS_H26.12.2_Base.exe",
+  "notes_url": "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/docs/patch_notes/PATCH_NOTES_H26.12.2.md",
   "changelog": [
-    "Запуск официального Бета-тест клиента Luma OS со схемой версий H26.12.1 (26 год · 12 месяц · сборка 1)",
-    "Выделенный канал обновлений Beta (beta_manifest.json + GitHub Prereleases vH26.*) с переключением Stable 2.x.x ↔ Beta H26.12.x в 1 клик",
-    "Полностью удалён старый Dynamic Island / Luma Capsule — чистая основа для создания совершенно нового острова в следующих бета-сборках H26.12.2+",
-    "Все 20 встроенных приложений отделены от ОС в автономные модули (apps/<id>/) — обновляйте 1–3 приложения отдельно без смены версии системы",
-    "Возвращены все подробные отчёты и история версий после 2.0 (2.0.0 → 2.0.5 + H26.12.1) прямо внутри системы"
+    "Новый Dynamic Island 2.0 с нуля по референсу Arusaky/Dynamic-Island- v1.7.4: Zero-Flicker topmost Win32-оверлей с фиксированным холстом, динамическим WM_NCHITTEST и настройкой геометрии с шагом 0.5 px",
+    "Пружинный физический движок (60+ FPS) с 4 пресетами («Как Фрукт», «Пружина», «Плавно», «Без анимации»), «Жидкое раскрытие» из лёгкого blur и 2 материала корпуса: Classic Pitch Black (#0A0A0C + обводка под обложку) и Liquid Glass с курсорным бликом",
+    "Менеджер состояний с 7 приоритетами и «Второй пузырь» (Dual Activity) с эффектом отрывающейся капли (SVG metaball)",
+    "Полные модули карточек: Музыка GSMTC («Классика» / «Волны» с винилом + синхронный текст песен lrclib.net + переключение аудиовыхода), Таймер/Секундомер/Будильник (дуга сна), Уведомления с Inline Reply и Звонки, Загрузки и сеть, Пустой остров (быстрая панель + Скриншот без острова) и короткие системные события (Заряд, Bluetooth, USB, Wi-Fi, Звук, Микрофон, DND)",
+    "Полный движок жестов (клик/двойной клик/долгое нажатие, потянуть вниз, свайп вверх, свайп влево/вправо для смены трека) и игровой режим с автоскрытием в полноэкранных играх (Ctrl+Shift+I)"
   ],
   "builds": [
+    {
+      "version": "H26.12.2",
+      "tag": "vH26.12.2",
+      "date": "2026-12-08",
+      "pro_url": "https://github.com/Tveexty/L_H-3.0/raw/main/beta/LumaOS_H26.12.2_Pro.exe",
+      "base_url": "https://github.com/Tveexty/L_H-3.0/raw/main/beta/LumaOS_H26.12.2_Base.exe",
+      "summary": "Новый Dynamic Island 2.0 (Arusaky v1.7.4): Zero-Flicker Win32 Overlay, Liquid Glass, Spring Physics, Dual Bubble, GSMTC + lrclib.net, Таймер/Будильник, Inline Reply и жесты"
+    },
     {
       "version": "H26.12.1",
       "tag": "vH26.12.1",

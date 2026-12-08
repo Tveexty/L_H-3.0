@@ -10,25 +10,25 @@
 
 <p>
   <a href="https://github.com/Tveexty/L_H-3.0/releases/tag/v2.0.5"><img src="https://img.shields.io/badge/Stable-v2.0.5%20Horizon%20(Weekly)-2563eb?style=for-the-badge" alt="Release v2.0.5" /></a>
-  <a href="https://github.com/Tveexty/L_H-3.0/releases/tag/vH26.12.1"><img src="https://img.shields.io/badge/Beta%20Client-H26.12.1-c026d3?style=for-the-badge" alt="Beta H26.12.1" /></a>
+  <a href="https://github.com/Tveexty/L_H-3.0/releases/tag/vH26.12.2"><img src="https://img.shields.io/badge/Beta%20Client-H26.12.2%20%C2%B7%20Island%202.0-c026d3?style=for-the-badge" alt="Beta H26.12.2" /></a>
   <img src="https://img.shields.io/badge/Apps-21%20Standalone%20Modules-10b981?style=for-the-badge" alt="21 Standalone Apps" />
   <img src="https://img.shields.io/badge/LumaCore-3.0%20%C2%B7%20SDK%20v4.0-0ea5e9?style=for-the-badge" alt="LumaCore 3.0" />
 </p>
 
 <h3>
-  <a href="https://github.com/Tveexty/L_H-3.0/raw/main/LumaOS_2.0.5_Pro.exe">👑 Скачать LumaOS_2.0.5_Pro.exe (Pro · Полные права)</a>
+  <a href="https://github.com/Tveexty/L_H-3.0/raw/main/LumaOS_2.0.5_Pro.exe">👑 Скачать LumaOS_2.0.5_Pro.exe (Pro · Стабильная)</a>
   &nbsp;&nbsp;·&nbsp;&nbsp;
   <a href="https://github.com/Tveexty/L_H-3.0/raw/main/LumaOS_2.0.5_Base.exe">⬇️ Скачать LumaOS_2.0.5_Base.exe (Base)</a>
   <br />
-  <a href="https://github.com/Tveexty/L_H-3.0/raw/main/beta/LumaOS_H26.12.1_Pro.exe">🧪 Бета-клиент H26.12.1 Pro</a>
+  <a href="https://github.com/Tveexty/L_H-3.0/raw/main/beta/LumaOS_H26.12.2_Pro.exe">🧪 Бета-клиент H26.12.2 Pro (Dynamic Island 2.0)</a>
   &nbsp;&nbsp;·&nbsp;&nbsp;
-  <a href="https://github.com/Tveexty/L_H-3.0/raw/main/beta/LumaOS_H26.12.1_Base.exe">🧪 Бета-клиент H26.12.1 Base</a>
+  <a href="https://github.com/Tveexty/L_H-3.0/raw/main/beta/LumaOS_H26.12.2_Base.exe">🧪 Бета-клиент H26.12.2 Base</a>
   <br />
   <a href="https://github.com/Tveexty/L_H-3.0/releases/tag/v2.0.5">📦 Релиз v2.0.5</a>
   &nbsp;&nbsp;·&nbsp;&nbsp;
   <a href="docs/patch_notes/PATCH_NOTES_2.0.5.md">📝 Патч-ноут 2.0.5</a>
   &nbsp;&nbsp;·&nbsp;&nbsp;
-  <a href="docs/patch_notes/PATCH_NOTES_H26.12.1.md">🧪 Патч-ноут Beta H26.12.1</a>
+  <a href="docs/patch_notes/PATCH_NOTES_H26.12.2.md">🧪 Патч-ноут Beta H26.12.2</a>
   &nbsp;&nbsp;·&nbsp;&nbsp;
   <a href="CHANGELOG.md">📜 Полный Changelog</a>
 </h3>
@@ -41,30 +41,30 @@
 
 ---
 
-## Что нового в **Luma OS 2.0.5 + Бета-тест клиент `H26.12.1`**
+## Что нового в **Luma OS 2.0.5 + Бета-тест клиент `H26.12.2`**
 
 | Функция | Описание |
 | :--- | :--- |
-| **🧪 Бета-тест клиент `H26.12.x`** | Выделенный бета-канал в формате `H<год>.<месяц>.<сборка>` (например, **`H26.12.1`**), переключатель каналов в **Настройки → Обновления и откат** (`Стабильный 2.x.x` ↔ `Бета H26.12.x`), живой манифест [`beta_manifest.json`](beta_manifest.json), отдельные сборки в `beta/` и мгновенный возврат на стабильную ветку. |
+| **🏝️ Dynamic Island 2.0 (Beta `H26.12.2` · `Arusaky v1.7.4`)** | Полностью переработанный остров с нуля: **Zero-Flicker Win32 Overlay** (`640×320`, динамический `WM_NCHITTEST`, шаг `0.5 px`), **пружинная физика 60+ FPS** (4 пресета + «Жидкое раскрытие»), **Classic Pitch Black + Liquid Glass** с курсорным бликом, **7 приоритетов + «Второй пузырь»** (SVG metaball), **Музыка GSMTC + синхронный текст `lrclib.net` + аудиовыходы Windows**, Таймер/Секундомер/Будильник (дуга сна), Уведомления с **Inline Reply**, Звонки, Загрузки, **«Скриншот без острова»**, Системные события и жесты. |
+| **🧪 Бета-тест клиент `H26.12.x`** | Выделенный бета-канал в формате `H<год>.<месяц>.<сборка>` (`H26.12.2`), переключатель каналов в **Настройки → Обновления и откат** (`Стабильный 2.x.x` ↔ `Бета H26.12.x`), живой манифест [`beta_manifest.json`](beta_manifest.json), отдельные сборки в `beta/` и мгновенный возврат на стабильную ветку. |
 | **📦 21 автономное приложение-дополнение (`apps/<id>/`)** | Все 21 встроенных приложения полностью отделены от ядра ОС: выбирайте галочкой 1, 2 или 3 нужных модуля в **Магазине приложений Luma** и обновляйте их напрямую из GitHub (`POST /api/kernel/store/update-batch`) **без изменения версии Luma OS (`2.0.5`)** + живая подгрузка `LumaModularAppHost` и откат модулей. |
-| **🧹 Полное удаление старого Dynamic Island** | Вся старая реализация Dynamic Island / Luma Capsule вырезана из интерфейса, Настроек, Панели управления, Панели задач, Spotlight и Win32-ядра — чистая платформа для полного переосмысления нового острова в Бета-тест клиенте `H26.12.x`. |
-| **📜 Все отчёты 2.0+ внутри системы** | В Настройках в истории версий восстановлены подробные отчёты всех релизов после 2.0 (`2.0.1`, `2.0.2`, `2.0.3`, `2.0.4`, `2.0.4b`, `H26.12.1 Beta` и `2.0.5`) и исправлена подсветка актуальной версии. |
+| **📜 Все отчёты 2.0+ внутри системы** | В Настройках в истории версий восстановлены подробные отчёты всех релизов после 2.0 (`2.0.1` → `2.0.5` + `H26.12.1` → `H26.12.2`) и исправлена подсветка актуальной версии. |
 | **🚨 Безопасный `Win + L` (2.0.4b) + 5 студий Pro (2.0.4)** | Полностью сохранены нативный `Win + L` Windows с автоочисткой реестра, Luma Broadcast Studio (OBS), Cut Studio Pro (18 LUT / 4K 120 FPS), Luma VPN Pro (8 протоколов / DoH / Leak Test), Developer SDK v4.0 и Code Studio App Builder. |
 
 ---
 
-## Сравнение каналов и редакций **Luma OS `2.0.5` & Beta `H26.12.1`**
+## Сравнение каналов и редакций **Luma OS `2.0.5` & Beta `H26.12.2`**
 
-| Возможности | `Luma OS 2.0.5 Base` | `Luma OS 2.0.5 Pro` | `Beta H26.12.1 (Base/Pro)` |
+| Возможности | `Luma OS 2.0.5 Base` | `Luma OS 2.0.5 Pro` | `Beta H26.12.2 (Base/Pro)` |
 | :--- | :---: | :---: | :---: |
 | **Цикл обновлений** | Еженедельный стабильный `2.x.x` | Еженедельный стабильный `2.x.x` | Личные тестовые задачи `H26.12.x` |
+| **Dynamic Island 2.0 (Arusaky v1.7.4)** | — (чистая стабильная база) | — (чистая стабильная база) | **✅ Полностью (Zero-Flicker + Liquid Glass)** |
 | **21 автономное приложение (обновляются без ОС)** | ✅ Полностью | ✅ Полностью | ✅ Полностью |
 | **Права в Windows** | Пользователь (без UAC) | **Полные права Администратора (UAC)** | Base или Pro на выбор |
-| **Чистая база без старого Dynamic Island** | ✅ | ✅ | ✅ Полигон для нового острова |
 
 ---
 
-## Скачать актуальную версию (`2.0.5`) и Бета-клиент (`H26.12.1`)
+## Скачать актуальную версию (`2.0.5`) и Бета-клиент (`H26.12.2`)
 
 Файлы полностью автономны (установка не требуется — просто скачайте и запустите):
 
@@ -72,8 +72,8 @@
 | :--- | :--- | :--- |
 | **👑 Luma OS 2.0.5 Pro (Стабильная · Рекомендуем)** | Полные права Администратора (UAC), 21 автономный модуль, Бета-переключатель | [**LumaOS_2.0.5_Pro.exe**](https://github.com/Tveexty/L_H-3.0/raw/main/LumaOS_2.0.5_Pro.exe) |
 | **⬇️ Luma OS 2.0.5 Base (Стабильная)** | Версия без окна UAC при старте со всеми возможностями `2.0.5` | [**LumaOS_2.0.5_Base.exe**](https://github.com/Tveexty/L_H-3.0/raw/main/LumaOS_2.0.5_Base.exe) |
-| **🧪 Beta H26.12.1 Pro** | Бета-тест клиент с полными правами UAC | [**beta/LumaOS_H26.12.1_Pro.exe**](https://github.com/Tveexty/L_H-3.0/raw/main/beta/LumaOS_H26.12.1_Pro.exe) |
-| **🧪 Beta H26.12.1 Base** | Бета-тест клиент без UAC | [**beta/LumaOS_H26.12.1_Base.exe**](https://github.com/Tveexty/L_H-3.0/raw/main/beta/LumaOS_H26.12.1_Base.exe) |
+| **🧪 Beta H26.12.2 Pro (Dynamic Island 2.0)** | Бета-тест клиент с новым Dynamic Island 2.0 и полными правами UAC | [**beta/LumaOS_H26.12.2_Pro.exe**](https://github.com/Tveexty/L_H-3.0/raw/main/beta/LumaOS_H26.12.2_Pro.exe) |
+| **🧪 Beta H26.12.2 Base (Dynamic Island 2.0)** | Бета-тест клиент с новым Dynamic Island 2.0 без UAC | [**beta/LumaOS_H26.12.2_Base.exe**](https://github.com/Tveexty/L_H-3.0/raw/main/beta/LumaOS_H26.12.2_Base.exe) |
 
 <details>
 <summary><strong>Архив версий для отката (все 76 прошлых сборок сохранены в <code>builds/</code>)</strong></summary>
