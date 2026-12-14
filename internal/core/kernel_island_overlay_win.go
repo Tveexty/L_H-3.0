@@ -229,6 +229,7 @@ func stopNativeIslandOverlayEngine() {
 	if h != 0 {
 		_, _, _ = procIslPostMessageW.Call(h, islWmAppStop, 0, 0)
 	}
+	releaseCachedIslandGDIResources()
 }
 
 func applyNativeIslandOverlayConfig(_ IslandOverlayConfig) {
@@ -780,6 +781,85 @@ func drawRoundedBoxSDF(buf []byte, w, h int, x0, y0, bw, bh, radius float64, r, 
 	}
 }
 
+type cachedDIBSurface struct {
+	mu      sync.Mutex
+	memDC   uintptr
+	hBmp    uintptr
+	oldBmp  uintptr
+	bitsPtr unsafe.Pointer
+	w       int32
+	h       int32
+}
+
+func (c *cachedDIBSurface) ensure(screenDC uintptr, w, h int32) bool {
+	if w <= 0 || h <= 0 {
+		return false
+	}
+	if c.memDC != 0 && c.hBmp != 0 && c.bitsPtr != nil && c.w == w && c.h == h {
+		return true
+	}
+	c.release()
+	memDC, _, _ := procIslCreateCompatibleDC.Call(screenDC)
+	if memDC == 0 {
+		return false
+	}
+	var bi islBitmapInfo
+	bi.BmiHeader = islBitmapInfoHeader{
+		BiSize:        uint32(unsafe.Sizeof(islBitmapInfoHeader{})),
+		BiWidth:       w,
+		BiHeight:      -h, // top-down
+		BiPlanes:      1,
+		BiBitCount:    32,
+		BiCompression: islBiRGB,
+	}
+	var bitsPtr unsafe.Pointer
+	hBmp, _, _ := procIslCreateDIBSection.Call(memDC, uintptr(unsafe.Pointer(&bi)), islDibRGBColors, uintptr(unsafe.Pointer(&bitsPtr)), 0, 0)
+	if hBmp == 0 || bitsPtr == nil {
+		_, _, _ = procIslDeleteDC.Call(memDC)
+		return false
+	}
+	oldBmp, _, _ := procIslSelectObject.Call(memDC, hBmp)
+	c.memDC = memDC
+	c.hBmp = hBmp
+	c.oldBmp = oldBmp
+	c.bitsPtr = bitsPtr
+	c.w = w
+	c.h = h
+	return true
+}
+
+func (c *cachedDIBSurface) release() {
+	if c.memDC != 0 && c.oldBmp != 0 {
+		_, _, _ = procIslSelectObject.Call(c.memDC, c.oldBmp)
+		c.oldBmp = 0
+	}
+	if c.hBmp != 0 {
+		_, _, _ = procIslDeleteObject.Call(c.hBmp)
+		c.hBmp = 0
+	}
+	if c.memDC != 0 {
+		_, _, _ = procIslDeleteDC.Call(c.memDC)
+		c.memDC = 0
+	}
+	c.bitsPtr = nil
+	c.w = 0
+	c.h = 0
+}
+
+var (
+	islTextSurfaceCache  cachedDIBSurface
+	islFrameSurfaceCache cachedDIBSurface
+)
+
+func releaseCachedIslandGDIResources() {
+	islTextSurfaceCache.mu.Lock()
+	islTextSurfaceCache.release()
+	islTextSurfaceCache.mu.Unlock()
+	islFrameSurfaceCache.mu.Lock()
+	islFrameSurfaceCache.release()
+	islFrameSurfaceCache.mu.Unlock()
+}
+
 func compositeTextMask(dstBuf []byte, w, h int, font uintptr, text string, rx, ry, rw, rh int32, alignFlags uintptr, r, g, b uint8, alpha float64) {
 	if text == "" || rw <= 4 || rh <= 4 {
 		return
@@ -790,30 +870,14 @@ func compositeTextMask(dstBuf []byte, w, h int, font uintptr, text string, rx, r
 	}
 	defer procIslReleaseDC.Call(0, screenDC)
 
-	memDC, _, _ := procIslCreateCompatibleDC.Call(screenDC)
-	if memDC == 0 {
+	islTextSurfaceCache.mu.Lock()
+	defer islTextSurfaceCache.mu.Unlock()
+	if !islTextSurfaceCache.ensure(screenDC, rw, rh) {
 		return
 	}
-	defer procIslDeleteDC.Call(memDC)
-
-	var bi islBitmapInfo
-	bi.BmiHeader = islBitmapInfoHeader{
-		BiSize:        uint32(unsafe.Sizeof(islBitmapInfoHeader{})),
-		BiWidth:       rw,
-		BiHeight:      -rh, // top-down
-		BiPlanes:      1,
-		BiBitCount:    32,
-		BiCompression: islBiRGB,
-	}
-	var bitsPtr unsafe.Pointer
-	hBmp, _, _ := procIslCreateDIBSection.Call(memDC, uintptr(unsafe.Pointer(&bi)), islDibRGBColors, uintptr(unsafe.Pointer(&bitsPtr)), 0, 0)
-	if hBmp == 0 || bitsPtr == nil {
-		return
-	}
-	defer procIslDeleteObject.Call(hBmp)
-
-	oldBmp, _, _ := procIslSelectObject.Call(memDC, hBmp)
-	defer procIslSelectObject.Call(memDC, oldBmp)
+	memDC := islTextSurfaceCache.memDC
+	mask := unsafe.Slice((*byte)(islTextSurfaceCache.bitsPtr), int(rw*rh*4))
+	clear(mask)
 
 	var oldFont uintptr
 	if font != 0 {
@@ -837,7 +901,6 @@ func compositeTextMask(dstBuf []byte, w, h int, font uintptr, text string, rx, r
 		alignFlags|islDtVCenter|islDtSingleLine|islDtEndEllipsis|islDtNoPrefix,
 	)
 
-	mask := unsafe.Slice((*byte)(bitsPtr), int(rw*rh*4))
 	for ty := int32(0); ty < rh; ty++ {
 		dy := int(ry + ty)
 		if dy < 0 || dy >= h {
@@ -850,7 +913,6 @@ func compositeTextMask(dstBuf []byte, w, h int, font uintptr, text string, rx, r
 				continue
 			}
 			mIdx := rowOff + int(tx)*4
-			// Max of BGR gives crisp antialiased text coverage on black background
 			lum := mask[mIdx]
 			if mask[mIdx+1] > lum {
 				lum = mask[mIdx+1]
@@ -880,34 +942,16 @@ func renderLayeredIslandFrame(
 	}
 	defer procIslReleaseDC.Call(0, screenDC)
 
-	memDC, _, _ := procIslCreateCompatibleDC.Call(screenDC)
-	if memDC == 0 {
+	islFrameSurfaceCache.mu.Lock()
+	defer islFrameSurfaceCache.mu.Unlock()
+	if !islFrameSurfaceCache.ensure(screenDC, totalW, totalH) {
 		return
 	}
-	defer procIslDeleteDC.Call(memDC)
-
-	var bi islBitmapInfo
-	bi.BmiHeader = islBitmapInfoHeader{
-		BiSize:        uint32(unsafe.Sizeof(islBitmapInfoHeader{})),
-		BiWidth:       totalW,
-		BiHeight:      -totalH, // top-down
-		BiPlanes:      1,
-		BiBitCount:    32,
-		BiCompression: islBiRGB,
-	}
-	var bitsPtr unsafe.Pointer
-	hBmp, _, _ := procIslCreateDIBSection.Call(memDC, uintptr(unsafe.Pointer(&bi)), islDibRGBColors, uintptr(unsafe.Pointer(&bitsPtr)), 0, 0)
-	if hBmp == 0 || bitsPtr == nil {
-		return
-	}
-	defer procIslDeleteObject.Call(hBmp)
-
-	oldBmp, _, _ := procIslSelectObject.Call(memDC, hBmp)
-	defer procIslSelectObject.Call(memDC, oldBmp)
-
+	memDC := islFrameSurfaceCache.memDC
 	w := int(totalW)
 	h := int(totalH)
-	buf := unsafe.Slice((*byte)(bitsPtr), w*h*4)
+	buf := unsafe.Slice((*byte)(islFrameSurfaceCache.bitsPtr), w*h*4)
+	clear(buf)
 
 	accR, accG, accB := islParseHexRGB(cfg.AccentHex)
 	if st.AccentHex != "" {

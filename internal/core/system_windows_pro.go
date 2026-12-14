@@ -1951,23 +1951,44 @@ func (p *platformProbe) CaptureScreenJPEGFrame(maxWidth, quality int) ([]byte, i
 	}
 	defer procProReleaseDC.Call(0, hdcScreen)
 
-	hdcMem, _, _ := procCreateCompatibleDC.Call(hdcScreen)
-	if hdcMem == 0 {
-		return nil, 0, 0, fmt.Errorf("CreateCompatibleDC failed")
-	}
-	defer procDeleteDC.Call(hdcMem)
+	capCacheMu.Lock()
+	defer capCacheMu.Unlock()
 
-	hBmp, _, _ := procCreateCompatibleBitmap.Call(hdcScreen, uintptr(w), uintptr(h))
-	if hBmp == 0 {
-		return nil, 0, 0, fmt.Errorf("CreateCompatibleBitmap failed")
+	if capCache.hdcMem == 0 || capCache.hBmp == 0 || capCache.w != w || capCache.h != h {
+		if capCache.hBmp != 0 {
+			_, _, _ = procDeleteObject.Call(capCache.hBmp)
+			capCache.hBmp = 0
+		}
+		if capCache.hdcMem != 0 {
+			_, _, _ = procDeleteDC.Call(capCache.hdcMem)
+			capCache.hdcMem = 0
+		}
+		hdcMemNew, _, _ := procCreateCompatibleDC.Call(hdcScreen)
+		if hdcMemNew == 0 {
+			return nil, 0, 0, fmt.Errorf("CreateCompatibleDC failed")
+		}
+		hBmpNew, _, _ := procCreateCompatibleBitmap.Call(hdcScreen, uintptr(w), uintptr(h))
+		if hBmpNew == 0 {
+			_, _, _ = procDeleteDC.Call(hdcMemNew)
+			return nil, 0, 0, fmt.Errorf("CreateCompatibleBitmap failed")
+		}
+		capCache.hdcMem = hdcMemNew
+		capCache.hBmp = hBmpNew
+		capCache.w = w
+		capCache.h = h
+		needBytes := w * h * 4
+		if cap(capCache.pixels) < needBytes {
+			capCache.pixels = make([]byte, needBytes)
+		} else {
+			capCache.pixels = capCache.pixels[:needBytes]
+		}
 	}
-	defer procDeleteObject.Call(hBmp)
 
-	oldObj, _, _ := procSelectObject.Call(hdcMem, hBmp)
-	defer procSelectObject.Call(hdcMem, oldObj)
+	oldObj, _, _ := procSelectObject.Call(capCache.hdcMem, capCache.hBmp)
+	defer procSelectObject.Call(capCache.hdcMem, oldObj)
 
 	okBlt, _, _ := procBitBlt.Call(
-		hdcMem, 0, 0, uintptr(w), uintptr(h),
+		capCache.hdcMem, 0, 0, uintptr(w), uintptr(h),
 		hdcScreen, 0, 0, gdiSrcCopy,
 	)
 	if okBlt == 0 {
@@ -1982,10 +2003,10 @@ func (p *platformProbe) CaptureScreenJPEGFrame(maxWidth, quality int) ([]byte, i
 	bih.BiBitCount = 32
 	bih.BiCompression = biRGB
 
-	pixels := make([]byte, w*h*4)
+	pixels := capCache.pixels
 	lines, _, _ := procGetDIBits.Call(
-		hdcMem,
-		hBmp,
+		capCache.hdcMem,
+		capCache.hBmp,
 		0,
 		uintptr(h),
 		uintptr(unsafe.Pointer(&pixels[0])),
@@ -2011,7 +2032,10 @@ func (p *platformProbe) CaptureScreenJPEGFrame(maxWidth, quality int) ([]byte, i
 		outH = 180
 	}
 
-	img := image.NewRGBA(image.Rect(0, 0, outW, outH))
+	if capCache.rgba == nil || capCache.rgba.Bounds().Dx() != outW || capCache.rgba.Bounds().Dy() != outH {
+		capCache.rgba = image.NewRGBA(image.Rect(0, 0, outW, outH))
+	}
+	img := capCache.rgba
 	if outW == w && outH == h {
 		for i := 0; i < len(pixels); i += 4 {
 			img.Pix[i] = pixels[i+2]
@@ -2039,12 +2063,28 @@ func (p *platformProbe) CaptureScreenJPEGFrame(maxWidth, quality int) ([]byte, i
 	if quality < 45 || quality > 95 {
 		quality = 74
 	}
-	var buf bytes.Buffer
-	if err := jpeg.Encode(&buf, img, &jpeg.Options{Quality: quality}); err != nil {
+	capCache.jpegBuf.Reset()
+	if err := jpeg.Encode(&capCache.jpegBuf, img, &jpeg.Options{Quality: quality}); err != nil {
 		return nil, 0, 0, err
 	}
-	return buf.Bytes(), outW, outH, nil
+	outBytes := append([]byte(nil), capCache.jpegBuf.Bytes()...)
+	return outBytes, outW, outH, nil
 }
+
+type screenCaptureCache struct {
+	hdcMem  uintptr
+	hBmp    uintptr
+	w       int
+	h       int
+	pixels  []byte
+	rgba    *image.RGBA
+	jpegBuf bytes.Buffer
+}
+
+var (
+	capCacheMu sync.Mutex
+	capCache   screenCaptureCache
+)
 
 // EmptyOSRecycleBinNative empties the Windows system Recycle Bin silently via SHEmptyRecycleBinW.
 func (p *platformProbe) EmptyOSRecycleBinNative() error {

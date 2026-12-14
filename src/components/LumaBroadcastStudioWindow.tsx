@@ -460,13 +460,37 @@ export const LumaBroadcastStudioWindow: React.FC<LumaBroadcastStudioWindowProps>
     return () => window.clearInterval(id);
   }, [isStreaming]);
 
+  const meterSampleBufRef = useRef<Float32Array<ArrayBuffer> | null>(null);
+  const recBlobUrlsRef = useRef<Set<string>>(new Set());
+
   useEffect(() => {
+    const urls = recBlobUrlsRef.current;
+    return () => {
+      urls.forEach((u) => URL.revokeObjectURL(u));
+      urls.clear();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!micActive && !displayAudioActive) {
+      const zeroed: Record<string, MeterReading> = {};
+      for (const tr of audioTracks) {
+        peakHoldRef.current[tr.id] = 0;
+        zeroed[tr.id] = { pct: 0, db: -60, peakPct: 0 };
+      }
+      setMeters(zeroed);
+      return;
+    }
+
     const decayStep =
       config.meter_decay_rate === 'slow' ? 1.2 : config.meter_decay_rate === 'medium' ? 2.4 : 4.2;
 
     const readAnalyserRms = (analyser: AnalyserNode | null): number => {
       if (!analyser) return 0;
-      const buf = new Float32Array(analyser.fftSize);
+      if (!meterSampleBufRef.current || meterSampleBufRef.current.length !== analyser.fftSize) {
+        meterSampleBufRef.current = new Float32Array(new ArrayBuffer(analyser.fftSize * 4));
+      }
+      const buf = meterSampleBufRef.current;
       analyser.getFloatTimeDomainData(buf);
       let sumSq = 0;
       let peakAbs = 0;
@@ -890,9 +914,13 @@ export const LumaBroadcastStudioWindow: React.FC<LumaBroadcastStudioWindowProps>
         }
       }
       stream.getVideoTracks()[0]?.addEventListener('ended', () => {
+        displayStreamRef.current?.getTracks().forEach((tr) => tr.stop());
+        displayStreamRef.current = null;
+        void desktopAudioCtxRef.current?.close().catch(() => {});
+        desktopAudioCtxRef.current = null;
+        desktopAnalyserRef.current = null;
         setDisplayActive(false);
         setDisplayAudioActive(false);
-        desktopAnalyserRef.current = null;
       });
       setDisplayActive(true);
       onPushToast('Luma Broadcast Studio', 'Захват экрана/окна подключён', 'success');
@@ -1120,10 +1148,16 @@ export const LumaBroadcastStudioWindow: React.FC<LumaBroadcastStudioWindowProps>
         } catch {
           /* fallback download */
         }
+        const recUrl = URL.createObjectURL(blob);
+        recBlobUrlsRef.current.add(recUrl);
         const a = document.createElement('a');
-        a.href = URL.createObjectURL(blob);
+        a.href = recUrl;
         a.download = fileName;
         a.click();
+        window.setTimeout(() => {
+          URL.revokeObjectURL(recUrl);
+          recBlobUrlsRef.current.delete(recUrl);
+        }, 4000);
         onPushToast('Запись сохранена', fileName, 'success');
       };
       mr.start(1000);

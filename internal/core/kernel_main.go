@@ -16,6 +16,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/sha512"
+	"crypto/subtle"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -167,12 +168,37 @@ func resolvePath(raw string) string {
 }
 
 func copyPathRecursive(src, dst string) error {
-	info, err := os.Stat(src)
+	absSrc, err := filepath.Abs(filepath.Clean(src))
 	if err != nil {
 		return err
 	}
+	absDst, err := filepath.Abs(filepath.Clean(dst))
+	if err != nil {
+		return err
+	}
+	// Audit 4.6: prevent infinite recursion when copying a directory into itself or a subdirectory
+	if rel, rerr := filepath.Rel(absSrc, absDst); rerr == nil {
+		if rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel)) {
+			return fmt.Errorf("нельзя копировать каталог внутрь самого себя (%s -> %s)", src, dst)
+		}
+	}
+	return copyPathRecursiveBounded(absSrc, absDst, 0)
+}
+
+func copyPathRecursiveBounded(src, dst string, depth int) error {
+	if depth > 64 {
+		return fmt.Errorf("превышена максимальная глубина вложенности при копировании")
+	}
+	info, err := os.Lstat(src)
+	if err != nil {
+		return err
+	}
+	// Audit 4.6: do not follow symlinks recursively (prevents symlink loops)
+	if info.Mode()&os.ModeSymlink != 0 {
+		return nil
+	}
 	if info.IsDir() {
-		if err := os.MkdirAll(dst, info.Mode()); err != nil {
+		if err := os.MkdirAll(dst, info.Mode().Perm()); err != nil {
 			return err
 		}
 		entries, err := os.ReadDir(src)
@@ -180,7 +206,7 @@ func copyPathRecursive(src, dst string) error {
 			return err
 		}
 		for _, e := range entries {
-			if err := copyPathRecursive(filepath.Join(src, e.Name()), filepath.Join(dst, e.Name())); err != nil {
+			if err := copyPathRecursiveBounded(filepath.Join(src, e.Name()), filepath.Join(dst, e.Name()), depth+1); err != nil {
 				return err
 			}
 		}
@@ -191,7 +217,7 @@ func copyPathRecursive(src, dst string) error {
 		return err
 	}
 	defer in.Close()
-	outF, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, info.Mode())
+	outF, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, info.Mode().Perm())
 	if err != nil {
 		return err
 	}
@@ -200,18 +226,44 @@ func copyPathRecursive(src, dst string) error {
 	return err
 }
 
-func NewLumaKernel() *LumaKernel {
-	vfsDir := resolveVfsDir()
+func loadOrGenerateMasterKeys(vfsDir string) (masterKey []byte, hmacSecret []byte) {
+	keyPath := filepath.Join(vfsDir, "vfs_master.key")
+	if enc, err := os.ReadFile(keyPath); err == nil && len(enc) > 0 {
+		if plain, uerr := system.UnprotectSecretBytes(enc); uerr == nil && len(plain) >= 64 {
+			return append([]byte(nil), plain[:32]...), append([]byte(nil), plain[32:64]...)
+		}
+	}
+	// Audit 5.3: Cryptographically secure 512-bit random key material via crypto/rand
+	raw := make([]byte, 64)
+	if _, err := rand.Read(raw); err != nil {
+		h := sha512.Sum512([]byte(fmt.Sprintf("luma-fallback-%d-%d", time.Now().UnixNano(), os.Getpid())))
+		copy(raw, h[:])
+	}
+	if protected, err := system.ProtectSecretBytes(raw); err == nil && len(protected) > 0 {
+		_ = os.WriteFile(keyPath, protected, 0o600)
+	} else {
+		_ = os.WriteFile(keyPath, raw, 0o600)
+	}
+	return append([]byte(nil), raw[:32]...), append([]byte(nil), raw[32:64]...)
+}
+
+func legacyDerivedVFSKey() []byte {
 	host, _ := os.Hostname()
 	pass := []byte("LumaOS_1.0.2_Hardware_Root_" + host + "_" + runtime.GOOS)
 	salt := []byte("LumaGuard_PBKDF2_SHA512_Salt_v1.0.2")
 	derived := pbkdf2HMACSHA512(pass, salt, 25000, 64)
+	return derived[:32]
+}
+
+func NewLumaKernel() *LumaKernel {
+	vfsDir := resolveVfsDir()
+	masterKey, hmacSecret := loadOrGenerateMasterKeys(vfsDir)
 
 	probe := newPlatformProbe()
 	k := &LumaKernel{
 		bootTime:   time.Now(),
-		masterKey:  derived[:32],
-		hmacSecret: derived[32:64],
+		masterKey:  masterKey,
+		hmacSecret: hmacSecret,
 		vfsDir:     vfsDir,
 		vfsStore:   make(map[string]string),
 		processes:  make(map[string]*ActiveProcess),
@@ -373,12 +425,25 @@ func (k *LumaKernel) loadEncryptedVFS() {
 		return
 	}
 	plain, err := k.OpenAES256GCM(string(data))
+	migrated := false
 	if err != nil {
-		return
+		// One-time seamless migration from legacy deterministic key to random DPAPI key
+		oldKey := k.masterKey
+		k.masterKey = legacyDerivedVFSKey()
+		plainLegacy, lerr := k.OpenAES256GCM(string(data))
+		k.masterKey = oldKey
+		if lerr != nil {
+			return
+		}
+		plain = plainLegacy
+		migrated = true
 	}
 	var store map[string]string
 	if json.Unmarshal(plain, &store) == nil && store != nil {
 		k.vfsStore = store
+		if migrated {
+			_ = k.saveEncryptedVFS()
+		}
 	}
 }
 
@@ -630,6 +695,155 @@ func (k *LumaKernel) HandleJSONRPC(raw []byte) []byte {
 	return resp
 }
 
+var (
+	kernelSessionTokenMu sync.RWMutex
+	kernelSessionToken   string
+)
+
+func initKernelSessionToken() string {
+	kernelSessionTokenMu.Lock()
+	defer kernelSessionTokenMu.Unlock()
+	if kernelSessionToken != "" {
+		return kernelSessionToken
+	}
+	if envTok := strings.TrimSpace(os.Getenv("LUMA_SESSION_TOKEN")); len(envTok) >= 32 {
+		kernelSessionToken = envTok
+		return kernelSessionToken
+	}
+	buf := make([]byte, 32)
+	if _, err := rand.Read(buf); err == nil {
+		kernelSessionToken = hex.EncodeToString(buf)
+	} else {
+		h := sha256.Sum256([]byte(fmt.Sprintf("luma-tok-%d-%d", time.Now().UnixNano(), os.Getpid())))
+		kernelSessionToken = hex.EncodeToString(h[:])
+	}
+	_ = os.Setenv("LUMA_SESSION_TOKEN", kernelSessionToken)
+	return kernelSessionToken
+}
+
+func getKernelSessionToken() string {
+	kernelSessionTokenMu.RLock()
+	tok := kernelSessionToken
+	kernelSessionTokenMu.RUnlock()
+	if tok == "" {
+		return initKernelSessionToken()
+	}
+	return tok
+}
+
+func constantTimeTokenMatch(got string) bool {
+	exp := getKernelSessionToken()
+	if exp == "" || len(got) != len(exp) {
+		return false
+	}
+	return subtle.ConstantTimeCompare([]byte(got), []byte(exp)) == 1
+}
+
+func isAllowedLocalHost(hostHeader string) bool {
+	h := strings.ToLower(strings.TrimSpace(hostHeader))
+	if h == "" {
+		return true
+	}
+	hostOnly := h
+	if parsedHost, _, err := net.SplitHostPort(h); err == nil {
+		hostOnly = parsedHost
+	}
+	return hostOnly == "127.0.0.1" || hostOnly == "localhost" || hostOnly == "::1"
+}
+
+func isAllowedLocalOrigin(origin string) bool {
+	o := strings.ToLower(strings.TrimSpace(origin))
+	if o == "" {
+		return true
+	}
+	return strings.HasPrefix(o, "http://127.0.0.1:") || o == "http://127.0.0.1" ||
+		strings.HasPrefix(o, "http://localhost:") || o == "http://localhost" ||
+		strings.HasPrefix(o, "https://127.0.0.1:") || strings.HasPrefix(o, "https://localhost:")
+}
+
+func extractRequestSessionToken(r *http.Request) string {
+	if tok := strings.TrimSpace(r.Header.Get("X-Luma-Token")); tok != "" {
+		return tok
+	}
+	if c, err := r.Cookie("luma_session_token"); err == nil && strings.TrimSpace(c.Value) != "" {
+		return strings.TrimSpace(c.Value)
+	}
+	return ""
+}
+
+// lumaSecurityMiddleware enforces Host anti-DNS-rebinding, Origin validation, cryptographic
+// X-Luma-Token / HttpOnly cookie verification, strict POST+JSON rules on sensitive endpoints,
+// and bounded request body sizes (Audit 5.1 & 2.7).
+func lumaSecurityMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		p := r.URL.Path
+
+		isPhoneLanRoute := strings.HasPrefix(p, "/api/kernel/connect2/") || p == "/LumaConnect_2.0.apk"
+		if !isPhoneLanRoute && !isAllowedLocalHost(r.Host) {
+			http.Error(w, "forbidden host", http.StatusForbidden)
+			return
+		}
+
+		if strings.HasPrefix(p, "/api/") {
+			if orig := r.Header.Get("Origin"); orig != "" && !isAllowedLocalOrigin(orig) {
+				http.Error(w, "forbidden origin", http.StatusForbidden)
+				return
+			}
+		}
+
+		isStrictPostExec := p == "/api/kernel/exec" || p == "/api/kernel/launch" ||
+			p == "/api/kernel/power" || p == "/api/kernel/shell-restore" ||
+			p == "/api/kernel/vault/auth" || p == "/api/kernel/power-plan"
+		if isStrictPostExec {
+			if r.Method != http.MethodPost {
+				w.Header().Set("Allow", http.MethodPost)
+				http.Error(w, "POST required", http.StatusMethodNotAllowed)
+				return
+			}
+			ct := strings.ToLower(strings.TrimSpace(r.Header.Get("Content-Type")))
+			if !strings.HasPrefix(ct, "application/json") {
+				http.Error(w, "application/json Content-Type required", http.StatusUnsupportedMediaType)
+				return
+			}
+		}
+
+		requiresToken := false
+		if strings.HasPrefix(p, "/api/kernel/") {
+			if r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions {
+				if p != "/api/kernel/connect2/unlock-challenge/respond" && p != "/api/kernel/connect2/phone-frame" {
+					requiresToken = true
+				}
+			}
+			if p == "/api/kernel/exec" || p == "/api/kernel/launch" || p == "/api/kernel/power" ||
+				p == "/api/kernel/vfs" || strings.HasPrefix(p, "/api/kernel/fs") ||
+				strings.HasPrefix(p, "/api/kernel/vault/") {
+				requiresToken = true
+			}
+		}
+		if requiresToken && !constantTimeTokenMatch(extractRequestSessionToken(r)) {
+			w.Header().Set("Content-Type", "application/json; charset=utf-8")
+			w.WriteHeader(http.StatusForbidden)
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{
+				"ok":    false,
+				"error": "forbidden: valid X-Luma-Token session header required",
+			})
+			return
+		}
+
+		if r.Body != nil && r.Method != http.MethodGet && r.Method != http.MethodHead {
+			maxBytes := int64(2 << 20)
+			if strings.Contains(p, "/capture") || strings.Contains(p, "/vault/items") ||
+				strings.Contains(p, "/phone-frame") || strings.Contains(p, "/faceid/") ||
+				strings.Contains(p, "/settings/import") || strings.Contains(p, "/fs") {
+				maxBytes = 32 << 20
+			}
+			r.Body = http.MaxBytesReader(w, r.Body, maxBytes)
+		}
+
+		next.ServeHTTP(w, r)
+	})
+}
+
 func startTcpRpcServer(kernel *LumaKernel, port int) {
 	addr := fmt.Sprintf("127.0.0.1:%d", port)
 	ln, err := net.Listen("tcp", addr)
@@ -637,7 +851,7 @@ func startTcpRpcServer(kernel *LumaKernel, port int) {
 		log.Printf("[LumaCore TCP] Port %s already active or unavailable: %v", addr, err)
 		return
 	}
-	log.Printf("[LumaCore TCP] JSON-RPC 2.0 Kernel Bus listening on %s", addr)
+	log.Printf("[LumaCore TCP] JSON-RPC 2.0 Kernel Bus listening on %s (token-authenticated)", addr)
 	for {
 		conn, err := ln.Accept()
 		if err != nil {
@@ -645,11 +859,27 @@ func startTcpRpcServer(kernel *LumaKernel, port int) {
 		}
 		go func(c net.Conn) {
 			defer c.Close()
+			_ = c.SetDeadline(time.Now().Add(30 * time.Second))
 			scanner := bufio.NewScanner(c)
+			scanner.Buffer(make([]byte, 4096), 256*1024)
 			for scanner.Scan() {
+				_ = c.SetDeadline(time.Now().Add(30 * time.Second))
 				line := scanner.Bytes()
 				if len(line) == 0 {
 					continue
+				}
+				var envelope struct {
+					Token string      `json:"token"`
+					ID    interface{} `json:"id"`
+				}
+				if json.Unmarshal(line, &envelope) != nil || !constantTimeTokenMatch(envelope.Token) {
+					errResp, _ := json.Marshal(map[string]interface{}{
+						"jsonrpc": "2.0",
+						"error":   map[string]interface{}{"code": -32001, "message": "unauthorized: valid session token required"},
+						"id":      envelope.ID,
+					})
+					_, _ = c.Write(append(errResp, '\n'))
+					return
 				}
 				resp := kernel.HandleJSONRPC(line)
 				_, _ = c.Write(append(resp, '\n'))
@@ -753,6 +983,8 @@ func Run(edition string, distFS fs.FS, srcFS fs.FS) {
 	}
 	embeddedDist = distFS
 	embeddedSources = srcFS
+	initKernelSessionToken()
+	supervisedByRust := strings.EqualFold(strings.TrimSpace(os.Getenv("LUMA_SUPERVISOR")), "rust")
 
 	runtime.LockOSThread()
 	httpPort := flag.Int("port", DefaultHttpPort, "HTTP port for Luma OS 1.9 (Fluorine) Desktop")
@@ -781,7 +1013,7 @@ func Run(edition string, distFS fs.FS, srcFS fs.FS) {
 	}
 
 	// Handle double-clicking photos/folders/files registered to open inside Luma OS!
-	if handleStartupExternalOpenArgs(flag.Args(), *httpPort) {
+	if !supervisedByRust && handleStartupExternalOpenArgs(flag.Args(), *httpPort) {
 		return
 	}
 
@@ -799,19 +1031,21 @@ func Run(edition string, distFS fs.FS, srcFS fs.FS) {
 		os.Exit(0)
 	}()
 
-	if running, runningVer, runningTag := checkRunningLumaKernel(*httpPort); running {
-		if runningVer != KernelVersion || runningTag != KernelBuildTag {
-			log.Printf("[LumaOS %s] Older kernel daemon (%s / %s) detected on 127.0.0.1:%d — handing off to new build %s...", KernelVersion, runningVer, runningTag, *httpPort, KernelBuildTag)
-			stopOlderRunningLumaKernel(*httpPort)
-		} else {
-			log.Printf("[LumaOS %s] Existing kernel daemon (%s) detected on 127.0.0.1:%d — attaching native window...", KernelVersion, runningTag, *httpPort)
-			if !*headless && runtime.GOOS == "windows" {
-				winURL := fmt.Sprintf("http://127.0.0.1:%d/", *httpPort)
-				if !runNativeDesktopWindow(winURL, *startFullscreen) {
-					openNativeDesktopWindow(winURL, 1440, 900, 40, 40)
+	if !supervisedByRust {
+		if running, runningVer, runningTag := checkRunningLumaKernel(*httpPort); running {
+			if runningVer != KernelVersion || runningTag != KernelBuildTag {
+				log.Printf("[LumaOS %s] Older kernel daemon (%s / %s) detected on 127.0.0.1:%d — handing off to new build %s...", KernelVersion, runningVer, runningTag, *httpPort, KernelBuildTag)
+				stopOlderRunningLumaKernel(*httpPort)
+			} else {
+				log.Printf("[LumaOS %s] Existing kernel daemon (%s) detected on 127.0.0.1:%d — attaching native window...", KernelVersion, runningTag, *httpPort)
+				if !*headless && runtime.GOOS == "windows" {
+					winURL := fmt.Sprintf("http://127.0.0.1:%d/", *httpPort)
+					if !runNativeDesktopWindow(winURL, *startFullscreen) {
+						openNativeDesktopWindow(winURL, 1440, 900, 40, 40)
+					}
 				}
+				return
 			}
-			return
 		}
 	}
 
@@ -842,17 +1076,16 @@ func Run(edition string, distFS fs.FS, srcFS fs.FS) {
 		_ = json.NewEncoder(w).Encode(kernel.TelemetrySnapshot())
 	})
 
-	// Region & Geolocation Auto-Detection API
+	// Region & Geolocation Auto-Detection API (Audit 2.2: mutex-protected Detected read)
 	mux.HandleFunc("/api/kernel/location", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		if r.URL.Query().Get("refresh") == "1" || !kernel.location.Detected {
-			loc := kernel.RefreshLocation()
-			_ = json.NewEncoder(w).Encode(loc)
-			return
-		}
 		kernel.mu.RLock()
+		detected := kernel.location.Detected
 		loc := kernel.location
 		kernel.mu.RUnlock()
+		if r.URL.Query().Get("refresh") == "1" || !detected {
+			loc = kernel.RefreshLocation()
+		}
 		_ = json.NewEncoder(w).Encode(loc)
 	})
 
@@ -862,7 +1095,7 @@ func Run(edition string, distFS fs.FS, srcFS fs.FS) {
 		var payload struct {
 			Action string `json:"action"`
 		}
-		_ = json.NewDecoder(r.Body).Decode(&payload)
+		_ = json.NewDecoder(io.LimitReader(r.Body, 16*1024)).Decode(&payload)
 		if payload.Action == "" {
 			_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "media": kernel.SystemSnapshot().Media})
 			return
@@ -897,7 +1130,7 @@ func Run(edition string, distFS fs.FS, srcFS fs.FS) {
 			SourceApp string `json:"source_app"`
 			Action    string `json:"action"`
 		}
-		_ = json.NewDecoder(r.Body).Decode(&payload)
+		_ = json.NewDecoder(io.LimitReader(r.Body, 16*1024)).Decode(&payload)
 		media, err := kernel.probe.ControlMediaSession(payload.SourceApp, payload.Action)
 		if err != nil {
 			w.WriteHeader(http.StatusBadRequest)
@@ -917,16 +1150,32 @@ func Run(edition string, distFS fs.FS, srcFS fs.FS) {
 		})
 	})
 
-	// Real OS Audio Volume & Mute Control API
+	// Real OS Audio Volume & Mute Control API (supports absolute volume and relative delta)
+	var lastAudioVol atomic.Int32
+	lastAudioVol.Store(50)
 	mux.HandleFunc("/api/kernel/audio", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		var payload struct {
-			Volume int  `json:"volume"`
+			Volume *int `json:"volume"`
+			Delta  int  `json:"delta"`
 			Mute   bool `json:"mute"`
 		}
-		_ = json.NewDecoder(r.Body).Decode(&payload)
-		_ = kernel.probe.SetAudioVolume(payload.Volume, payload.Mute)
-		_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "volume": payload.Volume, "mute": payload.Mute})
+		_ = json.NewDecoder(io.LimitReader(r.Body, 16*1024)).Decode(&payload)
+		targetVol := int(lastAudioVol.Load())
+		if payload.Volume != nil {
+			targetVol = *payload.Volume
+		} else if payload.Delta != 0 {
+			targetVol += payload.Delta
+		}
+		if targetVol < 0 {
+			targetVol = 0
+		}
+		if targetVol > 100 {
+			targetVol = 100
+		}
+		lastAudioVol.Store(int32(targetVol))
+		_ = kernel.probe.SetAudioVolume(targetVol, payload.Mute)
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "volume": targetVol, "mute": payload.Mute})
 	})
 
 	// Real OS Power & System Action API (lock | sleep | recycle_bin)
@@ -935,7 +1184,7 @@ func Run(edition string, distFS fs.FS, srcFS fs.FS) {
 		var payload struct {
 			Action string `json:"action"`
 		}
-		_ = json.NewDecoder(r.Body).Decode(&payload)
+		_ = json.NewDecoder(io.LimitReader(r.Body, 16*1024)).Decode(&payload)
 		err := kernel.probe.ExecutePowerAction(payload.Action)
 		if err != nil {
 			w.WriteHeader(http.StatusBadRequest)
@@ -945,10 +1194,10 @@ func Run(edition string, distFS fs.FS, srcFS fs.FS) {
 		_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "action": payload.Action})
 	})
 
-	// Kernel JSON-RPC 2.0 over HTTP Bridge
+	// Kernel JSON-RPC 2.0 over HTTP Bridge (Audit 2.7: bounded body)
 	mux.HandleFunc("/api/kernel/rpc", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		body, _ := io.ReadAll(r.Body)
+		body, _ := io.ReadAll(io.LimitReader(r.Body, 256*1024))
 		if len(body) == 0 {
 			body = []byte(`{"jsonrpc":"2.0","method":"widgets.get_data","id":1}`)
 		}
@@ -963,7 +1212,7 @@ func Run(edition string, distFS fs.FS, srcFS fs.FS) {
 				Key   string `json:"key"`
 				Value string `json:"value"`
 			}
-			if err := json.NewDecoder(r.Body).Decode(&kv); err == nil && kv.Key != "" {
+			if err := json.NewDecoder(io.LimitReader(r.Body, 512*1024)).Decode(&kv); err == nil && kv.Key != "" {
 				kernel.mu.Lock()
 				kernel.vfsStore[kv.Key] = kv.Value
 				_ = kernel.saveEncryptedVFS()
@@ -1680,13 +1929,50 @@ func Run(edition string, distFS fs.FS, srcFS fs.FS) {
 		_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": err == nil, "plan": payload.Plan})
 	})
 
-	// Host Shell Execution (for Pro Luma Terminal)
+	// Host Execution (for Pro Luma Terminal & Code Studio — supports structured {program, args} without shell injection!)
 	mux.HandleFunc("/api/kernel/exec", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		var payload struct {
-			Command string `json:"command"`
+			Command string   `json:"command"`
+			Program string   `json:"program"`
+			Args    []string `json:"args"`
 		}
-		_ = json.NewDecoder(r.Body).Decode(&payload)
+		if err := json.NewDecoder(io.LimitReader(r.Body, 64*1024)).Decode(&payload); err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "stderr": "invalid JSON", "exit_code": 1})
+			return
+		}
+		if prog := strings.TrimSpace(payload.Program); prog != "" {
+			// Audit 5.10: Direct argv execution without invoking a shell (prevents shell metacharacter injection)
+			allowedProgs := map[string]bool{
+				"python": true, "python3": true, "py": true, "node": true, "go": true,
+				"rustc": true, "cargo": true, "gcc": true, "g++": true, "java": true, "javac": true,
+			}
+			if !allowedProgs[strings.ToLower(prog)] {
+				w.WriteHeader(http.StatusForbidden)
+				_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "stderr": "program not in direct-exec allowlist", "exit_code": 1})
+				return
+			}
+			cmd := exec.Command(prog, payload.Args...)
+			var outBuf, errBuf strings.Builder
+			cmd.Stdout = &outBuf
+			cmd.Stderr = &errBuf
+			err := cmd.Run()
+			code := 0
+			if err != nil {
+				code = 1
+				if exitErr, ok := err.(*exec.ExitError); ok {
+					code = exitErr.ExitCode()
+				}
+			}
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{
+				"ok":        code == 0,
+				"stdout":    outBuf.String(),
+				"stderr":    errBuf.String(),
+				"exit_code": code,
+			})
+			return
+		}
 		if strings.TrimSpace(payload.Command) == "" {
 			_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "stderr": "empty command", "exit_code": 1})
 			return
@@ -2280,7 +2566,42 @@ func Run(edition string, distFS fs.FS, srcFS fs.FS) {
 			http.Error(w, "missing path", http.StatusBadRequest)
 			return
 		}
-		ext := strings.ToLower(filepath.Ext(rawPath))
+		absPath, err := filepath.Abs(filepath.Clean(rawPath))
+		if err != nil {
+			http.Error(w, "invalid path", http.StatusBadRequest)
+			return
+		}
+		// Audit 5.7: Allowlist user home, temp, config/LumaOS, and current workspace directories; block OS system files
+		allowedRoots := make([]string, 0, 5)
+		if home, err := os.UserHomeDir(); err == nil && home != "" {
+			allowedRoots = append(allowedRoots, home)
+		}
+		if cfgDir, err := os.UserConfigDir(); err == nil && cfgDir != "" {
+			allowedRoots = append(allowedRoots, filepath.Join(cfgDir, "LumaOS"))
+		}
+		if tmp := os.TempDir(); tmp != "" {
+			allowedRoots = append(allowedRoots, tmp)
+		}
+		if cwd, err := os.Getwd(); err == nil && cwd != "" {
+			allowedRoots = append(allowedRoots, cwd)
+		}
+		pathAllowed := false
+		for _, root := range allowedRoots {
+			absRoot, rerr := filepath.Abs(filepath.Clean(root))
+			if rerr != nil {
+				continue
+			}
+			rel, relErr := filepath.Rel(absRoot, absPath)
+			if relErr == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel) {
+				pathAllowed = true
+				break
+			}
+		}
+		if !pathAllowed {
+			http.Error(w, "forbidden path outside allowed user directories", http.StatusForbidden)
+			return
+		}
+		ext := strings.ToLower(filepath.Ext(absPath))
 		mimeMap := map[string]string{
 			".png":  "image/png",
 			".jpg":  "image/jpeg",
@@ -2312,7 +2633,7 @@ func Run(edition string, distFS fs.FS, srcFS fs.FS) {
 			http.Error(w, "unsupported preview format", http.StatusUnsupportedMediaType)
 			return
 		}
-		f, err := os.Open(rawPath)
+		f, err := os.Open(absPath)
 		if err != nil {
 			http.Error(w, "file unavailable", http.StatusNotFound)
 			return
@@ -2323,16 +2644,20 @@ func Run(edition string, distFS fs.FS, srcFS fs.FS) {
 			http.Error(w, "file unavailable", http.StatusNotFound)
 			return
 		}
-		// Keep generous limit for images/PDF, allow multi-GB HTTP Range streaming for video/audio!
 		isStreamMedia := strings.HasPrefix(ct, "video/") || strings.HasPrefix(ct, "audio/")
 		if !isStreamMedia && st.Size() > 64*1024*1024 {
 			http.Error(w, "file too large for inline preview", http.StatusRequestEntityTooLarge)
 			return
 		}
 		w.Header().Set("Content-Type", ct)
+		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Accept-Ranges", "bytes")
 		w.Header().Set("Cache-Control", "no-store")
-		// http.ServeContent natively handles HTTP Range / 206 Partial Content seeking with zero buffering!
+		// Audit 5.7: Sandbox SVG files so embedded <script> cannot execute in the Luma OS origin!
+		if ext == ".svg" {
+			w.Header().Set("Content-Security-Policy", "sandbox")
+			w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, filepath.Base(st.Name())))
+		}
 		http.ServeContent(w, r, st.Name(), st.ModTime(), f)
 	})
 
@@ -3274,16 +3599,17 @@ func Run(edition string, distFS fs.FS, srcFS fs.FS) {
 			Action          string `json:"action"` // configure | unlock | lock
 			RequirePassword bool   `json:"require_password"`
 			Password        string `json:"password"`
+			OldPassword     string `json:"old_password"`
 			AutoLockMin     int    `json:"auto_lock_min"`
 		}
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		if err := json.NewDecoder(io.LimitReader(r.Body, 16*1024)).Decode(&req); err != nil {
 			w.WriteHeader(http.StatusBadRequest)
 			_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": err.Error()})
 			return
 		}
 		switch req.Action {
 		case "configure":
-			if err := privateVault.Configure(req.RequirePassword, req.Password, req.AutoLockMin); err != nil {
+			if err := privateVault.Configure(req.RequirePassword, req.Password, req.OldPassword, req.AutoLockMin); err != nil {
 				_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": err.Error()})
 				return
 			}
@@ -3742,6 +4068,19 @@ func Run(edition string, distFS fs.FS, srcFS fs.FS) {
 	system.SetConnect20LockOSHandler(func() {
 		_ = kernel.probe.ExecutePowerAction("lock")
 	})
+	system.SetConnect20PINVerifier(func(pin string) bool {
+		ss := getSecondScreenEngine(kernel)
+		if ss == nil {
+			return false
+		}
+		ss.mu.RLock()
+		expected := strings.TrimSpace(ss.cfg.PIN)
+		ss.mu.RUnlock()
+		if expected == "" || len(pin) != len(expected) {
+			return false
+		}
+		return subtle.ConstantTimeCompare([]byte(pin), []byte(expected)) == 1
+	})
 
 	ai.RegisterLumaAI20Routes(mux, getCachedCurrencyRates)
 	system.RegisterMultiMonitorRoutes(mux)
@@ -3788,7 +4127,7 @@ func Run(edition string, distFS fs.FS, srcFS fs.FS) {
 
 	// Serve standalone executable download for LumaOS_2.0.5 (plus beta H26.12.x & builds/ archive)
 	serveExe := func(w http.ResponseWriter, r *http.Request) {
-		for _, candidate := range []string{"LumaOS_2.0.5_Pro.exe", "LumaOS_2.0.5_Base.exe", "LumaOS_H26.12.3_Pro.exe", "LumaOS_H26.12.3_Base.exe", "LumaOS_H26.12.2_Pro.exe", "LumaOS_H26.12.2_Base.exe", "LumaOS_H26.12.1_Pro.exe", "LumaOS_H26.12.1_Base.exe", "LumaOS_2.0.4b_Pro.exe", "LumaOS_2.0.4b_Base.exe", "LumaOS_2.0.4_Pro.exe", "LumaOS_2.0.4_Base.exe", "LumaOS_2.0.3_Pro.exe", "LumaOS_2.0.3_Base.exe", "LumaOS_2.0.2_Pro.exe", "LumaOS_2.0.2_Base.exe", "LumaOS_2.0.1_Pro.exe", "LumaOS_2.0.1_Base.exe", "LumaOS_2.0.0_Pro.exe", "LumaOS_2.0.0_Base.exe", "LumaOS_1.9_Pro.exe", "LumaOS_1.9_Base.exe"} {
+		for _, candidate := range []string{"LumaOS_2.0.5_Pro.exe", "LumaOS_2.0.5_Base.exe", "LumaOS_H26.12.4_Pro.exe", "LumaOS_H26.12.4_Base.exe", "LumaOS_H26.12.3_Pro.exe", "LumaOS_H26.12.3_Base.exe", "LumaOS_H26.12.2_Pro.exe", "LumaOS_H26.12.2_Base.exe", "LumaOS_H26.12.1_Pro.exe", "LumaOS_H26.12.1_Base.exe", "LumaOS_2.0.4b_Pro.exe", "LumaOS_2.0.4b_Base.exe", "LumaOS_2.0.4_Pro.exe", "LumaOS_2.0.4_Base.exe", "LumaOS_2.0.3_Pro.exe", "LumaOS_2.0.3_Base.exe", "LumaOS_2.0.2_Pro.exe", "LumaOS_2.0.2_Base.exe", "LumaOS_2.0.1_Pro.exe", "LumaOS_2.0.1_Base.exe", "LumaOS_2.0.0_Pro.exe", "LumaOS_2.0.0_Base.exe", "LumaOS_1.9_Pro.exe", "LumaOS_1.9_Base.exe"} {
 			if found := resolveExeOnDisk(candidate); found != "" {
 				w.Header().Set("Content-Type", "application/vnd.microsoft.portable-executable")
 				w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, filepath.Base(found)))
@@ -3818,6 +4157,10 @@ func Run(edition string, distFS fs.FS, srcFS fs.FS) {
 	}
 	mux.HandleFunc("/LumaOS_2.0.5_Pro.exe", serveNamedExe("LumaOS_2.0.5_Pro.exe"))
 	mux.HandleFunc("/LumaOS_2.0.5_Base.exe", serveNamedExe("LumaOS_2.0.5_Base.exe"))
+	mux.HandleFunc("/beta/LumaOS_H26.12.4_Pro.exe", serveNamedExe("LumaOS_H26.12.4_Pro.exe"))
+	mux.HandleFunc("/beta/LumaOS_H26.12.4_Base.exe", serveNamedExe("LumaOS_H26.12.4_Base.exe"))
+	mux.HandleFunc("/LumaOS_H26.12.4_Pro.exe", serveNamedExe("LumaOS_H26.12.4_Pro.exe"))
+	mux.HandleFunc("/LumaOS_H26.12.4_Base.exe", serveNamedExe("LumaOS_H26.12.4_Base.exe"))
 	mux.HandleFunc("/beta/LumaOS_H26.12.3_Pro.exe", serveNamedExe("LumaOS_H26.12.3_Pro.exe"))
 	mux.HandleFunc("/beta/LumaOS_H26.12.3_Base.exe", serveNamedExe("LumaOS_H26.12.3_Base.exe"))
 	mux.HandleFunc("/LumaOS_H26.12.3_Pro.exe", serveNamedExe("LumaOS_H26.12.3_Pro.exe"))
@@ -3913,21 +4256,22 @@ func Run(edition string, distFS fs.FS, srcFS fs.FS) {
 	mux.HandleFunc("/LumaOS_1.0.1.exe", serveExe)
 	mux.HandleFunc("/LumaOS_1.0.exe", serveExe)
 
-	// Serve embedded source files for built-in "Ядро Luma" Code Viewer (supports both legacy flat paths & internal/core/ paths)
+	// Serve embedded source files for built-in "Ядро Luma" Code Viewer (Audit 4.7: fixed luma_ai_20.go alias)
 	if embeddedSources != nil {
 		sourceFileServer := http.FileServer(http.FS(embeddedSources))
 		mux.Handle("/src/", sourceFileServer)
 		mux.Handle("/internal/", sourceFileServer)
 		sourceAliasMap := map[string]string{
-			"main.go":                      "main.go",
-			"luma_kernel_main.go":          "internal/core/kernel_main.go",
-			"kernel_security.go":           "internal/core/kernel_security.go",
-			"kernel_updater_ai.go":         "internal/core/kernel_updater_ai.go",
+			"main.go":                       "main.go",
+			"luma_kernel_main.go":           "internal/core/kernel_main.go",
+			"kernel_security.go":            "internal/core/kernel_security.go",
+			"kernel_updater_ai.go":          "internal/core/kernel_updater_ai.go",
 			"kernel_persistence_battery.go": "internal/core/kernel_persistence_battery.go",
-			"kernel_ai_local.go":           "internal/core/kernel_ai_local.go",
-			"system_types.go":              "internal/core/system_types.go",
-			"system_windows.go":            "internal/core/system_windows.go",
-			"system_unix.go":               "internal/core/system_unix.go",
+			"luma_ai_20.go":                 "internal/ai/luma_ai_20.go",
+			"kernel_ai_local.go":            "internal/ai/luma_ai_20.go",
+			"system_types.go":               "internal/core/system_types.go",
+			"system_windows.go":             "internal/core/system_windows.go",
+			"system_unix.go":                "internal/core/system_unix.go",
 		}
 		for alias, embedPath := range sourceAliasMap {
 			ep := embedPath
@@ -3943,8 +4287,34 @@ func Run(edition string, distFS fs.FS, srcFS fs.FS) {
 		}
 	}
 
-	// Serve SPA & static assets with smart Cache-Control so WebView2 NEVER serves stale HTML/images after upgrades
+	// Serve SPA & static assets with session token injection on index.html (Audit 5.1)
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/" || r.URL.Path == "/index.html" {
+			if rawHTML, err := fs.ReadFile(distSub, "index.html"); err == nil {
+				tok := getKernelSessionToken()
+				http.SetCookie(w, &http.Cookie{
+					Name:     "luma_session_token",
+					Value:    tok,
+					Path:     "/",
+					HttpOnly: true,
+					SameSite: http.SameSiteStrictMode,
+				})
+				htmlStr := string(rawHTML)
+				metaTag := fmt.Sprintf(`<meta name="luma-session-token" content="%s" />`, tok)
+				if !strings.Contains(htmlStr, `name="luma-session-token"`) {
+					if strings.Contains(htmlStr, "</head>") {
+						htmlStr = strings.Replace(htmlStr, "</head>", metaTag+"\n</head>", 1)
+					} else {
+						htmlStr = metaTag + "\n" + htmlStr
+					}
+				}
+				w.Header().Set("Content-Type", "text/html; charset=utf-8")
+				w.Header().Set("Cache-Control", "no-cache, no-store, must-revalidate")
+				w.Header().Set("Pragma", "no-cache")
+				_, _ = w.Write([]byte(htmlStr))
+				return
+			}
+		}
 		if strings.HasPrefix(r.URL.Path, "/assets/") {
 			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 		} else {
@@ -3954,7 +4324,7 @@ func Run(edition string, distFS fs.FS, srcFS fs.FS) {
 		fileServer.ServeHTTP(w, r)
 	})
 
-	handler := system.WrapWithTurboGzip(wrapWithDevMetrics(mux))
+	handler := lumaSecurityMiddleware(system.WrapWithTurboGzip(wrapWithDevMetrics(mux)))
 
 	addr := fmt.Sprintf("127.0.0.1:%d", *httpPort)
 	srv := &http.Server{

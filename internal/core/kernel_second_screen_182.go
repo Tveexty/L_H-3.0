@@ -806,14 +806,16 @@ func (e *SecondScreenEngine) serveSingleFrame(w http.ResponseWriter, r *http.Req
 }
 
 func (e *SecondScreenEngine) handlePushIncomingFrame(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Access-Control-Allow-Origin", "*")
-	w.Header().Set("Access-Control-Allow-Headers", "Content-Type, X-Luma-Sender")
 	if r.Method == http.MethodOptions {
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
 	if r.Method != http.MethodPost {
 		w.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
+	if !e.verifyPIN(r) {
+		http.Error(w, "invalid PIN", http.StatusUnauthorized)
 		return
 	}
 	var jpg []byte
@@ -1246,7 +1248,14 @@ func registerSecondScreen182Routes(mux *http.ServeMux, k *LumaKernel) {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
-		resp, err := http.DefaultClient.Do(req)
+		streamClient := &http.Client{
+			Transport: &http.Transport{
+				DialContext:           (&net.Dialer{Timeout: 5 * time.Second}).DialContext,
+				ResponseHeaderTimeout: 5 * time.Second,
+				IdleConnTimeout:       30 * time.Second,
+			},
+		}
+		resp, err := streamClient.Do(req)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusBadGateway)
 			return

@@ -35,32 +35,192 @@ import {
   Volume2,
   X,
 } from 'lucide-react';
-import type {
-  IslandActivityDescriptor,
-  IslandAlarmState,
-  IslandCallState,
-  IslandDownloadItem,
-  IslandLyricsState,
-  IslandMediaSnapshot,
-  IslandNotificationItem,
-  IslandStopwatchState,
-  IslandSystemEventItem,
-  IslandTelemetryMini,
-  IslandTimerState,
-  IslandV2Config,
+import {
+  resolveActiveKaraokeState,
+  type IslandActivityDescriptor,
+  type IslandAlarmState,
+  type IslandCallState,
+  type IslandDownloadItem,
+  type IslandLyricsState,
+  type IslandMediaSnapshot,
+  type IslandMusicStyle,
+  type IslandNotificationItem,
+  type IslandStopwatchState,
+  type IslandSystemEventItem,
+  type IslandTelemetryMini,
+  type IslandTimerState,
+  type IslandV2Config,
 } from './types';
 import { formatSpeedCompact, formatStopwatchShort, formatTimerMMSS } from './IslandCompactViews';
 
-// ==================== LUMA OS BETA H26.12.2: EXPANDED VIEWS ====================
-// Full rich interactive cards:
-// 1. Music (Classic vs Waves + spinning vinyl + seek timeline + Audio Output picker + lrclib.net Synced Lyrics!)
-// 2. Timer (circular SVG progress ring around Pause + Cancel + +1m + red last-10s urgency)
-// 3. Stopwatch (Pause + Lap/Reset + Stop + laps list)
-// 4. Alarm (24h Sleep Dial Arc from Now to Alarm + calculated sleep duration + time picker)
-// 5. Notifications (Avatar + App + Inline Reply + Mark Read)
-// 6. Incoming/Active Call (Accept / Reject / End + live call duration)
-// 7. Downloads & Network Speed (progress bar + ↓/↑ live telemetry)
-// 8. Idle Quick Hub (Clock + Date + Battery/PC + Weather + Quick Timer 1-99m + Stopwatch/Alarm + Screenshot w/o Island + Lock PC + Pinned Apps)
+// ==================== LUMA OS BETA H26.12.4: EXPANDED VIEWS (TRACK BANNER + WORD KARAOKE + MOVING WAVE) ====================
+
+const FlowWaveBackdrop: React.FC<{ color: string; playing: boolean }> = ({ color, playing }) => {
+  const [phase, setPhase] = useState(0);
+  useEffect(() => {
+    if (!playing) return;
+    let raf = 0;
+    let last = performance.now();
+    const step = (now: number) => {
+      const dt = Math.min(0.05, (now - last) / 1000);
+      last = now;
+      setPhase((p) => (p + dt * 3.1) % (Math.PI * 40));
+      raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [playing]);
+
+  const buildRibbon = (amp: number, freq: number, speedMult: number, yBase: number) => {
+    const pts: string[] = [];
+    const w = 440;
+    for (let x = 0; x <= w; x += 10) {
+      const nx = x / w;
+      const y =
+        yBase +
+        Math.sin(nx * freq - phase * speedMult) * amp +
+        Math.cos(nx * (freq * 1.6) + phase * 0.7 * speedMult) * (amp * 0.42);
+      pts.push(`${x === 0 ? 'M' : 'L'}${x},${y.toFixed(1)}`);
+    }
+    return pts.join(' ');
+  };
+
+  const a = playing ? 1 : 0.28;
+  return (
+    <svg
+      viewBox="0 0 440 160"
+      preserveAspectRatio="none"
+      className="pointer-events-none absolute inset-x-0 bottom-0 h-32 w-full opacity-35"
+      aria-hidden="true"
+    >
+      <path d={buildRibbon(14 * a, 7.5, 1.0, 92)} fill="none" stroke={color} strokeWidth="2.2" opacity="0.7" />
+      <path d={buildRibbon(10 * a, 10.5, 1.35, 108)} fill="none" stroke="#ffffff" strokeWidth="1.4" opacity="0.32" />
+      <path d={buildRibbon(17 * a, 5.5, 0.75, 122)} fill="none" stroke={color} strokeWidth="3" opacity="0.4" />
+    </svg>
+  );
+};
+
+const AnimatedWaveSeekbar: React.FC<{
+  positionSec: number;
+  durationSec: number;
+  playing: boolean;
+  accentColor: string;
+  onSeek: (sec: number) => void;
+}> = ({ positionSec, durationSec, playing, accentColor, onSeek }) => {
+  const [phase, setPhase] = useState(0);
+  const svgRef = useRef<SVGSVGElement | null>(null);
+  const draggingRef = useRef(false);
+
+  useEffect(() => {
+    if (!playing) return;
+    let raf = 0;
+    let last = performance.now();
+    const tick = (now: number) => {
+      const dt = Math.min(0.05, (now - last) / 1000);
+      last = now;
+      setPhase((p) => (p + dt * 5.6) % (Math.PI * 40));
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [playing]);
+
+  const safeDur = Math.max(1, durationSec);
+  const pct = Math.max(0, Math.min(1, positionSec / safeDur));
+  const width = 280;
+  const height = 22;
+  const midY = height / 2;
+  const amp = playing ? 4.8 : 1.5;
+
+  const wavePath = useMemo(() => {
+    const d: string[] = [];
+    for (let x = 0; x <= width; x += 3) {
+      const nx = x / width;
+      // Soft taper near edges so ends join cleanly
+      const edgeEnv = Math.sin(Math.min(1, nx * 8) * (Math.PI / 2)) * Math.sin(Math.min(1, (1 - nx) * 8) * (Math.PI / 2));
+      const y =
+        midY +
+        (Math.sin(nx * 24 - phase) * amp + Math.sin(nx * 41 + phase * 1.3) * (amp * 0.34)) * edgeEnv;
+      d.push(`${x === 0 ? 'M' : 'L'}${x.toFixed(1)},${y.toFixed(2)}`);
+    }
+    return d.join(' ');
+  }, [phase, amp, midY]);
+
+  const playheadX = pct * width;
+  const edgeEnvHead =
+    Math.sin(Math.min(1, pct * 8) * (Math.PI / 2)) * Math.sin(Math.min(1, (1 - pct) * 8) * (Math.PI / 2));
+  const playheadY =
+    midY + (Math.sin(pct * 24 - phase) * amp + Math.sin(pct * 41 + phase * 1.3) * (amp * 0.34)) * edgeEnvHead;
+
+  const seekFromClientX = (clientX: number) => {
+    if (!svgRef.current) return;
+    const rect = svgRef.current.getBoundingClientRect();
+    if (rect.width <= 0) return;
+    const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+    onSeek(ratio * safeDur);
+  };
+
+  const clipId = 'luma-wave-played-clip';
+
+  return (
+    <svg
+      ref={svgRef}
+      viewBox={`0 0 ${width} ${height}`}
+      preserveAspectRatio="none"
+      onPointerDown={(e) => {
+        e.stopPropagation();
+        draggingRef.current = true;
+        (e.currentTarget as SVGSVGElement).setPointerCapture(e.pointerId);
+        seekFromClientX(e.clientX);
+      }}
+      onPointerMove={(e) => {
+        if (!draggingRef.current) return;
+        e.stopPropagation();
+        seekFromClientX(e.clientX);
+      }}
+      onPointerUp={(e) => {
+        if (!draggingRef.current) return;
+        e.stopPropagation();
+        draggingRef.current = false;
+        try {
+          (e.currentTarget as SVGSVGElement).releasePointerCapture(e.pointerId);
+        } catch {
+          // ignore
+        }
+      }}
+      className="flex-1 h-[22px] cursor-pointer touch-none select-none overflow-visible"
+      aria-label="Живая волна прогресса трека"
+    >
+      <defs>
+        <clipPath id={clipId}>
+          <rect x="0" y="-6" width={Math.max(2, playheadX)} height={height + 12} />
+        </clipPath>
+      </defs>
+      {/* Unplayed subtle wave */}
+      <path d={wavePath} fill="none" stroke="rgba(255,255,255,0.22)" strokeWidth="2.1" strokeLinecap="round" />
+      {/* Played glowing animated wave */}
+      <path
+        d={wavePath}
+        clipPath={`url(#${clipId})`}
+        fill="none"
+        stroke={accentColor}
+        strokeWidth="2.8"
+        strokeLinecap="round"
+        style={{ filter: `drop-shadow(0 0 6px ${accentColor}aa)` }}
+      />
+      {/* Luminous wave-riding playhead orb */}
+      <circle
+        cx={playheadX}
+        cy={playheadY}
+        r="4.2"
+        fill="#ffffff"
+        stroke={accentColor}
+        strokeWidth="2"
+        style={{ filter: `drop-shadow(0 0 8px ${accentColor})` }}
+      />
+    </svg>
+  );
+};
 
 interface ExpandedViewProps {
   primary: IslandActivityDescriptor;
@@ -130,6 +290,13 @@ function describeSvgArc(cx: number, cy: number, r: number, startAngle: number, s
   return `M ${start.x.toFixed(2)} ${start.y.toFixed(2)} A ${r} ${r} 0 ${largeArc} 1 ${end.x.toFixed(2)} ${end.y.toFixed(2)}`;
 }
 
+const STYLE_CYCLE: IslandMusicStyle[] = ['classic', 'waves', 'flow_wave'];
+const STYLE_LABEL: Record<IslandMusicStyle, string> = {
+  classic: 'Классика',
+  waves: 'Винил',
+  flow_wave: 'Живая волна',
+};
+
 export const IslandExpandedContent: React.FC<ExpandedViewProps> = ({
   primary,
   config,
@@ -170,16 +337,11 @@ export const IslandExpandedContent: React.FC<ExpandedViewProps> = ({
   const [idleToolTab, setIdleToolTab] = useState<'hub' | 'timer' | 'alarm'>('hub');
   const activeLyricRef = useRef<HTMLDivElement | null>(null);
 
-  const activeLyricIdx = useMemo(() => {
-    if (!lyrics.lines.length) return -1;
-    const posMs = (media.position_sec || 0) * 1000;
-    let best = 0;
-    for (let i = 0; i < lyrics.lines.length; i++) {
-      if (lyrics.lines[i].time_ms <= posMs + 350) best = i;
-      else break;
-    }
-    return best;
-  }, [lyrics.lines, media.position_sec]);
+  const karaoke = useMemo(
+    () => resolveActiveKaraokeState(lyrics.lines, media.position_sec || 0, media.duration_sec || 0),
+    [lyrics.lines, media.position_sec, media.duration_sec]
+  );
+  const activeLyricIdx = karaoke.lineIdx;
 
   useEffect(() => {
     activeLyricRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -506,45 +668,95 @@ export const IslandExpandedContent: React.FC<ExpandedViewProps> = ({
     );
   }
 
-  // 8. EXPANDED MUSIC CARD (Classic vs Waves + Spinning Vinyl + Seekbar + Audio Output + lrclib.net Lyrics!)
+  // 8. EXPANDED MUSIC CARD (Active Track Banner + Classic / Vinyl / Live Flow Wave + Word-by-Word Karaoke Lyrics + Moving Wave Seekbar!)
   if (primary.kind === 'music' && media.available) {
     const dom = media.dominant_hex || '#38bdf8';
     const dur = media.duration_sec > 0 ? media.duration_sec : 200;
     const pos = Math.min(dur, Math.max(0, media.position_sec || 0));
-    const isWaves = config.expanded_music_style === 'waves';
+    const curStyle: IslandMusicStyle = STYLE_CYCLE.includes(config.expanded_music_style)
+      ? config.expanded_music_style
+      : 'flow_wave';
+    const isVinyl = curStyle === 'waves';
+    const isFlowWave = curStyle === 'flow_wave';
+    const useWaveSeekbar = config.wave_seekbar_enabled || isFlowWave;
+
+    const cycleMusicStyle = () => {
+      const nextStyle = STYLE_CYCLE[(STYLE_CYCLE.indexOf(curStyle) + 1) % STYLE_CYCLE.length];
+      onUpdateConfig({ expanded_music_style: nextStyle });
+    };
 
     return (
-      <div className="w-full h-full p-4 flex flex-col justify-between gap-2.5 text-white select-none relative overflow-hidden">
-        {/* Ambient waves background glow in "Волны" style */}
-        {isWaves && (
+      <div className="w-full h-full p-3.5 flex flex-col justify-between gap-2 text-white select-none relative overflow-hidden">
+        {/* Ambient glow & multi-ribbon Flow Wave backdrop */}
+        {(isVinyl || isFlowWave) && (
           <div
-            className="pointer-events-none absolute -top-12 -right-12 w-48 h-48 rounded-full blur-3xl opacity-30"
+            className="pointer-events-none absolute -top-12 -right-12 w-52 h-52 rounded-full blur-3xl opacity-30"
             style={{ backgroundColor: dom }}
           />
+        )}
+        {isFlowWave && <FlowWaveBackdrop color={dom} playing={media.is_playing} />}
+
+        {/* ACTIVE TRACK BANNER (when track_banner_enabled is true!) */}
+        {config.track_banner_enabled && (
+          <div
+            className="relative z-10 rounded-2xl overflow-hidden border border-white/15 px-3 py-1.5 flex items-center justify-between gap-2 shrink-0"
+            style={{
+              background: `linear-gradient(100deg, ${dom}52 0%, rgba(15,23,42,0.78) 58%, ${dom}38 100%)`,
+              boxShadow: `inset 0 1px 0 rgba(255,255,255,0.22), 0 6px 18px -6px ${dom}66`,
+            }}
+          >
+            {media.thumbnail_base64 && (
+              <img
+                src={media.thumbnail_base64}
+                alt=""
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 w-full h-full object-cover opacity-25 blur-md scale-110"
+              />
+            )}
+            <div className="relative z-10 flex items-center gap-2 min-w-0">
+              <span
+                className={`w-2 h-2 rounded-full shrink-0 ${media.is_playing ? 'animate-pulse' : 'opacity-50'}`}
+                style={{ backgroundColor: dom, boxShadow: `0 0 8px ${dom}` }}
+              />
+              <span className="text-[9.5px] font-black uppercase tracking-wider text-white/90 shrink-0">
+                {media.is_playing ? 'Сейчас играет' : 'На паузе'}
+              </span>
+              <span className="text-white/35 text-[10px]">·</span>
+              <span className="text-[10.5px] font-bold text-white/95 truncate">
+                {media.title}
+                {media.artist ? ` — ${media.artist}` : ''}
+              </span>
+            </div>
+            <span className="relative z-10 px-2 py-0.5 rounded-full bg-black/45 border border-white/15 text-[9px] font-mono font-bold text-white/85 shrink-0">
+              {media.source_app || 'GSMTC'}
+            </span>
+          </div>
         )}
 
         {/* Top row: Vinyl/Square Cover + Title/Artist + Style & Output switches */}
         <div className="flex items-center gap-3 relative z-10">
           <div
-            className={`w-14 h-14 shrink-0 overflow-hidden border border-white/20 shadow-lg flex items-center justify-center relative ${
-              isWaves ? 'rounded-full' : 'rounded-2xl'
-            } ${isWaves && media.is_playing ? 'luma-vinyl-spin' : ''}`}
-            style={{ background: `linear-gradient(135deg, ${dom}, #090d16)` }}
+            className={`w-13 h-13 shrink-0 overflow-hidden border border-white/20 shadow-lg flex items-center justify-center relative ${
+              isVinyl ? 'rounded-full' : 'rounded-2xl'
+            } ${isVinyl && media.is_playing ? 'luma-vinyl-spin' : ''}`}
+            style={{ width: '52px', height: '52px', background: `linear-gradient(135deg, ${dom}, #090d16)` }}
           >
             {media.thumbnail_base64 ? (
               <img src={media.thumbnail_base64} alt="" className="w-full h-full object-cover" />
             ) : (
               <Music className="w-6 h-6 text-white" />
             )}
-            {isWaves && (
+            {isVinyl && (
               <span className="w-3.5 h-3.5 rounded-full bg-[#0a0a0c] border border-white/30 absolute" />
             )}
           </div>
 
           <div className="min-w-0 flex-1">
-            <div className="text-[10px] font-bold uppercase tracking-wider opacity-70 flex items-center gap-1.5">
-              <span className="truncate">{media.source_app || 'GSMTC'}</span>
-            </div>
+            {!config.track_banner_enabled && (
+              <div className="text-[10px] font-bold uppercase tracking-wider opacity-70 flex items-center gap-1.5">
+                <span className="truncate">{media.source_app || 'GSMTC'}</span>
+              </div>
+            )}
             <div className="text-sm font-black truncate leading-tight">{media.title}</div>
             <div className="text-xs text-white/65 truncate">{media.artist || 'Неизвестный исполнитель'}</div>
           </div>
@@ -553,26 +765,26 @@ export const IslandExpandedContent: React.FC<ExpandedViewProps> = ({
             <div className="flex items-center gap-1">
               <button
                 type="button"
-                onClick={() => onUpdateConfig({ expanded_music_style: isWaves ? 'classic' : 'waves' })}
-                className="px-2 py-0.5 rounded-lg bg-white/10 hover:bg-white/20 text-[9.5px] font-bold cursor-pointer"
-                title="Переключить стиль: Классика / Волны"
+                onClick={cycleMusicStyle}
+                className="px-2 py-0.5 rounded-lg bg-white/12 hover:bg-white/22 text-[9.5px] font-bold cursor-pointer transition"
+                title="Переключить стиль плеера: Классика / Винил / Живая волна"
               >
-                {isWaves ? 'Волны' : 'Классика'}
+                {STYLE_LABEL[curStyle]}
               </button>
               <button
                 type="button"
                 onClick={() => setShowLyricsPane((v) => !v)}
-                className={`px-2 py-0.5 rounded-lg text-[9.5px] font-bold cursor-pointer ${
+                className={`px-2 py-0.5 rounded-lg text-[9.5px] font-bold cursor-pointer transition ${
                   showLyricsPane ? 'bg-white/25 text-white' : 'bg-white/10 text-white/70 hover:bg-white/20'
                 }`}
-                title="Синхронный текст песен (lrclib.net)"
+                title="Синхронный караоке-текст песен по словам (lrclib.net)"
               >
                 Текст
               </button>
               <button
                 type="button"
                 onClick={() => setShowAudioOutputs((v) => !v)}
-                className={`p-1 rounded-lg cursor-pointer ${
+                className={`p-1 rounded-lg cursor-pointer transition ${
                   showAudioOutputs ? 'bg-sky-500 text-white' : 'bg-white/10 hover:bg-white/20 text-white/80'
                 }`}
                 title="Переключить аудиовыход Windows"
@@ -585,7 +797,7 @@ export const IslandExpandedContent: React.FC<ExpandedViewProps> = ({
 
         {/* Audio Output Switcher Dropdown */}
         {showAudioOutputs && (
-          <div className="relative z-10 rounded-xl bg-black/55 border border-white/15 p-2 space-y-1 max-h-24 overflow-y-auto">
+          <div className="relative z-10 rounded-xl bg-black/60 border border-white/15 p-2 space-y-1 max-h-24 overflow-y-auto">
             <div className="text-[9.5px] font-bold uppercase text-white/50 px-1 flex items-center gap-1">
               <Volume2 className="w-3 h-3" /> Аудиовыход Windows
             </div>
@@ -614,24 +826,82 @@ export const IslandExpandedContent: React.FC<ExpandedViewProps> = ({
           </div>
         )}
 
-        {/* Synced Lyrics Viewer (lrclib.net) */}
+        {/* Synced Karaoke Lyrics Viewer with Exact Word-by-Word Highlighting! */}
         {showLyricsPane && !showAudioOutputs && (
-          <div className="relative z-10 rounded-xl bg-white/[0.06] border border-white/10 px-3 py-2 h-[66px] overflow-y-auto space-y-1 text-center">
+          <div className="relative z-10 rounded-xl bg-white/[0.06] border border-white/10 px-3 py-1.5 h-[72px] overflow-y-auto space-y-1 text-center">
             {lyrics.loading ? (
               <div className="text-[11px] text-white/55 py-3">Поиск синхронного текста на lrclib.net…</div>
             ) : lyrics.lines.length > 0 ? (
               lyrics.lines.map((line, idx) => {
                 const isActive = idx === activeLyricIdx;
+                const cleanLine = line.text.replace(/<\d{1,2}:\d{2}(?:\.\d{1,3})?>/g, '').trim();
+                if (!isActive || !config.lyrics_word_highlight || karaoke.words.length === 0) {
+                  return (
+                    <div
+                      key={`${line.time_ms}_${idx}`}
+                      ref={isActive ? activeLyricRef : undefined}
+                      style={isActive ? { color: dom } : undefined}
+                      className={`transition-all duration-200 leading-snug ${
+                        isActive ? 'text-xs font-black scale-[1.02]' : 'text-[10.5px] text-white/35'
+                      }`}
+                    >
+                      {cleanLine}
+                    </div>
+                  );
+                }
+
+                // Word-by-word Karaoke rendering on active lyric line!
                 return (
                   <div
                     key={`${line.time_ms}_${idx}`}
-                    ref={isActive ? activeLyricRef : undefined}
-                    style={isActive ? { color: dom } : undefined}
-                    className={`transition-all duration-200 leading-snug ${
-                      isActive ? 'text-xs font-black scale-[1.02]' : 'text-[10.5px] text-white/40'
-                    }`}
+                    ref={activeLyricRef}
+                    className="text-[12.5px] font-extrabold leading-relaxed flex flex-wrap items-center justify-center gap-x-1 gap-y-0.5 py-0.5"
                   >
-                    {line.text}
+                    {karaoke.words.map((wd, wIdx) => {
+                      const isCurrentWord = wIdx === karaoke.activeWordIdx && karaoke.activeWordProgress < 1;
+                      const isSungWord =
+                        wIdx < karaoke.activeWordIdx ||
+                        (wIdx === karaoke.activeWordIdx && karaoke.activeWordProgress >= 1);
+                      const sweepPct = Math.round(karaoke.activeWordProgress * 100);
+
+                      if (isCurrentWord) {
+                        return (
+                          <span
+                            key={`${wd.start_ms}_${wIdx}`}
+                            style={{
+                              backgroundColor: `${dom}2e`,
+                              boxShadow: `0 0 12px ${dom}55, inset 0 -1.5px 0 ${dom}`,
+                              transform: 'scale(1.08)',
+                            }}
+                            className="px-1.5 py-0.2 rounded-md inline-block transition-transform duration-100"
+                          >
+                            <span
+                              style={{
+                                backgroundImage: `linear-gradient(90deg, #ffffff ${sweepPct}%, ${dom} ${sweepPct}%, rgba(255,255,255,0.48) ${Math.min(
+                                  100,
+                                  sweepPct + 16
+                                )}%)`,
+                                WebkitBackgroundClip: 'text',
+                                WebkitTextFillColor: 'transparent',
+                              }}
+                            >
+                              {wd.text}
+                            </span>
+                          </span>
+                        );
+                      }
+
+                      return (
+                        <span
+                          key={`${wd.start_ms}_${wIdx}`}
+                          className={`inline-block transition-colors duration-150 ${
+                            isSungWord ? 'text-white/95' : 'text-white/38'
+                          }`}
+                        >
+                          {wd.text}
+                        </span>
+                      );
+                    })}
                   </div>
                 );
               })
@@ -641,27 +911,37 @@ export const IslandExpandedContent: React.FC<ExpandedViewProps> = ({
           </div>
         )}
 
-        {/* Interactive Scrubbable Timeline + Transport Controls */}
-        <div className="space-y-2 relative z-10">
-          <div className="flex items-center gap-2 text-[10px] font-mono text-white/60 tabular-nums">
-            <span>{formatTimerMMSS(pos)}</span>
-            <input
-              type="range"
-              min={0}
-              max={Math.max(1, Math.round(dur))}
-              value={Math.round(pos)}
-              onChange={(e) => onControlMedia('playpause', { seekSec: Number(e.target.value) })}
-              className="flex-1 h-1.5 rounded-full cursor-pointer"
-              style={{ accentColor: dom }}
-            />
-            <span>{formatTimerMMSS(dur)}</span>
+        {/* Interactive Timeline (Animated Moving Audio Wave OR Classic Slider) + Transport Controls */}
+        <div className="space-y-1.5 relative z-10">
+          <div className="flex items-center gap-2 text-[10px] font-mono text-white/65 tabular-nums">
+            <span className="w-8 text-left">{formatTimerMMSS(pos)}</span>
+            {useWaveSeekbar ? (
+              <AnimatedWaveSeekbar
+                positionSec={pos}
+                durationSec={dur}
+                playing={media.is_playing}
+                accentColor={dom}
+                onSeek={(sec) => onControlMedia('playpause', { seekSec: sec })}
+              />
+            ) : (
+              <input
+                type="range"
+                min={0}
+                max={Math.max(1, Math.round(dur))}
+                value={Math.round(pos)}
+                onChange={(e) => onControlMedia('playpause', { seekSec: Number(e.target.value) })}
+                className="flex-1 h-1.5 rounded-full cursor-pointer"
+                style={{ accentColor: dom }}
+              />
+            )}
+            <span className="w-8 text-right">{formatTimerMMSS(dur)}</span>
           </div>
 
           <div className="flex items-center justify-center gap-5">
             <button
               type="button"
               onClick={() => onControlMedia('prev')}
-              className="p-2 rounded-full hover:bg-white/15 cursor-pointer transition active:scale-90"
+              className="p-1.5 rounded-full hover:bg-white/15 cursor-pointer transition active:scale-90"
               title="Предыдущий трек"
             >
               <SkipBack className="w-4 h-4" />
@@ -669,16 +949,16 @@ export const IslandExpandedContent: React.FC<ExpandedViewProps> = ({
             <button
               type="button"
               onClick={() => onControlMedia('playpause')}
-              style={{ backgroundColor: dom }}
-              className="w-10 h-10 rounded-full text-white flex items-center justify-center shadow-lg cursor-pointer transition active:scale-90"
+              style={{ backgroundColor: dom, boxShadow: `0 6px 20px -4px ${dom}aa` }}
+              className="w-9 h-9 rounded-full text-white flex items-center justify-center cursor-pointer transition active:scale-90"
               title={media.is_playing ? 'Пауза' : 'Воспроизвести'}
             >
-              {media.is_playing ? <Pause className="w-5 h-5" /> : <Play className="w-5 h-5 ml-0.5" />}
+              {media.is_playing ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4 ml-0.5" />}
             </button>
             <button
               type="button"
               onClick={() => onControlMedia('next')}
-              className="p-2 rounded-full hover:bg-white/15 cursor-pointer transition active:scale-90"
+              className="p-1.5 rounded-full hover:bg-white/15 cursor-pointer transition active:scale-90"
               title="Следующий трек"
             >
               <SkipForward className="w-4 h-4" />

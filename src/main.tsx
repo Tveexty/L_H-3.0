@@ -3,6 +3,53 @@ import { createRoot } from 'react-dom/client';
 import App from './App.tsx';
 import './index.css';
 
+// ==================== LUMACORE-RS 4.0 SESSION TOKEN FETCH INTERCEPTOR ====================
+// Automatically attaches the cryptographic per-session X-Luma-Token (injected into index.html
+// by LumaCore-RS / LumaKernel) to every same-origin /api/* request so external websites
+// in the browser can NEVER invoke local OS endpoints.
+(() => {
+  if (typeof window === 'undefined' || typeof window.fetch !== 'function') return;
+  const origFetch = window.fetch.bind(window);
+  const resolveSessionToken = (): string => {
+    const winAny = window as unknown as { __LUMA_TOKEN__?: string };
+    if (winAny.__LUMA_TOKEN__) return winAny.__LUMA_TOKEN__;
+    const meta = document.querySelector('meta[name="luma-session-token"]');
+    const content = meta?.getAttribute('content')?.trim() || '';
+    if (content) {
+      winAny.__LUMA_TOKEN__ = content;
+    }
+    return content;
+  };
+
+  window.fetch = (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+    try {
+      const urlStr =
+        typeof input === 'string'
+          ? input
+          : input instanceof URL
+          ? input.toString()
+          : input?.url || '';
+      const isSameOriginApi =
+        urlStr.startsWith('/api/') ||
+        urlStr.startsWith(`${window.location.origin}/api/`);
+
+      if (isSameOriginApi) {
+        const token = resolveSessionToken();
+        if (token) {
+          const headers = new Headers(init?.headers || (input instanceof Request ? input.headers : undefined));
+          if (!headers.has('X-Luma-Token')) {
+            headers.set('X-Luma-Token', token);
+          }
+          return origFetch(input, { ...init, headers });
+        }
+      }
+    } catch {
+      // fall through to native fetch
+    }
+    return origFetch(input, init);
+  };
+})();
+
 interface RootErrorBoundaryState {
   hasError: boolean;
   errorMessage: string;
@@ -53,7 +100,7 @@ class LumaRootErrorBoundary extends React.Component<{ children: React.ReactNode 
             }}
           >
             <div style={{ fontSize: '18px', fontWeight: 800, marginBottom: '8px' }}>
-              Защита Luma OS 2.0.5 — Восстановление сессии
+              Защита Luma OS (LumaCore-RS 4.0) — Восстановление сессии
             </div>
             <div style={{ fontSize: '13px', opacity: 0.78, marginBottom: '14px', lineHeight: 1.5 }}>
               Произошёл сбой в одном из модулей интерфейса. Все данные сохранены — нажмите кнопку ниже для мгновенного восстановления.

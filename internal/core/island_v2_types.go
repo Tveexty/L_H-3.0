@@ -39,9 +39,12 @@ type IslandV2Config struct {
 	GlassBlurPx       int     `json:"glass_blur_px"`       // 10..40 px
 	GlassSheenEnabled bool    `json:"glass_sheen_enabled"` // cursor-tracking highlight
 	// Music appearance & lyrics
-	CoverShape         string `json:"cover_shape"`          // "square" | "circle"
-	ExpandedMusicStyle string `json:"expanded_music_style"` // "classic" | "waves"
-	LyricsEnabled      bool   `json:"lyrics_enabled"`
+	CoverShape          string `json:"cover_shape"`           // "square" | "circle"
+	ExpandedMusicStyle  string `json:"expanded_music_style"`  // "classic" | "waves" | "flow_wave"
+	TrackBannerEnabled  bool   `json:"track_banner_enabled"`  // Active track banner inside player
+	LyricsEnabled       bool   `json:"lyrics_enabled"`
+	LyricsWordHighlight bool   `json:"lyrics_word_highlight"` // Word-by-word karaoke spotlight
+	WaveSeekbarEnabled  bool   `json:"wave_seekbar_enabled"`  // Animated moving wave seekbar
 	// Idle appearance
 	IdleDisplay string `json:"idle_display"` // "clock" | "network" | "dot" | "autohide"
 	// Gesture mappings
@@ -130,30 +133,45 @@ type IslandV2SystemEvent struct {
 }
 
 type IslandV2OverlaySync struct {
-	Visible        bool    `json:"visible"`
-	Expanded       bool    `json:"expanded"`
-	CapsuleX       float64 `json:"capsule_x"` // relative to overlay canvas center
-	CapsuleY       float64 `json:"capsule_y"`
-	CapsuleW       float64 `json:"capsule_w"`
-	CapsuleH       float64 `json:"capsule_h"`
-	CapsuleRadius  float64 `json:"capsule_radius"`
-	BubbleActive   bool    `json:"bubble_active"`
-	BubbleX        float64 `json:"bubble_x"`
-	BubbleY        float64 `json:"bubble_y"`
-	BubbleSize     float64 `json:"bubble_size"`
-	PrimaryKind    string  `json:"primary_kind"`
-	SecondaryKind  string  `json:"secondary_kind"`
-	Title          string  `json:"title"`
-	Subtitle       string  `json:"subtitle"`
-	DominantHex    string  `json:"dominant_hex"`
-	Material       string  `json:"material"`
-	IsPlaying      bool    `json:"is_playing"`
-	TimerText      string  `json:"timer_text"`
-	UrgentRed      bool    `json:"urgent_red"`
-	ProgressPct    int     `json:"progress_pct"`
-	NetDownMbps    float64 `json:"net_down_mbps"`
-	NetUpMbps      float64 `json:"net_up_mbps"`
-	BatteryPercent int     `json:"battery_percent"`
+	Visible             bool     `json:"visible"`
+	Expanded            bool     `json:"expanded"`
+	CapsuleX            float64  `json:"capsule_x"` // relative to overlay canvas center
+	CapsuleY            float64  `json:"capsule_y"`
+	CapsuleW            float64  `json:"capsule_w"`
+	CapsuleH            float64  `json:"capsule_h"`
+	CapsuleRadius       float64  `json:"capsule_radius"`
+	BubbleActive        bool     `json:"bubble_active"`
+	BubbleX             float64  `json:"bubble_x"`
+	BubbleY             float64  `json:"bubble_y"`
+	BubbleSize          float64  `json:"bubble_size"`
+	PrimaryKind         string   `json:"primary_kind"`
+	SecondaryKind       string   `json:"secondary_kind"`
+	Title               string   `json:"title"`
+	Subtitle            string   `json:"subtitle"`
+	SourceApp           string   `json:"source_app,omitempty"`
+	DominantHex         string   `json:"dominant_hex"`
+	Material            string   `json:"material"`
+	MusicStyle          string   `json:"music_style,omitempty"`
+	TrackBannerEnabled  bool     `json:"track_banner_enabled"`
+	LyricsEnabled       bool     `json:"lyrics_enabled"`
+	LyricsWordHighlight bool     `json:"lyrics_word_highlight"`
+	WaveSeekbarEnabled  bool     `json:"wave_seekbar_enabled"`
+	IsPlaying           bool     `json:"is_playing"`
+	PositionSec         float64  `json:"position_sec"`
+	DurationSec         float64  `json:"duration_sec"`
+	TimerText           string   `json:"timer_text"`
+	UrgentRed           bool     `json:"urgent_red"`
+	ProgressPct         int      `json:"progress_pct"`
+	NetDownMbps         float64  `json:"net_down_mbps"`
+	NetUpMbps           float64  `json:"net_up_mbps"`
+	BatteryPercent      int      `json:"battery_percent"`
+	LyricLine           string   `json:"lyric_line,omitempty"`
+	NextLyricLine       string   `json:"next_lyric_line,omitempty"`
+	LyricWords          []string `json:"lyric_words,omitempty"`
+	ActiveWordIdx       int      `json:"active_word_idx"`
+	ActiveWordProgress  float64  `json:"active_word_progress"`
+	TrackKey            string   `json:"track_key,omitempty"`
+	ThumbnailBase64     string   `json:"thumbnail_base64,omitempty"`
 }
 
 var (
@@ -184,8 +202,11 @@ func defaultIslandV2Config() IslandV2Config {
 		GlassBlurPx:          24,
 		GlassSheenEnabled:    true,
 		CoverShape:           "square",
-		ExpandedMusicStyle:   "waves",
+		ExpandedMusicStyle:   "flow_wave",
+		TrackBannerEnabled:   true,
 		LyricsEnabled:        true,
+		LyricsWordHighlight:  true,
+		WaveSeekbarEnabled:   true,
 		IdleDisplay:          "clock",
 		ClickAction:          "expand",
 		DoubleClickAction:    "play_pause",
@@ -283,7 +304,7 @@ func sanitizeIslandV2Config(c IslandV2Config) IslandV2Config {
 	if c.CoverShape != "square" && c.CoverShape != "circle" {
 		c.CoverShape = def.CoverShape
 	}
-	if c.ExpandedMusicStyle != "classic" && c.ExpandedMusicStyle != "waves" {
+	if c.ExpandedMusicStyle != "classic" && c.ExpandedMusicStyle != "waves" && c.ExpandedMusicStyle != "flow_wave" {
 		c.ExpandedMusicStyle = def.ExpandedMusicStyle
 	}
 	if c.IdleDisplay != "clock" && c.IdleDisplay != "network" && c.IdleDisplay != "dot" && c.IdleDisplay != "autohide" {

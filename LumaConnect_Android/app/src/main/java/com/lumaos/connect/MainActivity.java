@@ -33,11 +33,15 @@ import android.widget.Toast;
 
 import org.json.JSONObject;
 
-import java.io.ByteArrayOutputStream;
+import android.content.ContentResolver;
+
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.lang.ref.WeakReference;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Luma Connect 2.0 — Native Android Ecosystem Application for Luma OS 2.0 (Horizon).
@@ -64,7 +68,10 @@ public class MainActivity extends Activity {
     private Button updateActionBtn;
 
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
-    private volatile boolean livePcScreenOn = false;
+    private final AtomicBoolean livePcScreenOn = new AtomicBoolean(false);
+    private PcScreenLoopTask pcScreenLoopTask;
+    private Thread pcScreenLoopThread;
+    private volatile int currentVolume = 50;
     private volatile String pendingApkUrl = GitHubUpdater.FALLBACK_APK_URL;
     private int dp;
 
@@ -106,6 +113,7 @@ public class MainActivity extends Activity {
         root.addView(sub);
 
         SharedPreferences prefs = getSharedPreferences("luma_connect_20", MODE_PRIVATE);
+        currentVolume = Math.max(0, Math.min(100, prefs.getInt("pc_volume", 50)));
 
         // CARD 1: PC Pairing & Connection
         LinearLayout connCard = makeGlassCard();
@@ -153,9 +161,12 @@ public class MainActivity extends Activity {
         pcBtns.setOrientation(LinearLayout.HORIZONTAL);
         Button btnStartPcView = makeButton("Смотреть экран ПК", "#0EA5E9", "#0284C7");
         btnStartPcView.setOnClickListener(v -> {
-            livePcScreenOn = !livePcScreenOn;
-            btnStartPcView.setText(livePcScreenOn ? "Остановить экран ПК" : "Смотреть экран ПК");
-            if (livePcScreenOn) startPcScreenLoop();
+            if (livePcScreenOn.get()) {
+                stopPcScreenLoop();
+            } else {
+                startPcScreenLoop();
+            }
+            btnStartPcView.setText(livePcScreenOn.get() ? "Остановить экран ПК" : "Смотреть экран ПК");
         });
         LinearLayout.LayoutParams b1 = new LinearLayout.LayoutParams(0, 44 * dp, 1f);
         b1.rightMargin = 6 * dp;
@@ -185,8 +196,8 @@ public class MainActivity extends Activity {
             Button cb = makeSmallBtn(c[0]);
             final String act = c[1];
             cb.setOnClickListener(v -> {
-                if ("volume_down".equals(act)) sendPcControl("volume", 0, 0, "35");
-                else if ("volume_up".equals(act)) sendPcControl("volume", 0, 0, "85");
+                if ("volume_down".equals(act)) adjustPcVolume(-5);
+                else if ("volume_up".equals(act)) adjustPcVolume(5);
                 else sendPcControl(act, 0, 0, "");
             });
             LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, 38 * dp, 1f);
@@ -384,33 +395,128 @@ public class MainActivity extends Activity {
         }
     }
 
-    private void startPcScreenLoop() {
+    private synchronized void stopPcScreenLoop() {
+        livePcScreenOn.set(false);
+        if (pcScreenLoopTask != null) {
+            pcScreenLoopTask.cancel();
+            pcScreenLoopTask = null;
+        }
+        if (pcScreenLoopThread != null) {
+            pcScreenLoopThread.interrupt();
+            pcScreenLoopThread = null;
+        }
+    }
+
+    private synchronized void startPcScreenLoop() {
+        stopPcScreenLoop();
         final String base = getBaseUrl();
         final String pin = getPin();
         if (base.isEmpty() || pin.isEmpty()) {
-            livePcScreenOn = false;
+            livePcScreenOn.set(false);
             return;
         }
-        new Thread(() -> {
-            while (livePcScreenOn) {
+        livePcScreenOn.set(true);
+        pcScreenLoopTask = new PcScreenLoopTask(this, base, pin, livePcScreenOn);
+        pcScreenLoopThread = new Thread(pcScreenLoopTask, "LumaPcScreenLoop");
+        pcScreenLoopThread.setDaemon(true);
+        pcScreenLoopThread.start();
+    }
+
+    private static final class PcScreenLoopTask implements Runnable {
+        private final WeakReference<MainActivity> activityRef;
+        private final String baseUrl;
+        private final String pin;
+        private final AtomicBoolean activeFlag;
+        private volatile boolean cancelled = false;
+
+        PcScreenLoopTask(MainActivity activity, String baseUrl, String pin, AtomicBoolean activeFlag) {
+            this.activityRef = new WeakReference<>(activity);
+            this.baseUrl = baseUrl;
+            this.pin = pin;
+            this.activeFlag = activeFlag;
+        }
+
+        void cancel() {
+            cancelled = true;
+        }
+
+        @Override
+        public void run() {
+            while (!cancelled && activeFlag.get() && !Thread.currentThread().isInterrupted()) {
+                MainActivity act = activityRef.get();
+                if (act == null || act.isFinishing() || act.isDestroyed()) {
+                    activeFlag.set(false);
+                    break;
+                }
+                HttpURLConnection conn = null;
                 try {
-                    HttpURLConnection conn = (HttpURLConnection) new URL(base + "/api/pc/screen.jpg?pin=" + pin + "&t=" + System.currentTimeMillis()).openConnection();
+                    conn = (HttpURLConnection) new URL(baseUrl + "/api/pc/screen.jpg?t=" + System.currentTimeMillis()).openConnection();
                     conn.setConnectTimeout(2000);
                     conn.setReadTimeout(2500);
+                    conn.setRequestProperty("X-Luma-Pin", pin);
                     conn.setRequestProperty("X-Oxygen-PIN", pin);
                     if (conn.getResponseCode() == 200) {
-                        InputStream is = conn.getInputStream();
-                        final Bitmap bmp = BitmapFactory.decodeStream(is);
-                        is.close();
-                        if (bmp != null) {
-                            mainHandler.post(() -> pcScreenView.setImageBitmap(bmp));
+                        try (InputStream is = conn.getInputStream()) {
+                            final Bitmap bmp = BitmapFactory.decodeStream(is);
+                            if (bmp != null && !cancelled && activeFlag.get()) {
+                                MainActivity target = activityRef.get();
+                                if (target != null && !target.isFinishing() && !target.isDestroyed()) {
+                                    target.mainHandler.post(() -> {
+                                        MainActivity ui = activityRef.get();
+                                        if (ui != null && !ui.isFinishing() && !ui.isDestroyed() && ui.pcScreenView != null) {
+                                            ui.pcScreenView.setImageBitmap(bmp);
+                                        }
+                                    });
+                                }
+                            }
                         }
                     }
-                    conn.disconnect();
-                } catch (Throwable ignored) {}
-                try { Thread.sleep(110); } catch (InterruptedException e) { break; }
+                } catch (Throwable ignored) {
+                } finally {
+                    if (conn != null) conn.disconnect();
+                }
+                try {
+                    Thread.sleep(110);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    break;
+                }
             }
-        }, "LumaPcScreenLoop").start();
+        }
+    }
+
+    private void adjustPcVolume(final int delta) {
+        final int nextVol = Math.max(0, Math.min(100, currentVolume + delta));
+        currentVolume = nextVol;
+        getSharedPreferences("luma_connect_20", MODE_PRIVATE).edit().putInt("pc_volume", nextVol).apply();
+        final String base = getBaseUrl();
+        final String pin = getPin();
+        if (base.isEmpty() || pin.isEmpty()) return;
+        new Thread(() -> {
+            HttpURLConnection conn = null;
+            try {
+                JSONObject j = new JSONObject();
+                j.put("action", "volume");
+                j.put("delta", delta);
+                j.put("value", nextVol);
+                byte[] b = j.toString().getBytes(StandardCharsets.UTF_8);
+                conn = (HttpURLConnection) new URL(base + "/api/control").openConnection();
+                conn.setConnectTimeout(3000);
+                conn.setReadTimeout(3000);
+                conn.setRequestMethod("POST");
+                conn.setDoOutput(true);
+                conn.setRequestProperty("Content-Type", "application/json");
+                conn.setRequestProperty("X-Luma-Pin", pin);
+                conn.setRequestProperty("X-Oxygen-PIN", pin);
+                try (OutputStream os = conn.getOutputStream()) {
+                    os.write(b);
+                }
+                conn.getResponseCode();
+            } catch (Throwable ignored) {
+            } finally {
+                if (conn != null) conn.disconnect();
+            }
+        }).start();
     }
 
     private void sendPcControl(final String action, final int dx, final int dy, final String text) {
@@ -418,6 +524,7 @@ public class MainActivity extends Activity {
         final String pin = getPin();
         if (base.isEmpty() || pin.isEmpty()) return;
         new Thread(() -> {
+            HttpURLConnection conn = null;
             try {
                 JSONObject j = new JSONObject();
                 j.put("action", action);
@@ -425,18 +532,23 @@ public class MainActivity extends Activity {
                 j.put("dy", dy);
                 if ("volume".equals(action)) j.put("value", Integer.parseInt(text));
                 else j.put("text", text);
-                byte[] b = j.toString().getBytes("UTF-8");
-                HttpURLConnection conn = (HttpURLConnection) new URL(base + "/api/control?pin=" + pin).openConnection();
+                byte[] b = j.toString().getBytes(StandardCharsets.UTF_8);
+                conn = (HttpURLConnection) new URL(base + "/api/control").openConnection();
+                conn.setConnectTimeout(3000);
+                conn.setReadTimeout(3000);
                 conn.setRequestMethod("POST");
                 conn.setDoOutput(true);
                 conn.setRequestProperty("Content-Type", "application/json");
+                conn.setRequestProperty("X-Luma-Pin", pin);
                 conn.setRequestProperty("X-Oxygen-PIN", pin);
-                OutputStream os = conn.getOutputStream();
-                os.write(b);
-                os.close();
+                try (OutputStream os = conn.getOutputStream()) {
+                    os.write(b);
+                }
                 conn.getResponseCode();
-                conn.disconnect();
-            } catch (Throwable ignored) {}
+            } catch (Throwable ignored) {
+            } finally {
+                if (conn != null) conn.disconnect();
+            }
         }).start();
     }
 
@@ -448,23 +560,35 @@ public class MainActivity extends Activity {
         final String base = getBaseUrl();
         final String pin = getPin();
         if (base.isEmpty() || pin.isEmpty()) return;
+        final WeakReference<MainActivity> selfRef = new WeakReference<>(this);
         new Thread(() -> {
+            HttpURLConnection conn = null;
             try {
                 JSONObject j = new JSONObject();
                 j.put("text", txt);
-                byte[] b = j.toString().getBytes("UTF-8");
-                HttpURLConnection conn = (HttpURLConnection) new URL(base + "/api/clipboard?pin=" + pin).openConnection();
+                byte[] b = j.toString().getBytes(StandardCharsets.UTF_8);
+                conn = (HttpURLConnection) new URL(base + "/api/clipboard").openConnection();
+                conn.setConnectTimeout(3000);
+                conn.setReadTimeout(3000);
                 conn.setRequestMethod("POST");
                 conn.setDoOutput(true);
                 conn.setRequestProperty("Content-Type", "application/json");
+                conn.setRequestProperty("X-Luma-Pin", pin);
                 conn.setRequestProperty("X-Oxygen-PIN", pin);
-                OutputStream os = conn.getOutputStream();
-                os.write(b);
-                os.close();
+                try (OutputStream os = conn.getOutputStream()) {
+                    os.write(b);
+                }
                 conn.getResponseCode();
-                conn.disconnect();
-                mainHandler.post(() -> Toast.makeText(this, "Буфер отправлен на ПК", Toast.LENGTH_SHORT).show());
-            } catch (Throwable ignored) {}
+                mainHandler.post(() -> {
+                    MainActivity act = selfRef.get();
+                    if (act != null && !act.isFinishing()) {
+                        Toast.makeText(act, "Буфер отправлен на ПК", Toast.LENGTH_SHORT).show();
+                    }
+                });
+            } catch (Throwable ignored) {
+            } finally {
+                if (conn != null) conn.disconnect();
+            }
         }).start();
     }
 
@@ -472,39 +596,59 @@ public class MainActivity extends Activity {
         final String base = getBaseUrl();
         final String pin = getPin();
         if (base.isEmpty() || pin.isEmpty()) return;
+        final ContentResolver resolver = getApplicationContext().getContentResolver();
+        final WeakReference<MainActivity> selfRef = new WeakReference<>(this);
         new Thread(() -> {
+            HttpURLConnection conn = null;
             try {
-                InputStream is = getContentResolver().openInputStream(uri);
-                if (is == null) return;
-                ByteArrayOutputStream baos = new ByteArrayOutputStream();
-                byte[] buf = new byte[16384];
-                int n;
-                while ((n = is.read(buf)) != -1) baos.write(buf, 0, n);
-                is.close();
-                byte[] fileBytes = baos.toByteArray();
-
                 String boundary = "----LumaConnectBoundary" + System.currentTimeMillis();
-                HttpURLConnection conn = (HttpURLConnection) new URL(base + "/api/upload?pin=" + pin).openConnection();
-                conn.setRequestMethod("POST");
-                conn.setDoOutput(true);
-                conn.setRequestProperty("X-Oxygen-PIN", pin);
-                conn.setRequestProperty("Content-Type", "multipart/form-data; boundary=" + boundary);
-                OutputStream os = conn.getOutputStream();
-                String header = "--" + boundary + "\r\n" +
+                byte[] headerBytes = ("--" + boundary + "\r\n" +
                         "Content-Disposition: form-data; name=\"file\"; filename=\"phone_upload_" + System.currentTimeMillis() + ".bin\"\r\n" +
-                        "Content-Type: application/octet-stream\r\n\r\n";
-                os.write(header.getBytes("UTF-8"));
-                os.write(fileBytes);
-                os.write(("\r\n--" + boundary + "--\r\n").getBytes("UTF-8"));
-                os.flush();
-                os.close();
-                int code = conn.getResponseCode();
-                conn.disconnect();
-                mainHandler.post(() -> Toast.makeText(this, code == 200 ? "Файл отправлен на ПК!" : "Ошибка отправки: " + code, Toast.LENGTH_SHORT).show());
+                        "Content-Type: application/octet-stream\r\n\r\n").getBytes(StandardCharsets.UTF_8);
+                byte[] footerBytes = ("\r\n--" + boundary + "--\r\n").getBytes(StandardCharsets.UTF_8);
+
+                try (InputStream is = resolver.openInputStream(uri)) {
+                    if (is == null) return;
+                    conn = (HttpURLConnection) new URL(base + "/api/upload").openConnection();
+                    conn.setConnectTimeout(6000);
+                    conn.setReadTimeout(60000);
+                    conn.setRequestMethod("POST");
+                    conn.setDoOutput(true);
+                    conn.setChunkedStreamingMode(65536);
+                    conn.setRequestProperty("X-Luma-Pin", pin);
+                    conn.setRequestProperty("X-Oxygen-PIN", pin);
+                    conn.setRequestProperty("Content-Type", "multipart/form-data; boundary=" + boundary);
+
+                    try (OutputStream os = conn.getOutputStream()) {
+                        os.write(headerBytes);
+                        byte[] buf = new byte[65536];
+                        int n;
+                        while ((n = is.read(buf)) != -1) {
+                            os.write(buf, 0, n);
+                        }
+                        os.write(footerBytes);
+                        os.flush();
+                    }
+                    final int code = conn.getResponseCode();
+                    mainHandler.post(() -> {
+                        MainActivity act = selfRef.get();
+                        if (act != null && !act.isFinishing()) {
+                            Toast.makeText(act, code == 200 ? "Файл отправлен на ПК!" : "Ошибка отправки: " + code, Toast.LENGTH_SHORT).show();
+                        }
+                    });
+                }
             } catch (Throwable e) {
-                mainHandler.post(() -> Toast.makeText(this, "Ошибка: " + e.getMessage(), Toast.LENGTH_SHORT).show());
+                final String msg = e.getMessage();
+                mainHandler.post(() -> {
+                    MainActivity act = selfRef.get();
+                    if (act != null && !act.isFinishing()) {
+                        Toast.makeText(act, "Ошибка: " + msg, Toast.LENGTH_SHORT).show();
+                    }
+                });
+            } finally {
+                if (conn != null) conn.disconnect();
             }
-        }).start();
+        }, "LumaFileUpload").start();
     }
 
     private void checkGitHubUpdate() {
@@ -624,7 +768,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
-        livePcScreenOn = false;
+        stopPcScreenLoop();
         super.onDestroy();
     }
 }

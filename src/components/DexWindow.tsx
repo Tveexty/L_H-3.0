@@ -66,7 +66,7 @@ interface WinRect {
   h: number;
 }
 
-export const DexWindow: React.FC<DexWindowProps> = React.memo(({
+const DexWindowInner: React.FC<DexWindowProps> = ({
   id,
   title,
   subtitle,
@@ -95,6 +95,17 @@ export const DexWindow: React.FC<DexWindowProps> = React.memo(({
   canGoBack = false,
   children,
 }) => {
+  const onFocusRef = useRef(onFocus);
+  onFocusRef.current = onFocus;
+  const onMinimizeRef = useRef(onMinimize);
+  onMinimizeRef.current = onMinimize;
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+  const onToggleAlwaysOnTopRef = useRef(onToggleAlwaysOnTop);
+  onToggleAlwaysOnTopRef.current = onToggleAlwaysOnTop;
+  const onNavigateBackRef = useRef(onNavigateBack);
+  onNavigateBackRef.current = onNavigateBack;
+
   const storageKey = `luma_win_rect_${id}`;
 
   const getInsets = () => {
@@ -467,7 +478,7 @@ export const DexWindow: React.FC<DexWindowProps> = React.memo(({
     } catch {
       /* ignore */
     }
-    onFocus();
+    onFocusRef.current();
     setSnapMenuOpen(false);
     setIsInteracting(true);
     document.documentElement.dataset.lumaDragging = '1';
@@ -519,7 +530,7 @@ export const DexWindow: React.FC<DexWindowProps> = React.memo(({
     } catch {
       /* ignore */
     }
-    onFocus();
+    onFocusRef.current();
     setSnapMenuOpen(false);
     setIsInteracting(true);
     document.documentElement.dataset.lumaDragging = '1';
@@ -621,7 +632,7 @@ export const DexWindow: React.FC<DexWindowProps> = React.memo(({
       <div
         ref={winElRef}
         style={style}
-        onPointerDown={onFocus}
+        onPointerDown={() => onFocusRef.current()}
         onMouseUp={(e) => {
           // Mouse side "Back" button (button === 3) triggers universal back navigation
           if (e.button === 3) {
@@ -630,11 +641,11 @@ export const DexWindow: React.FC<DexWindowProps> = React.memo(({
             const ev = new CustomEvent('luma-window-rmb-back', { detail: { id }, cancelable: true });
             window.dispatchEvent(ev);
             if (ev.defaultPrevented) return;
-            if (onNavigateBack) {
-              const handled = onNavigateBack();
+            if (onNavigateBackRef.current) {
+              const handled = onNavigateBackRef.current();
               if (handled !== false) return;
             }
-            onClose();
+            onCloseRef.current();
           }
         }}
         onContextMenu={(e) => {
@@ -673,11 +684,11 @@ export const DexWindow: React.FC<DexWindowProps> = React.memo(({
           window.dispatchEvent(backEvent);
           if (backEvent.defaultPrevented) return;
 
-          if (onNavigateBack) {
-            const handled = onNavigateBack();
+          if (onNavigateBackRef.current) {
+            const handled = onNavigateBackRef.current();
             if (handled !== false) return;
           }
-          onClose();
+          onCloseRef.current();
         }}
         className={`luma-animate-in luma-optical-glass luma-glass-edge flex flex-col overflow-hidden select-none ${
           isInteracting ? 'dex-window-dragging' : 'luma-win-spring-motion'
@@ -705,13 +716,13 @@ export const DexWindow: React.FC<DexWindowProps> = React.memo(({
           }`}
         >
           <div className="flex items-center gap-2.5 min-w-0">
-            {canGoBack && onNavigateBack && (
+            {canGoBack && Boolean(onNavigateBack) && (
               <button
                 type="button"
                 onPointerDown={(e) => e.stopPropagation()}
                 onClick={(e) => {
                   e.stopPropagation();
-                  onNavigateBack();
+                  onNavigateBackRef.current?.();
                 }}
                 title="Назад (или ПКМ в окне)"
                 className={`w-6 h-6 rounded-lg flex items-center justify-center transition cursor-pointer shrink-0 ${
@@ -742,11 +753,11 @@ export const DexWindow: React.FC<DexWindowProps> = React.memo(({
 
           <div className="flex items-center gap-1 shrink-0 relative">
             {/* Always on Top (Поверх Chrome и всех окон Windows) Pin Toggle */}
-            {onToggleAlwaysOnTop && (
+            {Boolean(onToggleAlwaysOnTop) && (
               <button
                 onClick={(e) => {
                   e.stopPropagation();
-                  onToggleAlwaysOnTop();
+                  onToggleAlwaysOnTopRef.current?.();
                 }}
                 title={alwaysOnTop ? 'Открепить (сейчас поверх Chrome и всех окон)' : 'Закрепить поверх Chrome и всех приложений Windows (📌)'}
                 className={`w-7 h-7 ${isGlass || isNova ? 'rounded-full' : 'rounded-lg'} flex items-center justify-center transition cursor-pointer ${
@@ -783,7 +794,7 @@ export const DexWindow: React.FC<DexWindowProps> = React.memo(({
             {windowControlsStyle === 'dots3' ? (
               <div className="flex items-center gap-1.5 pl-1.5 pr-0.5 group/dots">
                 <button
-                  onClick={onMinimize}
+                  onClick={() => onMinimizeRef.current()}
                   title="Свернуть"
                   className="w-3.5 h-3.5 rounded-full bg-amber-400 hover:bg-amber-300 border border-amber-500/50 flex items-center justify-center transition transform hover:scale-110 cursor-pointer shadow-sm"
                 >
@@ -801,7 +812,7 @@ export const DexWindow: React.FC<DexWindowProps> = React.memo(({
                   )}
                 </button>
                 <button
-                  onClick={onClose}
+                  onClick={() => onCloseRef.current()}
                   title="Закрыть"
                   className="w-3.5 h-3.5 rounded-full bg-rose-500 hover:bg-rose-400 border border-rose-600/50 flex items-center justify-center transition transform hover:scale-110 cursor-pointer shadow-sm"
                 >
@@ -836,11 +847,11 @@ export const DexWindow: React.FC<DexWindowProps> = React.memo(({
                         : 'bg-white/95 border-zinc-300 text-zinc-900'
                     }`}
                   >
-                    {onToggleAlwaysOnTop && (
+                    {Boolean(onToggleAlwaysOnTop) && (
                       <button
                         onClick={() => {
                           setDotsMenuOpen(false);
-                          onToggleAlwaysOnTop();
+                          onToggleAlwaysOnTopRef.current?.();
                         }}
                         className={`w-full px-2.5 py-1.5 rounded-xl text-xs flex items-center gap-2 transition cursor-pointer ${
                           alwaysOnTop ? 'bg-amber-500/20 text-amber-300 font-bold' : isDark ? 'hover:bg-white/10' : 'hover:bg-zinc-100'
@@ -853,7 +864,7 @@ export const DexWindow: React.FC<DexWindowProps> = React.memo(({
                     <button
                       onClick={() => {
                         setDotsMenuOpen(false);
-                        onMinimize();
+                        onMinimizeRef.current();
                       }}
                       className={`w-full px-2.5 py-1.5 rounded-xl text-xs flex items-center gap-2 transition cursor-pointer ${
                         isDark ? 'hover:bg-white/10' : 'hover:bg-zinc-100'
@@ -882,7 +893,7 @@ export const DexWindow: React.FC<DexWindowProps> = React.memo(({
                     <button
                       onClick={() => {
                         setDotsMenuOpen(false);
-                        onClose();
+                        onCloseRef.current();
                       }}
                       className="w-full px-2.5 py-1.5 rounded-xl text-xs text-rose-400 hover:bg-rose-500/15 flex items-center gap-2 transition cursor-pointer font-semibold"
                     >
@@ -895,7 +906,7 @@ export const DexWindow: React.FC<DexWindowProps> = React.memo(({
             ) : (
               <>
                 <button
-                  onClick={onMinimize}
+                  onClick={() => onMinimizeRef.current()}
                   title="Свернуть"
                   className={`w-7 h-7 ${isGlass ? 'rounded-full' : 'rounded-lg'} flex items-center justify-center transition cursor-pointer ${
                     isDark ? 'text-zinc-400 hover:bg-white/10 hover:text-white' : 'text-zinc-500 hover:bg-zinc-200 hover:text-zinc-900'
@@ -913,7 +924,7 @@ export const DexWindow: React.FC<DexWindowProps> = React.memo(({
                   {maximized ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
                 </button>
                 <button
-                  onClick={onClose}
+                  onClick={() => onCloseRef.current()}
                   title="Закрыть"
                   className={`w-7 h-7 ${isGlass ? 'rounded-full' : 'rounded-lg'} flex items-center justify-center text-zinc-400 hover:bg-[var(--luma-accent)] hover:text-white transition cursor-pointer`}
                 >
@@ -1081,5 +1092,55 @@ export const DexWindow: React.FC<DexWindowProps> = React.memo(({
       </div>
     </>
   );
-});
+};
+
+function areIconsEquivalent(prevIcon: React.ReactNode, nextIcon: React.ReactNode): boolean {
+  if (prevIcon === nextIcon) return true;
+  if (React.isValidElement(prevIcon) && React.isValidElement(nextIcon)) {
+    if (prevIcon.type !== nextIcon.type || prevIcon.key !== nextIcon.key) return false;
+    const pProps = (prevIcon.props || {}) as Record<string, unknown>;
+    const nProps = (nextIcon.props || {}) as Record<string, unknown>;
+    return (
+      pProps.className === nProps.className &&
+      pProps.src === nProps.src &&
+      pProps.size === nProps.size
+    );
+  }
+  return false;
+}
+
+function areDexWindowPropsEqual(prev: DexWindowProps, next: DexWindowProps): boolean {
+  const prevSnap = prev.snapCommand;
+  const nextSnap = next.snapCommand;
+  const snapEqual =
+    prevSnap === nextSnap ||
+    (prevSnap !== null &&
+      prevSnap !== undefined &&
+      nextSnap !== null &&
+      nextSnap !== undefined &&
+      prevSnap.zone === nextSnap.zone &&
+      prevSnap.seq === nextSnap.seq);
+
+  return (
+    prev.id === next.id &&
+    prev.title === next.title &&
+    prev.subtitle === next.subtitle &&
+    prev.isDark === next.isDark &&
+    prev.designStyle === next.designStyle &&
+    prev.windowControlsStyle === next.windowControlsStyle &&
+    prev.taskbarPosition === next.taskbarPosition &&
+    prev.taskbarSizePx === next.taskbarSizePx &&
+    prev.topBarOffsetPx === next.topBarOffsetPx &&
+    prev.zIndex === next.zIndex &&
+    prev.alwaysOnTop === next.alwaysOnTop &&
+    prev.canGoBack === next.canGoBack &&
+    Boolean(prev.onToggleAlwaysOnTop) === Boolean(next.onToggleAlwaysOnTop) &&
+    Boolean(prev.onNavigateBack) === Boolean(next.onNavigateBack) &&
+    snapEqual &&
+    areIconsEquivalent(prev.icon, next.icon) &&
+    prev.children === next.children
+  );
+}
+
+export const DexWindow: React.FC<DexWindowProps> = React.memo(DexWindowInner, areDexWindowPropsEqual);
 

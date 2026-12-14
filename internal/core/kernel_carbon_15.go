@@ -5,6 +5,7 @@ import (
 	"crypto/cipher"
 	"crypto/rand"
 	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -522,13 +523,42 @@ type VaultConfigDisk struct {
 }
 
 type LumaPrivateVault struct {
-	mu       sync.Mutex
-	baseDir  string
-	blobsDir string
-	cfgPath  string
-	cfg      VaultConfigDisk
-	unlocked bool
-	key      []byte
+	mu             sync.Mutex
+	baseDir        string
+	blobsDir       string
+	cfgPath        string
+	cfg            VaultConfigDisk
+	unlocked       bool
+	key            []byte
+	failedAttempts int
+	lockedUntil    time.Time
+}
+
+func writeFileAtomicSync(dst string, data []byte, perm os.FileMode) error {
+	tmp := dst + ".tmp"
+	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, perm)
+	if err != nil {
+		return err
+	}
+	if _, err := f.Write(data); err != nil {
+		_ = f.Close()
+		_ = os.Remove(tmp)
+		return err
+	}
+	if err := f.Sync(); err != nil {
+		_ = f.Close()
+		_ = os.Remove(tmp)
+		return err
+	}
+	if err := f.Close(); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	if err := os.Rename(tmp, dst); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	return nil
 }
 
 func deriveVaultKey(secret, saltHex string) []byte {
@@ -588,15 +618,15 @@ func (v *LumaPrivateVault) loadLocked() {
 func (v *LumaPrivateVault) saveLocked() {
 	raw, err := json.MarshalIndent(v.cfg, "", "  ")
 	if err == nil {
-		_ = os.WriteFile(v.cfgPath, raw, 0600)
+		_ = writeFileAtomicSync(v.cfgPath, raw, 0600)
 	}
 }
 
-func (v *LumaPrivateVault) encryptBytes(plain []byte) ([]byte, error) {
-	if len(v.key) != 32 {
+func (v *LumaPrivateVault) encryptBytesWithKey(key, plain []byte) ([]byte, error) {
+	if len(key) != 32 {
 		return nil, errors.New("сейф заблокирован")
 	}
-	block, err := aes.NewCipher(v.key)
+	block, err := aes.NewCipher(key)
 	if err != nil {
 		return nil, err
 	}
@@ -611,15 +641,15 @@ func (v *LumaPrivateVault) encryptBytes(plain []byte) ([]byte, error) {
 	return append([]byte("LUMAV1"), gcm.Seal(nonce, nonce, plain, nil)...), nil
 }
 
-func (v *LumaPrivateVault) decryptBytes(ciphertext []byte) ([]byte, error) {
-	if len(v.key) != 32 {
+func (v *LumaPrivateVault) decryptBytesWithKey(key, ciphertext []byte) ([]byte, error) {
+	if len(key) != 32 {
 		return nil, errors.New("сейф заблокирован")
 	}
 	if len(ciphertext) < 6 || string(ciphertext[:6]) != "LUMAV1" {
 		return nil, errors.New("повреждённый зашифрованный контейнер")
 	}
 	payload := ciphertext[6:]
-	block, err := aes.NewCipher(v.key)
+	block, err := aes.NewCipher(key)
 	if err != nil {
 		return nil, err
 	}
@@ -633,6 +663,27 @@ func (v *LumaPrivateVault) decryptBytes(ciphertext []byte) ([]byte, error) {
 	nonce := payload[:gcm.NonceSize()]
 	enc := payload[gcm.NonceSize():]
 	return gcm.Open(nil, nonce, enc, nil)
+}
+
+func (v *LumaPrivateVault) encryptBytes(plain []byte) ([]byte, error) {
+	return v.encryptBytesWithKey(v.key, plain)
+}
+
+func (v *LumaPrivateVault) decryptBytes(ciphertext []byte) ([]byte, error) {
+	return v.decryptBytesWithKey(v.key, ciphertext)
+}
+
+func (v *LumaPrivateVault) verifyPasswordLocked(password string) ([]byte, bool) {
+	cand := deriveVaultKey(password, v.cfg.SaltHex)
+	hash := sha256.Sum256(cand)
+	gotHex := hex.EncodeToString(hash[:])
+	if len(v.cfg.PassHashHex) == 0 {
+		return nil, false
+	}
+	if subtle.ConstantTimeCompare([]byte(gotHex), []byte(v.cfg.PassHashHex)) != 1 {
+		return nil, false
+	}
+	return cand, true
 }
 
 func (v *LumaPrivateVault) Status() map[string]interface{} {
@@ -656,7 +707,7 @@ func (v *LumaPrivateVault) Status() map[string]interface{} {
 	return res
 }
 
-func (v *LumaPrivateVault) Configure(requirePassword bool, password string, autoLockMin int) error {
+func (v *LumaPrivateVault) Configure(requirePassword bool, password string, oldPassword string, autoLockMin int) error {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	if requirePassword && len(strings.TrimSpace(password)) < 3 {
@@ -665,13 +716,53 @@ func (v *LumaPrivateVault) Configure(requirePassword bool, password string, auto
 	if autoLockMin < 1 || autoLockMin > 120 {
 		autoLockMin = 10
 	}
+
+	// Security (Audit 5.2): if the vault is already configured with a password, NEVER allow
+	// unlocking/disabling password or replacing v.key without verifying the existing password (or holding the active unlocked key)!
+	var activeOldKey []byte
+	if v.cfg.Configured && v.cfg.RequirePassword && v.cfg.PassHashHex != "" {
+		if time.Now().Before(v.lockedUntil) {
+			rem := int(time.Until(v.lockedUntil).Seconds()) + 1
+			return fmt.Errorf("слишком много попыток — повторите через %d сек", rem)
+		}
+		if strings.TrimSpace(oldPassword) != "" {
+			cand, ok := v.verifyPasswordLocked(oldPassword)
+			if !ok {
+				v.failedAttempts++
+				if v.failedAttempts >= 5 {
+					v.lockedUntil = time.Now().Add(30 * time.Second)
+					v.failedAttempts = 0
+				}
+				return errors.New("неверный текущий пароль Суперконфиденциальности")
+			}
+			v.failedAttempts = 0
+			activeOldKey = cand
+		} else if v.unlocked && len(v.key) == 32 {
+			activeOldKey = append([]byte(nil), v.key...)
+		} else {
+			return errors.New("для изменения защиты сейфа требуется ввести текущий пароль (old_password) или сначала разблокировать сейф")
+		}
+	} else if v.cfg.Configured && !v.cfg.RequirePassword {
+		if v.unlocked && len(v.key) == 32 {
+			activeOldKey = append([]byte(nil), v.key...)
+		} else {
+			activeOldKey = deriveVaultKey("__LUMA_STEALTH_NO_PASS__", v.cfg.SaltHex)
+		}
+	}
+
 	newKey := deriveVaultKey(password, v.cfg.SaltHex)
 	if !requirePassword {
 		newKey = deriveVaultKey("__LUMA_STEALTH_NO_PASS__", v.cfg.SaltHex)
 	}
-	// If already unlocked and re-keying existing encrypted blobs, re-encrypt them seamlessly
-	if v.unlocked && len(v.key) == 32 && len(v.cfg.Items) > 0 {
-		oldKey := v.key
+
+	// Atomically re-encrypt ALL existing blobs into memory/temp files BEFORE committing newKey!
+	// If ANY blob fails to decrypt or write, abort without losing data!
+	if len(activeOldKey) == 32 && len(v.cfg.Items) > 0 && subtle.ConstantTimeCompare(activeOldKey, newKey) != 1 {
+		type reEncJob struct {
+			path string
+			data []byte
+		}
+		jobs := make([]reEncJob, 0, len(v.cfg.Items))
 		for _, it := range v.cfg.Items {
 			if it.BlobFile == "" {
 				continue
@@ -679,20 +770,25 @@ func (v *LumaPrivateVault) Configure(requirePassword bool, password string, auto
 			bp := filepath.Join(v.blobsDir, it.BlobFile)
 			raw, err := os.ReadFile(bp)
 			if err != nil {
-				continue
+				return fmt.Errorf("не удалось прочитать файл сейфа %s для перешифровки: %w", it.Name, err)
 			}
-			v.key = oldKey
-			plain, err := v.decryptBytes(raw)
+			plain, err := v.decryptBytesWithKey(activeOldKey, raw)
 			if err != nil {
-				continue
+				return fmt.Errorf("ошибка расшифровки элемента %s старым ключом (смена ключа отменена во избежание потери данных): %w", it.Name, err)
 			}
-			v.key = newKey
-			reEnc, err := v.encryptBytes(plain)
-			if err == nil {
-				_ = os.WriteFile(bp, reEnc, 0600)
+			reEnc, err := v.encryptBytesWithKey(newKey, plain)
+			if err != nil {
+				return fmt.Errorf("ошибка шифрования элемента %s новым ключом: %w", it.Name, err)
+			}
+			jobs = append(jobs, reEncJob{path: bp, data: reEnc})
+		}
+		for _, j := range jobs {
+			if err := writeFileAtomicSync(j.path, j.data, 0600); err != nil {
+				return fmt.Errorf("ошибка записи перешифрованного файла: %w", err)
 			}
 		}
 	}
+
 	v.cfg.Configured = true
 	v.cfg.RequirePassword = requirePassword
 	v.cfg.AutoLockMinutes = autoLockMin
@@ -724,11 +820,21 @@ func (v *LumaPrivateVault) Unlock(password string) error {
 		v.unlocked = true
 		return nil
 	}
-	cand := deriveVaultKey(password, v.cfg.SaltHex)
-	hash := sha256.Sum256(cand)
-	if hex.EncodeToString(hash[:]) != v.cfg.PassHashHex {
+	if time.Now().Before(v.lockedUntil) {
+		rem := int(time.Until(v.lockedUntil).Seconds()) + 1
+		return fmt.Errorf("слишком много неудачных попыток — подождите %d сек", rem)
+	}
+	cand, ok := v.verifyPasswordLocked(password)
+	if !ok {
+		v.failedAttempts++
+		if v.failedAttempts >= 5 {
+			v.lockedUntil = time.Now().Add(30 * time.Second)
+			v.failedAttempts = 0
+			return errors.New("неверный пароль (5 попыток) — сейф временно заблокирован на 30 сек")
+		}
 		return errors.New("неверный пароль Суперконфиденциальности")
 	}
+	v.failedAttempts = 0
 	v.key = cand
 	v.unlocked = true
 	return nil
@@ -753,6 +859,7 @@ func (v *LumaPrivateVault) AddItem(kind, name, target, content, base64Data, disk
 	id := fmt.Sprintf("pv_%d", time.Now().UnixNano())
 	var plain []byte
 	var err error
+	var sourcePathToRemove string
 	if strings.TrimSpace(diskPath) != "" {
 		realPath := expandUserPath(diskPath)
 		plain, err = os.ReadFile(realPath)
@@ -764,10 +871,9 @@ func (v *LumaPrivateVault) AddItem(kind, name, target, content, base64Data, disk
 		}
 		kind = "file"
 		if removeOriginal {
-			_ = os.Remove(realPath)
+			sourcePathToRemove = realPath
 		}
 	} else if base64Data != "" {
-		// Strip optional data URL prefix
 		if idx := strings.Index(base64Data, ","); idx > 0 {
 			base64Data = base64Data[idx+1:]
 		}
@@ -780,14 +886,19 @@ func (v *LumaPrivateVault) AddItem(kind, name, target, content, base64Data, disk
 	}
 
 	blobName := ""
+	blobFullPath := ""
 	if len(plain) > 0 || kind == "note" {
 		enc, err := v.encryptBytes(plain)
 		if err != nil {
 			return VaultItem{}, err
 		}
 		blobName = id + ".lumavault"
-		if err := os.WriteFile(filepath.Join(v.blobsDir, blobName), enc, 0600); err != nil {
+		blobFullPath = filepath.Join(v.blobsDir, blobName)
+		if err := writeFileAtomicSync(blobFullPath, enc, 0600); err != nil {
 			return VaultItem{}, err
+		}
+		if st, err := os.Stat(blobFullPath); err != nil || st.Size() != int64(len(enc)) {
+			return VaultItem{}, errors.New("проверка целостности записанного зашифрованного блоба не пройдена")
 		}
 	}
 	if strings.TrimSpace(name) == "" {
@@ -807,6 +918,10 @@ func (v *LumaPrivateVault) AddItem(kind, name, target, content, base64Data, disk
 	}
 	v.cfg.Items = append([]VaultItem{it}, v.cfg.Items...)
 	v.saveLocked()
+	// Delete original ONLY AFTER encrypted blob is synced, verified on disk, and vault metadata is persisted!
+	if sourcePathToRemove != "" {
+		_ = os.Remove(sourcePathToRemove)
+	}
 	return it, nil
 }
 

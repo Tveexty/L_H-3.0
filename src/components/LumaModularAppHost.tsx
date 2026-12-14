@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { RefreshCw, RotateCcw, Package } from 'lucide-react';
 
 interface StoreModuleRuntimeInfo {
@@ -7,6 +7,7 @@ interface StoreModuleRuntimeInfo {
   installed_version: string;
   runtime_mode?: 'builtin' | 'standalone_override' | string;
   has_override_bundle?: boolean;
+  has_custom_bundle?: boolean;
   override_version?: string;
   standalone?: boolean;
 }
@@ -30,12 +31,17 @@ async function fetchStoreModuleRuntimeMap(force = false): Promise<Record<string,
       if (Array.isArray(data?.apps)) {
         for (const a of data.apps) {
           if (a?.id) {
+            const hasCustomBundle =
+              typeof a.has_custom_bundle === 'boolean'
+                ? a.has_custom_bundle
+                : Boolean(a.has_override_bundle);
             map[a.id] = {
               id: a.id,
               name: a.name || a.id,
               installed_version: a.installed_version || a.version || '2.0.5',
               runtime_mode: a.runtime_mode || 'builtin',
               has_override_bundle: Boolean(a.has_override_bundle),
+              has_custom_bundle: hasCustomBundle,
               override_version: a.override_version || '',
               standalone: Boolean(a.standalone),
             };
@@ -61,13 +67,24 @@ interface LumaModularAppHostProps {
 /**
  * LumaModularAppHost — decoupled standalone app runtime container.
  * Renders the built-in component by default, and seamlessly hot-swaps to
- * `/api/kernel/store/module-run/<appId>` whenever a standalone override package
- * is installed via Luma App Store — without updating or restarting Luma OS.
+ * `/api/kernel/store/module-run/<appId>` whenever a standalone external bundle.html
+ * override package is installed via Luma App Store — isolated in an opaque-origin sandbox.
  */
 export const LumaModularAppHost: React.FC<LumaModularAppHostProps> = ({ appId, children }) => {
   const [modInfo, setModInfo] = useState<StoreModuleRuntimeInfo | null>(() => cachedModulesMap?.[appId] || null);
   const [forceBuiltinSession, setForceBuiltinSession] = useState(false);
   const [reloadNonce, setReloadNonce] = useState(0);
+  const iframeRef = useRef<HTMLIFrameElement | null>(null);
+
+  const postToModuleFrame = useCallback((payload: Record<string, unknown>) => {
+    const win = iframeRef.current?.contentWindow;
+    if (!win) return;
+    try {
+      win.postMessage(payload, '*');
+    } catch {
+      /* ignore cross-origin post errors */
+    }
+  }, []);
 
   useEffect(() => {
     let alive = true;
@@ -77,17 +94,66 @@ export const LumaModularAppHost: React.FC<LumaModularAppHostProps> = ({ appId, c
         setModInfo(map[appId] || null);
       }
     };
-    sync(false);
+    void sync(false);
 
     const onStoreChanged = () => {
       cachedModulesMap = null;
       setForceBuiltinSession(false);
       setReloadNonce((n) => n + 1);
-      sync(true);
+      void sync(true);
     };
+
     const onMessage = (ev: MessageEvent) => {
-      if (ev.data?.type === 'luma-module-fallback' && ev.data?.appId === appId) {
-        setForceBuiltinSession(true);
+      const targetWin = iframeRef.current?.contentWindow;
+      if (!targetWin || ev.source !== targetWin) return;
+      const msg = ev.data;
+      if (!msg || typeof msg !== 'object') return;
+      const msgType = typeof (msg as { type?: unknown }).type === 'string' ? (msg as { type: string }).type : '';
+
+      if (msgType === 'luma-module-fallback') {
+        const msgAppId = (msg as { appId?: unknown }).appId;
+        if (!msgAppId || msgAppId === appId) {
+          setForceBuiltinSession(true);
+        }
+        return;
+      }
+
+      if (msgType === 'luma-module-ready' || msgType === 'luma-module-ping') {
+        postToModuleFrame({
+          type: 'luma-host-init',
+          appId,
+          version: modInfo?.override_version || modInfo?.installed_version || '2.0.5',
+        });
+        return;
+      }
+
+      if (msgType === 'luma-module-get-status') {
+        const reqId = (msg as { reqId?: unknown }).reqId;
+        void fetch('/api/kernel/status')
+          .then((r) => (r.ok ? r.json() : null))
+          .then((status) => {
+            if (alive && ev.source === iframeRef.current?.contentWindow) {
+              postToModuleFrame({ type: 'luma-host-status', reqId, status });
+            }
+          })
+          .catch(() => {
+            if (alive && ev.source === iframeRef.current?.contentWindow) {
+              postToModuleFrame({ type: 'luma-host-status', reqId, status: null });
+            }
+          });
+        return;
+      }
+
+      if (msgType === 'luma-module-notify') {
+        const title = String((msg as { title?: unknown }).title || modInfo?.name || appId).slice(0, 80);
+        const body = String((msg as { message?: unknown }).message || '').slice(0, 240);
+        if (body) {
+          window.dispatchEvent(
+            new CustomEvent('luma-module-toast', {
+              detail: { appId, title, message: body },
+            })
+          );
+        }
       }
     };
 
@@ -98,12 +164,14 @@ export const LumaModularAppHost: React.FC<LumaModularAppHostProps> = ({ appId, c
       window.removeEventListener('luma-store-modules-changed', onStoreChanged);
       window.removeEventListener('message', onMessage);
     };
-  }, [appId]);
+  }, [appId, modInfo?.installed_version, modInfo?.name, modInfo?.override_version, postToModuleFrame]);
 
   const useStandaloneOverride =
     !forceBuiltinSession &&
-    modInfo?.runtime_mode === 'standalone_override' &&
-    Boolean(modInfo?.has_override_bundle);
+    modInfo !== null &&
+    modInfo.runtime_mode === 'standalone_override' &&
+    modInfo.has_custom_bundle !== false &&
+    Boolean(modInfo.has_custom_bundle || modInfo.has_override_bundle);
 
   if (!useStandaloneOverride) {
     return <>{children}</>;
@@ -141,11 +209,20 @@ export const LumaModularAppHost: React.FC<LumaModularAppHostProps> = ({ appId, c
         </div>
       </div>
       <iframe
+        ref={iframeRef}
         key={`${appId}-${reloadNonce}`}
         src={`/api/kernel/store/module-run/${encodeURIComponent(appId)}?v=${reloadNonce}`}
         title={modInfo?.name || appId}
+        onLoad={() =>
+          postToModuleFrame({
+            type: 'luma-host-init',
+            appId,
+            name: modInfo?.name || appId,
+            version: modInfo?.override_version || modInfo?.installed_version || '2.0.5',
+          })
+        }
         className="w-full flex-1 border-0 bg-[#090d16]"
-        sandbox="allow-scripts allow-same-origin allow-forms allow-downloads allow-modals allow-popups"
+        sandbox="allow-scripts allow-forms"
       />
     </div>
   );

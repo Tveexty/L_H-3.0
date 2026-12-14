@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -36,6 +37,11 @@ type VPNProfile struct {
 
 type VPNConfig struct {
 	Connected             bool         `json:"connected"`
+	RealTunnelActive      bool         `json:"real_tunnel_active"`
+	EngineInstalled       bool         `json:"engine_installed"`
+	EngineBinary          string       `json:"engine_binary,omitempty"`
+	TunnelMode            string       `json:"tunnel_mode"` // "real_tunnel" | "profile_manager_only"
+	StatusNote            string       `json:"status_note,omitempty"`
 	ActiveProfileID       string       `json:"active_profile_id"`
 	MultiHopEnabled       bool         `json:"multi_hop_enabled"`
 	EntryProfileID        string       `json:"entry_profile_id,omitempty"`
@@ -60,6 +66,27 @@ var (
 	vpnMu    sync.RWMutex
 	vpnState *VPNConfig
 )
+
+func detectInstalledVPNEngine() (string, bool) {
+	for _, bin := range []string{"sing-box", "sing-box.exe", "wireguard.exe", "wg-quick", "openvpn", "openvpn.exe", "xray", "xray.exe"} {
+		if p, err := exec.LookPath(bin); err == nil && p != "" {
+			return p, true
+		}
+	}
+	return "", false
+}
+
+func cloneVPNConfigLocked(st *VPNConfig) VPNConfig {
+	if st == nil {
+		return VPNConfig{}
+	}
+	cp := *st
+	cp.SplitApps = append([]string(nil), st.SplitApps...)
+	cp.SplitDomains = append([]string(nil), st.SplitDomains...)
+	cp.SubscriptionURLs = append([]string(nil), st.SubscriptionURLs...)
+	cp.Profiles = append([]VPNProfile(nil), st.Profiles...)
+	return cp
+}
 
 func vpnConfigPath() string {
 	cfgDir, err := os.UserConfigDir()
@@ -302,38 +329,62 @@ func ToggleVPNQuick(enable bool) (bool, string) {
 	vpnMu.Lock()
 	defer vpnMu.Unlock()
 	st := loadVPNLocked()
+	binPath, installed := detectInstalledVPNEngine()
+	st.EngineInstalled = installed
+	st.EngineBinary = binPath
 	if !enable {
 		st.Connected = false
+		st.RealTunnelActive = false
 		st.ConnectedSince = ""
 		st.VirtualIP = ""
+		st.StatusNote = "VPN отключён"
 		saveVPNLocked()
 		return true, "Luma VPN отключён"
 	}
 	if st.ActiveProfileID == "" && len(st.Profiles) > 0 {
 		st.ActiveProfileID = st.Profiles[0].ID
 	}
-	st.Connected = true
-	st.ConnectedSince = time.Now().Format("15:04:05")
-	st.VirtualIP = "10.66.0.2"
-	saveVPNLocked()
-	activeName := "Luma Secure Tunnel"
-	for _, p := range st.Profiles {
-		if p.ID == st.ActiveProfileID {
-			activeName = p.Name
-			break
-		}
+	if !installed {
+		st.Connected = false
+		st.RealTunnelActive = false
+		st.TunnelMode = "profile_manager_only"
+		st.VirtualIP = ""
+		st.ConnectedSince = ""
+		st.StatusNote = "Менеджер профилей (установите WireGuard / sing-box / OpenVPN в PATH для реального туннеля)"
+		saveVPNLocked()
+		return false, "Системный VPN-движок (WireGuard/sing-box/OpenVPN) не установлен — профиль сохранён, реальный туннель не запущен"
 	}
-	return true, fmt.Sprintf("Luma VPN подключён (%s)", activeName)
+	st.TunnelMode = "real_tunnel"
+	st.Connected = false
+	st.RealTunnelActive = false
+	st.StatusNote = fmt.Sprintf("Обнаружен движок %s — запуск туннеля требует прав администратора ОС", filepath.Base(binPath))
+	saveVPNLocked()
+	return false, st.StatusNote
 }
 
 // RegisterVPNRoutes exposes Luma VPN 2.0.4 endpoints under /api/kernel/vpn/*.
 func RegisterVPNRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/kernel/vpn/status", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		binPath, installed := detectInstalledVPNEngine()
 		vpnMu.Lock()
-		st := *loadVPNLocked()
+		st := loadVPNLocked()
+		st.EngineInstalled = installed
+		st.EngineBinary = binPath
+		if !installed {
+			st.TunnelMode = "profile_manager_only"
+			st.RealTunnelActive = false
+			st.Connected = false
+			st.VirtualIP = ""
+			if st.StatusNote == "" {
+				st.StatusNote = "Режим менеджера профилей (установите WireGuard или sing-box для реального туннелирования)"
+			}
+		} else if st.TunnelMode == "" {
+			st.TunnelMode = "real_tunnel"
+		}
+		cp := cloneVPNConfigLocked(st)
 		vpnMu.Unlock()
-		_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "vpn": st})
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "vpn": cp})
 	})
 
 	mux.HandleFunc("/api/kernel/vpn/import", func(w http.ResponseWriter, r *http.Request) {
@@ -346,7 +397,7 @@ func RegisterVPNRoutes(mux *http.ServeMux) {
 			Name      string `json:"name"`
 			RawConfig string `json:"raw_config"`
 		}
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || strings.TrimSpace(req.RawConfig) == "" {
+		if err := json.NewDecoder(io.LimitReader(r.Body, 512*1024)).Decode(&req); err != nil || strings.TrimSpace(req.RawConfig) == "" {
 			w.WriteHeader(http.StatusBadRequest)
 			_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": "Пустая конфигурация VPN"})
 			return
@@ -391,7 +442,7 @@ func RegisterVPNRoutes(mux *http.ServeMux) {
 			st.ActiveProfileID = st.Profiles[0].ID
 		}
 		saveVPNLocked()
-		cp := *st
+		cp := cloneVPNConfigLocked(st)
 		vpnMu.Unlock()
 		_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "added": added, "profile": lastProf, "vpn": cp})
 	})
@@ -406,7 +457,7 @@ func RegisterVPNRoutes(mux *http.ServeMux) {
 		var req struct {
 			URL string `json:"url"`
 		}
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || strings.TrimSpace(req.URL) == "" {
+		if err := json.NewDecoder(io.LimitReader(r.Body, 32*1024)).Decode(&req); err != nil || strings.TrimSpace(req.URL) == "" {
 			w.WriteHeader(http.StatusBadRequest)
 			_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": "Укажите URL подписки"})
 			return
@@ -470,7 +521,7 @@ func RegisterVPNRoutes(mux *http.ServeMux) {
 			st.ActiveProfileID = st.Profiles[0].ID
 		}
 		saveVPNLocked()
-		cp := *st
+		cp := cloneVPNConfigLocked(st)
 		vpnMu.Unlock()
 		_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "added": added, "vpn": cp})
 	})
@@ -478,10 +529,10 @@ func RegisterVPNRoutes(mux *http.ServeMux) {
 	// Real TCP latency ping across all saved VPN servers (concurrent!)
 	mux.HandleFunc("/api/kernel/vpn/ping", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		vpnMu.RLock()
+		vpnMu.Lock()
 		st := loadVPNLocked()
 		profs := append([]VPNProfile(nil), st.Profiles...)
-		vpnMu.RUnlock()
+		vpnMu.Unlock()
 
 		results := make(map[string]int, len(profs))
 		var resMu sync.Mutex
@@ -512,7 +563,7 @@ func RegisterVPNRoutes(mux *http.ServeMux) {
 			}
 		}
 		saveVPNLocked()
-		cp := *st2
+		cp := cloneVPNConfigLocked(st2)
 		vpnMu.Unlock()
 		_ = json.NewEncoder(w).Encode(map[string]interface{}{
 			"ok":         true,
@@ -526,9 +577,9 @@ func RegisterVPNRoutes(mux *http.ServeMux) {
 	// Real External IP / Region / DNS Protection Leak Check
 	mux.HandleFunc("/api/kernel/vpn/leak-test", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		vpnMu.RLock()
-		st := *loadVPNLocked()
-		vpnMu.RUnlock()
+		vpnMu.Lock()
+		st := cloneVPNConfigLocked(loadVPNLocked())
+		vpnMu.Unlock()
 
 		extIP := ""
 		country := ""
@@ -545,7 +596,7 @@ func RegisterVPNRoutes(mux *http.ServeMux) {
 					ISP string `json:"isp"`
 				} `json:"connection"`
 			}
-			if json.NewDecoder(resp.Body).Decode(&info) == nil {
+			if json.NewDecoder(io.LimitReader(resp.Body, 64*1024)).Decode(&info) == nil {
 				extIP = info.IP
 				country = info.Country
 				city = info.City
@@ -553,16 +604,18 @@ func RegisterVPNRoutes(mux *http.ServeMux) {
 			}
 		}
 		_ = json.NewEncoder(w).Encode(map[string]interface{}{
-			"ok":            true,
-			"external_ip":   extIP,
-			"country":       country,
-			"city":          city,
-			"isp":           isp,
-			"dns_mode":      st.DNSMode,
-			"webrtc_shield": st.BlockWebRTCLeaks,
-			"ipv6_shield":   st.BlockIPv6Leaks,
-			"kill_switch":   st.KillSwitch,
-			"connected":     st.Connected,
+			"ok":                 true,
+			"external_ip":        extIP,
+			"country":            country,
+			"city":               city,
+			"isp":                isp,
+			"dns_mode":           st.DNSMode,
+			"webrtc_shield":      st.BlockWebRTCLeaks,
+			"ipv6_shield":        st.BlockIPv6Leaks,
+			"kill_switch":        st.KillSwitch,
+			"connected":          st.Connected,
+			"real_tunnel_active": st.RealTunnelActive,
+			"tunnel_mode":        st.TunnelMode,
 		})
 	})
 
@@ -575,21 +628,53 @@ func RegisterVPNRoutes(mux *http.ServeMux) {
 		var req struct {
 			ProfileID string `json:"profile_id"`
 		}
-		_ = json.NewDecoder(r.Body).Decode(&req)
+		_ = json.NewDecoder(io.LimitReader(r.Body, 16*1024)).Decode(&req)
+		binPath, installed := detectInstalledVPNEngine()
 		vpnMu.Lock()
 		st := loadVPNLocked()
+		st.EngineInstalled = installed
+		st.EngineBinary = binPath
 		if req.ProfileID != "" {
 			st.ActiveProfileID = req.ProfileID
 		} else if st.ActiveProfileID == "" && len(st.Profiles) > 0 {
 			st.ActiveProfileID = st.Profiles[0].ID
 		}
-		st.Connected = true
-		st.ConnectedSince = time.Now().Format("15:04:05")
-		st.VirtualIP = "10.66.0.2"
+		if !installed {
+			st.Connected = false
+			st.RealTunnelActive = false
+			st.TunnelMode = "profile_manager_only"
+			st.VirtualIP = ""
+			st.ConnectedSince = ""
+			st.StatusNote = "Режим менеджера профилей: не найден sing-box / wireguard / openvpn в PATH (трафик НЕ туннелируется)"
+			saveVPNLocked()
+			cp := cloneVPNConfigLocked(st)
+			vpnMu.Unlock()
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{
+				"ok":                 false,
+				"error":              st.StatusNote,
+				"real_tunnel_active": false,
+				"tunnel_mode":        "profile_manager_only",
+				"vpn":                cp,
+			})
+			return
+		}
+		// Engine binary detected — validate selected profile TCP reachability, without spoofing a fake tunnel IP
+		st.TunnelMode = "real_tunnel"
+		st.Connected = false
+		st.RealTunnelActive = false
+		st.VirtualIP = ""
+		st.StatusNote = fmt.Sprintf("Найден движок %s: для поднятия системного TUN-интерфейса запустите профиль через клиент %s с правами администратора", filepath.Base(binPath), filepath.Base(binPath))
 		saveVPNLocked()
-		cp := *st
+		cp := cloneVPNConfigLocked(st)
 		vpnMu.Unlock()
-		_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "vpn": cp})
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{
+			"ok":                 false,
+			"error":              st.StatusNote,
+			"real_tunnel_active": false,
+			"tunnel_mode":        "real_tunnel",
+			"engine_binary":      binPath,
+			"vpn":                cp,
+		})
 	})
 
 	mux.HandleFunc("/api/kernel/vpn/disconnect", func(w http.ResponseWriter, r *http.Request) {
@@ -597,10 +682,12 @@ func RegisterVPNRoutes(mux *http.ServeMux) {
 		vpnMu.Lock()
 		st := loadVPNLocked()
 		st.Connected = false
+		st.RealTunnelActive = false
 		st.ConnectedSince = ""
 		st.VirtualIP = ""
+		st.StatusNote = "Отключено"
 		saveVPNLocked()
-		cp := *st
+		cp := cloneVPNConfigLocked(st)
 		vpnMu.Unlock()
 		_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "vpn": cp})
 	})
@@ -627,7 +714,7 @@ func RegisterVPNRoutes(mux *http.ServeMux) {
 			SplitDomains          []string `json:"split_domains"`
 			ActiveProfileID       string   `json:"active_profile_id"`
 		}
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		if err := json.NewDecoder(io.LimitReader(r.Body, 64*1024)).Decode(&req); err != nil {
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
@@ -667,16 +754,16 @@ func RegisterVPNRoutes(mux *http.ServeMux) {
 			st.SplitTunnelMode = req.SplitTunnelMode
 		}
 		if req.SplitApps != nil {
-			st.SplitApps = req.SplitApps
+			st.SplitApps = append([]string(nil), req.SplitApps...)
 		}
 		if req.SplitDomains != nil {
-			st.SplitDomains = req.SplitDomains
+			st.SplitDomains = append([]string(nil), req.SplitDomains...)
 		}
 		if req.ActiveProfileID != "" {
 			st.ActiveProfileID = req.ActiveProfileID
 		}
 		saveVPNLocked()
-		cp := *st
+		cp := cloneVPNConfigLocked(st)
 		vpnMu.Unlock()
 		_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "vpn": cp})
 	})
@@ -686,7 +773,7 @@ func RegisterVPNRoutes(mux *http.ServeMux) {
 		var req struct {
 			ID string `json:"id"`
 		}
-		_ = json.NewDecoder(r.Body).Decode(&req)
+		_ = json.NewDecoder(io.LimitReader(r.Body, 16*1024)).Decode(&req)
 		vpnMu.Lock()
 		st := loadVPNLocked()
 		next := make([]VPNProfile, 0, len(st.Profiles))
@@ -699,12 +786,13 @@ func RegisterVPNRoutes(mux *http.ServeMux) {
 		if st.ActiveProfileID == req.ID {
 			st.ActiveProfileID = ""
 			st.Connected = false
+			st.RealTunnelActive = false
 		}
 		if st.EntryProfileID == req.ID {
 			st.EntryProfileID = ""
 		}
 		saveVPNLocked()
-		cp := *st
+		cp := cloneVPNConfigLocked(st)
 		vpnMu.Unlock()
 		_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "vpn": cp})
 	})

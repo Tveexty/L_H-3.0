@@ -108,16 +108,21 @@ function makeDescriptor(
         expandedWidth: 382,
         expandedHeight: 148,
       };
-    case 'music':
+    case 'music': {
+      let expH = 216;
+      if (cfg.lyrics_enabled) expH += 78;
+      if (cfg.track_banner_enabled) expH += 44;
+      if (cfg.expanded_music_style === 'flow_wave' || cfg.wave_seekbar_enabled) expH += 10;
       return {
         kind,
         priority,
         accentHex,
-        compactWidth: Math.round(228 * s),
+        compactWidth: Math.round((cfg.track_banner_enabled ? 248 : 228) * s),
         compactHeight: Math.round(Math.max(36, baseH + 2) * s),
-        expandedWidth: 432,
-        expandedHeight: cfg.lyrics_enabled ? 286 : 212,
+        expandedWidth: 452,
+        expandedHeight: expH,
       };
+    }
     case 'timer':
       return {
         kind,

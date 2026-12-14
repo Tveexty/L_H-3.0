@@ -2087,8 +2087,48 @@ export const LumaDesktopCanvas: React.FC<LumaDesktopCanvasProps> = React.memo(({
       case 'run_js': {
         if (!t) return;
         try {
-          // eslint-disable-next-line no-new-func
-          new Function('toast', t)((msg: string) => onPushToast('JS-виджет', String(msg), 'info'));
+          const workerSrc = `
+            self.onmessage = function(ev) {
+              var code = ev.data;
+              var toast = function(m) { self.postMessage({ type: 'toast', msg: String(m) }); };
+              try {
+                (0, eval)('"use strict";\\n' + code);
+                self.postMessage({ type: 'done' });
+              } catch (err) {
+                self.postMessage({ type: 'error', msg: err && err.message ? err.message : String(err) });
+              }
+            };
+          `;
+          const blob = new Blob([workerSrc], { type: 'application/javascript' });
+          const wUrl = URL.createObjectURL(blob);
+          const worker = new Worker(wUrl);
+          const cleanup = () => {
+            worker.terminate();
+            URL.revokeObjectURL(wUrl);
+          };
+          const killTimer = window.setTimeout(() => {
+            cleanup();
+            onPushToast('JS-виджет', 'Превышен лимит времени выполнения (3с)', 'warning');
+          }, 3000);
+          worker.onmessage = (ev) => {
+            const d = ev.data;
+            if (d?.type === 'toast') {
+              onPushToast('JS-виджет', String(d.msg ?? ''), 'info');
+            } else if (d?.type === 'error') {
+              window.clearTimeout(killTimer);
+              cleanup();
+              onPushToast('Ошибка JS', String(d.msg ?? 'Ошибка скрипта'), 'warning');
+            } else if (d?.type === 'done') {
+              window.clearTimeout(killTimer);
+              cleanup();
+            }
+          };
+          worker.onerror = (err) => {
+            window.clearTimeout(killTimer);
+            cleanup();
+            onPushToast('Ошибка JS', err.message || 'Ошибка выполнения', 'warning');
+          };
+          worker.postMessage(t);
         } catch (err) {
           onPushToast('Ошибка JS', err instanceof Error ? err.message : String(err), 'warning');
         }
@@ -2107,7 +2147,7 @@ export const LumaDesktopCanvas: React.FC<LumaDesktopCanvasProps> = React.memo(({
           const nextVol = Math.max(0, Math.min(100, volume + (t === 'volume_up' ? 10 : -10)));
           fetch('/api/kernel/audio/volume', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ volume: nextVol }) }).catch(() => {});
         } else if (t === 'power_performance' || t === 'power_saver') {
-          fetch('/api/kernel/power/plan', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ plan: t === 'power_performance' ? 'performance' : 'powersaver' }) }).catch(() => {});
+          fetch('/api/kernel/power/plan', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ plan: t === 'power_performance' ? 'performance' : 'saver' }) }).catch(() => {});
           onPushToast('План питания', t === 'power_performance' ? 'Максимум производительности' : 'Энергосбережение', 'success');
         } else if (t === 'clean_temp') {
           fetch('/api/kernel/optimize', { method: 'POST' }).catch(() => {});

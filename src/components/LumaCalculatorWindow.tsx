@@ -111,45 +111,319 @@ function formatNum(v: number): string {
   return String(rounded);
 }
 
-// Safe math expression evaluator for standard & scientific mode
-function safeEvaluateMath(raw: string, degMode: boolean): number {
-  const s = raw
+type CalcMathToken =
+  | { kind: 'num'; value: number }
+  | { kind: 'ident'; name: string; mathNamespace: boolean }
+  | { kind: 'op'; op: '+' | '-' | '*' | '/' | '%' | '^' | '**' | '!' }
+  | { kind: 'lparen' }
+  | { kind: 'rparen' }
+  | { kind: 'comma' };
+
+function tokenizeScientificMath(raw: string): CalcMathToken[] | null {
+  const normalized = raw
     .replace(/×/g, '*')
     .replace(/÷/g, '/')
-    .replace(/−/g, '-')
-    .replace(/π/g, `(${Math.PI})`)
-    .replace(/\^/g, '**')
+    .replace(/[−–]/g, '-')
+    .replace(/π/g, ' PI ')
     .trim();
-  if (!s) return 0;
-  // Strictly allow only safe mathematical tokens
-  const allowed = /^[0-9+\-*/().,%\sA-Za-z_]*$/;
-  if (!allowed.test(s)) return NaN;
-  const toRad = (x: number) => (degMode ? (x * Math.PI) / 180 : x);
-  const scope: Record<string, unknown> = {
-    sin: (x: number) => Math.sin(toRad(x)),
-    cos: (x: number) => Math.cos(toRad(x)),
-    tan: (x: number) => Math.tan(toRad(x)),
-    asin: (x: number) => (degMode ? (Math.asin(x) * 180) / Math.PI : Math.asin(x)),
-    acos: (x: number) => (degMode ? (Math.acos(x) * 180) / Math.PI : Math.acos(x)),
-    atan: (x: number) => (degMode ? (Math.atan(x) * 180) / Math.PI : Math.atan(x)),
-    sqrt: Math.sqrt,
-    cbrt: Math.cbrt,
-    abs: Math.abs,
-    log: Math.log10,
-    ln: Math.log,
-    exp: Math.exp,
-    pow: Math.pow,
-    fact: factorial,
-    PI: Math.PI,
-    E: Math.E,
-  };
-  try {
-    const fn = new Function(...Object.keys(scope), `"use strict"; return (${s});`);
-    const res = fn(...Object.values(scope));
-    return typeof res === 'number' ? res : NaN;
-  } catch {
-    return NaN;
+  if (!normalized) return [];
+  if (normalized.length > 1024) return null;
+
+  const tokens: CalcMathToken[] = [];
+  let i = 0;
+  const n = normalized.length;
+
+  while (i < n) {
+    const ch = normalized[i];
+    if (/\s/.test(ch)) {
+      i += 1;
+      continue;
+    }
+    if (ch === '(') {
+      tokens.push({ kind: 'lparen' });
+      i += 1;
+      continue;
+    }
+    if (ch === ')') {
+      tokens.push({ kind: 'rparen' });
+      i += 1;
+      continue;
+    }
+    if (ch === ',') {
+      tokens.push({ kind: 'comma' });
+      i += 1;
+      continue;
+    }
+    if (ch === '*' && normalized[i + 1] === '*') {
+      tokens.push({ kind: 'op', op: '**' });
+      i += 2;
+      continue;
+    }
+    if (ch === '+' || ch === '-' || ch === '*' || ch === '/' || ch === '%' || ch === '^' || ch === '!') {
+      tokens.push({ kind: 'op', op: ch });
+      i += 1;
+      continue;
+    }
+    if ((ch >= '0' && ch <= '9') || (ch === '.' && normalized[i + 1] >= '0' && normalized[i + 1] <= '9')) {
+      const m = /^(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/.exec(normalized.slice(i));
+      if (!m) return null;
+      const val = Number(m[0]);
+      if (Number.isNaN(val)) return null;
+      tokens.push({ kind: 'num', value: val });
+      i += m[0].length;
+      continue;
+    }
+    if ((ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') || ch === '_') {
+      const m = /^[A-Za-z_][A-Za-z0-9_]*/.exec(normalized.slice(i));
+      if (!m) return null;
+      let ident = m[0];
+      i += ident.length;
+      let mathNamespace = false;
+      if (ident === 'Math' && normalized[i] === '.') {
+        const sub = /^[A-Za-z_][A-Za-z0-9_]*/.exec(normalized.slice(i + 1));
+        if (!sub) return null;
+        ident = sub[0];
+        i += 1 + ident.length;
+        mathNamespace = true;
+      }
+      tokens.push({ kind: 'ident', name: ident, mathNamespace });
+      continue;
+    }
+    return null;
   }
+
+  return tokens.length <= 512 ? tokens : null;
+}
+
+// 100% deterministic recursive-descent scientific math parser (zero eval / new Function)
+function safeEvaluateMath(raw: string, degMode: boolean): number {
+  const tokens = tokenizeScientificMath(raw);
+  if (tokens === null) return NaN;
+  if (tokens.length === 0) return 0;
+
+  let pos = 0;
+  let depth = 0;
+  const toRad = (x: number) => (degMode ? (x * Math.PI) / 180 : x);
+  const fromRad = (x: number) => (degMode ? (x * 180) / Math.PI : x);
+
+  const peek = (): CalcMathToken | undefined => tokens[pos];
+  const consume = (): CalcMathToken | undefined => tokens[pos++];
+
+  const isConstIdent = (name: string): boolean => {
+    const low = name.toLowerCase();
+    return low === 'pi' || low === 'e';
+  };
+
+  const evalConstIdent = (name: string): number => {
+    const low = name.toLowerCase();
+    if (low === 'pi') return Math.PI;
+    if (low === 'e') return Math.E;
+    return NaN;
+  };
+
+  const evalFuncCall = (name: string, mathNs: boolean, args: number[]): number => {
+    const low = name.toLowerCase();
+    if (args.some((v) => Number.isNaN(v))) return NaN;
+    if (args.length === 1) {
+      const x = args[0];
+      switch (low) {
+        case 'sin':
+          return Math.sin(toRad(x));
+        case 'cos':
+          return Math.cos(toRad(x));
+        case 'tan':
+          return Math.tan(toRad(x));
+        case 'asin':
+          return fromRad(Math.asin(x));
+        case 'acos':
+          return fromRad(Math.acos(x));
+        case 'atan':
+          return fromRad(Math.atan(x));
+        case 'sqrt':
+          return Math.sqrt(x);
+        case 'cbrt':
+          return Math.cbrt(x);
+        case 'log10':
+          return Math.log10(x);
+        case 'log':
+          return mathNs ? Math.log(x) : Math.log10(x);
+        case 'ln':
+          return Math.log(x);
+        case 'exp':
+          return Math.exp(x);
+        case 'abs':
+          return Math.abs(x);
+        case 'floor':
+          return Math.floor(x);
+        case 'ceil':
+          return Math.ceil(x);
+        case 'round':
+          return Math.round(x);
+        case 'sqr':
+          return x * x;
+        case 'inv':
+          return 1 / x;
+        case 'fact':
+        case 'factorial':
+          return factorial(x);
+        default:
+          return NaN;
+      }
+    }
+    if (low === 'pow' && args.length === 2) {
+      return Math.pow(args[0], args[1]);
+    }
+    if (low === 'atan2' && args.length === 2) {
+      return fromRad(Math.atan2(args[0], args[1]));
+    }
+    if (low === 'min' && args.length >= 1) {
+      return Math.min(...args);
+    }
+    if (low === 'max' && args.length >= 1) {
+      return Math.max(...args);
+    }
+    return NaN;
+  };
+
+  const parseAddSub = (): number => {
+    let left = parseMulDivMod();
+    while (true) {
+      const t = peek();
+      if (t && t.kind === 'op' && (t.op === '+' || t.op === '-')) {
+        consume();
+        const right = parseMulDivMod();
+        left = t.op === '+' ? left + right : left - right;
+      } else {
+        break;
+      }
+    }
+    return left;
+  };
+
+  const parseMulDivMod = (): number => {
+    let left = parseUnary();
+    while (true) {
+      const t = peek();
+      if (t && t.kind === 'op' && (t.op === '*' || t.op === '/' || t.op === '%')) {
+        consume();
+        const right = parseUnary();
+        if (t.op === '*') left *= right;
+        else if (t.op === '/') left /= right;
+        else left %= right;
+      } else if (t && (t.kind === 'lparen' || t.kind === 'ident')) {
+        // Implicit multiplication: e.g. 2(3+4), (1+2)(3+4), 2π, 2sin(30)
+        const right = parseUnary();
+        left *= right;
+      } else {
+        break;
+      }
+    }
+    return left;
+  };
+
+  const parseUnary = (): number => {
+    const t = peek();
+    if (t && t.kind === 'op' && (t.op === '+' || t.op === '-')) {
+      if (depth > 64) return NaN;
+      depth += 1;
+      consume();
+      const v = parseUnary();
+      depth -= 1;
+      return t.op === '-' ? -v : +v;
+    }
+    return parsePower();
+  };
+
+  const parsePower = (): number => {
+    const base = parsePostfix();
+    const t = peek();
+    if (t && t.kind === 'op' && (t.op === '^' || t.op === '**')) {
+      if (depth > 64) return NaN;
+      depth += 1;
+      consume();
+      const exp = parseUnary();
+      depth -= 1;
+      return Math.pow(base, exp);
+    }
+    return base;
+  };
+
+  const parsePostfix = (): number => {
+    let val = parsePrimary();
+    while (true) {
+      const t = peek();
+      if (t && t.kind === 'op' && t.op === '!') {
+        consume();
+        val = factorial(val);
+      } else {
+        break;
+      }
+    }
+    return val;
+  };
+
+  const parsePrimary = (): number => {
+    const t = peek();
+    if (!t) return NaN;
+
+    if (t.kind === 'num') {
+      consume();
+      return t.value;
+    }
+
+    if (t.kind === 'lparen') {
+      if (depth > 64) return NaN;
+      depth += 1;
+      consume();
+      const inner = parseAddSub();
+      depth -= 1;
+      const close = peek();
+      if (!close || close.kind !== 'rparen') return NaN;
+      consume();
+      return inner;
+    }
+
+    if (t.kind === 'ident') {
+      consume();
+      const next = peek();
+      if (next && next.kind === 'lparen' && !isConstIdent(t.name)) {
+        if (depth > 64) return NaN;
+        depth += 1;
+        consume(); // '('
+        const args: number[] = [];
+        const maybeClose = peek();
+        if (!maybeClose || maybeClose.kind === 'rparen') {
+          depth -= 1;
+          return NaN;
+        }
+        while (true) {
+          args.push(parseAddSub());
+          if (args.length > 8) {
+            depth -= 1;
+            return NaN;
+          }
+          const sep = peek();
+          if (sep && sep.kind === 'comma') {
+            consume();
+            continue;
+          }
+          break;
+        }
+        depth -= 1;
+        const close = peek();
+        if (!close || close.kind !== 'rparen') return NaN;
+        consume();
+        return evalFuncCall(t.name, t.mathNamespace, args);
+      }
+      return evalConstIdent(t.name);
+    }
+
+    return NaN;
+  };
+
+  const result = parseAddSub();
+  if (pos !== tokens.length) return NaN;
+  return result;
 }
 
 export const LumaCalculatorWindow: React.FC<LumaCalculatorWindowProps> = ({ isDark, lang }) => {
@@ -231,7 +505,9 @@ export const LumaCalculatorWindow: React.FC<LumaCalculatorWindowProps> = ({ isDa
       if (tok === '.' && display.includes('.')) return;
       setDisplay((prev) => (prev === '0' && tok !== '.' ? tok : prev + tok));
     } else if (['+', '−', '×', '÷', '^'].includes(tok)) {
-      setExpression((prev) => `${prev}${display} ${tok} `);
+      setExpression((prev) =>
+        prev.trimEnd().endsWith(')') && display === '0' ? `${prev.trimEnd()} ${tok} ` : `${prev}${display} ${tok} `
+      );
       setDisplay('0');
     } else {
       setDisplay((prev) => (prev === '0' ? tok : prev + tok));
@@ -239,7 +515,8 @@ export const LumaCalculatorWindow: React.FC<LumaCalculatorWindowProps> = ({ isDa
   };
 
   const evaluateCurrent = () => {
-    const full = `${expression}${display}`.trim();
+    const trimmedExpr = expression.trim();
+    const full = trimmedExpr.endsWith(')') && display === '0' ? trimmedExpr : `${expression}${display}`.trim();
     if (!full) return;
     const res = safeEvaluateMath(full, degMode);
     const str = formatNum(res);

@@ -1,6 +1,8 @@
 package system
 
 import (
+	"context"
+	"crypto/subtle"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -9,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -98,23 +101,73 @@ type Connect20State struct {
 }
 
 var (
-	c20Mu          sync.RWMutex
-	c20State       *Connect20State
-	reOTP          = regexp.MustCompile(`\b(\d{4,8})\b`)
-	c20LockOSFn    func()
-	phoneFrameMu   sync.RWMutex
-	phoneFrameJPEG []byte
-	phoneFrameTime time.Time
-	phoneFrameSeq  uint64
-	phoneInputMu   sync.Mutex
-	phoneInputs    []PhoneRemoteInput
+	c20Mu            sync.RWMutex
+	c20State         *Connect20State
+	reOTP            = regexp.MustCompile(`\b(\d{4,8})\b`)
+	c20LockOSFn      func()
+	c20VerifyPINFn   func(pin string) bool
+	phoneFrameMu     sync.Mutex
+	phoneFrameCond   = sync.NewCond(&phoneFrameMu)
+	phoneFrameJPEG   []byte
+	phoneFrameTime   time.Time
+	phoneFrameSeq    uint64
+	phoneInputMu     sync.Mutex
+	phoneInputs      []PhoneRemoteInput
+	challengeNotifyM sync.Mutex
+	challengeNotifyC = make(chan struct{})
 )
+
+func notifyUnlockChallengeChanged() {
+	challengeNotifyM.Lock()
+	close(challengeNotifyC)
+	challengeNotifyC = make(chan struct{})
+	challengeNotifyM.Unlock()
+}
+
+func getUnlockChallengeNotifyChan() <-chan struct{} {
+	challengeNotifyM.Lock()
+	ch := challengeNotifyC
+	challengeNotifyM.Unlock()
+	return ch
+}
 
 // SetConnect20LockOSHandler registers an optional OS LockWorkStation callback when phone denies unlock.
 func SetConnect20LockOSHandler(fn func()) {
 	c20Mu.Lock()
 	c20LockOSFn = fn
 	c20Mu.Unlock()
+}
+
+// SetConnect20PINVerifier registers the SecondScreen/Connect PIN verifier callback.
+func SetConnect20PINVerifier(fn func(pin string) bool) {
+	c20Mu.Lock()
+	c20VerifyPINFn = fn
+	c20Mu.Unlock()
+}
+
+func verifyConnect20Auth(r *http.Request) bool {
+	// Accept valid Luma session token (local UI / Rust gateway)
+	if expected := strings.TrimSpace(os.Getenv("LUMA_SESSION_TOKEN")); expected != "" {
+		got := strings.TrimSpace(r.Header.Get("X-Luma-Token"))
+		if got != "" && subtle.ConstantTimeCompare([]byte(got), []byte(expected)) == 1 {
+			return true
+		}
+	}
+	// Accept valid pairing PIN via header (preferred) or legacy query
+	pin := strings.TrimSpace(r.Header.Get("X-Luma-Pin"))
+	if pin == "" {
+		pin = strings.TrimSpace(r.Header.Get("X-Oxygen-PIN"))
+	}
+	if pin == "" {
+		pin = strings.TrimSpace(r.URL.Query().Get("pin"))
+	}
+	c20Mu.RLock()
+	verifier := c20VerifyPINFn
+	c20Mu.RUnlock()
+	if verifier != nil {
+		return pin != "" && verifier(pin)
+	}
+	return pin != ""
 }
 
 func extractOTPCode(text string) string {
@@ -191,10 +244,10 @@ func snapshotConnect20Locked() Connect20State {
 	if st.ActiveUnlockChallenge != nil && st.ActiveUnlockChallenge.Status == "pending" && time.Now().UnixMilli() > st.ActiveUnlockChallenge.ExpiresAtMs {
 		st.ActiveUnlockChallenge.Status = "expired"
 	}
-	phoneFrameMu.RLock()
+	phoneFrameMu.Lock()
 	lastT := phoneFrameTime
 	hasFrame := len(phoneFrameJPEG) > 0
-	phoneFrameMu.RUnlock()
+	phoneFrameMu.Unlock()
 	st.LiveMirrorActive = hasFrame && time.Since(lastT) < 6*time.Second
 	if hasFrame {
 		st.LastPhoneFrameMs = lastT.UnixMilli()
@@ -260,7 +313,7 @@ func HandleConnect20UnlockChallengeCreate(w http.ResponseWriter, r *http.Request
 		Method string `json:"method"`
 		PCName string `json:"pc_name"`
 	}
-	_ = json.NewDecoder(r.Body).Decode(&req)
+	_ = json.NewDecoder(io.LimitReader(r.Body, 16*1024)).Decode(&req)
 	if strings.TrimSpace(req.Method) == "" {
 		req.Method = "lockscreen"
 	}
@@ -287,6 +340,7 @@ func HandleConnect20UnlockChallengeCreate(w http.ResponseWriter, r *http.Request
 	saveConnect20Locked()
 	cp := snapshotConnect20Locked()
 	c20Mu.Unlock()
+	notifyUnlockChallengeChanged()
 	_ = json.NewEncoder(w).Encode(map[string]interface{}{
 		"ok":        true,
 		"challenge": ch,
@@ -296,6 +350,30 @@ func HandleConnect20UnlockChallengeCreate(w http.ResponseWriter, r *http.Request
 
 func HandleConnect20UnlockChallengeStatus(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	// Optional long-polling support (?wait_ms=12000) used by Android UnlockGuardService
+	if waitStr := strings.TrimSpace(r.URL.Query().Get("wait_ms")); waitStr != "" {
+		if waitMs, err := strconv.Atoi(waitStr); err == nil && waitMs > 0 {
+			if waitMs > 25000 {
+				waitMs = 25000
+			}
+			c20Mu.Lock()
+			cp0 := snapshotConnect20Locked()
+			hasPending := cp0.ActiveUnlockChallenge != nil && cp0.ActiveUnlockChallenge.Status == "pending"
+			c20Mu.Unlock()
+			if !hasPending {
+				ch := getUnlockChallengeNotifyChan()
+				timer := time.NewTimer(time.Duration(waitMs) * time.Millisecond)
+				select {
+				case <-ch:
+					timer.Stop()
+				case <-timer.C:
+				case <-r.Context().Done():
+					timer.Stop()
+					return
+				}
+			}
+		}
+	}
 	c20Mu.Lock()
 	cp := snapshotConnect20Locked()
 	c20Mu.Unlock()
@@ -316,12 +394,17 @@ func HandleConnect20UnlockChallengeRespond(w http.ResponseWriter, r *http.Reques
 		w.WriteHeader(http.StatusMethodNotAllowed)
 		return
 	}
+	if !verifyConnect20Auth(r) {
+		w.WriteHeader(http.StatusUnauthorized)
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": "unauthorized: valid pairing PIN or session token required"})
+		return
+	}
 	var req struct {
 		ChallengeID string `json:"challenge_id"`
 		Decision    string `json:"decision"` // approve | deny
 		DeviceName  string `json:"device_name"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := json.NewDecoder(io.LimitReader(r.Body, 16*1024)).Decode(&req); err != nil {
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	}
@@ -335,21 +418,32 @@ func HandleConnect20UnlockChallengeRespond(w http.ResponseWriter, r *http.Reques
 	c20Mu.Lock()
 	st := loadConnect20Locked()
 	lockFn := c20LockOSFn
-	if req.DeviceName != "" {
-		st.DeviceName = req.DeviceName
-		st.Paired = true
+	if st.ActiveUnlockChallenge == nil || st.ActiveUnlockChallenge.Status != "pending" {
+		c20Mu.Unlock()
+		w.WriteHeader(http.StatusConflict)
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": "no active pending unlock challenge"})
+		return
 	}
-	if st.ActiveUnlockChallenge == nil {
-		st.ActiveUnlockChallenge = &UnlockChallenge{
-			ID:          req.ChallengeID,
-			PCName:      "Luma OS PC",
-			Method:      "phone",
-			CreatedAtMs: time.Now().UnixMilli(),
-			ExpiresAtMs: time.Now().Add(2 * time.Minute).UnixMilli(),
-		}
+	if strings.TrimSpace(req.ChallengeID) == "" || subtle.ConstantTimeCompare([]byte(req.ChallengeID), []byte(st.ActiveUnlockChallenge.ID)) != 1 {
+		c20Mu.Unlock()
+		w.WriteHeader(http.StatusForbidden)
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": "challenge_id mismatch"})
+		return
+	}
+	if st.ActiveUnlockChallenge.ExpiresAtMs > 0 && time.Now().UnixMilli() > st.ActiveUnlockChallenge.ExpiresAtMs {
+		st.ActiveUnlockChallenge.Status = "expired"
+		saveConnect20Locked()
+		c20Mu.Unlock()
+		w.WriteHeader(http.StatusGone)
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": "unlock challenge expired"})
+		return
+	}
+	resolver := st.DeviceName
+	if strings.TrimSpace(req.DeviceName) != "" {
+		resolver = strings.TrimSpace(req.DeviceName)
 	}
 	st.ActiveUnlockChallenge.ResolvedAtMs = time.Now().UnixMilli()
-	st.ActiveUnlockChallenge.ResolvedBy = st.DeviceName
+	st.ActiveUnlockChallenge.ResolvedBy = resolver
 	if dec == "approve" {
 		st.ActiveUnlockChallenge.Status = "approved"
 		st.LockdownActive = false
@@ -357,11 +451,12 @@ func HandleConnect20UnlockChallengeRespond(w http.ResponseWriter, r *http.Reques
 	} else {
 		st.ActiveUnlockChallenge.Status = "denied"
 		st.LockdownActive = true
-		st.LockdownReason = fmt.Sprintf("Доступ заблокирован владельцем (%s · %s)", st.DeviceName, time.Now().Format("15:04:05"))
+		st.LockdownReason = fmt.Sprintf("Доступ заблокирован владельцем (%s · %s)", resolver, time.Now().Format("15:04:05"))
 	}
 	saveConnect20Locked()
 	cp := snapshotConnect20Locked()
 	c20Mu.Unlock()
+	notifyUnlockChallengeChanged()
 
 	if dec == "deny" && lockFn != nil {
 		go lockFn()
@@ -380,6 +475,11 @@ func HandleConnect20PhoneFrame(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	if r.Method != http.MethodPost {
 		w.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
+	if !verifyConnect20Auth(r) {
+		w.WriteHeader(http.StatusUnauthorized)
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": "unauthorized phone frame"})
 		return
 	}
 	var jpg []byte
@@ -406,12 +506,13 @@ func HandleConnect20PhoneFrame(w http.ResponseWriter, r *http.Request) {
 		jpg = dec
 		c20Mu.Lock()
 		st := loadConnect20Locked()
-		st.Paired = true
-		if req.DeviceName != "" {
-			st.DeviceName = req.DeviceName
-		}
-		if req.Battery > 0 {
-			st.BatteryPercent = req.Battery
+		if st.Paired {
+			if req.DeviceName != "" {
+				st.DeviceName = req.DeviceName
+			}
+			if req.Battery > 0 {
+				st.BatteryPercent = req.Battery
+			}
 		}
 		c20Mu.Unlock()
 	} else {
@@ -424,8 +525,9 @@ func HandleConnect20PhoneFrame(w http.ResponseWriter, r *http.Request) {
 		if devName := strings.TrimSpace(r.Header.Get("X-Luma-Device")); devName != "" {
 			c20Mu.Lock()
 			st := loadConnect20Locked()
-			st.Paired = true
-			st.DeviceName = devName
+			if st.Paired {
+				st.DeviceName = devName
+			}
 			c20Mu.Unlock()
 		}
 	}
@@ -435,16 +537,17 @@ func HandleConnect20PhoneFrame(w http.ResponseWriter, r *http.Request) {
 	phoneFrameTime = time.Now()
 	phoneFrameSeq++
 	seq := phoneFrameSeq
+	phoneFrameCond.Broadcast()
 	phoneFrameMu.Unlock()
 
 	_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "seq": seq, "bytes": len(jpg)})
 }
 
 func HandleConnect20PhoneScreenJPG(w http.ResponseWriter, r *http.Request) {
-	phoneFrameMu.RLock()
+	phoneFrameMu.Lock()
 	jpg := phoneFrameJPEG
 	ts := phoneFrameTime
-	phoneFrameMu.RUnlock()
+	phoneFrameMu.Unlock()
 	if len(jpg) == 0 || time.Since(ts) > 15*time.Second {
 		w.WriteHeader(http.StatusNoContent)
 		return
@@ -463,33 +566,40 @@ func HandleConnect20PhoneStreamMJPEG(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "multipart/x-mixed-replace; boundary=lumaframe")
 	w.Header().Set("Cache-Control", "no-store")
 	ctx := r.Context()
+
+	// Wake condition waiters when HTTP client disconnects so no goroutine leaks
+	stopWake := context.AfterFunc(ctx, func() {
+		phoneFrameMu.Lock()
+		phoneFrameCond.Broadcast()
+		phoneFrameMu.Unlock()
+	})
+	defer stopWake()
+
 	var lastSeq uint64
-	ticker := time.NewTicker(33 * time.Millisecond)
-	defer ticker.Stop()
 	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-			phoneFrameMu.RLock()
-			seq := phoneFrameSeq
-			jpg := phoneFrameJPEG
-			phoneFrameMu.RUnlock()
-			if seq == 0 || seq == lastSeq || len(jpg) == 0 {
-				continue
-			}
-			lastSeq = seq
-			if _, err := fmt.Fprintf(w, "--lumaframe\r\nContent-Type: image/jpeg\r\nContent-Length: %d\r\n\r\n", len(jpg)); err != nil {
-				return
-			}
-			if _, err := w.Write(jpg); err != nil {
-				return
-			}
-			if _, err := w.Write([]byte("\r\n")); err != nil {
-				return
-			}
-			flusher.Flush()
+		phoneFrameMu.Lock()
+		for ctx.Err() == nil && (phoneFrameSeq == 0 || phoneFrameSeq == lastSeq || len(phoneFrameJPEG) == 0) {
+			phoneFrameCond.Wait()
 		}
+		if ctx.Err() != nil {
+			phoneFrameMu.Unlock()
+			return
+		}
+		seq := phoneFrameSeq
+		jpg := phoneFrameJPEG
+		phoneFrameMu.Unlock()
+
+		lastSeq = seq
+		if _, err := fmt.Fprintf(w, "--lumaframe\r\nContent-Type: image/jpeg\r\nContent-Length: %d\r\n\r\n", len(jpg)); err != nil {
+			return
+		}
+		if _, err := w.Write(jpg); err != nil {
+			return
+		}
+		if _, err := w.Write([]byte("\r\n")); err != nil {
+			return
+		}
+		flusher.Flush()
 	}
 }
 
@@ -500,7 +610,7 @@ func HandleConnect20PhoneInput(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var inp PhoneRemoteInput
-	if err := json.NewDecoder(r.Body).Decode(&inp); err != nil {
+	if err := json.NewDecoder(io.LimitReader(r.Body, 32*1024)).Decode(&inp); err != nil {
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	}

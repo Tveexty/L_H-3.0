@@ -755,18 +755,81 @@ export const LumaCodeStudioWindow: React.FC<LumaCodeStudioWindowProps> = ({ isDa
     }
 
     if (lang === 'javascript' || lang === 'typescript') {
-      const captured: string[] = [];
-      const fakeConsole = {
-        log: (...args: unknown[]) => captured.push(args.map((a) => (typeof a === 'object' ? JSON.stringify(a) : String(a))).join(' ')),
-        warn: (...args: unknown[]) => captured.push('⚠ ' + args.map(String).join(' ')),
-        error: (...args: unknown[]) => captured.push('✖ ' + args.map(String).join(' ')),
+      // Lightweight TS-to-JS type stripper so TypeScript files execute cleanly without runtime SyntaxError
+      const stripTypeScriptTypes = (src: string): string => {
+        let code = src;
+        code = code.replace(/^\s*(?:export\s+)?interface\s+\w+(?:\s*<[^>]+>)?(?:\s+extends\s+[^{]+)?\s*\{[\s\S]*?\n\}/gm, '');
+        code = code.replace(/^\s*(?:export\s+)?type\s+\w+(?:\s*<[^>]+>)?\s*=\s*[^;]+;/gm, '');
+        code = code.replace(/^\s*export\s+(?=(?:const|let|var|function|class|async)\b)/gm, '');
+        code = code.replace(/\b(?:public|private|protected|readonly)\s+/g, '');
+        // Strip `: Type` annotations on const/let/var & function params/returns
+        code = code.replace(/(\b(?:const|let|var)\s+\w+)\s*:\s*[A-Za-z_$][\w$<>,\s|&[\]?]*(?=\s*=)/g, '$1');
+        code = code.replace(/(\bfunction\s+\w+\s*(?:<[^>]+>)?\s*\([^)]*\))\s*:\s*[A-Za-z_$][\w$<>,\s|&[\]?]*(?=\s*\{)/g, '$1');
+        code = code.replace(/(\([^)]*\))\s*:\s*[A-Za-z_$][\w$<>,\s|&[\]?]*(?=\s*=>)/g, '$1');
+        code = code.replace(/([,(]\s*\w+)\??\s*:\s*[A-Za-z_$][\w$<>,\s|&[\]?]*(?=\s*[,)=])/g, '$1');
+        code = code.replace(/\s+as\s+[A-Za-z_$][\w$<>,\s[\]]*/g, '');
+        return code;
       };
+
+      const runnableCode = lang === 'typescript' ? stripTypeScriptTypes(activeTab.content) : activeTab.content;
+
+      // Execute inside an isolated Blob Web Worker (ZERO access to window / document / localStorage / X-Luma-Token!)
       try {
-        // eslint-disable-next-line no-new-func
-        const fn = new Function('console', activeTab.content);
-        const res = fn(fakeConsole);
-        if (res !== undefined) captured.push(`=> ${String(res)}`);
-        setOutputLogs((prev) => [...prev, `[${stamp}] ▶ run ${activeTab.name}`, ...(captured.length ? captured : ['(Успешно выполнено без вывода)'])]);
+        const logs: string[] = [];
+        await new Promise<void>((resolve) => {
+          const workerSource = `
+            self.onmessage = function(ev) {
+              var out = [];
+              var fmt = function(a) {
+                try { return typeof a === 'object' && a !== null ? JSON.stringify(a) : String(a); }
+                catch (e) { return String(a); }
+              };
+              var console = {
+                log: function() { out.push(Array.prototype.slice.call(arguments).map(fmt).join(' ')); },
+                info: function() { out.push(Array.prototype.slice.call(arguments).map(fmt).join(' ')); },
+                warn: function() { out.push('⚠ ' + Array.prototype.slice.call(arguments).map(fmt).join(' ')); },
+                error: function() { out.push('✖ ' + Array.prototype.slice.call(arguments).map(fmt).join(' ')); }
+              };
+              try {
+                var fn = (0, eval)('(function(console){"use strict";\\n' + ev.data + '\\n})');
+                var res = fn(console);
+                if (res !== undefined) out.push('=> ' + fmt(res));
+                self.postMessage({ ok: true, logs: out });
+              } catch (err) {
+                self.postMessage({ ok: false, logs: out, error: err && err.message ? err.message : String(err) });
+              }
+            };
+          `;
+          const blob = new Blob([workerSource], { type: 'application/javascript' });
+          const wUrl = URL.createObjectURL(blob);
+          const worker = new Worker(wUrl);
+          const done = () => {
+            worker.terminate();
+            URL.revokeObjectURL(wUrl);
+            resolve();
+          };
+          const timerId = window.setTimeout(() => {
+            logs.push('✖ Превышен таймаут выполнения в песочнице (5 сек)');
+            done();
+          }, 5000);
+          worker.onmessage = (ev) => {
+            window.clearTimeout(timerId);
+            if (Array.isArray(ev.data?.logs)) logs.push(...ev.data.logs);
+            if (!ev.data?.ok && ev.data?.error) logs.push(`✖ Error: ${ev.data.error}`);
+            done();
+          };
+          worker.onerror = (err) => {
+            window.clearTimeout(timerId);
+            logs.push(`✖ Worker Error: ${err.message || 'Сбой выполнения'}`);
+            done();
+          };
+          worker.postMessage(runnableCode);
+        });
+        setOutputLogs((prev) => [
+          ...prev,
+          `[${stamp}] ▶ run ${activeTab.name}${lang === 'typescript' ? ' (TS → JS Sandbox Worker)' : ' (Sandbox Worker)'}`,
+          ...(logs.length ? logs : ['(Успешно выполнено без вывода)']),
+        ]);
       } catch (err) {
         setOutputLogs((prev) => [...prev, `[${stamp}] ✖ Error: ${err instanceof Error ? err.message : String(err)}`]);
       }
@@ -774,17 +837,29 @@ export const LumaCodeStudioWindow: React.FC<LumaCodeStudioWindowProps> = ({ isDa
     }
 
     if (activeTab.path) {
-      let cmd = '';
-      if (lang === 'python') cmd = `python3 "${activeTab.path}" || python "${activeTab.path}"`;
-      else if (lang === 'go') cmd = `go run "${activeTab.path}"`;
-      else if (lang === 'bash') cmd = `bash "${activeTab.path}"`;
-      else cmd = `echo "Файл ${activeTab.name} (${activeTab.content.length} байт)"`;
-      setOutputLogs((prev) => [...prev, `[${stamp}] $ ${cmd}`]);
+      // Pass program + argument array directly (NEVER interpolate file paths into a shell string!)
+      let program = '';
+      let args: string[] = [];
+      if (lang === 'python') {
+        program = 'python3';
+        args = [activeTab.path];
+      } else if (lang === 'go') {
+        program = 'go';
+        args = ['run', activeTab.path];
+      } else if (lang === 'bash') {
+        program = 'bash';
+        args = [activeTab.path];
+      } else {
+        setOutputLogs((prev) => [...prev, `[${stamp}] Файл ${activeTab.name} (${activeTab.content.length} байт)`]);
+        return;
+      }
+
+      setOutputLogs((prev) => [...prev, `[${stamp}] ▶ ${program} ${args.join(' ')}`]);
       try {
         const res = await fetch('/api/kernel/exec', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ command: cmd }),
+          body: JSON.stringify({ program, args }),
         });
         const data = await res.json();
         const out = [data.stdout, data.stderr].filter(Boolean).join('\n');
@@ -793,7 +868,7 @@ export const LumaCodeStudioWindow: React.FC<LumaCodeStudioWindowProps> = ({ isDa
         setOutputLogs((prev) => [...prev, '✖ Не удалось выполнить команду через ядро ОС']);
       }
     } else {
-      setOutputLogs((prev) => [...prev, `[${stamp}] ℹ Сохраните файл в открытую папку или выберите JavaScript/HTML для запуска без файла`]);
+      setOutputLogs((prev) => [...prev, `[${stamp}] ℹ Сохраните файл в открытую папку или выберите JavaScript/TypeScript/HTML для запуска без файла`]);
     }
   }, [activeTab]);
 

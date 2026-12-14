@@ -1,21 +1,28 @@
 {
   "schema_version": 1,
   "channel": "beta",
-  "latest_version": "H26.12.3",
-  "tag": "vH26.12.3",
+  "latest_version": "H26.12.4",
+  "tag": "vH26.12.4",
   "base_os_version": "2.0.5",
-  "title": "Luma OS Beta H26.12.3 (Фикс видимости Dynamic Island 2.0, Скрытие/Наведение строки состояния, Фикс определения музыки GSMTC · Декабрь 2026)",
-  "published_at": "2026-12-08T11:30:00Z",
-  "pro_url": "https://github.com/Tveexty/L_H-3.0/raw/main/beta/LumaOS_H26.12.3_Pro.exe",
-  "base_url": "https://github.com/Tveexty/L_H-3.0/raw/main/beta/LumaOS_H26.12.3_Base.exe",
-  "notes_url": "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/docs/patch_notes/PATCH_NOTES_H26.12.3.md",
+  "title": "Luma OS Beta H26.12.4 (Гибридное Rust-ядро LumaCore-RS 4.0, Полный аудит 6 разделов, Dynamic Island 2.0: Баннер трека + Караоке по словам + Живая волна + Поверх всех окон · Декабрь 2026)",
+  "published_at": "2026-12-14T12:00:00Z",
+  "pro_url": "https://github.com/Tveexty/L_H-3.0/raw/main/beta/LumaOS_H26.12.4_Pro.exe",
+  "base_url": "https://github.com/Tveexty/L_H-3.0/raw/main/beta/LumaOS_H26.12.4_Base.exe",
+  "notes_url": "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/docs/patch_notes/PATCH_NOTES_H26.12.4.md",
   "changelog": [
-    "Исправлена полная невидимость Dynamic Island 2.0 в полноэкранной Luma OS: детектор полноэкранных игр (detectFullscreenGameOS) теперь использует shell32!SHQueryUserNotificationState и исключает собственное окно/PID Luma OS, а внутри сфокусированной Luma OS остров гарантированно отображается поверх верхней строки состояния (z-index 9750)",
-    "Добавлена настройка режима отображения верхней строки состояния (Status Bar): «Всегда видна», «Только при наведении курсора» (плавно выезжает по левому/правому верхнему краю без конфликта с Dynamic Island 2.0 и автоматически прячется) и «Всегда скрыта» (освобождает верх экрана и 32 px рабочего пространства) — доступна в Настройках «Уведомления и статус-бар» и «Dynamic Island 2.0»",
-    "Полностью исправлен баг с определением играющей музыки Windows (GSMTC): убран устаревший вызов /api/kernel/island/toggle, который отключал опрос музыки на старте; внедрён единый постоянный фоновый WinRT SMTC-наблюдатель (обновление каждые 1.2с, <0.05% ЦП, без перезапусков PowerShell), который видит все плееры (Spotify, Яндекс Музыка, VK, Chrome, Edge, Firefox, Opera, Apple Music, AIMP, VLC, Telegram) даже свёрнутыми в трей",
-    "Умный приоритет медиа-сессий (активно играющий трек всегда приоритетнее стоящей на паузе вкладки), компенсация живого прогресса трека по LastUpdatedTime, встроенное кэширование обложек без лишних процессов, защита от мигания при смене трека (debounce) и исправленное действие playpause в ControlMedia"
+    "Гибридное ядро на языке Rust (LumaCore-RS 4.0): главный процесс Windows (.exe), шлюз безопасности 127.0.0.1:49216 с криптографическим сессионным токеном X-Luma-Token (BCryptGenRandom), защитой от DNS-rebinding (Host/Origin), строгой проверкой POST + application/json, автоматическим Watchdog подсистем и нативным Win32 Dynamic Island 2.0",
+    "Dynamic Island 2.0 (H26.12.4): баннер активного трека в плеере («Сейчас играет» + источник + обложка), пословная караоке-подсветка текста песен (lrclib.net + Enhanced LRC с плавным прогрессом активного слова), новый стиль плеера «Живая волна» и анимированная 60 FPS волна таймлайна вместо плоской линии, сверхплавная 4x sub-stepped физика пружин и полноценный интерактивный Win32-оверлей на Rust поверх любых приложений Windows (Chrome, Discord, Telegram, VS Code, Explorer)",
+    "Полный аудит и исправление всех 6 категорий проблем: (1) утечки AudioContext, Blob URL, MediaElements, интервалов и перерендер App.tsx на фронтенде; (2) гонки данных RLock, GDI DIB-кэш, кэш захвата экрана, таймауты HTTP, sync.Cond MJPEG и MaxBytesReader в Go; (3) Android 14/15 MediaProjection.Callback, ExecutorService, потоковая выгрузка файлов без OOM, WeakReference, SHA-256 апдейтер, Long-Polling и убранный .jks в LumaConnect Android; (4) логические баги AutoTranslator, SemVer, PowerPlan, TS-транспиляция, тумблер Dynamic Island, copyPathRecursive и честный режим VPN; (5) все 12 критических дыр безопасности (сессионный токен, Private Vault, DPAPI-ключи VFS, Face ID anti-spoof, XSS/traversal App Store & Wallpaper Engine, fs/raw sandbox, SecondScreen PIN, Connect20 ChallengeID, безопасный математический парсер и Web Worker sandbox); (6) удаление >13 МБ мёртвого кода, дубликатов и заглушек"
   ],
   "builds": [
+    {
+      "version": "H26.12.4",
+      "tag": "vH26.12.4",
+      "date": "2026-12-14",
+      "pro_url": "https://github.com/Tveexty/L_H-3.0/raw/main/beta/LumaOS_H26.12.4_Pro.exe",
+      "base_url": "https://github.com/Tveexty/L_H-3.0/raw/main/beta/LumaOS_H26.12.4_Base.exe",
+      "summary": "Гибридное Rust-ядро LumaCore-RS 4.0, полный аудит безопасности/утечек/багов (все 6 разделов) и Dynamic Island 2.0: баннер трека, караоке по словам, живая волна и полноценная работа поверх всех окон Windows"
+    },
     {
       "version": "H26.12.3",
       "tag": "vH26.12.3",

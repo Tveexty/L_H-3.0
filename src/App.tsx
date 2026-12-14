@@ -697,6 +697,56 @@ const LumaTaskbarClock = React.memo(function LumaTaskbarClock({
   );
 });
 
+let sharedToastAudioCtx: AudioContext | null = null;
+function playSingletonToastBeep(isWarning: boolean) {
+  try {
+    const AudioCtx =
+      window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return;
+    if (!sharedToastAudioCtx || sharedToastAudioCtx.state === 'closed') {
+      sharedToastAudioCtx = new AudioCtx();
+    }
+    const ctx = sharedToastAudioCtx;
+    if (ctx.state === 'suspended') {
+      void ctx.resume().catch(() => {});
+    }
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.value = isWarning ? 620 : 880;
+    const t0 = ctx.currentTime;
+    gain.gain.setValueAtTime(0.05, t0);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.14);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.onended = () => {
+      try {
+        osc.disconnect();
+        gain.disconnect();
+      } catch {
+        // ignore
+      }
+    };
+    osc.start(t0);
+    osc.stop(t0 + 0.15);
+  } catch {
+    // ignore audio autoplay restriction
+  }
+}
+
+const LumaLiveClockPreview = React.memo(function LumaLiveClockPreview(
+  props: Omit<React.ComponentProps<typeof LumaClockRenderer>, 'now'>
+) {
+  const [previewNow, setPreviewNow] = useState<Date>(() => new Date());
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      setPreviewNow(new Date());
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, []);
+  return <LumaClockRenderer {...props} now={previewNow} />;
+});
 
 const INITIAL_WINDOWS: Record<DexWinId, DexWinState> = {
   explorer: { open: false, minimized: false, z: 20, desktop: 1 },
@@ -2020,7 +2070,6 @@ export default function App() {
   const [clockAccentColor, setClockAccentColor] = useState<string>(savedState?.clockAccentColor || '#d71921');
   const [clockGlowIntensity, setClockGlowIntensity] = useState<number>(savedState?.clockGlowIntensity ?? 12);
   const [clockBlinkColon, setClockBlinkColon] = useState<boolean>(savedState?.clockBlinkColon ?? false);
-  const [now, setNow] = useState<Date>(() => new Date());
 
   // --- Adaptive Day/Night & Right-Click Back ---
   const [adaptiveThemeEnabled, setAdaptiveThemeEnabled] = useState<boolean>(
@@ -2842,24 +2891,7 @@ export default function App() {
     const id = `${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
     setToasts((prev) => [...prev.slice(-2), { id, title, message, type }]);
     if (notificationSoundEnabled && !isMuted) {
-      try {
-        const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-        if (AudioCtx) {
-          const ctx = new AudioCtx();
-          const osc = ctx.createOscillator();
-          const gain = ctx.createGain();
-          osc.type = 'sine';
-          osc.frequency.value = type === 'warning' ? 620 : 880;
-          gain.gain.setValueAtTime(0.05, ctx.currentTime);
-          gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.14);
-          osc.connect(gain);
-          gain.connect(ctx.destination);
-          osc.start();
-          osc.stop(ctx.currentTime + 0.15);
-        }
-      } catch {
-        // ignore audio autoplay restriction
-      }
+      playSingletonToastBeep(type === 'warning');
     }
     window.setTimeout(() => {
       setToasts((prev) => prev.filter((t) => t.id !== id));
@@ -3646,20 +3678,20 @@ export default function App() {
     }
   };
 
-  const focusWindow = (id: DexWinId) => {
+  const focusWindow = useCallback((id: DexWinId) => {
     zCounterRef.current += 1;
     const nextZ = zCounterRef.current;
     touchWindowMru(`luma_${id}`);
     setWindows((prev) => ({ ...prev, [id]: { ...prev[id], z: nextZ } }));
-  };
+  }, []);
 
-  const minimizeWindow = (id: DexWinId) => {
+  const minimizeWindow = useCallback((id: DexWinId) => {
     setWindows((prev) => ({ ...prev, [id]: { ...prev[id], minimized: true } }));
-  };
+  }, []);
 
-  const closeWindow = (id: DexWinId) => {
+  const closeWindow = useCallback((id: DexWinId) => {
     setWindows((prev) => ({ ...prev, [id]: { ...prev[id], open: false, minimized: false } }));
-  };
+  }, []);
 
   const showDesktop = () => {
     touchWindowMru('luma_home_desktop');
@@ -4540,7 +4572,12 @@ export default function App() {
       const msg = ev.data;
       if (!msg || typeof msg !== 'object') return;
       if (msg.themeKey) setThemeKey((p) => (p === msg.themeKey ? p : msg.themeKey));
-      if (typeof msg.dynamicIslandEnabled === 'boolean') setDynamicIslandEnabled(msg.dynamicIslandEnabled);
+      if (typeof msg.dynamicIslandEnabled === 'boolean') {
+        setDynamicIslandEnabled(msg.dynamicIslandEnabled);
+        window.dispatchEvent(
+          new CustomEvent('luma-island-v2-external-toggle', { detail: { enabled: msg.dynamicIslandEnabled } })
+        );
+      }
       if (typeof msg.volume === 'number') setVolume(msg.volume);
       if (typeof msg.isMuted === 'boolean') setIsMuted(msg.isMuted);
     };
@@ -4679,22 +4716,9 @@ export default function App() {
     isFullscreen,
   ]);
 
-  // --- LumaCore 1.4 Zero-Idle-Render Tickers ---
-  // 1) Root clock state ONLY updates when Settings -> Clock preview is visible (1s) or Adaptive Day/Night is enabled (30s).
-  //    Taskbar clock uses isolated memoized <LumaTaskbarClock /> so App.tsx stays at 0 re-renders/min when idle!
-  const clockPreviewActive = windows.settings.open && settingsTab === 'clock';
-  useEffect(() => {
-    if (!clockPreviewActive && !adaptiveThemeEnabled) return;
-    setNow(new Date());
-    const stepMs = clockPreviewActive ? 1000 : 30000;
-    const id = window.setInterval(() => {
-      if (typeof document !== 'undefined' && document.hidden) return;
-      setNow(new Date());
-    }, stepMs);
-    return () => window.clearInterval(id);
-  }, [clockPreviewActive, adaptiveThemeEnabled]);
-
-  // 2) Active timers (Running App session clock + Island Timer/Stopwatch) ONLY run while active!
+  // --- LumaCore-RS 4.0 Zero-Idle-Render Tickers ---
+  // Clock preview uses isolated memoized <LumaLiveClockPreview /> and taskbar clock uses <LumaTaskbarClock />,
+  // so the 19,500-line App.tsx has 0 clock re-renders per minute!
   const hasRunningApp = useMemo(() => apps.some((a) => a.isRunning), [apps]);
   useEffect(() => {
     if (!hasRunningApp && !islandTimerRunning && !islandStopwatchRunning) return;
@@ -4732,20 +4756,26 @@ export default function App() {
     return () => window.clearInterval(id);
   }, [hasRunningApp, islandTimerRunning, islandStopwatchRunning]);
 
-  // --- Adaptive Day / Night Scheduler ---
+  // --- Adaptive Day / Night Scheduler (checks time locally every 30s — zero root re-renders unless theme flips!) ---
   useEffect(() => {
     if (!adaptiveThemeEnabled) return;
-    const curMin = now.getHours() * 60 + now.getMinutes();
-    const toMin = (hhmm: string) => {
-      const [h, m] = hhmm.split(':').map(Number);
-      return (h || 0) * 60 + (m || 0);
+    const evaluateDayNight = () => {
+      const curDate = new Date();
+      const curMin = curDate.getHours() * 60 + curDate.getMinutes();
+      const toMin = (hhmm: string) => {
+        const [h, m] = hhmm.split(':').map(Number);
+        return (h || 0) * 60 + (m || 0);
+      };
+      const isDay = curMin >= toMin(dayStartTime) && curMin < toMin(nightStartTime);
+      const target = isDay ? dayThemeKey : nightThemeKey;
+      if (allThemesMap[target]) {
+        setThemeKey((cur) => (cur === target ? cur : target));
+      }
     };
-    const isDay = curMin >= toMin(dayStartTime) && curMin < toMin(nightStartTime);
-    const target = isDay ? dayThemeKey : nightThemeKey;
-    if (themeKey !== target && allThemesMap[target]) {
-      setThemeKey(target);
-    }
-  }, [adaptiveThemeEnabled, dayStartTime, nightStartTime, dayThemeKey, nightThemeKey, now, themeKey, allThemesMap]);
+    evaluateDayNight();
+    const id = window.setInterval(evaluateDayNight, 30000);
+    return () => window.clearInterval(id);
+  }, [adaptiveThemeEnabled, dayStartTime, nightStartTime, dayThemeKey, nightThemeKey, allThemesMap]);
 
   // --- Poll REAL Host Telemetry & REAL Running Host OS Windows from LumaCore 1.4 (Zero-WMI Engine) ---
   const pollSystemTelemetry = async () => {
@@ -4989,9 +5019,12 @@ export default function App() {
           case 'optimize_ram':
             void fetch('/api/kernel/optimize', { method: 'POST' }).catch(() => {});
             break;
-          case 'toggle_island':
-            setDynamicIslandEnabled(p !== 'off');
+          case 'toggle_island': {
+            const nextEn = p !== 'off';
+            setDynamicIslandEnabled(nextEn);
+            window.dispatchEvent(new CustomEvent('luma-island-v2-external-toggle', { detail: { enabled: nextEn } }));
             break;
+          }
           case 'toggle_dual_bar':
             setDualTaskbarMode(p !== 'off');
             break;
@@ -6815,10 +6848,14 @@ export default function App() {
     }).catch(() => {});
   };
 
-  const handleToggleDynamicIsland = () => {
-    setDynamicIslandEnabled(false);
-    bcRef.current?.postMessage({ dynamicIslandEnabled: false });
-  };
+  const handleToggleDynamicIsland = useCallback(() => {
+    setDynamicIslandEnabled((prev) => {
+      const next = !prev;
+      bcRef.current?.postMessage({ dynamicIslandEnabled: next });
+      window.dispatchEvent(new CustomEvent('luma-island-v2-external-toggle', { detail: { enabled: next } }));
+      return next;
+    });
+  }, []);
 
   const handleRefreshLocation = async () => {
     try {
@@ -13721,8 +13758,7 @@ export default function App() {
                         isDark ? 'bg-[#09090b] border-white/10' : 'bg-[#d6d7d1] border-zinc-400/60'
                       }`}
                     >
-                      <LumaClockRenderer
-                        now={now}
+                      <LumaLiveClockPreview
                         clockStyle={clockStyle}
                         timeFormat={timeFormat}
                         showSeconds={showSeconds}

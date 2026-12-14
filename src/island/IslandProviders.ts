@@ -45,6 +45,9 @@ function playCompletionChime(urgent = false) {
       osc.start(t0);
       osc.stop(t0 + 0.3);
     });
+    window.setTimeout(() => {
+      void ctx.close().catch(() => {});
+    }, notes.length * 180 + 400);
   } catch {
     // ignore WebAudio autoplay restrictions
   }
@@ -304,13 +307,48 @@ export function useIslandProviders(ext: IslandExternalProps) {
         setNotifications([]);
       }
     };
+    const onExternalToggle = (ev: Event) => {
+      const en = (ev as CustomEvent)?.detail?.enabled;
+      if (typeof en === 'boolean') {
+        updateConfig({ enabled: en });
+      }
+    };
     window.addEventListener('luma-island-v2-config-changed', onCfg);
     window.addEventListener('luma-island-v2-demo', onDemo);
+    window.addEventListener('luma-island-v2-external-toggle', onExternalToggle);
     return () => {
       window.removeEventListener('luma-island-v2-config-changed', onCfg);
       window.removeEventListener('luma-island-v2-demo', onDemo);
+      window.removeEventListener('luma-island-v2-external-toggle', onExternalToggle);
     };
-  }, [pushLocalEvent]);
+  }, [pushLocalEvent, updateConfig]);
+
+  const [trackBannerFlash, setTrackBannerFlash] = useState<boolean>(false);
+  const lastBannerTrackRef = useRef<string>('');
+  const bannerTimerRef = useRef<number | null>(null);
+
+  // Trigger sleek Track Banner highlight whenever an active playing track changes
+  useEffect(() => {
+    if (!config.track_banner_enabled || !media.available || !media.title) {
+      setTrackBannerFlash(false);
+      return;
+    }
+    const key = `${media.title.trim()}|${media.artist.trim()}`;
+    if (key && key !== lastBannerTrackRef.current) {
+      lastBannerTrackRef.current = key;
+      setTrackBannerFlash(true);
+      if (bannerTimerRef.current) window.clearTimeout(bannerTimerRef.current);
+      bannerTimerRef.current = window.setTimeout(() => {
+        setTrackBannerFlash(false);
+      }, 4200);
+    }
+  }, [config.track_banner_enabled, media.available, media.title, media.artist]);
+
+  useEffect(() => {
+    return () => {
+      if (bannerTimerRef.current) window.clearTimeout(bannerTimerRef.current);
+    };
+  }, []);
 
   // Poll unified /api/kernel/island/v2/state every 1.2s
   useEffect(() => {
@@ -326,11 +364,22 @@ export function useIslandProviders(ext: IslandExternalProps) {
         if (!d?.ok || !alive) return;
 
         if (d.media && (d.media.title || !simMediaActive)) {
-          setMedia((prev) => ({
-            ...prev,
-            ...d.media,
-            audio_outputs: d.media.audio_outputs?.length ? d.media.audio_outputs : prev.audio_outputs,
-          }));
+          setMedia((prev) => {
+            // Avoid small backward jitter against local 60ms karaoke interpolator when same track is playing
+            const sameTrack =
+              prev.title === d.media.title &&
+              prev.artist === d.media.artist &&
+              Boolean(d.media.is_playing) === prev.is_playing;
+            const posDiff = Math.abs((d.media.position_sec ?? 0) - prev.position_sec);
+            const mergedPos =
+              sameTrack && d.media.is_playing && posDiff < 1.35 ? prev.position_sec : (d.media.position_sec ?? 0);
+            return {
+              ...prev,
+              ...d.media,
+              position_sec: mergedPos,
+              audio_outputs: d.media.audio_outputs?.length ? d.media.audio_outputs : prev.audio_outputs,
+            };
+          });
         }
         if (Array.isArray(d.notifications)) {
           setNotifications(d.notifications);
@@ -376,23 +425,28 @@ export function useIslandProviders(ext: IslandExternalProps) {
     };
   }, [config.enabled, simMediaActive, ext.city, ext.weatherTempC, ext.weatherDesc, pushLocalEvent]);
 
-  // Smooth local playback position advancement when playing (for synced lrclib.net lyrics & seek bar!)
+  // High-precision 60ms local playback position advancement for silky word-by-word karaoke sweep & wave timeline!
   useEffect(() => {
     if (!media.available || !media.is_playing) return;
+    let lastTs = performance.now();
     const id = window.setInterval(() => {
+      const nowTs = performance.now();
+      const dtSec = Math.min(0.25, Math.max(0.01, (nowTs - lastTs) / 1000));
+      lastTs = nowTs;
       setMedia((prev) => {
         if (!prev.is_playing) return prev;
         const dur = prev.duration_sec > 0 ? prev.duration_sec : 210;
-        const nextPos = prev.position_sec + 0.25;
+        const nextPos = prev.position_sec + dtSec;
         return { ...prev, position_sec: nextPos >= dur ? 0 : nextPos };
       });
-    }, 250);
+    }, 60);
     return () => window.clearInterval(id);
   }, [media.available, media.is_playing]);
 
-  // Smooth demo download progress increment if demo download active
+  // Audit 1.5 FIX: depend ONLY on boolean hasSimDownload (NOT downloads array) so interval isn't recreated every 850ms!
+  const hasSimDownload = downloads.some((d) => d.id.startsWith('sim_dl_'));
   useEffect(() => {
-    if (!downloads.some((d) => d.id.startsWith('sim_dl_'))) return;
+    if (!hasSimDownload) return;
     const id = window.setInterval(() => {
       setDownloads((prev) =>
         prev
@@ -405,7 +459,7 @@ export function useIslandProviders(ext: IslandExternalProps) {
       );
     }, 850);
     return () => window.clearInterval(id);
-  }, [downloads]);
+  }, [hasSimDownload]);
 
   // Auto-fetch synced lyrics from lrclib.net whenever active track changes
   useEffect(() => {
@@ -496,7 +550,18 @@ export function useIslandProviders(ext: IslandExternalProps) {
   const controlMedia = useCallback(
     async (action: 'playpause' | 'prev' | 'next' | 'set_output', extra?: { outputId?: string; seekSec?: number }) => {
       if (typeof extra?.seekSec === 'number') {
-        setMedia((m) => ({ ...m, position_sec: Math.max(0, Math.min(m.duration_sec || 200, extra.seekSec!)) }));
+        const clamped = Math.max(0, Math.min(media.duration_sec || 200, extra.seekSec));
+        setMedia((m) => ({ ...m, position_sec: clamped }));
+        if (!simMediaActive) {
+          await fetch('/api/kernel/island/v2/media/action', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              action: `seek_to:${clamped.toFixed(1)}`,
+              source_app: media.source_app || 'current',
+            }),
+          }).catch(() => {});
+        }
         return;
       }
       if (action === 'playpause') {
@@ -516,7 +581,7 @@ export function useIslandProviders(ext: IslandExternalProps) {
         }),
       }).catch(() => {});
     },
-    [media.source_app]
+    [media.source_app, media.duration_sec, simMediaActive]
   );
 
   const replyNotification = useCallback(async (notif: IslandNotificationItem, replyText: string) => {
@@ -613,6 +678,7 @@ export function useIslandProviders(ext: IslandExternalProps) {
     updateConfig,
     media,
     lyrics,
+    trackBannerFlash,
     notifications,
     call,
     downloads,

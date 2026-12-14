@@ -27,6 +27,8 @@ import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.ByteBuffer;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
@@ -47,14 +49,16 @@ public class ScreenMirrorService extends Service {
     public static volatile boolean isRunning = false;
 
     private MediaProjection projection;
+    private MediaProjection.Callback projectionCallback;
     private VirtualDisplay virtualDisplay;
     private ImageReader imageReader;
     private HandlerThread captureThread;
     private Handler captureHandler;
-    private final AtomicBoolean sending = new AtomicBoolean(false);
+    private ExecutorService uploadExecutor;
+    private final AtomicBoolean frameBusy = new AtomicBoolean(false);
     private volatile long lastSentMs = 0L;
-    private String baseUrl = "";
-    private String pin = "";
+    private volatile String baseUrl = "";
+    private volatile String pin = "";
 
     @Override
     public IBinder onBind(Intent intent) {
@@ -69,12 +73,14 @@ public class ScreenMirrorService extends Service {
         }
         int resultCode = intent.getIntExtra(EXTRA_RESULT_CODE, 0);
         Intent resultData = intent.getParcelableExtra(EXTRA_RESULT_DATA);
-        baseUrl = intent.getStringExtra(EXTRA_BASE_URL);
-        pin = intent.getStringExtra(EXTRA_PIN);
-        if (resultData == null || baseUrl == null || baseUrl.isEmpty()) {
+        String nextBaseUrl = intent.getStringExtra(EXTRA_BASE_URL);
+        String nextPin = intent.getStringExtra(EXTRA_PIN);
+        if (resultData == null || nextBaseUrl == null || nextBaseUrl.isEmpty()) {
             stopSelf();
             return START_NOT_STICKY;
         }
+        baseUrl = nextBaseUrl;
+        pin = nextPin == null ? "" : nextPin;
 
         startMirrorForeground();
         startProjection(resultCode, resultData);
@@ -103,9 +109,68 @@ public class ScreenMirrorService extends Service {
         }
     }
 
-    private void startProjection(int resultCode, Intent resultData) {
+    private synchronized ExecutorService ensureUploadExecutor() {
+        if (uploadExecutor == null || uploadExecutor.isShutdown()) {
+            uploadExecutor = Executors.newSingleThreadExecutor(r -> {
+                Thread t = new Thread(r, "LumaMirrorFrameUpload");
+                t.setDaemon(true);
+                return t;
+            });
+        }
+        return uploadExecutor;
+    }
+
+    private synchronized void releaseDisplayAndReader() {
+        if (virtualDisplay != null) {
+            try {
+                virtualDisplay.release();
+            } catch (Throwable ignored) {}
+            virtualDisplay = null;
+        }
+        if (imageReader != null) {
+            try {
+                imageReader.setOnImageAvailableListener(null, null);
+            } catch (Throwable ignored) {}
+            try {
+                imageReader.close();
+            } catch (Throwable ignored) {}
+            imageReader = null;
+        }
+    }
+
+    private synchronized void releaseProjectionResources() {
+        releaseDisplayAndReader();
+        if (projection != null) {
+            if (projectionCallback != null) {
+                try {
+                    projection.unregisterCallback(projectionCallback);
+                } catch (Throwable ignored) {}
+                projectionCallback = null;
+            }
+            try {
+                projection.stop();
+            } catch (Throwable ignored) {}
+            projection = null;
+        }
+        if (captureThread != null) {
+            try {
+                captureThread.quitSafely();
+            } catch (Throwable ignored) {}
+            captureThread = null;
+            captureHandler = null;
+        }
+        frameBusy.set(false);
+    }
+
+    private synchronized void startProjection(int resultCode, Intent resultData) {
+        releaseProjectionResources();
+        ensureUploadExecutor();
         try {
             MediaProjectionManager mpm = (MediaProjectionManager) getSystemService(Context.MEDIA_PROJECTION_SERVICE);
+            if (mpm == null) {
+                stopSelf();
+                return;
+            }
             projection = mpm.getMediaProjection(resultCode, resultData);
             if (projection == null) {
                 stopSelf();
@@ -130,13 +195,16 @@ public class ScreenMirrorService extends Service {
 
             imageReader.setOnImageAvailableListener(reader -> {
                 Image img = null;
+                boolean acquiredBusy = false;
+                boolean handedOff = false;
                 try {
                     img = reader.acquireLatestImage();
                     if (img == null) return;
                     long now = System.currentTimeMillis();
-                    if (now - lastSentMs < 75 || !sending.compareAndSet(false, true)) {
+                    if (now - lastSentMs < 75 || !frameBusy.compareAndSet(false, true)) {
                         return;
                     }
+                    acquiredBusy = true;
                     lastSentMs = now;
 
                     Image.Plane plane = img.getPlanes()[0];
@@ -147,7 +215,9 @@ public class ScreenMirrorService extends Service {
 
                     Bitmap padded = Bitmap.createBitmap(capW + rowPadding / Math.max(1, pixelStride), capH, Bitmap.Config.ARGB_8888);
                     padded.copyPixelsFromBuffer(buf);
-                    Bitmap cropped = Bitmap.createBitmap(padded, 0, 0, capW, capH);
+                    Bitmap cropped = (padded.getWidth() == capW)
+                            ? padded
+                            : Bitmap.createBitmap(padded, 0, 0, capW, capH);
                     if (padded != cropped) padded.recycle();
 
                     ByteArrayOutputStream baos = new ByteArrayOutputStream(32768);
@@ -155,21 +225,38 @@ public class ScreenMirrorService extends Service {
                     cropped.recycle();
                     final byte[] jpg = baos.toByteArray();
 
-                    new Thread(() -> {
-                        try {
-                            uploadFrame(jpg);
-                        } finally {
-                            sending.set(false);
-                        }
-                    }).start();
+                    ExecutorService exec = uploadExecutor;
+                    if (exec != null && !exec.isShutdown()) {
+                        exec.execute(() -> {
+                            try {
+                                uploadFrame(jpg);
+                            } finally {
+                                frameBusy.set(false);
+                            }
+                        });
+                        handedOff = true;
+                    }
                 } catch (Throwable ignored) {
-                    sending.set(false);
                 } finally {
+                    if (acquiredBusy && !handedOff) {
+                        frameBusy.set(false);
+                    }
                     if (img != null) {
                         try { img.close(); } catch (Throwable ignored) {}
                     }
                 }
             }, captureHandler);
+
+            // Android 14/15 requirement: register MediaProjection.Callback BEFORE createVirtualDisplay
+            projectionCallback = new MediaProjection.Callback() {
+                @Override
+                public void onStop() {
+                    isRunning = false;
+                    releaseDisplayAndReader();
+                    stopSelf();
+                }
+            };
+            projection.registerCallback(projectionCallback, captureHandler);
 
             virtualDisplay = projection.createVirtualDisplay(
                     "LumaConnectMirror",
@@ -183,37 +270,52 @@ public class ScreenMirrorService extends Service {
             );
             isRunning = true;
         } catch (Throwable e) {
+            isRunning = false;
+            releaseProjectionResources();
             stopSelf();
         }
     }
 
     private void uploadFrame(byte[] jpg) {
+        HttpURLConnection conn = null;
         try {
-            HttpURLConnection conn = (HttpURLConnection) new URL(baseUrl + "/api/connect2/phone-frame?pin=" + pin).openConnection();
+            String currentBase = baseUrl;
+            String currentPin = pin;
+            conn = (HttpURLConnection) new URL(currentBase + "/api/connect2/phone-frame?pin=" + currentPin).openConnection();
             conn.setRequestMethod("POST");
             conn.setDoOutput(true);
             conn.setConnectTimeout(1500);
             conn.setReadTimeout(2000);
             conn.setRequestProperty("Content-Type", "image/jpeg");
-            conn.setRequestProperty("X-Oxygen-PIN", pin);
+            conn.setRequestProperty("X-Luma-Pin", currentPin);
+            conn.setRequestProperty("X-Oxygen-PIN", currentPin);
             conn.setRequestProperty("X-Luma-Device", Build.MODEL);
             conn.setFixedLengthStreamingMode(jpg.length);
-            OutputStream os = conn.getOutputStream();
-            os.write(jpg);
-            os.flush();
-            os.close();
+            try (OutputStream os = conn.getOutputStream()) {
+                os.write(jpg);
+                os.flush();
+            }
             conn.getResponseCode();
-            conn.disconnect();
-        } catch (Throwable ignored) {}
+        } catch (Throwable ignored) {
+        } finally {
+            if (conn != null) {
+                conn.disconnect();
+            }
+        }
     }
 
     @Override
     public void onDestroy() {
         isRunning = false;
-        try { if (virtualDisplay != null) virtualDisplay.release(); } catch (Throwable ignored) {}
-        try { if (imageReader != null) imageReader.close(); } catch (Throwable ignored) {}
-        try { if (projection != null) projection.stop(); } catch (Throwable ignored) {}
-        try { if (captureThread != null) captureThread.quitSafely(); } catch (Throwable ignored) {}
+        releaseProjectionResources();
+        synchronized (this) {
+            if (uploadExecutor != null) {
+                try {
+                    uploadExecutor.shutdownNow();
+                } catch (Throwable ignored) {}
+                uploadExecutor = null;
+            }
+        }
         super.onDestroy();
     }
 }

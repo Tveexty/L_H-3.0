@@ -310,12 +310,16 @@ func RegisterIslandV2Routes(mux *http.ServeMux, kernel *LumaKernel, notifBridge 
 	mux.HandleFunc("/api/kernel/island/v2/overlay/sync", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		var st IslandV2OverlaySync
-		if err := json.NewDecoder(io.LimitReader(r.Body, 32*1024)).Decode(&st); err != nil {
+		if err := json.NewDecoder(io.LimitReader(r.Body, 256*1024)).Decode(&st); err != nil {
 			w.WriteHeader(http.StatusBadRequest)
 			_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": err.Error()})
 			return
 		}
 		active := syncIslandV2NativeOverlayOS(getIslandV2Config(), st)
-		_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "native_active": active})
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{
+			"ok":              true,
+			"native_active":   active,
+			"pending_actions": []string{},
+		})
 	})
 }

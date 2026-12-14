@@ -369,7 +369,7 @@ func RegisterWallpaperEngineRoutes(mux *http.ServeMux) {
 		}
 		baseClean := filepath.Clean(it.Dir)
 		full := filepath.Clean(filepath.Join(baseClean, filepath.FromSlash(rel)))
-		if !strings.HasPrefix(strings.ToLower(full), strings.ToLower(baseClean)) {
+		if !isWithinBaseDir(baseClean, full) {
 			w.WriteHeader(http.StatusForbidden)
 			return
 		}
@@ -398,7 +398,7 @@ func RegisterWallpaperEngineRoutes(mux *http.ServeMux) {
 		}
 		baseClean := filepath.Clean(it.Dir)
 		full := filepath.Clean(filepath.Join(baseClean, filepath.FromSlash(rel)))
-		if !strings.HasPrefix(strings.ToLower(full), strings.ToLower(baseClean)) {
+		if !isWithinBaseDir(baseClean, full) {
 			w.WriteHeader(http.StatusForbidden)
 			return
 		}
@@ -459,4 +459,23 @@ func RegisterWallpaperEngineRoutes(mux *http.ServeMux) {
 		w.Header().Set("Cache-Control", "no-store")
 		_, _ = w.Write(jpg)
 	})
+}
+
+func isWithinBaseDir(baseDir, targetPath string) bool {
+	absBase, err1 := filepath.Abs(filepath.Clean(baseDir))
+	absTarget, err2 := filepath.Abs(filepath.Clean(targetPath))
+	if err1 != nil || err2 != nil {
+		return false
+	}
+	rel, err := filepath.Rel(absBase, absTarget)
+	if err != nil {
+		return false
+	}
+	if rel == "." {
+		return true
+	}
+	if rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
+		return false
+	}
+	return true
 }

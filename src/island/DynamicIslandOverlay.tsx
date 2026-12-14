@@ -1,19 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { IslandGestureAction } from './types';
+import { resolveActiveKaraokeState, type IslandGestureAction } from './types';
 import { useIslandProviders, type IslandExternalProps } from './IslandProviders';
 import { resolveIslandActivities } from './IslandStateEngine';
 import { useIslandSpringGeometry } from './SpringPhysicsAnimator';
 import { IslandCompactContent, IslandSecondaryBubbleContent } from './IslandCompactViews';
 import { IslandExpandedContent } from './IslandExpandedViews';
 
-// ==================== LUMA OS BETA H26.12.2: DYNAMIC ISLAND 2.0 OVERLAY (WINDOW MANAGER) ====================
-// Zero-flicker fixed top overlay matching Arusaky/Dynamic-Island- v1.7.4:
-// - Fixed pointer-events:none overlay layer (click-through outside capsule & second bubble!)
-// - Click-outside collapse scrim when Expanded
-// - SVG Gooey Metaball Liquid Drop detachment for Dual Activity ("Second Bubble")
-// - Classic Pitch Black (#0A0A0C + static/accent/album border) & Liquid Glass (Acrylic blur + cursor sheen)
-// - Full gesture engine: configurable click / double-click / long-press, pull-down expand, swipe-up collapse/dismiss,
-//   horizontal flick prev/next track, top-edge auto-hide reveal, and Ctrl+Shift+I Game/Fullscreen toggle.
+// ==================== LUMA OS BETA H26.12.4: DYNAMIC ISLAND 2.0 OVERLAY + RUST WIN32 NATIVE SYNC ====================
 
 export interface DynamicIslandOverlayProps extends IslandExternalProps {
   systemAccentHex: string;
@@ -39,6 +32,7 @@ export const DynamicIslandOverlay: React.FC<DynamicIslandOverlayProps> = ({
     updateConfig,
     media,
     lyrics,
+    trackBannerFlash,
     notifications,
     call,
     downloads,
@@ -193,6 +187,7 @@ export const DynamicIslandOverlay: React.FC<DynamicIslandOverlayProps> = ({
       radius: targetRadius,
       contentReveal: expanded ? 1 : 0,
       bubbleSep: !expanded && secondary ? 1 : 0,
+      visibleProgress: isVisible ? 1 : 0,
     },
     config.anim_preset,
     config.anim_duration,
@@ -200,9 +195,22 @@ export const DynamicIslandOverlay: React.FC<DynamicIslandOverlayProps> = ({
     eventShakeKey
   );
 
-  // Sync live geometry & state to native Win32 Zero-Flicker Overlay (activates seamlessly when external Windows apps are focused)
+  const karaokeSnap = useMemo(
+    () => resolveActiveKaraokeState(lyrics.lines, media.position_sec || 0, media.duration_sec || 0),
+    [lyrics.lines, media.position_sec, media.duration_sec]
+  );
+  const lastSyncedCoverKeyRef = useRef<string>('');
+
+  // Sync live geometry, Track Banner, Word-by-Word Karaoke & Wave state to LumaCore-RS Native Win32 Overlay
+  // so Dynamic Island 2.0 works 100% interactively over ALL external Windows apps (Chrome, Telegram, VS Code, Explorer)!
   useEffect(() => {
     if (!config.enabled || !config.native_overlay_enabled) return;
+    const trackKey = `${media.title}|${media.artist}`;
+    const includeThumb = Boolean(media.thumbnail_base64 && lastSyncedCoverKeyRef.current !== trackKey);
+    if (includeThumb) {
+      lastSyncedCoverKeyRef.current = trackKey;
+    }
+
     const id = window.setTimeout(() => {
       void fetch('/api/kernel/island/v2/overlay/sync', {
         method: 'POST',
@@ -210,41 +218,110 @@ export const DynamicIslandOverlay: React.FC<DynamicIslandOverlayProps> = ({
         body: JSON.stringify({
           visible: isVisible && !windowFocused,
           expanded,
+          compact_w: primary.compactWidth,
+          compact_h: primary.compactHeight,
+          expanded_w: primary.expandedWidth,
+          expanded_h: primary.expandedHeight,
           capsule_w: springBox.width,
           capsule_h: springBox.height,
           capsule_radius: springBox.radius,
+          top_margin: config.top_margin,
+          offset_x: config.offset_x,
           bubble_active: Boolean(!expanded && secondary),
           primary_kind: primary.kind,
           secondary_kind: secondary?.kind || '',
           title: media.title || activeNotif?.title || activeEvent?.title || '',
           subtitle: media.artist || activeNotif?.body || activeEvent?.subtitle || '',
+          source_app: media.source_app || activeNotif?.app || '',
           dominant_hex: resolvedAccentHex,
           material: config.material,
+          music_style: config.expanded_music_style,
+          track_banner_enabled: config.track_banner_enabled,
+          lyrics_enabled: config.lyrics_enabled,
+          lyrics_word_highlight: config.lyrics_word_highlight,
+          wave_seekbar_enabled: config.wave_seekbar_enabled,
           is_playing: media.is_playing,
+          position_sec: media.position_sec,
+          duration_sec: media.duration_sec,
+          lyric_line: karaokeSnap.lineText,
+          next_lyric_line: karaokeSnap.nextLineText,
+          lyric_words: karaokeSnap.words.map((w) => w.text),
+          active_word_idx: karaokeSnap.activeWordIdx,
+          active_word_progress: karaokeSnap.activeWordProgress,
+          track_key: trackKey,
+          thumbnail_base64: includeThumb ? media.thumbnail_base64 : '',
+          timer_text:
+            timer.active
+              ? `${String(Math.floor(timer.remainingSec / 60)).padStart(2, '0')}:${String(
+                  Math.floor(timer.remainingSec % 60)
+                ).padStart(2, '0')}`
+              : '',
           urgent_red: Boolean(primary.urgentRed),
+          progress_pct: activeDownload ? activeDownload.percent : 0,
           net_down_mbps: telemetry.net_down_mbps,
           net_up_mbps: telemetry.net_up_mbps,
           battery_percent: telemetry.battery_percent,
         }),
-      }).catch(() => {});
-    }, 240);
+      })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((resp) => {
+          if (Array.isArray(resp?.pending_actions)) {
+            for (const act of resp.pending_actions as { action: string; value?: number }[]) {
+              if (act.action === 'playpause') void controlMedia('playpause');
+              else if (act.action === 'next') void controlMedia('next');
+              else if (act.action === 'prev') void controlMedia('prev');
+              else if (act.action === 'seek' && typeof act.value === 'number') {
+                void controlMedia('playpause', { seekSec: act.value });
+              } else if (act.action === 'expand') setExpanded(true);
+              else if (act.action === 'collapse') setExpanded(false);
+              else if (act.action === 'toggle_expand') setExpanded((v) => !v);
+              else if (act.action === 'swap_bubble') setSwappedBubble((s) => !s);
+            }
+          }
+        })
+        .catch(() => {});
+    }, windowFocused ? 260 : 120);
     return () => window.clearTimeout(id);
   }, [
     config.enabled,
     config.native_overlay_enabled,
     config.material,
+    config.top_margin,
+    config.offset_x,
+    config.expanded_music_style,
+    config.track_banner_enabled,
+    config.lyrics_enabled,
+    config.lyrics_word_highlight,
+    config.wave_seekbar_enabled,
     isVisible,
     windowFocused,
     expanded,
     primary.kind,
+    primary.compactWidth,
+    primary.compactHeight,
+    primary.expandedWidth,
+    primary.expandedHeight,
     primary.urgentRed,
     secondary,
     resolvedAccentHex,
     media.title,
     media.artist,
+    media.source_app,
     media.is_playing,
+    media.position_sec,
+    media.duration_sec,
+    media.thumbnail_base64,
+    karaokeSnap.lineText,
+    karaokeSnap.nextLineText,
+    karaokeSnap.activeWordIdx,
+    karaokeSnap.activeWordProgress,
+    karaokeSnap.words,
+    timer.active,
+    timer.remainingSec,
+    activeDownload,
     activeNotif?.title,
     activeNotif?.body,
+    activeNotif?.app,
     activeEvent?.title,
     activeEvent?.subtitle,
     telemetry.net_down_mbps,
@@ -253,6 +330,7 @@ export const DynamicIslandOverlay: React.FC<DynamicIslandOverlayProps> = ({
     springBox.width,
     springBox.height,
     springBox.radius,
+    controlMedia,
   ]);
 
   const runGestureAction = useCallback(
@@ -464,16 +542,17 @@ export const DynamicIslandOverlay: React.FC<DynamicIslandOverlayProps> = ({
         />
       )}
 
-      {/* Zero-Flicker Fixed-Zone Top Overlay Container (pointer-events: none outside capsule/bubble!) */}
+      {/* Zero-Flicker Fixed-Zone Top Overlay Container (driven 100% by 4x sub-stepped rAF spring — zero CSS transition jitter!) */}
       <div
         onMouseLeave={() => setTopEdgeHovered(false)}
         style={{
           top: `${config.top_margin}px`,
-          transform: `translate3d(calc(-50% + ${config.offset_x + springBox.shakeX + horizontalDragX}px), ${
-            isVisible ? 0 : -68
-          }px, 0)`,
-          opacity: isVisible ? 1 : 0,
-          transition: 'opacity 180ms ease, transform 120ms cubic-bezier(0.22,1,0.36,1)',
+          transform: `translate3d(calc(-50% + ${(config.offset_x + springBox.shakeX + horizontalDragX).toFixed(2)}px), ${(
+            (1 - Math.min(1, springBox.visibleProgress)) *
+            -68
+          ).toFixed(2)}px, 0)`,
+          opacity: Math.max(0, Math.min(1, springBox.visibleProgress)),
+          willChange: 'transform, opacity',
         }}
         className="fixed left-1/2 z-[9750] pointer-events-none flex items-start justify-center"
       >
@@ -513,9 +592,10 @@ export const DynamicIslandOverlay: React.FC<DynamicIslandOverlayProps> = ({
             onPointerUp={handlePointerUp}
             onPointerLeave={() => setSheenPos((s) => ({ ...s, active: false }))}
             style={{
-              width: `${springBox.width}px`,
-              height: `${springBox.height}px`,
-              borderRadius: `${springBox.radius}px`,
+              width: `${springBox.width.toFixed(2)}px`,
+              height: `${springBox.height.toFixed(2)}px`,
+              borderRadius: `${springBox.radius.toFixed(2)}px`,
+              backfaceVisibility: 'hidden',
               ...chassisStyle,
             }}
             className="pointer-events-auto relative overflow-hidden cursor-pointer touch-none will-change-[width,height,border-radius,transform]"
@@ -525,8 +605,8 @@ export const DynamicIslandOverlay: React.FC<DynamicIslandOverlayProps> = ({
               <div
                 style={{
                   opacity: compactOpacity,
-                  transform: `scale(${1 + reveal * 0.08})`,
-                  filter: reveal > 0.05 ? `blur(${reveal * 5}px)` : undefined,
+                  transform: `scale(${(1 + reveal * 0.06).toFixed(4)})`,
+                  filter: reveal > 0.04 ? `blur(${(reveal * 4.5).toFixed(2)}px)` : undefined,
                   pointerEvents: expanded ? 'none' : 'auto',
                 }}
                 className="absolute inset-0"
@@ -535,6 +615,7 @@ export const DynamicIslandOverlay: React.FC<DynamicIslandOverlayProps> = ({
                   primary={primary}
                   config={config}
                   media={media}
+                  trackBannerFlash={trackBannerFlash}
                   notification={activeNotif}
                   call={call}
                   download={activeDownload}

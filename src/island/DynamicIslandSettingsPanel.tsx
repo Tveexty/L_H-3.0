@@ -133,11 +133,11 @@ export const DynamicIslandSettingsPanel: React.FC<DynamicIslandSettingsPanelProp
               <Sparkles className="w-4 h-4 text-fuchsia-400" />
               <span>Dynamic Island 2.0</span>
               <span className="px-2 py-0.5 rounded-full bg-fuchsia-500/20 text-fuchsia-300 border border-fuchsia-400/40 text-[10px] font-mono font-bold">
-                BETA H26.12.3 · Arusaky v1.7.4
+                BETA H26.12.4 · LumaCore-RS 4.0 (Rust)
               </span>
             </div>
             <div className={`text-[11px] mt-0.5 ${mutedCls}`}>
-              Zero-Flicker Overlay, Liquid Glass, пружинная физика 60+ FPS, Второй пузырь (Dual Activity), GSMTC + lrclib.net, Inline Reply и жесты.
+              Полноценный интерактивный Rust Win32-оверлей поверх всех окон, Баннер трека, Караоке-подсветка текущего слова песни, Живая движущаяся волна и физика 60–240 FPS.
             </div>
           </div>
           <div className="flex items-center gap-2">
@@ -169,9 +169,11 @@ export const DynamicIslandSettingsPanel: React.FC<DynamicIslandSettingsPanelProp
               cfg.native_overlay_enabled ? 'border-sky-500/60 bg-sky-500/10' : btnCls
             }`}
           >
-            <div className="font-bold">Win32 Zero-Flicker Overlay</div>
+            <div className="font-bold">Поверх всех окон (Rust Win32)</div>
             <div className={`text-[10px] ${mutedCls}`}>
-              {cfg.native_overlay_enabled ? 'Поверх Chrome и окон Windows' : 'Только внутри Luma OS'}
+              {cfg.native_overlay_enabled
+                ? 'Полноценная карточка, кнопки, обложка и караоке поверх любых программ'
+                : 'Только внутри Luma OS'}
             </div>
           </button>
           <button
@@ -546,17 +548,43 @@ export const DynamicIslandSettingsPanel: React.FC<DynamicIslandSettingsPanelProp
       {/* 4. Music, Idle Mode & Gestures */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <div className={`p-4 rounded-2xl border space-y-3 ${surfaceCls}`}>
-          <div className="font-extrabold">Музыка и режим покоя (Idle)</div>
-          <div className="grid grid-cols-2 gap-2">
+          <div className="font-extrabold">Музыка, Баннер трека, Караоке-текст и Волна</div>
+          <div className="space-y-2">
             <div className="space-y-1">
-              <div className={mutedCls}>Обложка в капсуле</div>
-              <div className="flex gap-1">
+              <div className={mutedCls}>Стиль плеера в раскрытом виде</div>
+              <div className="grid grid-cols-3 gap-1.5">
+                {(
+                  [
+                    ['classic', 'Классика'],
+                    ['waves', 'Винил-Волны'],
+                    ['flow_wave', 'Живая волна'],
+                  ] as const
+                ).map(([st, lbl]) => (
+                  <button
+                    key={st}
+                    type="button"
+                    onClick={() => patch({ expanded_music_style: st })}
+                    className={`py-1.5 px-2 rounded-lg border font-bold cursor-pointer ${
+                      cfg.expanded_music_style === st
+                        ? 'bg-[var(--luma-accent)] text-white border-[var(--luma-accent)]'
+                        : btnCls
+                    }`}
+                  >
+                    {lbl}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="space-y-1">
+              <div className={mutedCls}>Форма обложки в компактной капсуле</div>
+              <div className="grid grid-cols-2 gap-1.5">
                 {(['square', 'circle'] as const).map((sh) => (
                   <button
                     key={sh}
                     type="button"
                     onClick={() => patch({ cover_shape: sh })}
-                    className={`flex-1 py-1.5 rounded-lg border font-bold cursor-pointer ${
+                    className={`py-1.5 rounded-lg border font-bold cursor-pointer ${
                       cfg.cover_shape === sh ? 'bg-[var(--luma-accent)] text-white border-[var(--luma-accent)]' : btnCls
                     }`}
                   >
@@ -565,23 +593,74 @@ export const DynamicIslandSettingsPanel: React.FC<DynamicIslandSettingsPanelProp
                 ))}
               </div>
             </div>
-            <div className="space-y-1">
-              <div className={mutedCls}>Стиль плеера</div>
-              <div className="flex gap-1">
-                {(['classic', 'waves'] as const).map((st) => (
-                  <button
-                    key={st}
-                    type="button"
-                    onClick={() => patch({ expanded_music_style: st })}
-                    className={`flex-1 py-1.5 rounded-lg border font-bold cursor-pointer ${
-                      cfg.expanded_music_style === st ? 'bg-[var(--luma-accent)] text-white border-[var(--luma-accent)]' : btnCls
-                    }`}
-                  >
-                    {st === 'classic' ? 'Классика' : 'Волны (Винил)'}
-                  </button>
-                ))}
+          </div>
+
+          <div className="grid grid-cols-1 gap-1.5">
+            <button
+              type="button"
+              onClick={() => patch({ track_banner_enabled: !cfg.track_banner_enabled })}
+              className={`w-full p-2.5 rounded-xl border flex items-center justify-between cursor-pointer ${
+                cfg.track_banner_enabled ? 'border-fuchsia-500/50 bg-fuchsia-500/10' : btnCls
+              }`}
+            >
+              <div className="text-left">
+                <div className="font-bold">Баннер работающего трека в плеере</div>
+                <div className={`text-[10px] ${mutedCls}`}>Панорамный баннер обложки «Сейчас играет» и бейдж плеера</div>
               </div>
-            </div>
+              <span className="font-mono font-bold text-fuchsia-300 shrink-0">
+                {cfg.track_banner_enabled ? 'ВКЛ' : 'ВЫКЛ'}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => patch({ wave_seekbar_enabled: !cfg.wave_seekbar_enabled })}
+              className={`w-full p-2.5 rounded-xl border flex items-center justify-between cursor-pointer ${
+                cfg.wave_seekbar_enabled ? 'border-sky-500/50 bg-sky-500/10' : btnCls
+              }`}
+            >
+              <div className="text-left">
+                <div className="font-bold">Движущаяся волна вместо плоской линии</div>
+                <div className={`text-[10px] ${mutedCls}`}>Живая 60 FPS звуковая волна прогресса трека с перемоткой</div>
+              </div>
+              <span className="font-mono font-bold text-sky-300 shrink-0">
+                {cfg.wave_seekbar_enabled ? 'ВКЛ' : 'ВЫКЛ'}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => patch({ lyrics_enabled: !cfg.lyrics_enabled })}
+              className={`w-full p-2.5 rounded-xl border flex items-center justify-between cursor-pointer ${
+                cfg.lyrics_enabled ? 'border-emerald-500/50 bg-emerald-500/10' : btnCls
+              }`}
+            >
+              <div className="text-left">
+                <div className="font-bold">Синхронный текст песен (lrclib.net)</div>
+                <div className={`text-[10px] ${mutedCls}`}>Автозагрузка синхронных текстов LRC по треку</div>
+              </div>
+              <span className="font-mono font-bold text-emerald-400 shrink-0">
+                {cfg.lyrics_enabled ? 'ВКЛ' : 'ВЫКЛ'}
+              </span>
+            </button>
+
+            {cfg.lyrics_enabled && (
+              <button
+                type="button"
+                onClick={() => patch({ lyrics_word_highlight: !cfg.lyrics_word_highlight })}
+                className={`w-full p-2.5 rounded-xl border flex items-center justify-between cursor-pointer ${
+                  cfg.lyrics_word_highlight ? 'border-amber-500/50 bg-amber-500/10' : btnCls
+                }`}
+              >
+                <div className="text-left">
+                  <div className="font-bold">Караоке-подсветка текущего слова</div>
+                  <div className={`text-[10px] ${mutedCls}`}>Высвечивает, где и на каком именно слове сейчас поётся песня</div>
+                </div>
+                <span className="font-mono font-bold text-amber-300 shrink-0">
+                  {cfg.lyrics_word_highlight ? 'ВКЛ' : 'ВЫКЛ'}
+                </span>
+              </button>
+            )}
           </div>
 
           <div className="space-y-1">
@@ -608,17 +687,6 @@ export const DynamicIslandSettingsPanel: React.FC<DynamicIslandSettingsPanelProp
               ))}
             </div>
           </div>
-
-          <button
-            type="button"
-            onClick={() => patch({ lyrics_enabled: !cfg.lyrics_enabled })}
-            className={`w-full p-2.5 rounded-xl border flex items-center justify-between cursor-pointer ${
-              cfg.lyrics_enabled ? 'border-emerald-500/50 bg-emerald-500/10' : btnCls
-            }`}
-          >
-            <span className="font-bold">Синхронный текст песен (lrclib.net)</span>
-            <span className="font-mono font-bold text-emerald-400">{cfg.lyrics_enabled ? 'ВКЛ' : 'ВЫКЛ'}</span>
-          </button>
         </div>
 
         <div className={`p-4 rounded-2xl border space-y-3 ${surfaceCls}`}>

@@ -31,6 +31,8 @@ var (
 		Stage:   "idle",
 		Message: "Готово к проверке обновлений",
 	}
+	reSemverParts = regexp.MustCompile(`(\d+)\.(\d+)(?:\.(\d+))?([a-z0-9.\-]*)`)
+	reGitHubRepo  = regexp.MustCompile(`github\.com/([^/]+)/([^/]+)`)
 )
 
 func parseSemverParts(v string) (int, int, int, string) {
@@ -40,8 +42,7 @@ func parseSemverParts(v string) (int, int, int, string) {
 	if idx := strings.Index(s, "("); idx >= 0 {
 		s = strings.TrimSpace(s[:idx])
 	}
-	re := regexp.MustCompile(`(\d+)\.(\d+)(?:\.(\d+))?([a-z0-9\-]*)`)
-	m := re.FindStringSubmatch(s)
+	m := reSemverParts.FindStringSubmatch(s)
 	if len(m) < 3 {
 		return 0, 0, 0, ""
 	}
@@ -53,12 +54,20 @@ func parseSemverParts(v string) (int, int, int, string) {
 	}
 	suf := ""
 	if len(m) > 4 {
-		suf = m[4]
+		suf = strings.TrimSpace(m[4])
 	}
 	return maj, min, pat, suf
 }
 
-// compareSemver returns 1 if a > b, -1 if a < b, 0 if equal
+func isPreReleaseSuffix(suf string) bool {
+	if suf == "" {
+		return false
+	}
+	return strings.HasPrefix(suf, "-") || strings.Contains(suf, "alpha") || strings.Contains(suf, "beta") || strings.Contains(suf, "rc") || strings.Contains(suf, "dev") || strings.Contains(suf, "pre")
+}
+
+// compareSemver returns 1 if a > b, -1 if a < b, 0 if equal.
+// Follows SemVer 2.0.0: a stable release (e.g. 2.0.5) is NEWER than a pre-release (e.g. 2.0.5-beta).
 func compareSemver(a, b string) int {
 	a1, a2, a3, as := parseSemverParts(a)
 	b1, b2, b3, bs := parseSemverParts(b)
@@ -81,6 +90,14 @@ func compareSemver(a, b string) int {
 		return -1
 	}
 	if as != bs {
+		aPre := isPreReleaseSuffix(as)
+		bPre := isPreReleaseSuffix(bs)
+		if !aPre && bPre {
+			return 1
+		}
+		if aPre && !bPre {
+			return -1
+		}
 		if as > bs {
 			return 1
 		}
@@ -93,8 +110,7 @@ func extractRepoOwnerName(repoURL string) (string, string) {
 	clean := strings.TrimSpace(repoURL)
 	clean = strings.TrimSuffix(clean, ".git")
 	clean = strings.TrimSuffix(clean, "/")
-	re := regexp.MustCompile(`github\.com/([^/]+)/([^/]+)`)
-	if m := re.FindStringSubmatch(clean); len(m) == 3 {
+	if m := reGitHubRepo.FindStringSubmatch(clean); len(m) == 3 {
 		return m[1], m[2]
 	}
 	return "Tveexty", "L_H-3.0"
@@ -819,6 +835,8 @@ func ListRollbackReleases(repoURL string) []RollbackReleaseEntry {
 	curated := []RollbackReleaseEntry{
 		{Version: "2.0.5 Pro", Tag: "v2.0.5", Title: "Luma OS 2.0.5 Pro (Horizon · Бета-клиент H26.12.x, Автономные модульные приложения, Удаление Dynamic Island, Все отчёты 2.0+)", DownloadURL: baseRaw + "/LumaOS_2.0.5_Pro.exe", Summary: "Еженедельный стабильный релиз 2.0.5: встроенный Бета-тест клиент (канал H26.12.x), отделение всех 20 встроенных приложений от ОС (обновление 1–3 выбранных приложений отдельно без смены версии ОС), полное удаление старого Dynamic Island (для переработки в бете) и возврат всех отчётов/истории версий после 2.0"},
 		{Version: "2.0.5 Base", Tag: "v2.0.5", Title: "Luma OS 2.0.5 Base (Horizon · Без UAC при старте)", DownloadURL: baseRaw + "/LumaOS_2.0.5_Base.exe", Summary: "Обычная редакция 2.0.5 без окна UAC: Бета-клиент H26.12.x, автономные модульные приложения, удаление Dynamic Island и все отчёты после 2.0"},
+		{Version: "H26.12.4 Pro (Beta)", Tag: "vH26.12.4", Title: "Luma OS Beta H26.12.4 Pro (Гибридное Rust-ядро LumaCore-RS 4.0, Полный аудит 6 разделов, Dynamic Island 2.0: Баннер + Караоке + Живая волна)", DownloadURL: baseRaw + "/beta/LumaOS_H26.12.4_Pro.exe", Summary: "Бета-тест клиент H26.12.4: гибридное Rust-ядро LumaCore-RS 4.0, исправление всех 6 разделов аудита безопасности/утечек/багов и Dynamic Island 2.0 с баннером трека, пословным караоке, живой волной и нативным Win32-оверлеем поверх всех окон"},
+		{Version: "H26.12.4 Base (Beta)", Tag: "vH26.12.4", Title: "Luma OS Beta H26.12.4 Base (LumaCore-RS 4.0 + Аудит + Dynamic Island 2.0 · Без UAC)", DownloadURL: baseRaw + "/beta/LumaOS_H26.12.4_Base.exe", Summary: "Обычная редакция Бета-тест клиента H26.12.4 на Rust-ядре LumaCore-RS 4.0 без окна UAC"},
 		{Version: "H26.12.3 Pro (Beta)", Tag: "vH26.12.3", Title: "Luma OS Beta H26.12.3 Pro (Фикс видимости Dynamic Island 2.0, Строка состояния, Фикс музыки GSMTC)", DownloadURL: baseRaw + "/beta/LumaOS_H26.12.3_Pro.exe", Summary: "Бета-тест клиент H26.12.3: исправлена видимость Dynamic Island 2.0 в полноэкранной Luma OS, добавлены режимы верхней строки состояния (Всегда видна / При наведении / Всегда скрыта) и единый постоянный WinRT SMTC-наблюдатель для мгновенного определения музыки"},
 		{Version: "H26.12.3 Base (Beta)", Tag: "vH26.12.3", Title: "Luma OS Beta H26.12.3 Base (Фикс Dynamic Island 2.0 + Строка состояния + Музыка · Без UAC)", DownloadURL: baseRaw + "/beta/LumaOS_H26.12.3_Base.exe", Summary: "Обычная редакция Бета-тест клиента H26.12.3 без окна UAC"},
 		{Version: "H26.12.2 Pro (Beta)", Tag: "vH26.12.2", Title: "Luma OS Beta H26.12.2 Pro (Новый Dynamic Island 2.0 · Arusaky v1.7.4)", DownloadURL: baseRaw + "/beta/LumaOS_H26.12.2_Pro.exe", Summary: "Бета-тест клиент H26.12.2: Dynamic Island 2.0 с Zero-Flicker Overlay, Liquid Glass, Spring Physics, Dual Bubble, lrclib.net, Inline Reply и жестами"},

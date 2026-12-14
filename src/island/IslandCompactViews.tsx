@@ -81,10 +81,52 @@ const EqualizerBars: React.FC<{ color: string; playing: boolean; compact?: boole
   </div>
 );
 
+const MiniFlowWave: React.FC<{ color: string; playing: boolean }> = ({ color, playing }) => {
+  const [phase, setPhase] = React.useState(0);
+  React.useEffect(() => {
+    if (!playing) return;
+    let raf = 0;
+    let last = performance.now();
+    const tick = (now: number) => {
+      const dt = Math.min(0.05, (now - last) / 1000);
+      last = now;
+      setPhase((p) => (p + dt * 6.2) % (Math.PI * 20));
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [playing]);
+
+  const pts: string[] = [];
+  const w = 32;
+  const mid = 8;
+  const amp = playing ? 4.4 : 1.3;
+  for (let x = 0; x <= w; x += 2) {
+    const nx = x / w;
+    const env = Math.sin(nx * Math.PI);
+    const y = mid + Math.sin(nx * 9.5 - phase) * amp * env + Math.sin(nx * 17 + phase * 0.7) * (amp * 0.32) * env;
+    pts.push(`${x === 0 ? 'M' : 'L'}${x.toFixed(1)},${y.toFixed(1)}`);
+  }
+
+  return (
+    <svg width={w} height={16} className="shrink-0 overflow-visible" aria-label="Live Audio Wave">
+      <path
+        d={pts.join(' ')}
+        fill="none"
+        stroke={color}
+        strokeWidth="2"
+        strokeLinecap="round"
+        style={{ filter: `drop-shadow(0 0 5px ${color}88)` }}
+      />
+    </svg>
+  );
+};
+
 interface CompactViewProps {
   primary: IslandActivityDescriptor;
   config: IslandV2Config;
   media: IslandMediaSnapshot;
+  trackBannerFlash?: boolean;
   notification: IslandNotificationItem | null;
   call: IslandCallState;
   download: IslandDownloadItem | null;
@@ -101,6 +143,7 @@ export const IslandCompactContent: React.FC<CompactViewProps> = ({
   primary,
   config,
   media,
+  trackBannerFlash = false,
   notification,
   call,
   download,
@@ -307,15 +350,24 @@ export const IslandCompactContent: React.FC<CompactViewProps> = ({
     );
   }
 
-  // 6. MUSIC (GSMTC): square or circle album cover left + 60 FPS dominant-color equalizer right
+  // 6. MUSIC (GSMTC): Track Banner backdrop + square/circle cover + Moving Wave or 60 FPS equalizer
   if (primary.kind === 'music' && media.available) {
     const dom = media.dominant_hex || '#38bdf8';
     const isCircle = config.cover_shape === 'circle';
+    const useWave = config.expanded_music_style === 'flow_wave' || config.wave_seekbar_enabled;
     return (
-      <div className="w-full h-full px-2.5 flex items-center justify-between gap-2 text-white select-none">
-        <div className="flex items-center gap-2 min-w-0">
+      <div className="w-full h-full px-2.5 flex items-center justify-between gap-2 text-white select-none relative overflow-hidden">
+        {config.track_banner_enabled && (
           <div
-            className={`w-6 h-6 overflow-hidden shrink-0 flex items-center justify-center border border-white/15 ${
+            className="pointer-events-none absolute inset-0 opacity-30 transition-opacity duration-500"
+            style={{
+              background: `linear-gradient(90deg, ${dom}66 0%, rgba(10,10,12,0.15) 60%, ${dom}44 100%)`,
+            }}
+          />
+        )}
+        <div className="flex items-center gap-2 min-w-0 relative z-10">
+          <div
+            className={`w-6 h-6 overflow-hidden shrink-0 flex items-center justify-center border border-white/20 shadow-sm ${
               isCircle ? 'rounded-full' : 'rounded-md'
             }`}
             style={{ background: `linear-gradient(135deg, ${dom}, #0f172a)` }}
@@ -327,11 +379,24 @@ export const IslandCompactContent: React.FC<CompactViewProps> = ({
             )}
           </div>
           <div className="min-w-0 leading-tight">
+            {config.track_banner_enabled && trackBannerFlash && (
+              <div className="text-[8px] font-black uppercase tracking-wider leading-none mb-0.5" style={{ color: dom }}>
+                ● Сейчас играет · {media.source_app || 'Плеер'}
+              </div>
+            )}
             <div className="text-[11px] font-bold truncate">{media.title}</div>
-            {media.artist && <div className="text-[9px] text-white/60 truncate">{media.artist}</div>}
+            {media.artist && !trackBannerFlash && (
+              <div className="text-[9px] text-white/60 truncate">{media.artist}</div>
+            )}
           </div>
         </div>
-        <EqualizerBars color={dom} playing={media.is_playing} compact />
+        <div className="relative z-10 shrink-0">
+          {useWave ? (
+            <MiniFlowWave color={dom} playing={media.is_playing} />
+          ) : (
+            <EqualizerBars color={dom} playing={media.is_playing} compact />
+          )}
+        </div>
       </div>
     );
   }

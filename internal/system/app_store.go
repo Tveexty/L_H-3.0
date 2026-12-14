@@ -5,15 +5,23 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"html"
 	"io"
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 )
+
+var reValidStoreAppID = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,64}$`)
+
+func isValidStoreAppID(id string) bool {
+	return reValidStoreAppID.MatchString(id)
+}
 
 // ==================== LUMA OS 2.0.2: LUMA APP STORE & MODULAR GITHUB OTA ENGINE ====================
 // Manages all built-in Luma OS applications: view version/description/changelog, launch,
@@ -824,10 +832,10 @@ func RegisterAppStoreRoutes(mux *http.ServeMux) {
 
 	mux.HandleFunc("/api/kernel/store/check-updates", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		appStoreMu.RLock()
+		appStoreMu.Lock()
 		st := loadAppStoreStateLocked()
 		mfURL := st.ManifestURL
-		appStoreMu.RUnlock()
+		appStoreMu.Unlock()
 
 		var req struct {
 			ManifestURL string `json:"manifest_url"`
@@ -887,9 +895,9 @@ func RegisterAppStoreRoutes(mux *http.ServeMux) {
 		var req struct {
 			ID string `json:"id"`
 		}
-		if err := json.NewDecoder(io.LimitReader(r.Body, 16*1024)).Decode(&req); err != nil || req.ID == "" {
+		if err := json.NewDecoder(io.LimitReader(r.Body, 16*1024)).Decode(&req); err != nil || !isValidStoreAppID(req.ID) {
 			w.WriteHeader(http.StatusBadRequest)
-			_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": "Не указан id приложения"})
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": "Некорректный id приложения"})
 			return
 		}
 		appStoreMu.Lock()
@@ -908,7 +916,11 @@ func RegisterAppStoreRoutes(mux *http.ServeMux) {
 		st.Uninstalled[req.ID] = true
 		delete(st.OverrideModes, req.ID)
 		saveAppStoreStateLocked()
-		_ = os.RemoveAll(filepath.Join(appStoreBaseDir(), "modules", filepath.Base(req.ID)))
+		modBase := filepath.Join(appStoreBaseDir(), "modules")
+		modDir := filepath.Join(modBase, req.ID)
+		if isWithinBaseDir(modBase, modDir) && modDir != modBase {
+			_ = os.RemoveAll(modDir)
+		}
 		nextApps := buildAppStoreViewsLocked()
 		_ = json.NewEncoder(w).Encode(map[string]interface{}{
 			"ok":   true,
@@ -922,9 +934,9 @@ func RegisterAppStoreRoutes(mux *http.ServeMux) {
 		var req struct {
 			ID string `json:"id"`
 		}
-		if err := json.NewDecoder(io.LimitReader(r.Body, 16*1024)).Decode(&req); err != nil || req.ID == "" {
+		if err := json.NewDecoder(io.LimitReader(r.Body, 16*1024)).Decode(&req); err != nil || !isValidStoreAppID(req.ID) {
 			w.WriteHeader(http.StatusBadRequest)
-			_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": "Не указан id приложения"})
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": "Некорректный id приложения"})
 			return
 		}
 		appStoreMu.Lock()
@@ -949,9 +961,9 @@ func RegisterAppStoreRoutes(mux *http.ServeMux) {
 			ID              string `json:"id"`
 			ForceStandalone bool   `json:"force_standalone"`
 		}
-		if err := json.NewDecoder(io.LimitReader(r.Body, 16*1024)).Decode(&req); err != nil || req.ID == "" {
+		if err := json.NewDecoder(io.LimitReader(r.Body, 16*1024)).Decode(&req); err != nil || !isValidStoreAppID(req.ID) {
 			w.WriteHeader(http.StatusBadRequest)
-			_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": "Не указан id приложения"})
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": "Некорректный id приложения"})
 			return
 		}
 		res := performSingleAppUpdate(req.ID, req.ForceStandalone)
@@ -995,7 +1007,7 @@ func RegisterAppStoreRoutes(mux *http.ServeMux) {
 		seen := map[string]bool{}
 		for _, rawID := range req.IDs {
 			id := strings.TrimSpace(rawID)
-			if id == "" || seen[id] {
+			if !isValidStoreAppID(id) || seen[id] {
 				continue
 			}
 			seen[id] = true
@@ -1030,9 +1042,9 @@ func RegisterAppStoreRoutes(mux *http.ServeMux) {
 		var req struct {
 			ID string `json:"id"`
 		}
-		if err := json.NewDecoder(io.LimitReader(r.Body, 16*1024)).Decode(&req); err != nil || req.ID == "" {
+		if err := json.NewDecoder(io.LimitReader(r.Body, 16*1024)).Decode(&req); err != nil || !isValidStoreAppID(req.ID) {
 			w.WriteHeader(http.StatusBadRequest)
-			_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": "Не указан id приложения"})
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": "Некорректный id приложения"})
 			return
 		}
 		appStoreMu.Lock()
@@ -1040,7 +1052,11 @@ func RegisterAppStoreRoutes(mux *http.ServeMux) {
 		delete(st.OverrideModes, req.ID)
 		delete(st.InstalledVersions, req.ID)
 		saveAppStoreStateLocked()
-		_ = os.RemoveAll(filepath.Join(appStoreBaseDir(), "modules", filepath.Base(req.ID)))
+		modBase := filepath.Join(appStoreBaseDir(), "modules")
+		modDir := filepath.Join(modBase, req.ID)
+		if isWithinBaseDir(modBase, modDir) && modDir != modBase {
+			_ = os.RemoveAll(modDir)
+		}
 		nextApps := buildAppStoreViewsLocked()
 		appStoreMu.Unlock()
 
@@ -1055,13 +1071,13 @@ func RegisterAppStoreRoutes(mux *http.ServeMux) {
 
 	// Live standalone app execution host: serves bundle.html with injected window.LumaAppAPI bridge
 	mux.HandleFunc("/api/kernel/store/module-run/", func(w http.ResponseWriter, r *http.Request) {
-		appID := filepath.Base(strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/api/kernel/store/module-run/"), "/"))
-		if appID == "" || appID == "." || appID == "/" {
+		appID := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/api/kernel/store/module-run/"), "/")
+		if !isValidStoreAppID(appID) {
 			http.NotFound(w, r)
 			return
 		}
 
-		appStoreMu.RLock()
+		appStoreMu.Lock()
 		views := buildAppStoreViewsLocked()
 		var target *StoreAppView
 		for i := range views {
@@ -1071,26 +1087,22 @@ func RegisterAppStoreRoutes(mux *http.ServeMux) {
 				break
 			}
 		}
-		appStoreMu.RUnlock()
+		appStoreMu.Unlock()
 
 		var rawBundle []byte
-		candidates := []string{
-			filepath.Join(appStoreBaseDir(), "modules", appID, "bundle.html"),
-			filepath.Join("apps", appID, "bundle.html"),
-			filepath.Join("..", "apps", appID, "bundle.html"),
-		}
-		for _, p := range candidates {
-			if b, err := os.ReadFile(p); err == nil && len(b) > 0 {
+		modBase := filepath.Join(appStoreBaseDir(), "modules")
+		userBundle := filepath.Join(modBase, appID, "bundle.html")
+		if isWithinBaseDir(modBase, userBundle) {
+			if b, err := os.ReadFile(userBundle); err == nil && len(b) > 0 {
 				rawBundle = b
-				break
 			}
 		}
 		if len(rawBundle) == 0 {
-			name := appID
+			name := html.EscapeString(appID)
 			ver := "2.0.5"
 			if target != nil {
-				name = target.Name
-				ver = target.InstalledVersion
+				name = html.EscapeString(target.Name)
+				ver = html.EscapeString(target.InstalledVersion)
 			}
 			rawBundle = []byte(fmt.Sprintf(
 				`<!doctype html><html lang="ru"><head><meta charset="utf-8"><title>%s</title><style>body{margin:0;background:#0b1120;color:#e2e8f0;font-family:Inter,system-ui,sans-serif;display:grid;place-items:center;min-height:100vh}.card{max-width:480px;padding:24px;border-radius:18px;background:rgba(30,41,59,.85);border:1px solid rgba(148,163,184,.25)}</style></head><body><div class="card"><h2>%s <small>v%s</small></h2><p>Автономный модуль Luma OS готов к независимым обновлениям без смены версии системы.</p></div></body></html>`,
@@ -1100,6 +1112,7 @@ func RegisterAppStoreRoutes(mux *http.ServeMux) {
 
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("Content-Security-Policy", "default-src 'self' 'unsafe-inline' data: blob:; connect-src 'self'; object-src 'none';")
 		_, _ = w.Write([]byte(buildStandaloneModuleRunHTML(appID, string(rawBundle), target)))
 	})
 
@@ -1107,13 +1120,18 @@ func RegisterAppStoreRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/kernel/store/module/", func(w http.ResponseWriter, r *http.Request) {
 		rel := strings.TrimPrefix(r.URL.Path, "/api/kernel/store/module/")
 		parts := strings.SplitN(rel, "/", 2)
-		if len(parts) != 2 || parts[0] == "" || parts[1] == "" {
+		if len(parts) != 2 || !isValidStoreAppID(parts[0]) || parts[1] == "" {
 			http.NotFound(w, r)
 			return
 		}
-		appID := filepath.Base(parts[0])
+		appID := parts[0]
 		fileName := filepath.Base(parts[1])
-		full := filepath.Join(appStoreBaseDir(), "modules", appID, fileName)
+		modBase := filepath.Join(appStoreBaseDir(), "modules")
+		full := filepath.Join(modBase, appID, fileName)
+		if !isWithinBaseDir(modBase, full) {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
 		if _, err := os.Stat(full); err != nil {
 			http.NotFound(w, r)
 			return

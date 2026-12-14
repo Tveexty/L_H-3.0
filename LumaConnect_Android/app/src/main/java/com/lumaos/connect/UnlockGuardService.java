@@ -38,6 +38,7 @@ public class UnlockGuardService extends Service {
 
     public static volatile boolean isRunning = false;
     private volatile boolean alive = false;
+    private Thread pollThread;
     private String lastShownChallengeId = "";
 
     @Override
@@ -46,9 +47,9 @@ public class UnlockGuardService extends Service {
     }
 
     @Override
-    public int onStartCommand(Intent intent, int flags, int startId) {
+    public synchronized int onStartCommand(Intent intent, int flags, int startId) {
         if (intent != null && ACTION_STOP.equals(intent.getAction())) {
-            alive = false;
+            stopGuardLoop();
             stopSelf();
             return START_NOT_STICKY;
         }
@@ -56,9 +57,20 @@ public class UnlockGuardService extends Service {
         if (!alive) {
             alive = true;
             isRunning = true;
-            new Thread(this::pollLoop, "LumaUnlockGuardPoll").start();
+            pollThread = new Thread(this::pollLoop, "LumaUnlockGuardLongPoll");
+            pollThread.setDaemon(true);
+            pollThread.start();
         }
         return START_STICKY;
+    }
+
+    private synchronized void stopGuardLoop() {
+        alive = false;
+        isRunning = false;
+        if (pollThread != null) {
+            pollThread.interrupt();
+            pollThread = null;
+        }
     }
 
     private void startGuardForeground() {
@@ -90,24 +102,31 @@ public class UnlockGuardService extends Service {
     }
 
     private void pollLoop() {
-        while (alive) {
+        long backoffMs = 2000L;
+        while (alive && !Thread.currentThread().isInterrupted()) {
+            boolean ok = false;
+            HttpURLConnection conn = null;
             try {
                 SharedPreferences prefs = getSharedPreferences("luma_connect_20", MODE_PRIVATE);
                 String ip = prefs.getString("pc_ip", "");
                 String pin = prefs.getString("pc_pin", "");
                 if (ip != null && !ip.isEmpty() && pin != null && !pin.isEmpty()) {
                     String baseUrl = ip.startsWith("http") ? ip : ("http://" + ip + ":49218");
-                    HttpURLConnection conn = (HttpURLConnection) new URL(baseUrl + "/api/connect2/unlock-challenge/status?pin=" + pin).openConnection();
-                    conn.setConnectTimeout(2500);
-                    conn.setReadTimeout(2500);
+                    // Long-polling (?wait_ms=12000) with PIN strictly in HTTP headers (NEVER in URL!)
+                    conn = (HttpURLConnection) new URL(baseUrl + "/api/connect2/unlock-challenge/status?wait_ms=12000").openConnection();
+                    conn.setConnectTimeout(5000);
+                    conn.setReadTimeout(18000);
+                    conn.setRequestProperty("X-Luma-Pin", pin);
                     conn.setRequestProperty("X-Oxygen-PIN", pin);
                     conn.setRequestProperty("X-Luma-Device", Build.MODEL);
                     if (conn.getResponseCode() == 200) {
-                        BufferedReader br = new BufferedReader(new InputStreamReader(conn.getInputStream(), "UTF-8"));
+                        ok = true;
+                        backoffMs = 2000L;
                         StringBuilder sb = new StringBuilder();
-                        String line;
-                        while ((line = br.readLine()) != null) sb.append(line);
-                        br.close();
+                        try (BufferedReader br = new BufferedReader(new InputStreamReader(conn.getInputStream(), "UTF-8"))) {
+                            String line;
+                            while ((line = br.readLine()) != null) sb.append(line);
+                        }
                         JSONObject root = new JSONObject(sb.toString());
                         JSONObject ch = root.optJSONObject("challenge");
                         if (ch != null && "pending".equals(ch.optString("status"))) {
@@ -119,12 +138,20 @@ public class UnlockGuardService extends Service {
                             }
                         }
                     }
-                    conn.disconnect();
                 }
-            } catch (Throwable ignored) {}
+            } catch (Throwable ignored) {
+            } finally {
+                if (conn != null) conn.disconnect();
+            }
+
+            long sleepMs = ok ? 500L : backoffMs;
+            if (!ok) {
+                backoffMs = Math.min(15000L, backoffMs * 2L);
+            }
             try {
-                Thread.sleep(1200);
+                Thread.sleep(sleepMs);
             } catch (InterruptedException ignored) {
+                Thread.currentThread().interrupt();
                 break;
             }
         }
@@ -189,8 +216,7 @@ public class UnlockGuardService extends Service {
 
     @Override
     public void onDestroy() {
-        alive = false;
-        isRunning = false;
+        stopGuardLoop();
         super.onDestroy();
     }
 }

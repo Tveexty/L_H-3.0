@@ -16,7 +16,7 @@ import {
   Swords,
   Magnet,
 } from 'lucide-react';
-import fluorineHeroImg from '../assets/luma-fluorine-hero.jpg';
+const fluorineHeroImg = '/luma-fluorine-hero.jpg';
 import { LumaOxygenPulseGame } from './LumaOxygenPulseGame';
 
 interface HeroCardProps {

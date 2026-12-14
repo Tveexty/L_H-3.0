@@ -316,38 +316,109 @@ export function renderCustomLucideIcon(name: string | undefined, size: number, c
   return <Comp size={size} style={{ color }} />;
 }
 
-export function evalCustomWidgetScript(code: string, ctx: CustomWidgetEvalCtx): CustomWidgetEvalOutput {
-  try {
-    const fn = new Function('ctx', `"use strict";\n${code}`);
-    const out = fn(ctx);
-    if (!out || typeof out !== 'object') {
-      return {
-        headline: 'Виджет',
-        value: String(out ?? '—'),
-        subtitle: 'Скрипт вернул значение',
-      };
-    }
-    const parsedNum = Number(String(out.value ?? '').replace(/[^\d.-]/g, ''));
+const customWidgetWorkerCache = new Map<string, CustomWidgetEvalOutput>();
+const customWidgetWorkerPending = new Set<string>();
+
+function normalizeWorkerOutput(out: unknown): CustomWidgetEvalOutput {
+  if (!out || typeof out !== 'object') {
     return {
-      headline: out.headline != null ? String(out.headline) : undefined,
-      value: out.value != null ? String(out.value) : undefined,
-      subtitle: out.subtitle != null ? String(out.subtitle) : undefined,
-      progress:
-        typeof out.progress === 'number' && !Number.isNaN(out.progress)
-          ? Math.max(0, Math.min(100, Math.round(out.progress)))
-          : undefined,
-      badge: out.badge != null ? String(out.badge) : undefined,
-      numericValue: Number.isFinite(parsedNum) ? parsedNum : undefined,
-      rows: Array.isArray(out.rows)
-        ? out.rows.slice(0, 6).map((r: { label?: unknown; value?: unknown }) => ({
-            label: String(r?.label ?? ''),
-            value: String(r?.value ?? ''),
-          }))
-        : undefined,
+      headline: 'Виджет',
+      value: String(out ?? '—'),
+      subtitle: 'Скрипт вернул значение',
     };
-  } catch (err) {
-    return { error: err instanceof Error ? err.message : String(err) };
   }
+  const rec = out as Record<string, unknown>;
+  const parsedNum = Number(String(rec.value ?? '').replace(/[^\d.-]/g, ''));
+  return {
+    headline: rec.headline != null ? String(rec.headline) : undefined,
+    value: rec.value != null ? String(rec.value) : undefined,
+    subtitle: rec.subtitle != null ? String(rec.subtitle) : undefined,
+    progress:
+      typeof rec.progress === 'number' && !Number.isNaN(rec.progress)
+        ? Math.max(0, Math.min(100, Math.round(rec.progress)))
+        : undefined,
+    badge: rec.badge != null ? String(rec.badge) : undefined,
+    numericValue: Number.isFinite(parsedNum) ? parsedNum : undefined,
+    rows: Array.isArray(rec.rows)
+      ? rec.rows.slice(0, 6).map((r: { label?: unknown; value?: unknown }) => ({
+          label: String(r?.label ?? ''),
+          value: String(r?.value ?? ''),
+        }))
+      : undefined,
+  };
+}
+
+export function evalCustomWidgetScript(code: string, ctx: CustomWidgetEvalCtx): CustomWidgetEvalOutput {
+  const safeCtx: CustomWidgetEvalCtx = {
+    telemetry: { ...ctx.telemetry },
+    wireless: Array.isArray(ctx.wireless) ? ctx.wireless.map((w) => ({ ...w })) : [],
+    time: { ...ctx.time },
+    weather: { ...ctx.weather },
+  };
+  const cacheKey = `${code}::${JSON.stringify(safeCtx)}`;
+  const cached = customWidgetWorkerCache.get(cacheKey);
+  if (cached) return cached;
+
+  // Execute strictly inside an isolated Web Worker (ZERO access to window / document / localStorage / X-Luma-Token!)
+  if (typeof Worker !== 'undefined' && !customWidgetWorkerPending.has(cacheKey)) {
+    customWidgetWorkerPending.add(cacheKey);
+    try {
+      const workerCode = `
+        self.onmessage = function(ev) {
+          var ctx = ev.data.ctx;
+          var src = ev.data.code;
+          try {
+            var fn = (0, eval)('(function(ctx){"use strict";\\n' + src + '\\n})');
+            var res = fn(ctx);
+            self.postMessage({ ok: true, result: res });
+          } catch (err) {
+            self.postMessage({ ok: false, error: err && err.message ? err.message : String(err) });
+          }
+        };
+      `;
+      const blob = new Blob([workerCode], { type: 'application/javascript' });
+      const url = URL.createObjectURL(blob);
+      const worker = new Worker(url);
+      const finish = (out: CustomWidgetEvalOutput) => {
+        worker.terminate();
+        URL.revokeObjectURL(url);
+        customWidgetWorkerPending.delete(cacheKey);
+        if (customWidgetWorkerCache.size > 120) {
+          const firstKey = customWidgetWorkerCache.keys().next().value;
+          if (firstKey) customWidgetWorkerCache.delete(firstKey);
+        }
+        customWidgetWorkerCache.set(cacheKey, out);
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('luma-custom-widget-worker-done'));
+        }
+      };
+      const timeoutId = window.setTimeout(() => {
+        finish({ error: 'Таймаут скрипта виджета (1.5с)' });
+      }, 1500);
+      worker.onmessage = (ev) => {
+        window.clearTimeout(timeoutId);
+        if (ev.data?.ok) {
+          finish(normalizeWorkerOutput(ev.data.result));
+        } else {
+          finish({ error: String(ev.data?.error || 'Ошибка скрипта') });
+        }
+      };
+      worker.onerror = (err) => {
+        window.clearTimeout(timeoutId);
+        finish({ error: err.message || 'Ошибка изолированного скрипта' });
+      };
+      worker.postMessage({ code, ctx: safeCtx });
+    } catch (err) {
+      customWidgetWorkerPending.delete(cacheKey);
+      return { error: err instanceof Error ? err.message : String(err) };
+    }
+  }
+
+  // Return most recent output for this script code while worker computes fresh frame
+  for (const [k, v] of customWidgetWorkerCache.entries()) {
+    if (k.startsWith(`${code}::`)) return v;
+  }
+  return { headline: 'Виджет (Sandbox)', value: `${Math.round(safeCtx.telemetry.cpu_percent ?? 0)}%`, subtitle: 'Изолированный расчёт…' };
 }
 
 export function computeCustomWidgetOutput(

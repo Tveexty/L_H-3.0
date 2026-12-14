@@ -7,7 +7,9 @@ import type { LumaLangCode as LangCode } from './translations';
 // while skipping user-typed inputs, code editors, and restoring exact originals on 'ru'.
 
 const originalTextMap = new WeakMap<Node, string>();
+const lastTranslatedTextMap = new WeakMap<Node, string>();
 const originalAttrMap = new WeakMap<Element, { placeholder?: string; title?: string }>();
+const lastTranslatedAttrMap = new WeakMap<Element, { placeholder?: string; title?: string }>();
 
 // High-priority exact Russian -> English phrases (sorted longest-first at runtime)
 const RU_TO_EN_PHRASES: [string, string][] = [
@@ -553,16 +555,26 @@ export function translateUiString(text: string, lang: LangCode): string {
   return out;
 }
 
+const SKIP_TRANSLATE_SELECTOR =
+  '[data-no-translate], [translate="no"], [contenteditable="true"], code, pre, script, style, textarea';
+
 function shouldSkipElement(el: Element | null): boolean {
   if (!el) return false;
   const tag = el.tagName;
   if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'TEXTAREA' || tag === 'CODE' || tag === 'PRE') return true;
   if (el.getAttribute('contenteditable') === 'true') return true;
-  if (el.closest('[data-no-translate="true"], [contenteditable="true"], pre, code')) return true;
+  if (el.hasAttribute('data-no-translate') || el.getAttribute('translate') === 'no') return true;
+  if (el.closest(SKIP_TRANSLATE_SELECTOR)) return true;
   return false;
 }
 
 function applyTranslationToSubtree(root: Node, lang: LangCode) {
+  if (root.nodeType === Node.ELEMENT_NODE && shouldSkipElement(root as Element)) {
+    return;
+  }
+  if (root.nodeType === Node.TEXT_NODE && shouldSkipElement(root.parentElement)) {
+    return;
+  }
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
   let node: Node | null = walker.currentNode;
   while (node) {
@@ -570,9 +582,17 @@ function applyTranslationToSubtree(root: Node, lang: LangCode) {
       const parent = node.parentElement;
       if (!shouldSkipElement(parent)) {
         const cur = node.nodeValue || '';
+        if (lastTranslatedTextMap.has(node) && cur !== lastTranslatedTextMap.get(node)) {
+          originalTextMap.set(node, cur);
+        }
         if (lang === 'ru') {
           const orig = originalTextMap.get(node);
-          if (orig !== undefined && orig !== cur) node.nodeValue = orig;
+          if (orig !== undefined && orig !== cur) {
+            node.nodeValue = orig;
+            lastTranslatedTextMap.set(node, orig);
+          } else if (orig !== undefined) {
+            lastTranslatedTextMap.set(node, orig);
+          }
         } else {
           if (!originalTextMap.has(node) && HAS_CYRILLIC.test(cur)) {
             originalTextMap.set(node, cur);
@@ -580,7 +600,12 @@ function applyTranslationToSubtree(root: Node, lang: LangCode) {
           const base = originalTextMap.get(node) ?? cur;
           if (HAS_CYRILLIC.test(base)) {
             const next = translateUiString(base, lang);
-            if (next !== cur) node.nodeValue = next;
+            if (next !== cur) {
+              node.nodeValue = next;
+            }
+            lastTranslatedTextMap.set(node, next);
+          } else if (lastTranslatedTextMap.has(node)) {
+            lastTranslatedTextMap.set(node, cur);
           }
         }
       }
@@ -589,24 +614,51 @@ function applyTranslationToSubtree(root: Node, lang: LangCode) {
       if (!shouldSkipElement(el)) {
         const ph = el.getAttribute('placeholder');
         const ti = el.getAttribute('title');
+        const lastAttrs = lastTranslatedAttrMap.get(el);
+        if (lastAttrs?.placeholder !== undefined && ph !== null && ph !== lastAttrs.placeholder) {
+          const prevOrig = originalAttrMap.get(el) || {};
+          originalAttrMap.set(el, { ...prevOrig, placeholder: ph });
+        }
+        if (lastAttrs?.title !== undefined && ti !== null && ti !== lastAttrs.title) {
+          const prevOrig = originalAttrMap.get(el) || {};
+          originalAttrMap.set(el, { ...prevOrig, title: ti });
+        }
         if (lang === 'ru') {
           const saved = originalAttrMap.get(el);
           if (saved?.placeholder && ph !== saved.placeholder) el.setAttribute('placeholder', saved.placeholder);
           if (saved?.title && ti !== saved.title) el.setAttribute('title', saved.title);
-        } else {
-          if (ph && HAS_CYRILLIC.test(ph)) {
-            const prev = originalAttrMap.get(el) || {};
-            if (!prev.placeholder) originalAttrMap.set(el, { ...prev, placeholder: ph });
-            const base = originalAttrMap.get(el)?.placeholder || ph;
-            const next = translateUiString(base, lang);
-            if (next !== ph) el.setAttribute('placeholder', next);
+          if (saved) {
+            lastTranslatedAttrMap.set(el, {
+              placeholder: saved.placeholder ?? lastAttrs?.placeholder,
+              title: saved.title ?? lastAttrs?.title,
+            });
           }
-          if (ti && HAS_CYRILLIC.test(ti)) {
-            const prev = originalAttrMap.get(el) || {};
-            if (!prev.title) originalAttrMap.set(el, { ...prev, title: ti });
-            const base = originalAttrMap.get(el)?.title || ti;
-            const next = translateUiString(base, lang);
-            if (next !== ti) el.setAttribute('title', next);
+        } else {
+          if (ph) {
+            const prevOrig = originalAttrMap.get(el) || {};
+            if ( prevOrig.placeholder === undefined && HAS_CYRILLIC.test(ph)) {
+              originalAttrMap.set(el, { ...prevOrig, placeholder: ph });
+            }
+            const base = originalAttrMap.get(el)?.placeholder ?? ph;
+            if (HAS_CYRILLIC.test(base)) {
+              const next = translateUiString(base, lang);
+              if (next !== ph) el.setAttribute('placeholder', next);
+              const curLast = lastTranslatedAttrMap.get(el) || {};
+              lastTranslatedAttrMap.set(el, { ...curLast, placeholder: next });
+            }
+          }
+          if (ti) {
+            const prevOrig = originalAttrMap.get(el) || {};
+            if (prevOrig.title === undefined && HAS_CYRILLIC.test(ti)) {
+              originalAttrMap.set(el, { ...prevOrig, title: ti });
+            }
+            const base = originalAttrMap.get(el)?.title ?? ti;
+            if (HAS_CYRILLIC.test(base)) {
+              const next = translateUiString(base, lang);
+              if (next !== ti) el.setAttribute('title', next);
+              const curLast = lastTranslatedAttrMap.get(el) || {};
+              lastTranslatedAttrMap.set(el, { ...curLast, title: next });
+            }
           }
         }
       }

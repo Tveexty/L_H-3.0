@@ -1,0 +1,16 @@
+[package]
+name = "luma_core_rs"
+version = "4.0.0"
+edition = "2021"
+description = "LumaCore-RS 4.0 — Hybrid Rust Kernel, Security Gateway, Subsystem Watchdog & Native Win32 Dynamic Island 2.0 for Luma OS"
+
+[[bin]]
+name = "luma_core_rs"
+path = "src/main.rs"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"

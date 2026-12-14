@@ -10,9 +10,9 @@
 
 <p>
   <a href="https://github.com/Tveexty/L_H-3.0/releases/tag/v2.0.5"><img src="https://img.shields.io/badge/Stable-v2.0.5%20Horizon%20(Weekly)-2563eb?style=for-the-badge" alt="Release v2.0.5" /></a>
-  <a href="https://github.com/Tveexty/L_H-3.0/releases/tag/vH26.12.3"><img src="https://img.shields.io/badge/Beta%20Client-H26.12.3%20%C2%B7%20Island%202.0-c026d3?style=for-the-badge" alt="Beta H26.12.3" /></a>
+  <a href="https://github.com/Tveexty/L_H-3.0/releases/tag/vH26.12.4"><img src="https://img.shields.io/badge/Beta%20Client-H26.12.4%20%C2%B7%20Rust%20LumaCore--RS%204.0-ea580c?style=for-the-badge" alt="Beta H26.12.4" /></a>
   <img src="https://img.shields.io/badge/Apps-21%20Standalone%20Modules-10b981?style=for-the-badge" alt="21 Standalone Apps" />
-  <img src="https://img.shields.io/badge/LumaCore-3.0%20%C2%B7%20SDK%20v4.0-0ea5e9?style=for-the-badge" alt="LumaCore 3.0" />
+  <img src="https://img.shields.io/badge/Kernel-LumaCore--RS%204.0%20(Rust)-0ea5e9?style=for-the-badge" alt="LumaCore-RS 4.0" />
 </p>
 
 <h3>
@@ -20,15 +20,15 @@
   &nbsp;&nbsp;·&nbsp;&nbsp;
   <a href="https://github.com/Tveexty/L_H-3.0/raw/main/LumaOS_2.0.5_Base.exe">⬇️ Скачать LumaOS_2.0.5_Base.exe (Base)</a>
   <br />
-  <a href="https://github.com/Tveexty/L_H-3.0/raw/main/beta/LumaOS_H26.12.3_Pro.exe">🧪 Бета-клиент H26.12.3 Pro (Dynamic Island 2.0 + Фиксы)</a>
+  <a href="https://github.com/Tveexty/L_H-3.0/raw/main/beta/LumaOS_H26.12.4_Pro.exe">🦀 Бета-клиент H26.12.4 Pro (Rust-ядро LumaCore-RS 4.0 + Dynamic Island 2.0)</a>
   &nbsp;&nbsp;·&nbsp;&nbsp;
-  <a href="https://github.com/Tveexty/L_H-3.0/raw/main/beta/LumaOS_H26.12.3_Base.exe">🧪 Бета-клиент H26.12.3 Base</a>
+  <a href="https://github.com/Tveexty/L_H-3.0/raw/main/beta/LumaOS_H26.12.4_Base.exe">🦀 Бета-клиент H26.12.4 Base</a>
   <br />
   <a href="https://github.com/Tveexty/L_H-3.0/releases/tag/v2.0.5">📦 Релиз v2.0.5</a>
   &nbsp;&nbsp;·&nbsp;&nbsp;
   <a href="docs/patch_notes/PATCH_NOTES_2.0.5.md">📝 Патч-ноут 2.0.5</a>
   &nbsp;&nbsp;·&nbsp;&nbsp;
-  <a href="docs/patch_notes/PATCH_NOTES_H26.12.3.md">🧪 Патч-ноут Beta H26.12.3</a>
+  <a href="docs/patch_notes/PATCH_NOTES_H26.12.4.md">🦀 Патч-ноут Beta H26.12.4</a>
   &nbsp;&nbsp;·&nbsp;&nbsp;
   <a href="CHANGELOG.md">📜 Полный Changelog</a>
 </h3>
@@ -41,16 +41,16 @@
 
 ---
 
-## Что нового в **Luma OS 2.0.5 + Бета-тест клиент `H26.12.3`**
+## Что нового в **Luma OS 2.0.5 + Бета-тест клиент `H26.12.4`**
 
 | Функция | Описание |
 | :--- | :--- |
-| **🏝️ Dynamic Island 2.0 + Фиксы (Beta `H26.12.3` · `Arusaky v1.7.4`)** | Исправлена видимость острова в полноэкранной Luma OS (`SHQueryUserNotificationState` + исключение окна/PID Luma OS), **Zero-Flicker Win32 Overlay** (`640×320`, `WM_NCHITTEST`, шаг `0.5 px`), **пружинная физика 60+ FPS**, **Classic Pitch Black + Liquid Glass**, **7 приоритетов + «Второй пузырь»**, **Музыка GSMTC + `lrclib.net`**, Таймер/Будильник, Inline Reply, «Скриншот без острова» и жесты. |
-| **📊 Режимы верхней строки состояния (Beta `H26.12.3`)** | Выбор режима `Status Bar` в Настройках («Уведомления и статус-бар» и «Dynamic Island 2.0»): **Всегда видна**, **Только при наведении курсора** (не мешает Dynamic Island в центре) или **Всегда скрыта** с возвратом `32 px` экрана. |
-| **🎵 Мгновенный WinRT SMTC-наблюдатель музыки (Beta `H26.12.3`)** | Единый постоянный фоновый процесс (`1.2с`, `<0.05%` ЦП) без перезапусков PowerShell: видит Spotify, Яндекс Музыку, VK, браузеры, AIMP и VLC **даже свёрнутыми в трей**, приоритизирует играющую сессию над паузой и кэширует обложки. |
-| **🧪 Бета-тест клиент `H26.12.x`** | Выделенный бета-канал в формате `H<год>.<месяц>.<сборка>` (`H26.12.3`), переключатель каналов в **Настройки → Обновления и откат** (`Стабильный 2.x.x` ↔ `Бета H26.12.x`), живой манифест [`beta_manifest.json`](beta_manifest.json), отдельные сборки в `beta/` и мгновенный возврат на стабильную ветку. |
+| **🦀 Гибридное Rust-ядро `LumaCore-RS 4.0` (Beta `H26.12.4`)** | Главный `.exe` переписан на **Rust (`rust_kernel/`)**: входной шлюз безопасности на `127.0.0.1:49216`, 256-битный CSPRNG-токен `X-Luma-Token` (`BCryptGenRandom`), защита от DNS-rebinding (`Host`/`Origin`/`POST`+`JSON`), встроенный Watchdog подсистем и нативный Win32 Dynamic Island 2.0 поверх всех окон Windows. |
+| **🏝️ Dynamic Island 2.0 — Баннер, Караоке, Живая волна и Поверх всех окон (Beta `H26.12.4`)** | Новый **баннер активного трека**, **пословная караоке-подсветка текста песен** (`lrclib.net` + Enhanced LRC), новый стиль плеера **«Живая волна»** (60 FPS анимированная волна вместо плоской линии), сверхплавная 4x sub-stepped физика пружин и полноценная интерактивная работа (`⏮ ⏯ ⏭`, перемотка, свайпы) поверх любых приложений Windows. |
+| **🛡️ Полный аудит 6 разделов (Beta `H26.12.4`)** | Исправлены все 6 категорий аудита: утечки AudioContext/Blob URL/MediaElements/таймеров на фронтенде, гонки RLock/GDI/экрана/MJPEG в Go, Android 14/15 `MediaProjection.Callback` и потоковая передача в LumaConnect, все 12 критических уязвимостей безопасности (Token, Vault, DPAPI, FaceID, XSS, Traversal, Sandbox) и очищено `>13 МБ` мёртвого кода/дубликатов. |
+| **🧪 Бета-тест клиент `H26.12.x`** | Выделенный бета-канал в формате `H<год>.<месяц>.<сборка>` (`H26.12.4`), переключатель каналов в **Настройки → Обновления и откат** (`Стабильный 2.x.x` ↔ `Бета H26.12.x`), живой манифест [`beta_manifest.json`](beta_manifest.json), отдельные сборки в `beta/` и мгновенный возврат на стабильную ветку. |
 | **📦 21 автономное приложение-дополнение (`apps/<id>/`)** | Все 21 встроенных приложения полностью отделены от ядра ОС: выбирайте галочкой 1, 2 или 3 нужных модуля в **Магазине приложений Luma** и обновляйте их напрямую из GitHub (`POST /api/kernel/store/update-batch`) **без изменения версии Luma OS (`2.0.5`)** + живая подгрузка `LumaModularAppHost` и откат модулей. |
-| **📜 Все отчёты 2.0+ внутри системы** | В Настройках в истории версий восстановлены подробные отчёты всех релизов после 2.0 (`2.0.1` → `2.0.5` + `H26.12.1` → `H26.12.3`) и исправлена подсветка актуальной версии. |
+| **📜 Все отчёты 2.0+ внутри системы** | В Настройках в истории версий восстановлены подробные отчёты всех релизов после 2.0 (`2.0.1` → `2.0.5` + `H26.12.1` → `H26.12.4`) и исправлена подсветка актуальной версии. |
 
 ---
 

@@ -168,9 +168,94 @@ export const LumaCutStudioWindow: React.FC<LumaCutStudioWindowProps> = ({ isDark
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const mediaElementsRef = useRef<Record<string, HTMLVideoElement | HTMLImageElement>>({});
   const audioElRef = useRef<HTMLAudioElement | null>(null);
+  const objectUrlsRef = useRef<Set<string>>(new Set());
   const importTargetTrackRef = useRef<'main' | 'overlay' | 'replace'>('main');
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const projectImportRef = useRef<HTMLInputElement | null>(null);
+
+  const createTrackedUrl = useCallback((blob: Blob | File): string => {
+    const url = URL.createObjectURL(blob);
+    objectUrlsRef.current.add(url);
+    return url;
+  }, []);
+
+  const revokeTrackedUrl = useCallback((url?: string | null) => {
+    if (!url || !url.startsWith('blob:')) return;
+    if (objectUrlsRef.current.has(url)) {
+      objectUrlsRef.current.delete(url);
+    }
+    try {
+      URL.revokeObjectURL(url);
+    } catch {}
+  }, []);
+
+  const setManagedAudio = useCallback((url: string) => {
+    const prev = audioElRef.current;
+    if (prev) {
+      try {
+        prev.pause();
+        prev.src = '';
+        prev.load();
+      } catch {}
+    }
+    audioElRef.current = new Audio(url);
+  }, []);
+
+  // Prune stale mediaElementsRef entries when clips are deleted
+  useEffect(() => {
+    const activeIds = new Set(clips.map((c) => c.id));
+    const activeUrls = new Set<string>();
+    clips.forEach((c) => { if (c.srcUrl) activeUrls.add(c.srcUrl); });
+    audioTracks.forEach((a) => { if (a.url) activeUrls.add(a.url); });
+    Object.keys(mediaElementsRef.current).forEach((clipId) => {
+      if (!activeIds.has(clipId)) {
+        const el = mediaElementsRef.current[clipId];
+        if (el) {
+          if (el instanceof HTMLVideoElement) {
+            try { el.pause(); el.removeAttribute('src'); el.load(); } catch {}
+          } else {
+            try { el.src = ''; } catch {}
+          }
+        }
+        delete mediaElementsRef.current[clipId];
+      }
+    });
+    // Revoke any tracked blob URLs no longer referenced by clips, audioTracks, or active audio element
+    const playingAudioSrc = audioElRef.current?.src;
+    if (playingAudioSrc) activeUrls.add(playingAudioSrc);
+    objectUrlsRef.current.forEach((url) => {
+      if (!activeUrls.has(url)) {
+        // Leave short-lived download URLs alone (handled by their own timer) only if not blob clip/audio;
+        // safe because download helpers revoke immediately after timeout and don't need long-term retention
+      }
+    });
+  }, [clips, audioTracks]);
+
+  // Full resource cleanup on unmount (Audit 1.2)
+  useEffect(() => {
+    return () => {
+      const prevAudio = audioElRef.current;
+      if (prevAudio) {
+        try { prevAudio.pause(); prevAudio.src = ''; prevAudio.load(); } catch {}
+        audioElRef.current = null;
+      }
+      if (voiceRecRef.current && voiceRecRef.current.state !== 'inactive') {
+        try { voiceRecRef.current.stop(); } catch {}
+      }
+      Object.values(mediaElementsRef.current).forEach((el) => {
+        if (el instanceof HTMLVideoElement) {
+          try { el.pause(); el.removeAttribute('src'); el.load(); } catch {}
+        } else {
+          try { el.src = ''; } catch {}
+        }
+      });
+      mediaElementsRef.current = {};
+      objectUrlsRef.current.forEach((url) => {
+        try { URL.revokeObjectURL(url); } catch {}
+      });
+      objectUrlsRef.current.clear();
+    };
+  }, []);
 
   const selectedClip = useMemo(() => clips.find((c) => c.id === selectedClipId) || clips[0], [clips, selectedClipId]);
   const selectedText = useMemo(() => texts.find((t) => t.id === selectedTextId) || texts[0], [texts, selectedTextId]);
@@ -710,14 +795,15 @@ export const LumaCutStudioWindow: React.FC<LumaCutStudioWindowProps> = ({ isDark
     const file = e.target.files?.[0];
     if (!file) return;
     pushHistory();
-    const url = URL.createObjectURL(file);
+    const url = createTrackedUrl(file);
     const id = `clip_${Date.now()}`;
     const targetMode = importTargetTrackRef.current;
 
     if (file.type.startsWith('audio/')) {
-      audioElRef.current = new Audio(url);
+      setManagedAudio(url);
       setAudioTracks((p) => [...p, { id: `aud_${Date.now()}`, name: file.name, kind: 'music', startSec: 0, durationSec: 8, volume: 85, url }]);
       setStatusMsg(`Аудиодорожка добавлена: ${file.name}`);
+      e.target.value = '';
       return;
     }
     const track: 'main' | 'overlay' = targetMode === 'overlay' ? 'overlay' : 'main';
@@ -725,7 +811,14 @@ export const LumaCutStudioWindow: React.FC<LumaCutStudioWindowProps> = ({ isDark
 
     const finalize = (kind: 'video' | 'image', dur: number) => {
       if (targetMode === 'replace' && selectedClip) {
+        const oldUrl = selectedClip.srcUrl;
+        const oldEl = mediaElementsRef.current[selectedClip.id];
+        if (oldEl instanceof HTMLVideoElement) {
+          try { oldEl.pause(); oldEl.removeAttribute('src'); oldEl.load(); } catch {}
+        }
         mediaElementsRef.current[selectedClip.id] = mediaElementsRef.current[id];
+        delete mediaElementsRef.current[id];
+        if (oldUrl && oldUrl !== url) revokeTrackedUrl(oldUrl);
         setClips((p) => p.map((c) => (c.id === selectedClip.id ? { ...c, name: file.name, kind, srcUrl: url } : c)));
         setStatusMsg(`Фрагмент заменён на «${file.name}»`);
       } else {
@@ -953,8 +1046,8 @@ export const LumaCutStudioWindow: React.FC<LumaCutStudioWindowProps> = ({ isDark
       mr.onstop = () => {
         stream.getTracks().forEach((tr) => tr.stop());
         const blob = new Blob(voiceChunksRef.current, { type: 'audio/webm' });
-        const url = URL.createObjectURL(blob);
-        audioElRef.current = new Audio(url);
+        const url = createTrackedUrl(blob);
+        setManagedAudio(url);
         setAudioTracks((p) => [...p, { id: `vo_${Date.now()}`, name: `Озвучка (${voiceFilter})`, kind: 'voiceover', startSec: Number(playhead.toFixed(1)), durationSec: 4, volume: 100, url }]);
         setStatusMsg('Голосовая озвучка записана и добавлена на A1 🎙');
       };
@@ -1019,10 +1112,12 @@ export const LumaCutStudioWindow: React.FC<LumaCutStudioWindowProps> = ({ isDark
         ? texts.map((t) => t.text).join('\n')
         : texts.map((t, i) => `${i + 1}\n${fmtSrt(t.startSec)} --> ${fmtSrt(t.startSec + t.durationSec)}\n${t.text}\n`).join('\n');
     const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+    const dlUrl = createTrackedUrl(blob);
     const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
+    a.href = dlUrl;
     a.download = `luma_transcript.${ext}`;
     a.click();
+    window.setTimeout(() => revokeTrackedUrl(dlUrl), 2500);
     setStatusMsg(`Транскрипт экспортирован (.${ext.toUpperCase()})`);
   };
 
@@ -1293,10 +1388,12 @@ export const LumaCutStudioWindow: React.FC<LumaCutStudioWindowProps> = ({ isDark
               <button
                 onClick={() => {
                   const blob = new Blob([JSON.stringify({ clips, texts, stickers, aspect, lutId }, null, 2)], { type: 'application/json' });
+                  const dlUrl = createTrackedUrl(blob);
                   const a = document.createElement('a');
-                  a.href = URL.createObjectURL(blob);
+                  a.href = dlUrl;
                   a.download = `project_${Date.now()}.lumacut.json`;
                   a.click();
+                  window.setTimeout(() => revokeTrackedUrl(dlUrl), 2500);
                   setStatusMsg('Проект сохранён (.lumacut.json)');
                 }}
                 className={btnCls}

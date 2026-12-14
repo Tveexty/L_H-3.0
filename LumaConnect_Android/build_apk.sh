@@ -10,8 +10,24 @@ BUILD="$SCRIPT_DIR/build_native"
 RES_DIR="$SCRIPT_DIR/app/src/main/res"
 MANIFEST="$SCRIPT_DIR/app/src/main/AndroidManifest.xml"
 JAVA_DIR="$SCRIPT_DIR/app/src/main/java/com/lumaos/connect"
-KEYSTORE="$SCRIPT_DIR/luma_connect_release.jks"
 OUT_APK="$SCRIPT_DIR/LumaConnect_2.0.apk"
+
+# Signing credentials MUST be supplied via environment variables (NEVER committed to git!):
+#   export LUMA_KEYSTORE_PATH="/secure/path/luma_connect_release.jks"
+#   export LUMA_KEYSTORE_PASS="..."
+#   export LUMA_KEY_ALIAS="lumaconnect"
+#   export LUMA_KEY_PASS="..."
+KEYSTORE="${LUMA_KEYSTORE_PATH:-}"
+KEYSTORE_PASS="${LUMA_KEYSTORE_PASS:-}"
+KEY_ALIAS="${LUMA_KEY_ALIAS:-lumaconnect}"
+KEY_PASS="${LUMA_KEY_PASS:-$KEYSTORE_PASS}"
+
+if [ -z "$KEYSTORE" ] || [ -z "$KEYSTORE_PASS" ]; then
+  echo "ERROR: Set LUMA_KEYSTORE_PATH and LUMA_KEYSTORE_PASS environment variables before signing a release APK." >&2
+  echo "Generate a fresh private keystore outside git with:" >&2
+  echo "  keytool -genkeypair -v -keystore ~/.luma_secrets/luma_connect_release.jks -alias lumaconnect -keyalg RSA -keysize 2048 -validity 10000" >&2
+  exit 1
+fi
 
 rm -rf "$BUILD"
 mkdir -p "$BUILD/res_flat" "$BUILD/gen" "$BUILD/obj" "$BUILD/dex"
@@ -41,27 +57,16 @@ echo "[5/6] Packaging classes.dex & aligning APK..."
 (cd "$BUILD/dex" && zip -q -u "$BUILD/unaligned.apk" classes.dex)
 "$BT/zipalign" -f -p 4 "$BUILD/unaligned.apk" "$BUILD/aligned.apk"
 
-if [ ! -f "$KEYSTORE" ]; then
-  echo "[6/6] Generating persistent Luma Connect release keystore (for seamless GitHub OTA upgrades)..."
-  keytool -genkeypair -v \
-    -keystore "$KEYSTORE" \
-    -storepass lumaos2026 \
-    -keypass lumaos2026 \
-    -alias lumaconnect \
-    -keyalg RSA -keysize 2048 -validity 10000 \
-    -dname "CN=Luma OS Ecosystem, OU=Luma Connect, O=Luma OS, L=Moscow, C=RU"
-fi
-
 echo "[6/6] Signing APK with apksigner (v1 + v2 + v3)..."
 "$BT/apksigner" sign \
   --ks "$KEYSTORE" \
-  --ks-pass pass:lumaos2026 \
-  --key-pass pass:lumaos2026 \
-  --ks-key-alias lumaconnect \
+  --ks-pass "env:LUMA_KEYSTORE_PASS" \
+  --key-pass "env:LUMA_KEY_PASS" \
+  --ks-key-alias "$KEY_ALIAS" \
   --out "$OUT_APK" \
   "$BUILD/aligned.apk"
 
 "$BT/apksigner" verify --verbose "$OUT_APK"
 rm -rf "$BUILD"
-cp -f "$OUT_APK" "$SCRIPT_DIR/../LumaConnect_2.0.apk"
-ls -lh "$OUT_APK" "$SCRIPT_DIR/../LumaConnect_2.0.apk"
+sha256sum "$OUT_APK"
+ls -lh "$OUT_APK"

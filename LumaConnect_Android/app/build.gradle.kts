@@ -1,25 +1,21 @@
 plugins {
     id("com.android.application") version "8.5.0"
-    id("org.jetbrains.kotlin.android") version "1.9.24"
 }
 
 android {
-    namespace = "com.lumaos.oxygenconnect"
+    namespace = "com.lumaos.connect"
     compileSdk = 34
 
     defaultConfig {
-        applicationId = "com.lumaos.oxygenconnect"
+        applicationId = "com.lumaos.connect"
         minSdk = 24
         targetSdk = 34
-        versionCode = 170
-        versionName = "1.7.0-Oxygen"
+        versionCode = 204
+        versionName = "2.0.4"
     }
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
-    }
-    kotlinOptions {
-        jvmTarget = "17"
     }
 }

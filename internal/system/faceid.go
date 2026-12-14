@@ -1,11 +1,14 @@
 package system
 
 import (
+	"crypto/subtle"
 	"encoding/json"
+	"io"
 	"math"
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 )
@@ -124,6 +127,16 @@ func saveFaceVaultLocked() error {
 		return err
 	}
 	return os.WriteFile(faceVaultPath(), cipher, 0o600)
+}
+
+// ProtectSecretBytes protects sensitive key material with Windows DPAPI (or user-scoped local protection on Unix).
+func ProtectSecretBytes(plain []byte) ([]byte, error) {
+	return dpapiProtectBytes(plain)
+}
+
+// UnprotectSecretBytes decrypts sensitive key material previously protected by ProtectSecretBytes.
+func UnprotectSecretBytes(cipher []byte) ([]byte, error) {
+	return dpapiUnprotectBytes(cipher)
 }
 
 // normalizeEmbeddingZeroMean centers the vector around 0 BEFORE L2 normalization
@@ -250,6 +263,62 @@ func validateFacePresence(l LivenessMetrics) (bool, string) {
 	return true, ""
 }
 
+func verifyFaceIDSessionToken(r *http.Request) bool {
+	expected := strings.TrimSpace(os.Getenv("LUMA_SESSION_TOKEN"))
+	if expected == "" {
+		return true
+	}
+	got := strings.TrimSpace(r.Header.Get("X-Luma-Token"))
+	if got == "" {
+		if c, err := r.Cookie("luma_session_token"); err == nil {
+			got = strings.TrimSpace(c.Value)
+		}
+	}
+	return got != "" && subtle.ConstantTimeCompare([]byte(got), []byte(expected)) == 1
+}
+
+var (
+	faceLastProbeMu sync.Mutex
+	faceLastProbe   []float64
+	faceLastProbeAt time.Time
+)
+
+// verifyServerSideLiveness inspects embedding diversity & rejects replayed/identical static vectors.
+func verifyServerSideLiveness(samples [][]float64, probe []float64, requireMotion bool) (bool, string) {
+	if len(samples) >= 2 {
+		// Enrollment must have distinct views (reject cloned arrays)
+		maxDiff := 0.0
+		for i := 1; i < len(samples); i++ {
+			d := euclideanDistance(samples[0], samples[i])
+			if d > maxDiff {
+				maxDiff = d
+			}
+		}
+		if maxDiff < 0.015 {
+			return false, "Кадры регистрации идентичны — слегка поверните голову между снимками"
+		}
+		return true, ""
+	}
+	if len(probe) == 0 {
+		return false, "Пустой биометрический вектор"
+	}
+	if requireMotion {
+		faceLastProbeMu.Lock()
+		prev := faceLastProbe
+		prevAt := faceLastProbeAt
+		faceLastProbe = append([]float64(nil), probe...)
+		faceLastProbeAt = time.Now()
+		faceLastProbeMu.Unlock()
+		// Reject exact replay of the identical vector within 60 seconds
+		if len(prev) == len(probe) && time.Since(prevAt) < 60*time.Second {
+			if euclideanDistance(prev, probe) < 0.002 {
+				return false, "Обнаружен повтор идентичного статичного кадра (анти-спуфинг)"
+			}
+		}
+	}
+	return true, ""
+}
+
 // RegisterFaceIDRoutes mounts strict Luma Face ID biometric enrollment, anti-occlusion verification, and DPAPI storage routes.
 func RegisterFaceIDRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/kernel/faceid/status", func(w http.ResponseWriter, r *http.Request) {
@@ -269,6 +338,12 @@ func RegisterFaceIDRoutes(mux *http.ServeMux) {
 			w.WriteHeader(http.StatusMethodNotAllowed)
 			return
 		}
+		if !verifyFaceIDSessionToken(r) {
+			w.WriteHeader(http.StatusForbidden)
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": "Требуется авторизация сессии X-Luma-Token"})
+			return
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, 4<<20)
 		var req struct {
 			Embeddings [][]float64     `json:"embeddings"`
 			Liveness   LivenessMetrics `json:"liveness"`
@@ -278,20 +353,18 @@ func RegisterFaceIDRoutes(mux *http.ServeMux) {
 			_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": err.Error()})
 			return
 		}
-		if len(req.Embeddings) < 2 {
+		if len(req.Embeddings) < 2 || len(req.Embeddings) > 32 {
 			w.WriteHeader(http.StatusBadRequest)
 			_ = json.NewEncoder(w).Encode(map[string]interface{}{
 				"ok":    false,
-				"error": "Нужно минимум 2 чётких кадра лица с разных ракурсов для надёжной регистрации",
+				"error": "Нужно от 2 до 32 чётких кадров лица с разных ракурсов для надёжной регистрации",
 			})
 			return
 		}
-		// Mandatory Stage 1: Real face & eyes visibility check (rejects hands/occluded/blank frames!)
 		if okFace, msg := validateFacePresence(req.Liveness); !okFace {
 			_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": msg})
 			return
 		}
-		// Reject flat photos / screens with zero texture or zero real motion across enrollment stages
 		if req.Liveness.SkinTextureScore < 0.25 {
 			_ = json.NewEncoder(w).Encode(map[string]interface{}{
 				"ok":    false,
@@ -312,6 +385,10 @@ func RegisterFaceIDRoutes(mux *http.ServeMux) {
 				"ok":    false,
 				"error": "Кадры лица неинформативны (равномерный фон или закрытая камера)",
 			})
+			return
+		}
+		if okLive, msg := verifyServerSideLiveness(normalized, nil, true); !okLive {
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": msg})
 			return
 		}
 		centroid := computeCentroid(normalized)
@@ -346,6 +423,7 @@ func RegisterFaceIDRoutes(mux *http.ServeMux) {
 			w.WriteHeader(http.StatusMethodNotAllowed)
 			return
 		}
+		r.Body = http.MaxBytesReader(w, r.Body, 2<<20)
 		var req struct {
 			Embedding []float64       `json:"embedding"`
 			Liveness  LivenessMetrics `json:"liveness"`
@@ -358,8 +436,9 @@ func RegisterFaceIDRoutes(mux *http.ServeMux) {
 		v := loadFaceVaultLocked()
 		enrolled := v.Config.Enrolled && len(v.Templates) > 0
 		cfg := v.Config
-		templates := v.Templates
-		centroid := v.Centroid
+		templates := make([][]float64, len(v.Templates))
+		copy(templates, v.Templates)
+		centroid := append([]float64(nil), v.Centroid...)
 		faceMu.Unlock()
 
 		if !enrolled {
@@ -372,7 +451,6 @@ func RegisterFaceIDRoutes(mux *http.ServeMux) {
 			return
 		}
 
-		// Stage 1: ALWAYS enforce face detection + eye visibility + anti-occlusion (cannot be bypassed by hands!)
 		if okFace, msg := validateFacePresence(req.Liveness); !okFace {
 			_ = json.NewEncoder(w).Encode(map[string]interface{}{
 				"ok":         true,
@@ -384,7 +462,6 @@ func RegisterFaceIDRoutes(mux *http.ServeMux) {
 			return
 		}
 
-		// Stage 2: Strict Anti-Spoofing / Liveness Check (measured real motion, texture & blink/parallax)
 		if cfg.RequireBlinkAndMotion {
 			hasLiveMotion := req.Liveness.FrameMotionDelta >= 0.008
 			hasLiveCue := req.Liveness.BlinkDetected || req.Liveness.HeadParallaxDelta >= 0.035 || req.Liveness.DepthNoseRatio >= 0.03
@@ -401,7 +478,6 @@ func RegisterFaceIDRoutes(mux *http.ServeMux) {
 			}
 		}
 
-		// Stage 3: Zero-Mean Discriminative 512-D Verification (Cosine + Euclidean L2 + Centroid!)
 		probe, okProbe := normalizeEmbeddingZeroMean(req.Embedding)
 		if !okProbe {
 			_ = json.NewEncoder(w).Encode(map[string]interface{}{
@@ -409,6 +485,16 @@ func RegisterFaceIDRoutes(mux *http.ServeMux) {
 				"verified":   false,
 				"similarity": 0,
 				"reason":     "Кадр не содержит различимых черт лица (закрыта камера или однородная поверхность)",
+			})
+			return
+		}
+		if okLive, msg := verifyServerSideLiveness(nil, probe, cfg.RequireBlinkAndMotion); !okLive {
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{
+				"ok":            true,
+				"verified":      false,
+				"spoof_blocked": true,
+				"similarity":    0,
+				"reason":        msg,
 			})
 			return
 		}
@@ -436,12 +522,10 @@ func RegisterFaceIDRoutes(mux *http.ServeMux) {
 			centroidCos = cosineSimilarity(probe, centroid)
 		}
 
-		// Blended discriminative score: 50% best sample + 35% centroid + 15% average across angles
 		finalScore := bestCos*0.50 + centroidCos*0.35 + avgCos*0.15
 		if finalScore < 0 {
 			finalScore = 0
 		}
-		// Apply penalty for partial occlusion
 		if req.Liveness.OcclusionScore > 0.12 {
 			finalScore -= (req.Liveness.OcclusionScore - 0.12) * 0.65
 			if finalScore < 0 {
@@ -457,15 +541,15 @@ func RegisterFaceIDRoutes(mux *http.ServeMux) {
 			reason = "Лицо не совпадает с владельцем"
 		}
 		_ = json.NewEncoder(w).Encode(map[string]interface{}{
-			"ok":           true,
-			"verified":     verified,
-			"similarity":   math.Round(finalScore*1000) / 1000,
-			"best_cosine":  math.Round(bestCos*1000) / 1000,
-			"l2_distance":  math.Round(bestL2*1000) / 1000,
-			"threshold":    minCos,
-			"auto_unlock":  cfg.AutoUnlockDesktop,
-			"reason":       reason,
-			"liveness_ok":  true,
+			"ok":          true,
+			"verified":    verified,
+			"similarity":  math.Round(finalScore*1000) / 1000,
+			"best_cosine": math.Round(bestCos*1000) / 1000,
+			"l2_distance": math.Round(bestL2*1000) / 1000,
+			"threshold":   minCos,
+			"auto_unlock": cfg.AutoUnlockDesktop,
+			"reason":      reason,
+			"liveness_ok": true,
 		})
 	})
 
@@ -475,6 +559,11 @@ func RegisterFaceIDRoutes(mux *http.ServeMux) {
 			w.WriteHeader(http.StatusMethodNotAllowed)
 			return
 		}
+		if !verifyFaceIDSessionToken(r) {
+			w.WriteHeader(http.StatusForbidden)
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": "Требуется авторизация сессии X-Luma-Token"})
+			return
+		}
 		var req struct {
 			Strictness            string `json:"strictness"`
 			AutoUnlockDesktop     *bool  `json:"auto_unlock_desktop"`
@@ -482,7 +571,7 @@ func RegisterFaceIDRoutes(mux *http.ServeMux) {
 			LowLightScreenBoost   *bool  `json:"low_light_screen_boost"`
 			RequireBlinkAndMotion *bool  `json:"require_blink_and_motion"`
 		}
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		if err := json.NewDecoder(io.LimitReader(r.Body, 32*1024)).Decode(&req); err != nil {
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
@@ -511,6 +600,15 @@ func RegisterFaceIDRoutes(mux *http.ServeMux) {
 
 	mux.HandleFunc("/api/kernel/faceid/delete", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		if r.Method != http.MethodPost && r.Method != http.MethodDelete {
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
+		if !verifyFaceIDSessionToken(r) {
+			w.WriteHeader(http.StatusForbidden)
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": "Требуется авторизация сессии X-Luma-Token"})
+			return
+		}
 		faceMu.Lock()
 		faceVault = &faceIDVaultData{
 			Config:    defaultFaceIDConfig(),
