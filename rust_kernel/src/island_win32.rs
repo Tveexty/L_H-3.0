@@ -767,32 +767,14 @@ impl OverlayRenderer {
             0, 0, 0, 0.42,
         );
 
-        // 2. Capsule chassis: Classic Pitch Black (#0A0A0C) or Liquid Glass with cursor sheen
+        // 2. Capsule chassis: Classic Pitch Black (#0A0A0C) or Liquid Glass (H26.12.5: cursor/ambient halo removed)
         if is_glass {
-            draw_rounded_sdf(buf, w, h, cap_x, cap_y, cap_w, cap_h, cap_r, 18, 24, 38, 0.80);
-            // Cursor-following specular highlight inside Liquid Glass!
-            if self.hovered {
-                draw_radial_glow(
-                    buf, w, h,
-                    self.mouse_x as f64, self.mouse_y as f64, 95.0,
-                    cap_x, cap_y, cap_w, cap_h, cap_r,
-                    acc_r, acc_g, acc_b, 0.24,
-                );
-            }
-            // Top inner glass specular edge
-            draw_rounded_border_sdf(buf, w, h, cap_x, cap_y, cap_w, cap_h, cap_r, 1.3, 255, 255, 255, 0.34);
+            draw_rounded_sdf(buf, w, h, cap_x, cap_y, cap_w, cap_h, cap_r, 18, 24, 38, 0.84);
+            // Crisp top inner glass edge without radial cursor halo
+            draw_rounded_border_sdf(buf, w, h, cap_x, cap_y, cap_w, cap_h, cap_r, 1.2, 255, 255, 255, 0.28);
         } else {
             draw_rounded_sdf(buf, w, h, cap_x, cap_y, cap_w, cap_h, cap_r, 10, 10, 14, 0.96);
-            // Ambient accent glow inside expanded music card
-            if expanded && is_music {
-                draw_radial_glow(
-                    buf, w, h,
-                    cap_x + cap_w * 0.25, cap_y + 38.0, 150.0,
-                    cap_x, cap_y, cap_w, cap_h, cap_r,
-                    acc_r, acc_g, acc_b, 0.22,
-                );
-            }
-            draw_rounded_border_sdf(buf, w, h, cap_x, cap_y, cap_w, cap_h, cap_r, 1.2, acc_r, acc_g, acc_b, 0.58);
+            draw_rounded_border_sdf(buf, w, h, cap_x, cap_y, cap_w, cap_h, cap_r, 1.1, acc_r, acc_g, acc_b, 0.45);
         }
 
         // 3. Dual-activity Second Bubble satellite (when compact & active)
@@ -1335,6 +1317,7 @@ fn draw_rounded_border_sdf(
     }
 }
 
+#[allow(dead_code)]
 fn draw_radial_glow(
     buf: &mut [u8],
     w: usize,

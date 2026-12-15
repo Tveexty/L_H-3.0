@@ -2853,8 +2853,13 @@ func (p *platformProbe) ControlService(name, action string) error {
 // Discovers ALL connected Bluetooth, Bluetooth LE, and 2.4GHz USB Radio-Channel peripherals (including wireless mice,
 // receivers, keyboards, headsets, gamepads) — NEVER hiding a connected device if its dongle doesn't expose OS battery %.
 func (p *platformProbe) GetWirelessDeviceBatteries(forceRefresh bool) []WirelessDeviceBattery {
+	return p.GetWirelessDeviceBatteriesMode(forceRefresh, "normal", false)
+}
+
+func (p *platformProbe) GetWirelessDeviceBatteriesMode(forceRefresh bool, mode string, probeUnknown bool) []WirelessDeviceBattery {
+	compatibleMode := strings.EqualFold(strings.TrimSpace(mode), "compatible")
 	p.mu.RLock()
-	if !forceRefresh && time.Since(p.cachedWirelessT) < 35*time.Second && p.cachedWireless != nil {
+	if !forceRefresh && !compatibleMode && !probeUnknown && time.Since(p.cachedWirelessT) < 35*time.Second && p.cachedWireless != nil {
 		out := make([]WirelessDeviceBattery, len(p.cachedWireless))
 		copy(out, p.cachedWireless)
 		p.mu.RUnlock()
@@ -2964,7 +2969,6 @@ func (p *platformProbe) GetWirelessDeviceBatteries(forceRefresh bool) []Wireless
 				continue
 			}
 
-			// Also capture connected Bluetooth / BLE / 2.4GHz Wireless devices that don't expose DEVPKEY battery!
 			if !connected || isNoise(rawName) {
 				continue
 			}
@@ -2987,7 +2991,6 @@ func (p *platformProbe) GetWirelessDeviceBatteries(forceRefresh bool) []Wireless
 	idxByKey := map[string]int{}
 	list := make([]WirelessDeviceBattery, 0, len(hits)+8)
 
-	// Insert battery-bearing hits first (priority 2), then connected wireless devices without battery (priority 1)
 	for _, wantPrio := range []int{2, 1} {
 		for _, h := range hits {
 			if h.priority != wantPrio {
@@ -3016,6 +3019,7 @@ func (p *platformProbe) GetWirelessDeviceBatteries(forceRefresh bool) []Wireless
 				Name:           name,
 				DeviceType:     dt,
 				BatteryPercent: h.val,
+				ChargingState:  "unknown",
 				Connected:      h.connected,
 				Transport:      h.transport,
 				Source:         "Win32 SetupDi PnP",
@@ -3025,12 +3029,13 @@ func (p *platformProbe) GetWirelessDeviceBatteries(forceRefresh bool) []Wireless
 	}
 
 	// Pass 2: Direct Win32 HID Scanner for ALL 2.4GHz Radio Dongles, Wireless Mice, Keyboards, Headsets & Gamepads!
-	if hidItems := scanHidRadioChannelBatteries(map[string]bool{}); len(hidItems) > 0 {
+	if hidItems := scanHidRadioChannelBatteriesMode(map[string]bool{}, compatibleMode, probeUnknown); len(hidItems) > 0 {
 		for _, item := range hidItems {
 			key := strings.ToLower(item.Name)
 			if existingIdx, ok := idxByKey[key]; ok {
 				if list[existingIdx].BatteryPercent < 0 && item.BatteryPercent >= 0 {
 					list[existingIdx].BatteryPercent = item.BatteryPercent
+					list[existingIdx].ChargingState = item.ChargingState
 					list[existingIdx].Source = item.Source
 				}
 				if list[existingIdx].VendorID == "" {
@@ -3046,10 +3051,12 @@ func (p *platformProbe) GetWirelessDeviceBatteries(forceRefresh bool) []Wireless
 		}
 	}
 
-	p.mu.Lock()
-	p.cachedWireless = list
-	p.cachedWirelessT = time.Now()
-	p.mu.Unlock()
+	if !compatibleMode && !probeUnknown {
+		p.mu.Lock()
+		p.cachedWireless = list
+		p.cachedWirelessT = time.Now()
+		p.mu.Unlock()
+	}
 	return list
 }
 

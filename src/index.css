@@ -1472,21 +1472,9 @@ html[data-luma-dragging="1"] .dex-window-dragging {
   -webkit-backdrop-filter: blur(8px) !important;
 }
 
-/* Luma Glass Reveal / Specular Edge Highlight (GPU opacity-only, no mask-composite software fallback) */
+/* Luma OS H26.12.5: Cursor-following circular halo removed for clean, distraction-free glass UI */
 html[data-fluent-reveal="on"] .luma-glass-edge::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  pointer-events: none;
-  z-index: 40;
-  opacity: calc(var(--reveal-alpha, 0) * 0.35);
-  transition: opacity 0.18s ease-out;
-  background: radial-gradient(
-    180px circle at var(--reveal-x, -300px) var(--reveal-y, -300px),
-    rgba(255, 255, 255, 0.24) 0%,
-    transparent 70%
-  );
+  display: none;
 }
 
 /* Luma Adaptive Color Adaptive Accent Luma — smooth 650ms transitions across shell */

@@ -687,13 +687,7 @@ export const IslandExpandedContent: React.FC<ExpandedViewProps> = ({
 
     return (
       <div className="w-full h-full p-3.5 flex flex-col justify-between gap-2 text-white select-none relative overflow-hidden">
-        {/* Ambient glow & multi-ribbon Flow Wave backdrop */}
-        {(isVinyl || isFlowWave) && (
-          <div
-            className="pointer-events-none absolute -top-12 -right-12 w-52 h-52 rounded-full blur-3xl opacity-30"
-            style={{ backgroundColor: dom }}
-          />
-        )}
+        {/* Multi-ribbon Flow Wave backdrop (H26.12.5: circular blur-3xl halo removed for clean card clarity) */}
         {isFlowWave && <FlowWaveBackdrop color={dom} playing={media.is_playing} />}
 
         {/* ACTIVE TRACK BANNER (when track_banner_enabled is true!) */}

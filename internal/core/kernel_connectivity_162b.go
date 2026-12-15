@@ -54,8 +54,9 @@ type WifiConnectResult struct {
 
 type BluetoothConnectRequest struct {
 	Name       string `json:"name"`
+	Address    string `json:"address"`
 	InstanceID string `json:"instance_id"`
-	Action     string `json:"action"` // connect | disconnect | pair
+	Action     string `json:"action"` // connect | disconnect | pair | unpair
 	PIN        string `json:"pin"`
 }
 
@@ -203,11 +204,12 @@ func registerConnectivity162bRoutes(mux *http.ServeMux, kernel *LumaKernel) {
 			return
 		}
 		req.Name = strings.TrimSpace(req.Name)
+		req.Address = strings.TrimSpace(req.Address)
 		req.InstanceID = strings.TrimSpace(req.InstanceID)
 		if req.Action == "" {
 			req.Action = "connect"
 		}
-		if req.Name == "" && req.InstanceID == "" {
+		if req.Name == "" && req.InstanceID == "" && req.Address == "" {
 			w.WriteHeader(http.StatusBadRequest)
 			_ = json.NewEncoder(w).Encode(BluetoothConnectResult{
 				OK:    false,

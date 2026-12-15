@@ -85,9 +85,6 @@ export const DynamicIslandOverlay: React.FC<DynamicIslandOverlayProps> = ({
     };
   }, []);
 
-  // Cursor-tracking specular sheen coordinates for Liquid Glass material
-  const [sheenPos, setSheenPos] = useState<{ x: number; y: number; active: boolean }>({ x: 50, y: 50, active: false });
-
   // Live drag stretch state for pull-down & horizontal track flick
   const [dragDelta, setDragDelta] = useState<{ dx: number; dy: number }>({ dx: 0, dy: 0 });
   const dragStartRef = useRef<{ x: number; y: number; ts: number; active: boolean; moved: boolean }>({
@@ -382,18 +379,6 @@ export const DynamicIslandOverlay: React.FC<DynamicIslandOverlayProps> = ({
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    // Update cursor-tracking specular sheen for Liquid Glass
-    if (capsuleRef.current && config.material === 'liquid_glass' && config.glass_sheen_enabled) {
-      const rect = capsuleRef.current.getBoundingClientRect();
-      if (rect.width > 0 && rect.height > 0) {
-        setSheenPos({
-          x: ((e.clientX - rect.left) / rect.width) * 100,
-          y: ((e.clientY - rect.top) / rect.height) * 100,
-          active: true,
-        });
-      }
-    }
-
     if (!dragStartRef.current.active) return;
     const dx = e.clientX - dragStartRef.current.x;
     const dy = e.clientY - dragStartRef.current.y;
@@ -471,34 +456,32 @@ export const DynamicIslandOverlay: React.FC<DynamicIslandOverlayProps> = ({
   const bubbleOffsetX = springBox.bubbleSep * (springBox.width / 2 + bubbleSize / 2 + 9);
   const horizontalDragX = !expanded ? dragDelta.dx * 0.25 : 0;
 
-  // Border color & chassis CSS
+  // Border color & chassis CSS (H26.12.5: ZERO cursor radial halo / ZERO colored bloom)
   const borderCss =
     config.border_width > 0
       ? `${config.border_width}px solid ${
           primary.urgentRed
             ? 'rgba(239,68,68,0.85)'
             : isLiquidGlass
-            ? 'rgba(255,255,255,0.24)'
-            : `${resolvedAccentHex}88`
+            ? 'rgba(255,255,255,0.22)'
+            : `${resolvedAccentHex}66`
         }`
       : '1px solid rgba(255,255,255,0.08)';
 
   const chassisStyle: React.CSSProperties = isLiquidGlass
     ? {
-        background: `radial-gradient(140px circle at ${sheenPos.x}% ${sheenPos.y}%, ${
-          sheenPos.active && config.glass_sheen_enabled ? `${resolvedAccentHex}44` : 'rgba(255,255,255,0.08)'
-        }, rgba(14,18,28,0.68) 70%)`,
-        backdropFilter: `blur(${config.glass_blur_px}px) saturate(185%)`,
-        WebkitBackdropFilter: `blur(${config.glass_blur_px}px) saturate(185%)`,
+        backgroundColor: 'rgba(14,18,28,0.78)',
+        backdropFilter: `blur(${config.glass_blur_px}px) saturate(165%)`,
+        WebkitBackdropFilter: `blur(${config.glass_blur_px}px) saturate(165%)`,
         border: borderCss,
-        boxShadow: `inset 0 1px 0 rgba(255,255,255,0.3), inset 0 -1px 0 rgba(255,255,255,0.08), 0 18px 48px rgba(0,0,0,0.48), 0 0 28px -6px ${resolvedAccentHex}44`,
+        boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.22), inset 0 -1px 0 rgba(255,255,255,0.06), 0 18px 46px rgba(0,0,0,0.48)',
       }
     : {
         backgroundColor: '#0A0A0C',
         border: borderCss,
         boxShadow: primary.urgentRed
-          ? '0 14px 40px rgba(0,0,0,0.72), 0 0 28px rgba(239,68,68,0.48)'
-          : `0 16px 42px rgba(0,0,0,0.68), 0 0 24px -8px ${resolvedAccentHex}55`,
+          ? '0 14px 40px rgba(0,0,0,0.72), 0 0 0 1px rgba(239,68,68,0.55)'
+          : '0 16px 42px rgba(0,0,0,0.68)',
       };
 
   // Liquid Reveal CSS for synchronized Compact <-> Expanded cross-morph with slight blur!
@@ -590,7 +573,6 @@ export const DynamicIslandOverlay: React.FC<DynamicIslandOverlayProps> = ({
             onPointerDown={handlePointerDown}
             onPointerMove={handlePointerMove}
             onPointerUp={handlePointerUp}
-            onPointerLeave={() => setSheenPos((s) => ({ ...s, active: false }))}
             style={{
               width: `${springBox.width.toFixed(2)}px`,
               height: `${springBox.height.toFixed(2)}px`,

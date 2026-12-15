@@ -887,10 +887,21 @@ func (p *platformProbe) GetWirelessDeviceBatteries(forceRefresh bool) []Wireless
 			if mb, err := os.ReadFile(filepath.Join(base, "model_name")); err == nil && strings.TrimSpace(string(mb)) != "" {
 				model = strings.TrimSpace(string(mb))
 			}
+			chgState := "discharging"
+			if sb, err := os.ReadFile(filepath.Join(base, "status")); err == nil {
+				stLow := strings.ToLower(strings.TrimSpace(string(sb)))
+				switch {
+				case strings.Contains(stLow, "charging") && !strings.Contains(stLow, "discharging"):
+					chgState = "charging"
+				case strings.Contains(stLow, "full"):
+					chgState = "full"
+				}
+			}
 			list = append(list, WirelessDeviceBattery{
 				Name:           model,
 				DeviceType:     classifyPeripheralType(model),
 				BatteryPercent: pct,
+				ChargingState:  chgState,
 				Connected:      true,
 				Transport:      "Wireless HID / Bluetooth",
 				Source:         "Linux power_supply",
@@ -901,6 +912,10 @@ func (p *platformProbe) GetWirelessDeviceBatteries(forceRefresh bool) []Wireless
 		list = []WirelessDeviceBattery{}
 	}
 	return list
+}
+
+func (p *platformProbe) GetWirelessDeviceBatteriesMode(forceRefresh bool, _ string, _ bool) []WirelessDeviceBattery {
+	return p.GetWirelessDeviceBatteries(forceRefresh)
 }
 
 var (

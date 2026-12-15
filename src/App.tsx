@@ -263,6 +263,12 @@ import { LumaWindowRulesPanel } from './components/LumaWindowRulesPanel';
 import { LumaDropShelf } from './components/LumaDropShelf';
 import { LumaSmartClipboardModal } from './components/LumaSmartClipboardModal';
 import { LumaOxygenOSD } from './components/LumaOxygenOSD';
+import {
+  LumaWirelessBatteryFlyout,
+  LumaWirelessBatterySettingsSection,
+  WirelessTaskbarIndicator,
+  useWirelessBatteryMonitor,
+} from './components/LumaWirelessBatteryMonitor';
 import { LumaHarmonyTransferWave } from './components/LumaHarmonyTransferWave';
 import {
   DEFAULT_MODULAR_PANEL_CONFIG,
@@ -2897,6 +2903,59 @@ export default function App() {
       setToasts((prev) => prev.filter((t) => t.id !== id));
     }, 3200);
   };
+
+  // --- Luma OS Beta H26.12.5: Floating Bluetooth Pill Toggle + Wireless Device Battery Monitor ---
+  const [showFloatingBluetoothOsd, setShowFloatingBluetoothOsd] = useState<boolean>(() => {
+    try {
+      const ls = localStorage.getItem('luma_floating_bt_osd_v1');
+      if (ls === '0') return false;
+      if (ls === '1') return true;
+    } catch {
+      // ignore
+    }
+    return true;
+  });
+  const [wirelessMonitorFlyoutOpen, setWirelessMonitorFlyoutOpen] = useState<boolean>(false);
+  const pushToastRef = useRef(pushToast);
+  pushToastRef.current = pushToast;
+
+  const handleLowWirelessAlert = useCallback((title: string, msg: string) => {
+    pushToastRef.current(title, msg, 'warning');
+    window.dispatchEvent(
+      new CustomEvent('luma-island-v2-demo', {
+        detail: { type: 'event', kind: 'battery_low', title, subtitle: msg, percent: -1, accent: '#f43f5e' },
+      })
+    );
+  }, []);
+
+  const handleFloatingPillSync = useCallback((visible: boolean) => {
+    setShowFloatingBluetoothOsd(visible);
+    try {
+      localStorage.setItem('luma_floating_bt_osd_v1', visible ? '1' : '0');
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const wirelessMonitor = useWirelessBatteryMonitor(handleLowWirelessAlert, handleFloatingPillSync);
+
+  const handleSetShowFloatingBluetoothOsd = useCallback(
+    (visible: boolean) => {
+      setShowFloatingBluetoothOsd(visible);
+      try {
+        localStorage.setItem('luma_floating_bt_osd_v1', visible ? '1' : '0');
+      } catch {
+        // ignore
+      }
+      void wirelessMonitor.updatePrefs({ show_floating_pill: visible });
+      pushToastRef.current(
+        'Плавающее окно Bluetooth',
+        visible ? 'Включено (правый верхний угол)' : 'Отключено — вернуть можно в Настройках → Bluetooth / Уведомления',
+        'info'
+      );
+    },
+    [wirelessMonitor.updatePrefs]
+  );
 
   // --- Luma OS 2.0.4 Window Controls, Store Launch Mapping, Custom Apps Bridge & Hotkeys ---
   const openWindow = (rawId: DexWinId | string, tab?: SettingsTabId) => {
@@ -11114,6 +11173,17 @@ export default function App() {
                     onTogglePinWireless={togglePinWirelessDevice}
                     onWirelessDevicesLoaded={(devs) => setWirelessBatteries(devs)}
                   />
+                  <LumaWirelessBatterySettingsSection
+                    prefs={wirelessMonitor.prefs}
+                    onUpdatePrefs={wirelessMonitor.updatePrefs}
+                    onRescan={() => wirelessMonitor.fetchState({ refresh: true, rescan: true })}
+                    loading={wirelessMonitor.loading}
+                    isDark={isDark}
+                    surfaceCls={surfaceCls}
+                    btnCls={btnCls}
+                    mutedCls={mutedCls}
+                    onPushToast={pushToast}
+                  />
                 </div>
               )}
 
@@ -12504,12 +12574,28 @@ export default function App() {
               )}
 
               {settingsTab === 'bluetooth' && (
-                <BluetoothSettingsPanel
-                  surfaceCls={surfaceCls}
-                  btnCls={btnCls}
-                  mutedCls={mutedCls}
-                  onPushToast={pushToast}
-                />
+                <div className="space-y-4">
+                  <BluetoothSettingsPanel
+                    surfaceCls={surfaceCls}
+                    btnCls={btnCls}
+                    mutedCls={mutedCls}
+                    showFloatingBluetoothOsd={showFloatingBluetoothOsd}
+                    onToggleFloatingBluetoothOsd={() => handleSetShowFloatingBluetoothOsd(!showFloatingBluetoothOsd)}
+                    onOpenWirelessMonitor={() => setWirelessMonitorFlyoutOpen(true)}
+                    onPushToast={pushToast}
+                  />
+                  <LumaWirelessBatterySettingsSection
+                    prefs={wirelessMonitor.prefs}
+                    onUpdatePrefs={wirelessMonitor.updatePrefs}
+                    onRescan={() => wirelessMonitor.fetchState({ refresh: true, rescan: true })}
+                    loading={wirelessMonitor.loading}
+                    isDark={isDark}
+                    surfaceCls={surfaceCls}
+                    btnCls={btnCls}
+                    mutedCls={mutedCls}
+                    onPushToast={pushToast}
+                  />
+                </div>
               )}
 
               {settingsTab === 'storage' && (
@@ -12582,6 +12668,8 @@ export default function App() {
                   onToggleToastBanners={() => setToastBannersEnabled((v) => !v)}
                   notificationSoundEnabled={notificationSoundEnabled}
                   onToggleNotificationSound={() => setNotificationSoundEnabled((v) => !v)}
+                  showFloatingBluetoothOsd={showFloatingBluetoothOsd}
+                  onToggleFloatingBluetoothOsd={() => handleSetShowFloatingBluetoothOsd(!showFloatingBluetoothOsd)}
                   topStatusBarMode={topStatusBarMode}
                   onChangeTopStatusBarMode={handleSetTopStatusBarMode}
                   notifications={notifications}
@@ -16343,54 +16431,68 @@ export default function App() {
             if (elId === 'tray_cc') {
               return (
                 <React.Fragment key={elId}>
-                  {/* Pinned Wireless / 2.4GHz Battery Devices */}
-                  {wirelessBatteries
-                    .filter((wb) => pinnedWirelessNames.includes(wb.name))
-                    .slice(0, 3)
-                    .map((wb) => {
-                      const hasBat = typeof wb.battery_percent === 'number' && wb.battery_percent >= 0;
-                      const pct = hasBat ? Math.max(0, Math.min(100, wb.battery_percent)) : 0;
-                      const shortName = wb.name.length > 10 ? `${wb.name.slice(0, 9)}…` : wb.name;
-                      return (
-                        <button
-                          key={`pin_wb_${wb.name}`}
-                          onClick={() => openWindow('settings', 'power_battery')}
-                          onContextMenu={(e) => {
-                            e.preventDefault();
-                            e.stopPropagation();
-                            setTaskbarCtxMenu(null);
-                            setBarElementCtxMenu(null);
-                            setTrayItemCtxMenu({
-                              x: e.clientX,
-                              y: e.clientY,
-                              item: 'wireless',
-                              label: wb.name,
-                              wirelessName: wb.name,
-                            });
-                          }}
-                          title={`${wb.name} (${wb.transport}): ${hasBat ? `${pct}%` : 'Подключено'} · ПКМ — убрать с панели`}
-                          className={`hidden md:flex items-center gap-1.5 px-2 h-8 ${isPixel ? 'rounded-full' : 'rounded-xl'} border text-[11px] font-mono cursor-pointer shrink-0 ${btnCls}`}
-                        >
-                          {wb.device_type === 'headphones' ? (
-                            <Headphones className="w-3.5 h-3.5 text-violet-400 shrink-0" />
-                          ) : wb.device_type === 'gamepad' ? (
-                            <Gamepad2 className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                          ) : wb.device_type === 'keyboard' ? (
-                            <Keyboard className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
-                          ) : (
-                            <BatteryCharging className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                          )}
-                          <span className="hidden 2xl:inline max-w-[70px] truncate">{shortName}</span>
-                          {hasBat ? (
-                            <span className={`font-bold ${pct <= 20 ? 'text-rose-400' : pct <= 45 ? 'text-amber-400' : 'text-emerald-400'}`}>
-                              {pct}%
-                            </span>
-                          ) : (
-                            <span className="font-bold text-emerald-400 text-[10px]">ON</span>
-                          )}
-                        </button>
-                      );
-                    })}
+                  {/* Luma OS H26.12.5: Multi-style Wireless Device Battery Monitor Indicator (Capsule / Vertical / Number / Circle) */}
+                  <WirelessTaskbarIndicator
+                    devices={wirelessMonitor.devices}
+                    prefs={wirelessMonitor.prefs}
+                    isPixel={isPixel}
+                    btnCls={btnCls}
+                    active={wirelessMonitorFlyoutOpen}
+                    onClick={() => {
+                      setControlCenterOpen(false);
+                      setWirelessMonitorFlyoutOpen((v) => !v);
+                    }}
+                  />
+
+                  {/* Legacy Pinned Wireless / 2.4GHz Battery Devices (only if not already shown by WirelessTaskbarIndicator) */}
+                  {!wirelessMonitor.prefs.show_taskbar_widget &&
+                    wirelessBatteries
+                      .filter((wb) => pinnedWirelessNames.includes(wb.name))
+                      .slice(0, 3)
+                      .map((wb) => {
+                        const hasBat = typeof wb.battery_percent === 'number' && wb.battery_percent >= 0;
+                        const pct = hasBat ? Math.max(0, Math.min(100, wb.battery_percent)) : 0;
+                        const shortName = wb.name.length > 10 ? `${wb.name.slice(0, 9)}…` : wb.name;
+                        return (
+                          <button
+                            key={`pin_wb_${wb.name}`}
+                            onClick={() => setWirelessMonitorFlyoutOpen(true)}
+                            onContextMenu={(e) => {
+                              e.preventDefault();
+                              e.stopPropagation();
+                              setTaskbarCtxMenu(null);
+                              setBarElementCtxMenu(null);
+                              setTrayItemCtxMenu({
+                                x: e.clientX,
+                                y: e.clientY,
+                                item: 'wireless',
+                                label: wb.name,
+                                wirelessName: wb.name,
+                              });
+                            }}
+                            title={`${wb.name} (${wb.transport}): ${hasBat ? `${pct}%` : 'Неизвестно'} · ПКМ — убрать с панели`}
+                            className={`hidden md:flex items-center gap-1.5 px-2 h-8 ${isPixel ? 'rounded-full' : 'rounded-xl'} border text-[11px] font-mono cursor-pointer shrink-0 ${btnCls}`}
+                          >
+                            {wb.device_type === 'headphones' ? (
+                              <Headphones className="w-3.5 h-3.5 text-violet-400 shrink-0" />
+                            ) : wb.device_type === 'gamepad' ? (
+                              <Gamepad2 className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                            ) : wb.device_type === 'keyboard' ? (
+                              <Keyboard className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+                            ) : (
+                              <BatteryCharging className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                            )}
+                            <span className="hidden 2xl:inline max-w-[70px] truncate">{shortName}</span>
+                            {hasBat ? (
+                              <span className={`font-bold ${pct <= 20 ? 'text-rose-400' : pct <= 45 ? 'text-amber-400' : 'text-emerald-400'}`}>
+                                {pct}%
+                              </span>
+                            ) : (
+                              <span className="font-bold text-emerald-400 text-[10px]">ON</span>
+                            )}
+                          </button>
+                        );
+                      })}
 
                   <button
                     {...makeDragHandlers(true)}
@@ -18035,7 +18137,11 @@ export default function App() {
         wifiEnabled={wifiStatus ? wifiStatus.enabled : true}
         wifiName={wifiStatus?.active_ssid || (wifiStatus?.enabled === false ? 'Выкл' : 'Wi-Fi')}
         bluetoothEnabled={btStatus ? btStatus.enabled : hubBluetoothEnabled}
-        bluetoothLabel={btStatus?.enabled === false ? 'Выкл' : 'Подключено'}
+        bluetoothLabel={
+          btStatus?.enabled === false
+            ? 'Выкл'
+            : btStatus?.devices?.find((d) => d.connected)?.name || 'Bluetooth'
+        }
         lumaShareActive={lumaShareActive}
         phoneName={phoneSync.deviceName}
         phoneBattery={phoneSync.battery}
@@ -18063,6 +18169,7 @@ export default function App() {
         onOpenSuperDevice={() => openWindow('superdevice')}
         onOpenNetworkSettings={() => openWindow('settings', 'network')}
         onOpenBluetoothSettings={() => openWindow('settings', 'bluetooth')}
+        onOpenWirelessMonitor={() => setWirelessMonitorFlyoutOpen(true)}
         onMediaAction={(act) => {
           if (act === 'prev') handlePrevTrack();
           else if (act === 'next') handleNextTrack();
@@ -19281,6 +19388,9 @@ export default function App() {
         bluetoothBatteryDevices={wirelessBatteries
           .filter((w) => w.battery_percent > 0)
           .map((w) => ({ name: w.name, battery: w.battery_percent }))}
+        showBluetoothFloatingPill={showFloatingBluetoothOsd}
+        onHideBluetoothFloatingPill={() => handleSetShowFloatingBluetoothOsd(false)}
+        onOpenWirelessMonitor={() => setWirelessMonitorFlyoutOpen(true)}
         onWindowRulesRuntime={(dnd, noComp) => {
           if (dnd !== kwinAutoDnd) {
             setKwinAutoDnd(dnd);
@@ -19291,6 +19401,28 @@ export default function App() {
             document.documentElement.classList.toggle('luma-perf-no-blur', noComp);
           }
         }}
+      />
+
+      {/* ==================== LUMA OS BETA H26.12.5: WIRELESS DEVICE BATTERY MONITOR FLYOUT ==================== */}
+      {wirelessMonitorFlyoutOpen && (
+        <div
+          onMouseDown={() => setWirelessMonitorFlyoutOpen(false)}
+          className="fixed inset-0 z-[9490] bg-transparent"
+        />
+      )}
+      <LumaWirelessBatteryFlyout
+        open={wirelessMonitorFlyoutOpen}
+        onClose={() => setWirelessMonitorFlyoutOpen(false)}
+        isDark={isDark}
+        devices={wirelessMonitor.devices}
+        prefs={wirelessMonitor.prefs}
+        updatedAt={wirelessMonitor.updatedAt}
+        loading={wirelessMonitor.loading}
+        onRefresh={(rescan) => wirelessMonitor.fetchState({ refresh: true, rescan: Boolean(rescan) })}
+        onUpdatePrefs={wirelessMonitor.updatePrefs}
+        onUpdateDevice={wirelessMonitor.updateDevice}
+        onOpenBluetoothSettings={() => openWindow('settings', 'bluetooth')}
+        onPushToast={pushToast}
       />
 
       {/* ==================== LUMA OS 1.7.2 (OXYGEN): MODULAR WIDGET PANEL + Luma Window Engine/WAYBAR SCROLL ACTIONS ==================== */}

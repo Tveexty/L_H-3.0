@@ -9,6 +9,7 @@ import {
   Volume2,
   VolumeX,
   Lock,
+  X,
 } from 'lucide-react';
 
 export interface OxygenOsdBanner {
@@ -28,6 +29,9 @@ interface LumaOxygenOSDProps {
   mediaTitle?: string;
   mediaArtist?: string;
   bluetoothBatteryDevices?: { name: string; battery: number }[];
+  showBluetoothFloatingPill?: boolean;
+  onHideBluetoothFloatingPill?: () => void;
+  onOpenWirelessMonitor?: () => void;
   onWindowRulesRuntime?: (dnd: boolean, disableCompositor: boolean) => void;
 }
 
@@ -39,6 +43,9 @@ export const LumaOxygenOSD: React.FC<LumaOxygenOSDProps> = ({
   mediaTitle,
   mediaArtist,
   bluetoothBatteryDevices = [],
+  showBluetoothFloatingPill = true,
+  onHideBluetoothFloatingPill,
+  onOpenWirelessMonitor,
   onWindowRulesRuntime,
 }) => {
   const [banner, setBanner] = useState<OxygenOsdBanner | null>(null);
@@ -204,8 +211,8 @@ export const LumaOxygenOSD: React.FC<LumaOxygenOSDProps> = ({
 
   return (
     <>
-      {/* Persistent Recording & Mic Muted Mini-Capsules (Top-Right corner, non-intrusive) */}
-      {(recording || micMuted || bluetoothBatteryDevices.length > 0) && (
+      {/* Persistent Recording, Mic Muted & Optional Floating Bluetooth Mini-Capsules (Top-Right corner) */}
+      {(recording || micMuted || (showBluetoothFloatingPill && bluetoothBatteryDevices.length > 0)) && (
         <div className="fixed top-14 right-4 z-[9350] flex flex-col items-end gap-1.5 pointer-events-none select-none">
           {recording && (
             <div className="px-3 py-1.5 rounded-full bg-rose-600/90 border border-rose-300/45 text-white text-[11px] font-mono font-extrabold shadow-lg backdrop-blur-xl flex items-center gap-2">
@@ -219,16 +226,32 @@ export const LumaOxygenOSD: React.FC<LumaOxygenOSDProps> = ({
               <MicOff className="w-3 h-3" /> Микрофон выкл
             </div>
           )}
-          {bluetoothBatteryDevices.slice(0, 2).map((bt) => (
-            <div
-              key={bt.name}
-              className="px-2.5 py-1 rounded-full bg-slate-950/80 border border-cyan-400/30 text-cyan-200 text-[10px] font-mono shadow-lg backdrop-blur-xl flex items-center gap-1.5"
-            >
-              <Bluetooth className="w-3 h-3 text-cyan-400" />
-              <span className="max-w-[110px] truncate">{bt.name}</span>
-              <span className="font-bold text-emerald-300">{bt.battery}%</span>
-            </div>
-          ))}
+          {showBluetoothFloatingPill &&
+            bluetoothBatteryDevices.slice(0, 2).map((bt) => (
+              <div
+                key={bt.name}
+                onClick={() => onOpenWirelessMonitor?.()}
+                title="Открыть монитор батарей · нажмите × чтобы отключить плавающее окно Bluetooth"
+                className="group pointer-events-auto cursor-pointer px-2.5 py-1 rounded-full bg-slate-950/82 hover:bg-slate-900/92 border border-cyan-400/30 text-cyan-200 text-[10px] font-mono shadow-lg backdrop-blur-xl flex items-center gap-1.5 transition"
+              >
+                <Bluetooth className="w-3 h-3 text-cyan-400 shrink-0" />
+                <span className="max-w-[110px] truncate">{bt.name}</span>
+                <span className="font-bold text-emerald-300">{bt.battery}%</span>
+                {onHideBluetoothFloatingPill && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onHideBluetoothFloatingPill();
+                    }}
+                    title="Отключить это окно Bluetooth (можно включить снова в Настройках)"
+                    className="ml-0.5 p-0.5 rounded-full text-slate-400 hover:text-white hover:bg-white/15 transition cursor-pointer"
+                  >
+                    <X className="w-2.5 h-2.5" />
+                  </button>
+                )}
+              </div>
+            ))}
         </div>
       )}
 

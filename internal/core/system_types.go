@@ -124,16 +124,18 @@ type BluetoothStatus struct {
 }
 
 type WirelessDeviceBattery struct {
-	Name           string `json:"name"`
-	DeviceType     string `json:"device_type"` // mouse | keyboard | headphones | gamepad | watch | phone | other
-	BatteryPercent int    `json:"battery_percent"`
-	Connected      bool   `json:"connected"`
-	Transport      string `json:"transport"`
-	Source         string `json:"source"`
-	VendorID       string `json:"vendor_id,omitempty"`
-	ProductID      string `json:"product_id,omitempty"`
-	Manufacturer   string `json:"manufacturer,omitempty"`
-	IsMouse        bool   `json:"is_mouse,omitempty"`
+	Name               string `json:"name"`
+	DeviceType         string `json:"device_type"` // mouse | keyboard | headphones | gamepad | watch | phone | other
+	BatteryPercent     int    `json:"battery_percent"`
+	ChargingState      string `json:"charging_state,omitempty"` // discharging | charging | full | unknown
+	Connected          bool   `json:"connected"`
+	Transport          string `json:"transport"`
+	Source             string `json:"source"`
+	VendorID           string `json:"vendor_id,omitempty"`
+	ProductID          string `json:"product_id,omitempty"`
+	Manufacturer       string `json:"manufacturer,omitempty"`
+	IsMouse            bool   `json:"is_mouse,omitempty"`
+	CompatibleInferred bool   `json:"compatible_inferred,omitempty"`
 }
 
 type MouseDPIConfig struct {

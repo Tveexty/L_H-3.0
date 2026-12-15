@@ -193,19 +193,25 @@ func connectBluetoothNative(req BluetoothConnectRequest, probe *platformProbe) B
 			Status:  st,
 		}
 	}
-	target := req.InstanceID
+	target := strings.TrimSpace(req.Address)
 	if target == "" {
-		target = req.Name
+		target = strings.TrimSpace(req.InstanceID)
+	}
+	if target == "" {
+		target = strings.TrimSpace(req.Name)
 	}
 	cmdName := "connect"
-	if strings.EqualFold(req.Action, "disconnect") {
+	switch strings.ToLower(strings.TrimSpace(req.Action)) {
+	case "disconnect":
 		cmdName = "disconnect"
-	} else if strings.EqualFold(req.Action, "pair") {
+	case "pair":
 		cmdName = "pair"
+	case "unpair", "remove", "forget":
+		cmdName = "remove"
 	}
 	out, err := runUnixCmd(5*time.Second, "bluetoothctl", cmdName, target)
 	if probe != nil {
-		st = probe.GetBluetoothStatus()
+		st = discoverAllBluetoothDevicesNative(probe, false)
 	}
 	if err != nil {
 		return BluetoothConnectResult{

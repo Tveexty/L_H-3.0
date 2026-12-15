@@ -981,6 +981,16 @@ func knownWirelessVendorName(vid uint16) string {
 		return "Trust"
 	case 0x0C45:
 		return "Ajazz / Redragon / Wireless"
+	case 0x395A:
+		return "Scyrox"
+	case 0x24AE:
+		return "Rapoo"
+	case 0x2FE3:
+		return "Darmoshark / Wireless"
+	case 0x19F5:
+		return "NuPhy"
+	case 0x3537:
+		return "GameSir"
 	case 0x1A2C, 0x1915, 0x062A, 0x1BCF, 0x30FA, 0x2588, 0x18F8:
 		return "2.4GHz Wireless"
 	default:
@@ -999,6 +1009,7 @@ func isWirelessMouseOrRadioHint(s string) bool {
 		"io nova", "nova se", "red square", "rsq-", "ajazz", "aj139", "aj159", "aj179",
 		"aj199", "aj339", "aj380", "ak820", "ak980", "ardor", "edge air", "rukh",
 		"phantom", "essence", "ultralight", "fury", "attack shark", "darmoshark", "vxe",
+		"scyrox", "lamzu", "pulsar", "kysona", "rapoo", "keychron", "royal kludge", "nuphy", "aula",
 	}
 	for _, h := range hints {
 		if strings.Contains(low, h) {
@@ -1008,13 +1019,16 @@ func isWirelessMouseOrRadioHint(s string) bool {
 	return false
 }
 
-func isVendorBatteryMouseCandidate(vid uint16, name string) bool {
+func isVendorBatteryMouseCandidate(vid uint16, name string, probeUnknown bool) bool {
 	switch vid {
-	case 0x25A7, 0x3554, 0x3151, 0x1D57, 0x0C45, 0x248A, 0x1EA7, 0x320F, 0x373B, 0x2FE9, 0x258A, 0x3710, 0x1915:
+	case 0x046D, 0x1532, 0x1038, 0x25A7, 0x3554, 0x3151, 0x1D57, 0x0C45, 0x248A, 0x1EA7, 0x320F, 0x373B, 0x2FE9, 0x258A, 0x3710, 0x1915, 0x395A, 0x24AE, 0x2FE3:
+		return true
+	}
+	if probeUnknown {
 		return true
 	}
 	low := strings.ToLower(name)
-	for _, kw := range []string{"io nova", "nova", "ajazz", "aj1", "aj3", "ardor", "rukh", "edge air", "phantom", "red square", "rsq", "attack shark", "compx", "vxe", "vgn", "atk", "redragon"} {
+	for _, kw := range []string{"io nova", "nova", "ajazz", "aj1", "aj3", "ardor", "rukh", "edge air", "phantom", "red square", "rsq", "attack shark", "compx", "vxe", "vgn", "atk", "redragon", "logitech", "razer", "steelseries", "scyrox", "lamzu", "rapoo", "darmoshark", "kysona"} {
 		if strings.Contains(low, kw) {
 			return true
 		}
@@ -1022,20 +1036,21 @@ func isVendorBatteryMouseCandidate(vid uint16, name string) bool {
 	return false
 }
 
-// probeVendorMouseBattery (LumaCore 1.6 Carbon): Native Win32 HID vendor battery query engine
-// for IO (Nova SE / Red Square), ARDOR GAMING (Edge Air Ultra / Rukh / Phantom / Prime),
-// AJAZZ (AJ139 / AJ159 / AJ179 / AJ199 / AK820 / AK980), Compx CX52850 / JM03, VXE / ATK / Attack Shark.
+// probeVendorMouseBattery (LumaCore H26.12.5): Native Win32 HID vendor battery & charging query engine.
+// Supports Logitech HID++ 2.0 (0x046D), Razer 90-byte Feature (0x1532), SteelSeries (0x1038),
+// Compx CX52850/JM03 (IO Nova SE, ARDOR, Redragon, VXE, ATK, Attack Shark, Lamzu, Scyrox),
+// AJAZZ 2.4G/8K, plus safe read-only probing for unrecognized wireless receivers when probeUnknown=true.
 // Uses shared non-exclusive handles (FILE_SHARE_READ | FILE_SHARE_WRITE) so official vendor tools never conflict!
-func probeVendorMouseBattery(devPath string, vid uint16, name string, caps hidCaps) (int, string) {
+func probeVendorMouseBattery(devPath string, vid uint16, name string, caps hidCaps, probeUnknown bool) (int, string, string) {
 	if caps.UsagePage < 0xFF00 {
-		return -1, ""
+		return -1, "", "unknown"
 	}
-	if !isVendorBatteryMouseCandidate(vid, name) {
-		return -1, ""
+	if !isVendorBatteryMouseCandidate(vid, name, probeUnknown) {
+		return -1, "", "unknown"
 	}
 	pPtr, err := syscall.UTF16PtrFromString(devPath)
 	if err != nil {
-		return -1, ""
+		return -1, "", "unknown"
 	}
 	hRW, err := syscall.CreateFile(
 		pPtr,
@@ -1047,43 +1062,166 @@ func probeVendorMouseBattery(devPath string, vid uint16, name string, caps hidCa
 		0,
 	)
 	if err != nil || hRW == syscall.InvalidHandle {
-		return -1, ""
+		return -1, "", "unknown"
 	}
 	defer syscall.CloseHandle(hRW)
 
-	// Protocol A: Compx / JM03 / CX52850 17-byte Report 0x08 cmd 0x04 (IO Nova SE, ARDOR GAMING, Redragon, VXE, Attack Shark)
-	parseCompxResp := func(resp []byte) int {
+	// Protocol 0: Razer 90-byte USB HID Feature Report (VID 0x1532) — Battery Level (class 0x07, cmd 0x80) + Charging (cmd 0x84)
+	if vid == 0x1532 && caps.FeatureReportByteLength >= 90 && procHidDSetFeature.Find() == nil {
+		buildRazer := func(cmd byte) []byte {
+			pkt := make([]byte, caps.FeatureReportByteLength)
+			pkt[0] = 0x00 // Report ID
+			pkt[1] = 0x00 // Status
+			pkt[2] = 0x1F // Transaction ID (wireless dongle)
+			pkt[6] = 0x02 // Data size
+			pkt[7] = 0x07 // Command class: Power
+			pkt[8] = cmd  // 0x80 = Battery level, 0x84 = Charging state
+			var crc byte
+			for i := 3; i <= 88 && i < len(pkt); i++ {
+				crc ^= pkt[i]
+			}
+			if len(pkt) > 89 {
+				pkt[89] = crc
+			}
+			return pkt
+		}
+		req := buildRazer(0x80)
+		if okS, _, _ := procHidDSetFeature.Call(uintptr(hRW), uintptr(unsafe.Pointer(&req[0])), uintptr(len(req))); okS != 0 {
+			time.Sleep(25 * time.Millisecond)
+			resp := make([]byte, caps.FeatureReportByteLength)
+			if okG, _, _ := procHidDGetFeature.Call(uintptr(hRW), uintptr(unsafe.Pointer(&resp[0])), uintptr(len(resp))); okG != 0 {
+				if len(resp) > 10 && resp[1] == 0x02 && resp[7] == 0x07 && resp[8] == 0x80 {
+					rawBatt := int(resp[10])
+					if rawBatt > 0 {
+						pct := int(math.Round(float64(rawBatt) * 100.0 / 255.0))
+						if pct > 100 {
+							pct = 100
+						}
+						chgState := "discharging"
+						chgReq := buildRazer(0x84)
+						if okC, _, _ := procHidDSetFeature.Call(uintptr(hRW), uintptr(unsafe.Pointer(&chgReq[0])), uintptr(len(chgReq))); okC != 0 {
+							time.Sleep(20 * time.Millisecond)
+							chgResp := make([]byte, caps.FeatureReportByteLength)
+							if okCG, _, _ := procHidDGetFeature.Call(uintptr(hRW), uintptr(unsafe.Pointer(&chgResp[0])), uintptr(len(chgResp))); okCG != 0 {
+								if len(chgResp) > 10 && chgResp[1] == 0x02 && chgResp[10] == 0x01 {
+									chgState = "charging"
+								}
+							}
+						}
+						return pct, "Razer 2.4G HID Feature", chgState
+					}
+				}
+			}
+		}
+	}
+
+	// Protocol 0B: Logitech HID++ 2.0 Short/Long Report (VID 0x046D, UsagePage 0xFF00) — read-only battery status
+	if vid == 0x046D && (caps.OutputReportByteLength == 7 || caps.OutputReportByteLength == 20) && procHidDSetOutputReport.Find() == nil && procHidDGetInputReport.Find() == nil {
+		for _, devIdx := range []byte{0x01, 0xFF, 0x02} {
+			req := make([]byte, caps.OutputReportByteLength)
+			if len(req) >= 20 {
+				req[0] = 0x11 // HID++ Long
+			} else {
+				req[0] = 0x10 // HID++ Short
+			}
+			req[1] = devIdx
+			req[2] = 0x00 // Root feature index (IRoot)
+			req[3] = 0x0A // GetFeature(swID=0xA)
+			req[4] = 0x10 // Feature 0x1004 (Unified Battery)
+			req[5] = 0x04
+			if okO, _, _ := procHidDSetOutputReport.Call(uintptr(hRW), uintptr(unsafe.Pointer(&req[0])), uintptr(len(req))); okO != 0 {
+				time.Sleep(22 * time.Millisecond)
+				resp := make([]byte, caps.InputReportByteLength)
+				if len(resp) >= 7 {
+					resp[0] = req[0]
+					if okI, _, _ := procHidDGetInputReport.Call(uintptr(hRW), uintptr(unsafe.Pointer(&resp[0])), uintptr(len(resp))); okI != 0 {
+						if resp[1] == devIdx && resp[4] > 0 && resp[4] < 0x30 {
+							featIdx := resp[4]
+							q := make([]byte, caps.OutputReportByteLength)
+							q[0] = req[0]
+							q[1] = devIdx
+							q[2] = featIdx
+							q[3] = 0x1A // get_status(swID=0xA)
+							if okQ, _, _ := procHidDSetOutputReport.Call(uintptr(hRW), uintptr(unsafe.Pointer(&q[0])), uintptr(len(q))); okQ != 0 {
+								time.Sleep(22 * time.Millisecond)
+								bResp := make([]byte, caps.InputReportByteLength)
+								bResp[0] = req[0]
+								if okB, _, _ := procHidDGetInputReport.Call(uintptr(hRW), uintptr(unsafe.Pointer(&bResp[0])), uintptr(len(bResp))); okB != 0 {
+									if bResp[1] == devIdx && bResp[2] == featIdx && bResp[4] >= 1 && bResp[4] <= 100 {
+										chg := "discharging"
+										if len(bResp) > 6 && (bResp[6] == 1 || bResp[6] == 2) {
+											chg = "charging"
+										} else if len(bResp) > 6 && bResp[6] == 3 {
+											chg = "full"
+										}
+										return int(bResp[4]), "Logitech HID++ 2.0", chg
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+
+	// Protocol 0C: SteelSeries Wireless HID Battery Query (VID 0x1038)
+	if vid == 0x1038 && caps.OutputReportByteLength >= 64 && procHidDSetOutputReport.Find() == nil && procHidDGetInputReport.Find() == nil {
+		for _, cmd := range []byte{0xD2, 0xAA, 0x92} {
+			req := make([]byte, caps.OutputReportByteLength)
+			req[0] = 0x00
+			req[1] = cmd
+			if okO, _, _ := procHidDSetOutputReport.Call(uintptr(hRW), uintptr(unsafe.Pointer(&req[0])), uintptr(len(req))); okO != 0 {
+				time.Sleep(24 * time.Millisecond)
+				resp := make([]byte, caps.InputReportByteLength)
+				if len(resp) >= 6 {
+					if okI, _, _ := procHidDGetInputReport.Call(uintptr(hRW), uintptr(unsafe.Pointer(&resp[0])), uintptr(len(resp))); okI != 0 {
+						if resp[1] == cmd && resp[2] >= 1 && resp[2] <= 100 {
+							chg := "discharging"
+							if len(resp) > 3 && resp[3] == 1 {
+								chg = "charging"
+							}
+							return int(resp[2]), "SteelSeries 2.4G HID", chg
+						}
+					}
+				}
+			}
+		}
+	}
+
+	// Protocol A: Compx / JM03 / CX52850 17-byte Report 0x08 cmd 0x04 (IO Nova SE, ARDOR GAMING, Redragon, VXE, ATK, Lamzu, Scyrox, Attack Shark)
+	parseCompxResp := func(resp []byte) (int, string) {
 		if len(resp) < 8 {
-			return -1
+			return -1, "unknown"
 		}
 		if (resp[0] == 0x08 || resp[0] == 0x09) && resp[1] == 0x04 && resp[2] == 0x00 {
 			raw := int(resp[6])
 			if raw == 0 && resp[5] > 0 && resp[5] <= 100 {
 				raw = int(resp[5])
 			}
+			chg := "discharging"
+			if resp[7] == 0x01 {
+				chg = "charging"
+			}
 			if raw >= 1 && raw <= 10 && resp[7] <= 1 {
-				// Some older Compx firmwares (e.g. 0..10 steps) report 1..10; modern CX52850 reports 1..100 directly.
-				// Distinguish by checking if value is clearly <= 10 while status length == 1 or voltage byte == 0.
 				if resp[5] == 0x01 && resp[8] == 0x00 && resp[9] == 0x00 {
-					return raw * 10
+					return raw * 10, chg
 				}
 			}
 			if raw >= 1 && raw <= 100 {
-				return raw
+				return raw, chg
 			}
 		}
-		return -1
+		return -1, "unknown"
 	}
 
 	if caps.FeatureReportByteLength == 17 || caps.OutputReportByteLength == 17 || caps.InputReportByteLength == 17 {
-		// Build 17-byte Compx GetBattery command: [08] [04] [00] [00] [00] [00] [00..00] [0x55 - sum]
 		for _, chk := range []byte{0x49, 0x4D, 0x51} {
 			req := make([]byte, 17)
 			req[0] = 0x08
 			req[1] = 0x04
 			req[16] = chk
 
-			// Try Feature Report path (Ardor Edge Air Ultra, IO Nova SE, Compx Feature)
 			if caps.FeatureReportByteLength >= 17 && procHidDSetFeature.Find() == nil {
 				if okS, _, _ := procHidDSetFeature.Call(uintptr(hRW), uintptr(unsafe.Pointer(&req[0])), uintptr(len(req))); okS != 0 {
 					time.Sleep(24 * time.Millisecond)
@@ -1091,15 +1229,14 @@ func probeVendorMouseBattery(devPath string, vid uint16, name string, caps hidCa
 						resp := make([]byte, caps.FeatureReportByteLength)
 						resp[0] = rid
 						if okG, _, _ := procHidDGetFeature.Call(uintptr(hRW), uintptr(unsafe.Pointer(&resp[0])), uintptr(len(resp))); okG != 0 {
-							if pct := parseCompxResp(resp); pct >= 0 {
-								return pct, "Compx/IO/Ardor HID Feature"
+							if pct, chg := parseCompxResp(resp); pct >= 0 {
+								return pct, "Compx/IO/Ardor HID Feature", chg
 							}
 						}
 					}
 				}
 			}
 
-			// Try Output Report + Input Report path (Ardor Rukh, Redragon CX52850, VXE)
 			if caps.OutputReportByteLength >= 17 && procHidDSetOutputReport.Find() == nil && procHidDGetInputReport.Find() == nil {
 				if okO, _, _ := procHidDSetOutputReport.Call(uintptr(hRW), uintptr(unsafe.Pointer(&req[0])), uintptr(len(req))); okO != 0 {
 					time.Sleep(24 * time.Millisecond)
@@ -1108,8 +1245,8 @@ func probeVendorMouseBattery(devPath string, vid uint16, name string, caps hidCa
 						if len(resp) >= 17 {
 							resp[0] = rid
 							if okI, _, _ := procHidDGetInputReport.Call(uintptr(hRW), uintptr(unsafe.Pointer(&resp[0])), uintptr(len(resp))); okI != 0 {
-								if pct := parseCompxResp(resp); pct >= 0 {
-									return pct, "Compx/IO/Ardor HID Output"
+								if pct, chg := parseCompxResp(resp); pct >= 0 {
+									return pct, "Compx/IO/Ardor HID Output", chg
 								}
 							}
 						}
@@ -1122,9 +1259,6 @@ func probeVendorMouseBattery(devPath string, vid uint16, name string, caps hidCa
 	// Protocol B: AJAZZ AJ-Series 2.4G / 8K (0xF7 status poll -> GET_FEATURE Report 0x05, charge at byte 3)
 	if caps.FeatureReportByteLength >= 9 && caps.FeatureReportByteLength <= 65 && procHidDSetFeature.Find() == nil {
 		flen := int(caps.FeatureReportByteLength)
-		if flen < 65 && (vid == 0x3151 || vid == 0x3554 || strings.Contains(strings.ToLower(name), "ajazz")) {
-			flen = int(caps.FeatureReportByteLength)
-		}
 		wake := make([]byte, flen)
 		wake[0] = 0x00
 		wake[1] = 0xF7
@@ -1134,7 +1268,11 @@ func probeVendorMouseBattery(devPath string, vid uint16, name string, caps hidCa
 			resp[0] = 0x05
 			if okR, _, _ := procHidDGetFeature.Call(uintptr(hRW), uintptr(unsafe.Pointer(&resp[0])), uintptr(len(resp))); okR != 0 {
 				if len(resp) >= 5 && resp[0] == 0x05 && resp[1] == 0x00 && resp[3] >= 1 && resp[3] <= 100 {
-					return int(resp[3]), "Ajazz 2.4G HID Telemetry"
+					chg := "discharging"
+					if len(resp) > 4 && resp[4] == 1 {
+						chg = "charging"
+					}
+					return int(resp[3]), "Ajazz 2.4G HID Telemetry", chg
 				}
 			}
 		}
@@ -1153,10 +1291,10 @@ func probeVendorMouseBattery(devPath string, vid uint16, name string, caps hidCa
 					if resp[1] == 0x20 {
 						chg := int(resp[4])
 						if chg == 0xFF {
-							return 100, "Ajazz HID 0x20"
+							return 100, "Ajazz HID 0x20", "full"
 						}
 						if chg >= 1 && chg <= 100 {
-							return chg, "Ajazz HID 0x20"
+							return chg, "Ajazz HID 0x20", "discharging"
 						}
 					}
 				}
@@ -1164,14 +1302,15 @@ func probeVendorMouseBattery(devPath string, vid uint16, name string, caps hidCa
 		}
 	}
 
-	return -1, ""
+	return -1, "", "unknown"
 }
 
-// scanHidRadioChannelBatteries (LumaCore 1.6 Carbon): Pure Win32 hid.dll + SetupDi multi-pass scanner.
-// Discovers ALL present Bluetooth, BLE, 2.4GHz USB Radio Receivers, AND active HID mice/keyboards/headsets/gamepads,
-// reading real product & manufacturer strings, VID/PID, standard HID Battery Feature Reports,
-// AND vendor-specific battery protocols for IO (Nova SE), Ajazz, Ardor Gaming, Compx, VXE/ATK/Attack Shark — 0% WMI!
+// scanHidRadioChannelBatteries (LumaCore H26.12.5): Pure Win32 hid.dll + SetupDi multi-pass scanner.
 func scanHidRadioChannelBatteries(seen map[string]bool) []WirelessDeviceBattery {
+	return scanHidRadioChannelBatteriesMode(seen, false, false)
+}
+
+func scanHidRadioChannelBatteriesMode(seen map[string]bool, compatibleMode bool, probeUnknown bool) []WirelessDeviceBattery {
 	var hidGuid windowsGUID
 	if modHid.Load() != nil || procHidDGetHidGuid.Find() != nil {
 		return nil
@@ -1190,19 +1329,21 @@ func scanHidRadioChannelBatteries(seen map[string]bool) []WirelessDeviceBattery 
 	defer procSetupDiDestroyDeviceInfoList.Call(hDev)
 
 	type aggDevice struct {
-		vid          uint16
-		pid          uint16
-		prodName     string
-		mfgName      string
-		isMouse      bool
-		isKeyboard   bool
-		isGamepad    bool
-		isAudio      bool
-		isBluetooth  bool
-		isRadioHint  bool
-		batteryPct   int
-		source       string
-		hasAnyUsage  bool
+		vid            uint16
+		pid            uint16
+		prodName       string
+		mfgName        string
+		isMouse        bool
+		isKeyboard     bool
+		isGamepad      bool
+		isAudio        bool
+		isBluetooth    bool
+		isRadioHint    bool
+		batteryPct     int
+		chargingState  string
+		source         string
+		hasAnyUsage    bool
+		compatInferred bool
 	}
 	byVidPid := map[string]*aggDevice{}
 	order := make([]string, 0, 24)
@@ -1294,9 +1435,10 @@ func scanHidRadioChannelBatteries(seen map[string]bool) []WirelessDeviceBattery 
 		agg, exists := byVidPid[key]
 		if !exists {
 			agg = &aggDevice{
-				vid:        attrs.VendorID,
-				pid:        attrs.ProductID,
-				batteryPct: -1,
+				vid:           attrs.VendorID,
+				pid:           attrs.ProductID,
+				batteryPct:    -1,
+				chargingState: "unknown",
 			}
 			byVidPid[key] = agg
 			order = append(order, key)
@@ -1355,17 +1497,23 @@ func scanHidRadioChannelBatteries(seen map[string]bool) []WirelessDeviceBattery 
 								if rawVal >= 0 && rawVal <= 100 {
 									agg.batteryPct = rawVal
 									agg.source = "Win32 HID Battery"
+									agg.chargingState = "discharging"
 								}
 							}
 						}
 					}
 				}
 
-				// LumaCore 1.6: Vendor-specific battery query for IO (Nova SE), Ajazz, Ardor Gaming, Compx CX52850 / JM03!
+				// LumaCore H26.12.5: Multi-vendor HID telemetry + optional read-only probe for unknown devices in Compatible Mode!
 				if agg.batteryPct < 0 && caps.UsagePage >= 0xFF00 {
-					if vPct, vSrc := probeVendorMouseBattery(devPath, attrs.VendorID, agg.prodName+" "+agg.mfgName, caps); vPct >= 0 {
+					allowProbe := probeUnknown && compatibleMode && (agg.isRadioHint || agg.isMouse || agg.isKeyboard || agg.isAudio || agg.isGamepad)
+					if vPct, vSrc, vChg := probeVendorMouseBattery(devPath, attrs.VendorID, agg.prodName+" "+agg.mfgName, caps, allowProbe); vPct >= 0 {
 						agg.batteryPct = vPct
 						agg.source = vSrc
+						agg.chargingState = vChg
+						if knownWirelessVendorName(attrs.VendorID) == "" && allowProbe {
+							agg.compatInferred = true
+						}
 					}
 				}
 			}
@@ -1381,13 +1529,12 @@ func scanHidRadioChannelBatteries(seen map[string]bool) []WirelessDeviceBattery 
 			continue
 		}
 		knownBrand := knownWirelessVendorName(agg.vid)
-		// Emit EVERY device that has: battery %, Bluetooth transport, 2.4GHz wireless hint,
-		// known wireless peripheral brand, OR is an active HID Mouse / Gamepad!
-		shouldEmit := agg.batteryPct >= 0 || agg.isBluetooth || agg.isRadioHint || agg.isMouse || agg.isGamepad || (knownBrand != "" && (agg.isKeyboard || agg.isAudio))
+		shouldEmit := agg.batteryPct >= 0 || agg.isBluetooth || agg.isRadioHint || agg.isMouse || agg.isGamepad ||
+			(knownBrand != "" && (agg.isKeyboard || agg.isAudio)) ||
+			(compatibleMode && (agg.isKeyboard || agg.isAudio) && agg.vid != 0)
 		if !shouldEmit {
 			continue
 		}
-		// Skip internal virtual / ACPI / touchscreen / system HID nodes
 		lowProd := strings.ToLower(agg.prodName)
 		if strings.Contains(lowProd, "touchpad") || strings.Contains(lowProd, "touch screen") ||
 			strings.Contains(lowProd, "precision") || strings.Contains(lowProd, "converted portable") ||
@@ -1401,16 +1548,24 @@ func scanHidRadioChannelBatteries(seen map[string]bool) []WirelessDeviceBattery 
 		label := cleanPeripheralName(agg.prodName)
 		if label == "" || isGenericHIDName(label) {
 			prefix := agg.mfgName
-			if prefix == "" {
+			if prefix == "" && !compatibleMode {
 				prefix = knownBrand
 			}
 			switch {
 			case agg.isMouse && prefix != "":
 				label = prefix + " Mouse"
 			case agg.isMouse:
-				label = "Wireless / HID Mouse"
+				label = "2.4GHz Беспроводная мышь"
+				if compatibleMode {
+					agg.compatInferred = true
+				}
 			case agg.isKeyboard && prefix != "":
 				label = prefix + " Keyboard"
+			case agg.isKeyboard:
+				label = "2.4GHz Беспроводная клавиатура"
+				if compatibleMode {
+					agg.compatInferred = true
+				}
 			case agg.isGamepad && prefix != "":
 				label = prefix + " Gamepad"
 			case agg.isAudio && prefix != "":
@@ -1421,7 +1576,6 @@ func scanHidRadioChannelBatteries(seen map[string]bool) []WirelessDeviceBattery 
 				continue
 			}
 		} else if knownBrand != "" && !strings.Contains(strings.ToLower(label), strings.ToLower(strings.Split(knownBrand, " ")[0])) {
-			// Prefix generic receiver names like "USB Receiver" or "2.4G Receiver" with real vendor name!
 			if strings.Contains(strings.ToLower(label), "receiver") || strings.Contains(strings.ToLower(label), "dongle") || strings.Contains(strings.ToLower(label), "2.4g") {
 				label = knownBrand + " " + label
 			}
@@ -1468,16 +1622,18 @@ func scanHidRadioChannelBatteries(seen map[string]bool) []WirelessDeviceBattery 
 			pidStr = fmt.Sprintf("%04X", agg.pid)
 		}
 		out = append(out, WirelessDeviceBattery{
-			Name:           label,
-			DeviceType:     devType,
-			BatteryPercent: agg.batteryPct,
-			Connected:      true,
-			Transport:      transport,
-			Source:         src,
-			VendorID:       vidStr,
-			ProductID:      pidStr,
-			Manufacturer:   agg.mfgName,
-			IsMouse:        agg.isMouse || devType == "mouse",
+			Name:               label,
+			DeviceType:         devType,
+			BatteryPercent:     agg.batteryPct,
+			ChargingState:      agg.chargingState,
+			Connected:          true,
+			Transport:          transport,
+			Source:             src,
+			VendorID:           vidStr,
+			ProductID:          pidStr,
+			Manufacturer:       agg.mfgName,
+			IsMouse:            agg.isMouse || devType == "mouse",
+			CompatibleInferred: agg.compatInferred,
 		})
 	}
 	return out

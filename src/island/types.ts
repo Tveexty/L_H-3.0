@@ -84,7 +84,7 @@ export const DEFAULT_ISLAND_V2_CONFIG: IslandV2Config = {
   border_color: '#38bdf8',
   border_width: 1.0,
   glass_blur_px: 24,
-  glass_sheen_enabled: true,
+  glass_sheen_enabled: false,
   cover_shape: 'square',
   expanded_music_style: 'flow_wave',
   lyrics_enabled: true,

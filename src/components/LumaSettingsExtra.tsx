@@ -433,8 +433,19 @@ export const BluetoothSettingsPanel: React.FC<{
   surfaceCls: string;
   btnCls: string;
   mutedCls: string;
+  showFloatingBluetoothOsd?: boolean;
+  onToggleFloatingBluetoothOsd?: () => void;
+  onOpenWirelessMonitor?: () => void;
   onPushToast: (title: string, msg: string, type?: 'info' | 'warning' | 'success') => void;
-}> = ({ surfaceCls, btnCls, mutedCls, onPushToast }) => {
+}> = ({
+  surfaceCls,
+  btnCls,
+  mutedCls,
+  showFloatingBluetoothOsd = true,
+  onToggleFloatingBluetoothOsd,
+  onOpenWirelessMonitor,
+  onPushToast,
+}) => {
   const [bt, setBt] = useState<BluetoothStatusInfo | null>(null);
   const [wirelessBats, setWirelessBats] = useState<
     {
@@ -530,7 +541,7 @@ export const BluetoothSettingsPanel: React.FC<{
             <BluetoothOff className={`w-5 h-5 shrink-0 ${mutedCls}`} />
           )}
           <div className="min-w-0">
-            <div className="text-sm font-bold">Bluetooth и Радиоканал 2.4GHz (LumaCore 1.6.0)</div>
+            <div className="text-sm font-bold">Bluetooth и Радиоканал 2.4GHz (LumaCore H26.12.5)</div>
             <div className={`text-xs truncate ${mutedCls}`}>
               {loading
                 ? 'Активный поиск всех Bluetooth-устройств рядом (подключённые, сопряжённые и новые)...'
@@ -542,6 +553,16 @@ export const BluetoothSettingsPanel: React.FC<{
         </div>
 
         <div className="flex items-center gap-2">
+          {onOpenWirelessMonitor && (
+            <button
+              type="button"
+              onClick={onOpenWirelessMonitor}
+              className={`px-3 py-1.5 rounded-lg border text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer ${btnCls}`}
+            >
+              <BatteryCharging className="w-3.5 h-3.5 text-emerald-400" />
+              Панель батарей
+            </button>
+          )}
           <button
             onClick={() => void loadBt(true)}
             disabled={loading}
@@ -557,6 +578,24 @@ export const BluetoothSettingsPanel: React.FC<{
           )}
         </div>
       </div>
+
+      {/* Floating Bluetooth Battery Pill Visibility Toggle */}
+      {onToggleFloatingBluetoothOsd && (
+        <div
+          onClick={onToggleFloatingBluetoothOsd}
+          className={`p-3.5 rounded-xl border flex items-center justify-between gap-3 text-xs cursor-pointer transition ${surfaceCls}`}
+        >
+          <div className="min-w-0">
+            <div className="font-bold">Плавающее окно заряда Bluetooth в правом верхнем углу</div>
+            <div className={`text-[11px] ${mutedCls}`}>
+              {showFloatingBluetoothOsd
+                ? 'Включено: показывает мини-капсулу заряда наушников/устройств поверх экрана (можно также скрыть крестиком ×)'
+                : 'Отключено: плавающая мини-капсула заряда Bluetooth скрыта'}
+            </div>
+          </div>
+          <StatusBadge active={showFloatingBluetoothOsd} />
+        </div>
+      )}
 
       {/* Wireless Peripherals Live Strip (Bluetooth + BLE + 2.4GHz HID Mice/Keyboards/Headphones) */}
       {wirelessBats.length > 0 && (
@@ -593,7 +632,7 @@ export const BluetoothSettingsPanel: React.FC<{
                       </span>
                     ) : (
                       <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-emerald-500/15 text-emerald-400 border border-emerald-500/25 shrink-0">
-                        Подключено
+                        Неизвестно
                       </span>
                     )}
                   </div>
@@ -617,7 +656,7 @@ export const BluetoothSettingsPanel: React.FC<{
         <div className={`p-5 rounded-xl border space-y-2 text-xs ${surfaceCls}`}>
           <div className="font-bold">Модуль Bluetooth и 2.4GHz периферия не обнаружены</div>
           <div className={mutedCls}>
-            Ядро LumaCore 1.6.0 проверило Bluetooth, BLE и USB HID радиоканалы хоста. Включите Bluetooth на устройстве рядом и нажмите «Найти все рядом».
+            Ядро LumaCore проверило Bluetooth, BLE и USB HID радиоканалы хоста. Включите Bluetooth на устройстве рядом и нажмите «Найти все рядом».
           </div>
           <button
             onClick={() => void loadBt(true)}
@@ -655,6 +694,24 @@ export const BluetoothSettingsPanel: React.FC<{
                 const hasBat = typeof dev.battery_percent === 'number' && dev.battery_percent >= 0;
                 const pct = hasBat ? Math.max(0, Math.min(100, dev.battery_percent!)) : 0;
                 const isDiscovered = Boolean(devEx.discovered) && !dev.connected && !devEx.paired;
+                const sendAction = (action: 'connect' | 'disconnect' | 'pair' | 'unpair') => {
+                  void fetch('/api/kernel/bluetooth/connect', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                      name: dev.name,
+                      address: devEx.address || '',
+                      instance_id: (dev as { instance_id?: string }).instance_id || devEx.address || '',
+                      action,
+                    }),
+                  })
+                    .then((r) => (r.ok ? r.json() : null))
+                    .then((d) => {
+                      if (d?.status) setBt(d.status);
+                      onPushToast('Bluetooth', d?.message || (action === 'disconnect' ? 'Устройство отключено' : 'Команда выполнена'), 'info');
+                    })
+                    .catch(() => onPushToast('Bluetooth', 'Не удалось изменить подключение', 'warning'));
+                };
                 return (
                   <div key={`${dev.name}_${devEx.address || idx}`} className={`p-3 rounded-xl border space-y-2 text-xs ${btnCls}`}>
                     <div className="flex items-center justify-between gap-2">
@@ -691,24 +748,7 @@ export const BluetoothSettingsPanel: React.FC<{
                           </span>
                         )}
                         <button
-                          onClick={() => {
-                            const action = dev.connected ? 'disconnect' : isDiscovered ? 'pair' : 'connect';
-                            void fetch('/api/kernel/bluetooth/connect', {
-                              method: 'POST',
-                              headers: { 'Content-Type': 'application/json' },
-                              body: JSON.stringify({
-                                name: dev.name,
-                                instance_id: (dev as { instance_id?: string }).instance_id || '',
-                                action,
-                              }),
-                            })
-                              .then((r) => (r.ok ? r.json() : null))
-                              .then((d) => {
-                                if (d?.status) setBt(d.status);
-                                onPushToast('Bluetooth', d?.message || (action === 'disconnect' ? 'Устройство отключено' : 'Команда подключения отправлена'), 'info');
-                              })
-                              .catch(() => onPushToast('Bluetooth', 'Не удалось изменить подключение', 'warning'));
-                          }}
+                          onClick={() => sendAction(dev.connected ? 'disconnect' : isDiscovered ? 'pair' : 'connect')}
                           className={`px-2.5 py-1 rounded-lg text-[10px] font-semibold cursor-pointer border transition ${
                             dev.connected
                               ? 'bg-rose-500/15 border-rose-400/35 text-rose-300 hover:bg-rose-500/25'
@@ -719,6 +759,15 @@ export const BluetoothSettingsPanel: React.FC<{
                         >
                           {dev.connected ? 'Отключить' : isDiscovered ? 'Сопрячь' : 'Подключить'}
                         </button>
+                        {!isDiscovered && (
+                          <button
+                            onClick={() => sendAction('unpair')}
+                            title="Забыть сопряжённое устройство"
+                            className={`px-2 py-1 rounded-lg text-[10px] font-semibold cursor-pointer border transition hover:text-rose-400 ${btnCls}`}
+                          >
+                            Забыть
+                          </button>
+                        )}
                         <StatusBadge
                           active={dev.connected}
                           onLabel="ПОДКЛ"
@@ -1657,6 +1706,8 @@ export const SettingsNotificationsPanel: React.FC<{
   onToggleToastBanners: () => void;
   notificationSoundEnabled: boolean;
   onToggleNotificationSound: () => void;
+  showFloatingBluetoothOsd?: boolean;
+  onToggleFloatingBluetoothOsd?: () => void;
   topStatusBarMode?: 'always' | 'hover' | 'hidden';
   onChangeTopStatusBarMode?: (mode: 'always' | 'hover' | 'hidden') => void;
   notifications: WindowsNotificationItem[];
@@ -1675,6 +1726,8 @@ export const SettingsNotificationsPanel: React.FC<{
   onToggleToastBanners,
   notificationSoundEnabled,
   onToggleNotificationSound,
+  showFloatingBluetoothOsd = true,
+  onToggleFloatingBluetoothOsd,
   topStatusBarMode = 'always',
   onChangeTopStatusBarMode,
   notifications,
@@ -1733,6 +1786,16 @@ export const SettingsNotificationsPanel: React.FC<{
           { label: 'Режим «Не беспокоить»', sub: 'Скрывать баннеры, тихо сохранять в журнале', active: dndEnabled, toggle: onToggleDnd },
           { label: 'Всплывающие баннеры', sub: 'Показывать тосты в углу экрана', active: toastBannersEnabled, toggle: onToggleToastBanners },
           { label: 'Звуковой сигнал', sub: 'Короткий сигнал при важных событиях', active: notificationSoundEnabled, toggle: onToggleNotificationSound },
+          ...(onToggleFloatingBluetoothOsd
+            ? [
+                {
+                  label: 'Плавающее окно Bluetooth',
+                  sub: 'Показывать капсулу заряда Bluetooth в правом верхнем углу',
+                  active: showFloatingBluetoothOsd,
+                  toggle: onToggleFloatingBluetoothOsd,
+                },
+              ]
+            : []),
         ].map((row) => (
           <div
             key={row.label}

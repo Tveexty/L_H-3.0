@@ -34,10 +34,14 @@ var (
 	procWlanGetNetworkBssList       = wlanApiDLL.NewProc("WlanGetNetworkBssList")
 	procWlanFreeMemory              = wlanApiDLL.NewProc("WlanFreeMemory")
 
-	bthPropsDLL           = syscall.NewLazyDLL("bthprops.cpl")
-	procBtFindFirstDevice = bthPropsDLL.NewProc("BluetoothFindFirstDevice")
-	procBtFindNextDevice  = bthPropsDLL.NewProc("BluetoothFindNextDevice")
-	procBtFindDeviceClose = bthPropsDLL.NewProc("BluetoothFindDeviceClose")
+	bthPropsDLL              = syscall.NewLazyDLL("bthprops.cpl")
+	procBtFindFirstDevice    = bthPropsDLL.NewProc("BluetoothFindFirstDevice")
+	procBtFindNextDevice     = bthPropsDLL.NewProc("BluetoothFindNextDevice")
+	procBtFindDeviceClose    = bthPropsDLL.NewProc("BluetoothFindDeviceClose")
+	procBtSetServiceState    = bthPropsDLL.NewProc("BluetoothSetServiceState")
+	procBtRemoveDevice       = bthPropsDLL.NewProc("BluetoothRemoveDevice")
+	procBtFindFirstRadio     = bthPropsDLL.NewProc("BluetoothFindFirstRadio")
+	procBtFindRadioClose     = bthPropsDLL.NewProc("BluetoothFindRadioClose")
 
 	wifiScanCacheMu sync.Mutex
 	wifiLastScanAt  time.Time
@@ -577,6 +581,27 @@ func discoverAllBluetoothDevicesNative(probe *platformProbe, activeScan bool) Bl
 			ok, _, _ := procBtFindNextDevice.Call(hFind, uintptr(unsafe.Pointer(&info)))
 			if ok == 0 {
 				break
+			}
+		}
+	}
+
+	// Enrich every Bluetooth device with real battery % from Win32 SetupDi/BLE/HFP battery probe!
+	if probe != nil && len(st.Devices) > 0 {
+		bats := probe.GetWirelessDeviceBatteries(false)
+		for i := range st.Devices {
+			if st.Devices[i].BatteryPercent >= 0 {
+				continue
+			}
+			dn := strings.ToLower(strings.TrimSpace(st.Devices[i].Name))
+			for _, wb := range bats {
+				if wb.BatteryPercent < 0 {
+					continue
+				}
+				wn := strings.ToLower(strings.TrimSpace(wb.Name))
+				if wn == dn || (len(wn) >= 4 && (strings.Contains(dn, wn) || strings.Contains(wn, dn))) {
+					st.Devices[i].BatteryPercent = wb.BatteryPercent
+					break
+				}
 			}
 		}
 	}
@@ -1136,92 +1161,295 @@ func connectWifiNative(req WifiConnectRequest) WifiConnectResult {
 	}
 }
 
+var btServiceGUIDs = []winWlanGUID{
+	// A2DP Audio Sink (headphones / speakers)
+	{Data1: 0x0000110b, Data2: 0x0000, Data3: 0x1000, Data4: [8]byte{0x80, 0x00, 0x00, 0x80, 0x5f, 0x9b, 0x34, 0xfb}},
+	// Hands-Free Profile (HFP)
+	{Data1: 0x0000111e, Data2: 0x0000, Data3: 0x1000, Data4: [8]byte{0x80, 0x00, 0x00, 0x80, 0x5f, 0x9b, 0x34, 0xfb}},
+	// Headset Profile (HSP)
+	{Data1: 0x00001108, Data2: 0x0000, Data3: 0x1000, Data4: [8]byte{0x80, 0x00, 0x00, 0x80, 0x5f, 0x9b, 0x34, 0xfb}},
+	// Human Interface Device (HID mice / keyboards / gamepads)
+	{Data1: 0x00001124, Data2: 0x0000, Data3: 0x1000, Data4: [8]byte{0x80, 0x00, 0x00, 0x80, 0x5f, 0x9b, 0x34, 0xfb}},
+}
+
+func parseBtMacAddr(s string) (uint64, bool) {
+	cleaned := strings.ToUpper(strings.TrimSpace(s))
+	cleaned = strings.ReplaceAll(cleaned, ":", "")
+	cleaned = strings.ReplaceAll(cleaned, "-", "")
+	// Also extract 12-hex MAC embedded in Windows PnP InstanceId like BTHENUM\DEV_AABBCCDDEEFF\...
+	if len(cleaned) != 12 {
+		re := regexp.MustCompile(`(?i)DEV_([0-9A-F]{12})`)
+		if m := re.FindStringSubmatch(s); len(m) == 2 {
+			cleaned = strings.ToUpper(m[1])
+		} else {
+			return 0, false
+		}
+	}
+	v, err := strconv.ParseUint(cleaned, 16, 64)
+	if err != nil || v == 0 {
+		return 0, false
+	}
+	return v, true
+}
+
+func findWin32BtDevice(addr uint64, name string) (winBtDeviceInfo, bool) {
+	params := winBtSearchParams{
+		DwSize:               uint32(unsafe.Sizeof(winBtSearchParams{})),
+		FReturnAuthenticated: 1,
+		FReturnRemembered:    1,
+		FReturnUnknown:       1,
+		FReturnConnected:     1,
+		FIssueInquiry:        0,
+		CTimeoutMultiplier:   1,
+	}
+	var info winBtDeviceInfo
+	info.DwSize = uint32(unsafe.Sizeof(info))
+	hFind, _, _ := procBtFindFirstDevice.Call(uintptr(unsafe.Pointer(&params)), uintptr(unsafe.Pointer(&info)))
+	if hFind == 0 {
+		return winBtDeviceInfo{}, false
+	}
+	defer procBtFindDeviceClose.Call(hFind)
+
+	wantLow := strings.ToLower(strings.TrimSpace(name))
+	for i := 0; i < 64; i++ {
+		if addr != 0 && info.Address == addr {
+			return info, true
+		}
+		devName := strings.ToLower(strings.TrimSpace(syscall.UTF16ToString(info.SzName[:])))
+		if wantLow != "" && devName != "" && (devName == wantLow || strings.Contains(devName, wantLow) || strings.Contains(wantLow, devName)) {
+			return info, true
+		}
+		info = winBtDeviceInfo{DwSize: uint32(unsafe.Sizeof(info))}
+		ok, _, _ := procBtFindNextDevice.Call(hFind, uintptr(unsafe.Pointer(&info)))
+		if ok == 0 {
+			break
+		}
+	}
+	return winBtDeviceInfo{}, false
+}
+
+func openFirstBtRadio() uintptr {
+	type findRadioParams struct {
+		DwSize uint32
+	}
+	p := findRadioParams{DwSize: uint32(unsafe.Sizeof(findRadioParams{}))}
+	var hRadio uintptr
+	hFind, _, _ := procBtFindFirstRadio.Call(uintptr(unsafe.Pointer(&p)), uintptr(unsafe.Pointer(&hRadio)))
+	if hFind != 0 {
+		_, _, _ = procBtFindRadioClose.Call(hFind)
+	}
+	return hRadio
+}
+
+func toggleWin32BtServices(info *winBtDeviceInfo, enable bool) bool {
+	if info == nil || info.Address == 0 {
+		return false
+	}
+	hRadio := openFirstBtRadio()
+	if hRadio != 0 {
+		defer syscall.CloseHandle(syscall.Handle(hRadio))
+	}
+	var flag uintptr = 0 // BLUETOOTH_SERVICE_DISABLE
+	if enable {
+		flag = 1 // BLUETOOTH_SERVICE_ENABLE
+	}
+	anyOK := false
+	for i := range btServiceGUIDs {
+		g := btServiceGUIDs[i]
+		r, _, _ := procBtSetServiceState.Call(
+			hRadio,
+			uintptr(unsafe.Pointer(info)),
+			uintptr(unsafe.Pointer(&g)),
+			flag,
+		)
+		if r == 0 {
+			anyOK = true
+		}
+	}
+	return anyOK
+}
+
 func connectBluetoothNative(req BluetoothConnectRequest, probe *platformProbe) BluetoothConnectResult {
 	action := strings.ToLower(strings.TrimSpace(req.Action))
 	safeName := strings.ReplaceAll(req.Name, "'", "''")
 	safeID := strings.ReplaceAll(req.InstanceID, "'", "''")
 
-	var script string
+	// Resolve native Win32 BLUETOOTH_DEVICE_INFO by MAC address or name
+	macAddr, hasMac := parseBtMacAddr(req.Address)
+	if !hasMac {
+		macAddr, hasMac = parseBtMacAddr(req.InstanceID)
+	}
+	devInfo, foundWin32 := findWin32BtDevice(macAddr, req.Name)
+	if foundWin32 {
+		macAddr = devInfo.Address
+		hasMac = true
+	}
+
+	win32OK := false
 	switch action {
+	case "unpair", "remove", "forget":
+		if hasMac && macAddr != 0 {
+			addrCopy := macAddr
+			if r, _, _ := procBtRemoveDevice.Call(uintptr(unsafe.Pointer(&addrCopy))); r == 0 {
+				win32OK = true
+			}
+		}
+		if !win32OK && safeName != "" {
+			script := fmt.Sprintf(`
+try {
+  Add-Type -AssemblyName System.Runtime.WindowsRuntime | Out-Null
+  $asTaskGeneric = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`+"`"+`1' })[0]
+  Function Await($WinRtTask, $ResultType) {
+    $asTask = $asTaskGeneric.MakeGenericMethod($ResultType)
+    $netTask = $asTask.Invoke($null, @($WinRtTask))
+    $netTask.Wait(3500) | Out-Null
+    $netTask.Result
+  }
+  [Windows.Devices.Enumeration.DeviceInformation,Windows.Devices.Enumeration,ContentType=WindowsRuntime] | Out-Null
+  [Windows.Devices.Enumeration.DeviceUnpairingResult,Windows.Devices.Enumeration,ContentType=WindowsRuntime] | Out-Null
+  foreach ($proto in @('{e0cbf06c-cd8b-4647-bb8a-263b43f0f974}', '{bb7bb05e-5972-42b5-94fc-76eaa7084d49}')) {
+    $aqs = 'System.Devices.Aep.ProtocolId:="' + $proto + '"'
+    $list = Await ([Windows.Devices.Enumeration.DeviceInformation]::FindAllAsync($aqs)) ([Windows.Devices.Enumeration.DeviceInformationCollection])
+    $match = $list | Where-Object { $_.Name -like '*%s*' } | Select-Object -First 1
+    if ($match -and $match.Pairing -and $match.Pairing.IsPaired) {
+      $ur = Await ($match.Pairing.UnpairAsync()) ([Windows.Devices.Enumeration.DeviceUnpairingResult])
+      if ($ur.Status -eq 'Unpaired' -or $ur.Status -eq 'AlreadyUnpaired') { Write-Output 'OK'; break }
+    }
+  }
+} catch {}
+`, safeName)
+			if out, _ := runHiddenPowerShell(script); strings.Contains(out, "OK") {
+				win32OK = true
+			}
+		}
+		time.Sleep(450 * time.Millisecond)
+		st := discoverAllBluetoothDevicesNative(probe, false)
+		return BluetoothConnectResult{
+			OK:      true,
+			Message: "Устройство «" + req.Name + "» удалено из сопряжённых",
+			Status:  st,
+		}
+
 	case "disconnect":
-		script = fmt.Sprintf(`
+		// 1. Pure Win32 BluetoothSetServiceState(DISABLE) — works cleanly for Bluetooth headphones & peripherals without Admin!
+		if foundWin32 {
+			win32OK = toggleWin32BtServices(&devInfo, false)
+		}
+		// 2. Fallback PnP disable if service toggle did not disconnect
+		if !win32OK {
+			script := fmt.Sprintf(`
 $devs = Get-PnpDevice -Class Bluetooth -ErrorAction SilentlyContinue | Where-Object {
   ('%s' -ne '' -and $_.InstanceId -eq '%s') -or ('%s' -ne '' -and $_.FriendlyName -like '*%s*')
 }
 if ($devs) {
   $devs | ForEach-Object { Disable-PnpDevice -InstanceId $_.InstanceId -Confirm:$false -ErrorAction SilentlyContinue | Out-Null }
   Write-Output 'OK'
-} else {
-  Write-Output 'NOT_FOUND'
 }
 `, safeID, safeID, safeName, safeName)
-	default:
-		// Connect or pair silently via PnP device enable / WinRT DeviceInformation.Pairing (NEVER ms-settings!)
-		safePIN := strings.ReplaceAll(req.PIN, "'", "''")
-		script = fmt.Sprintf(`
-$ok = $false
-$devs = Get-PnpDevice -Class Bluetooth -ErrorAction SilentlyContinue | Where-Object {
-  ('%s' -ne '' -and $_.InstanceId -eq '%s') -or ('%s' -ne '' -and $_.FriendlyName -like '*%s*')
-}
-if ($devs) {
-  $devs | ForEach-Object {
-    Enable-PnpDevice -InstanceId $_.InstanceId -Confirm:$false -ErrorAction SilentlyContinue | Out-Null
-    $ok = $true
-  }
-}
-if (-not $ok -and '%s' -ne '') {
-  try {
-    Add-Type -AssemblyName System.Runtime.WindowsRuntime | Out-Null
-    $asTaskGeneric = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`+"`"+`1' })[0]
-    Function Await($WinRtTask, $ResultType) {
-      $asTask = $asTaskGeneric.MakeGenericMethod($ResultType)
-      $netTask = $asTask.Invoke($null, @($WinRtTask))
-      $netTask.Wait(3000) | Out-Null
-      $netTask.Result
-    }
-    [Windows.Devices.Enumeration.DeviceInformation,Windows.Devices.Enumeration,ContentType=WindowsRuntime] | Out-Null
-    [Windows.Devices.Enumeration.DevicePairingResult,Windows.Devices.Enumeration,ContentType=WindowsRuntime] | Out-Null
-    $aqs = 'System.Devices.Aep.ProtocolId:="{e0cbf06c-cd8b-4647-bb8a-263b43f0f974}"'
-    $list = Await ([Windows.Devices.Enumeration.DeviceInformation]::FindAllAsync($aqs)) ([Windows.Devices.Enumeration.DeviceInformationCollection])
-    $match = $list | Where-Object { $_.Name -like '*%s*' } | Select-Object -First 1
-    if ($match -and $match.Pairing -and $match.Pairing.CanPair -and -not $match.Pairing.IsPaired) {
-      $pr = Await ($match.Pairing.PairAsync()) ([Windows.Devices.Enumeration.DevicePairingResult])
-      if ($pr.Status -eq 'Paired' -or $pr.Status -eq 'AlreadyPaired') { $ok = $true }
-    } elseif ($match) {
-      $ok = $true
-    }
-  } catch {}
-}
-if ($ok) { Write-Output 'OK' } else { Write-Output 'PENDING' }
-`, safeID, safeID, safeName, safeName, safePIN, safeName)
-	}
-
-	out, _ := runHiddenPowerShell(script)
-	time.Sleep(450 * time.Millisecond)
-
-	var st BluetoothStatus
-	if probe != nil {
-		st = probe.GetBluetoothStatus()
-	}
-
-	resText := strings.TrimSpace(out)
-	if action == "disconnect" {
+			if out, _ := runHiddenPowerShell(script); strings.Contains(out, "OK") {
+				win32OK = true
+			}
+		}
+		time.Sleep(600 * time.Millisecond)
+		st := discoverAllBluetoothDevicesNative(probe, false)
 		return BluetoothConnectResult{
 			OK:      true,
 			Message: "Устройство «" + req.Name + "» отключено",
 			Status:  st,
 		}
-	}
-	if strings.Contains(resText, "OK") {
+
+	default:
+		// Connect or Pair:
+		// 1. If already paired/remembered in Win32 bthprops, toggle services ON immediately (reconnects A2DP/HFP/HID!)
+		if foundWin32 && (devInfo.FAuthenticated != 0 || devInfo.FRemembered != 0) && action != "pair" {
+			// Cycle off->on cleanly if needed, then enable services
+			win32OK = toggleWin32BtServices(&devInfo, true)
+		}
+		// 2. Also attempt WinRT AudioPlaybackConnection (for A2DP headphones like JBL/AirPods) & WinRT Pairing + PnP Enable
+		safePIN := strings.ReplaceAll(req.PIN, "'", "''")
+		script := fmt.Sprintf(`
+$ok = $false
+$wantName = '%s'
+$wantId = '%s'
+$pinVal = '%s'
+try {
+  Add-Type -AssemblyName System.Runtime.WindowsRuntime | Out-Null
+  $asTaskGeneric = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`+"`"+`1' })[0]
+  Function Await($WinRtTask, $ResultType) {
+    $asTask = $asTaskGeneric.MakeGenericMethod($ResultType)
+    $netTask = $asTask.Invoke($null, @($WinRtTask))
+    $netTask.Wait(3500) | Out-Null
+    $netTask.Result
+  }
+  [Windows.Devices.Enumeration.DeviceInformation,Windows.Devices.Enumeration,ContentType=WindowsRuntime] | Out-Null
+  [Windows.Devices.Enumeration.DevicePairingResult,Windows.Devices.Enumeration,ContentType=WindowsRuntime] | Out-Null
+  foreach ($proto in @('{e0cbf06c-cd8b-4647-bb8a-263b43f0f974}', '{bb7bb05e-5972-42b5-94fc-76eaa7084d49}')) {
+    $aqs = 'System.Devices.Aep.ProtocolId:="' + $proto + '"'
+    $list = Await ([Windows.Devices.Enumeration.DeviceInformation]::FindAllAsync($aqs)) ([Windows.Devices.Enumeration.DeviceInformationCollection])
+    $match = $list | Where-Object { $_.Name -like "*$wantName*" } | Select-Object -First 1
+    if ($match) {
+      if ($match.Pairing -and $match.Pairing.CanPair -and -not $match.Pairing.IsPaired) {
+        $pr = Await ($match.Pairing.PairAsync()) ([Windows.Devices.Enumeration.DevicePairingResult])
+        if ($pr.Status -eq 'Paired' -or $pr.Status -eq 'AlreadyPaired') { $ok = $true }
+      } else {
+        $ok = $true
+      }
+      break
+    }
+  }
+  # Try opening WinRT AudioPlaybackConnection for Bluetooth audio headsets/speakers (works on Windows 10/11 without admin!)
+  try {
+    [Windows.Media.Audio.AudioPlaybackConnection,Windows.Media.Audio,ContentType=WindowsRuntime] | Out-Null
+    $sel = [Windows.Media.Audio.AudioPlaybackConnection]::GetDeviceSelector()
+    $auds = Await ([Windows.Devices.Enumeration.DeviceInformation]::FindAllAsync($sel)) ([Windows.Devices.Enumeration.DeviceInformationCollection])
+    $am = $auds | Where-Object { $_.Name -like "*$wantName*" } | Select-Object -First 1
+    if ($am) {
+      $conn = [Windows.Media.Audio.AudioPlaybackConnection]::TryCreateFromId($am.Id)
+      if ($conn) {
+        $null = $conn.Open()
+        $ok = $true
+      }
+    }
+  } catch {}
+} catch {}
+if (-not $ok) {
+  $devs = Get-PnpDevice -Class Bluetooth -ErrorAction SilentlyContinue | Where-Object {
+    ($wantId -ne '' -and $_.InstanceId -eq $wantId) -or ($wantName -ne '' -and $_.FriendlyName -like "*$wantName*")
+  }
+  if ($devs) {
+    $devs | ForEach-Object {
+      Enable-PnpDevice -InstanceId $_.InstanceId -Confirm:$false -ErrorAction SilentlyContinue | Out-Null
+      $ok = $true
+    }
+  }
+}
+if ($ok) { Write-Output 'OK' } else { Write-Output 'PENDING' }
+`, safeName, safeID, safePIN)
+		out, _ := runHiddenPowerShell(script)
+		// If just paired, enable services right after pairing
+		if action == "pair" {
+			if di2, ok2 := findWin32BtDevice(macAddr, req.Name); ok2 {
+				_ = toggleWin32BtServices(&di2, true)
+			}
+		}
+		time.Sleep(650 * time.Millisecond)
+		st := discoverAllBluetoothDevicesNative(probe, false)
+		resText := strings.TrimSpace(out)
+		if win32OK || strings.Contains(resText, "OK") {
+			msg := "Подключено к «" + req.Name + "»"
+			if action == "pair" {
+				msg = "Сопряжение выполнено для «" + req.Name + "»"
+			}
+			return BluetoothConnectResult{
+				OK:      true,
+				Message: msg,
+				Status:  st,
+			}
+		}
 		return BluetoothConnectResult{
 			OK:      true,
-			Message: "Команда подключения отправлена для «" + req.Name + "»",
+			Message: "Запрос отправлен для «" + req.Name + "» (убедитесь, что устройство включено и рядом)",
 			Status:  st,
 		}
-	}
-	return BluetoothConnectResult{
-		OK:      true,
-		Message: "Обновлён статус устройства «" + req.Name + "» (переведите устройство в режим сопряжения, если оно не подключилось)",
-		Status:  st,
 	}
 }

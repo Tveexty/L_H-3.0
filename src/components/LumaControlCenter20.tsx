@@ -9,12 +9,16 @@ import {
   Check,
   ChevronRight,
   Eye,
+  Gamepad2,
   Headphones,
+  Keyboard,
+  Link2,
   Lock,
   Trash2,
   MapPin,
   Mic,
   Moon,
+  Mouse,
   Music2,
   Palette,
   Pause,
@@ -22,6 +26,7 @@ import {
   Plane,
   Play,
   Plus,
+  Radio,
   RefreshCw,
   RotateCcw,
   Scan,
@@ -32,9 +37,11 @@ import {
   Smartphone,
   Speaker,
   Sun,
+  Unplug,
   Video,
   Volume2,
   VolumeX,
+  Watch,
   Wifi,
   X,
   Zap,
@@ -127,6 +134,7 @@ export interface LumaControlCenter20Props {
   onOpenSuperDevice: () => void;
   onOpenNetworkSettings: () => void;
   onOpenBluetoothSettings: () => void;
+  onOpenWirelessMonitor?: () => void;
   onMediaAction: (act: 'prev' | 'playpause' | 'next') => void;
   onBrightnessChange: (v: number) => void;
   onVolumeChange: (v: number) => void;
@@ -143,6 +151,19 @@ export interface LumaControlCenter20Props {
   onOpenScenarios: () => void;
   onOpenCast: () => void;
   onPushToast: (title: string, msg: string, level?: 'info' | 'success' | 'warning') => void;
+}
+
+interface InlineBtDevice {
+  name: string;
+  address: string;
+  instance_id: string;
+  device_type: string;
+  battery_percent: number;
+  connected: boolean;
+  paired: boolean;
+  discovered: boolean;
+  status: string;
+  transport: string;
 }
 
 export const LumaControlCenter20: React.FC<LumaControlCenter20Props> = (props) => {
@@ -185,7 +206,11 @@ export const LumaControlCenter20: React.FC<LumaControlCenter20Props> = (props) =
   const [presetName, setPresetName] = useState('');
 
   const [inlineWifiList, setInlineWifiList] = useState<{ ssid: string; signal: number; connected?: boolean }[]>([]);
-  const [inlineBtList, setInlineBtList] = useState<{ name: string; connected?: boolean }[]>([]);
+  const [inlineBtList, setInlineBtList] = useState<InlineBtDevice[]>([]);
+  const [btScanning, setBtScanning] = useState(false);
+  const [btBusyKey, setBtBusyKey] = useState<string | null>(null);
+  const [btPinTarget, setBtPinTarget] = useState<InlineBtDevice | null>(null);
+  const [btPinValue, setBtPinValue] = useState('');
 
   interface AudioEndpointItem {
     id: string;
@@ -349,6 +374,90 @@ export const LumaControlCenter20: React.FC<LumaControlCenter20Props> = (props) =
     }
   }, [blocks, visual, presets]);
 
+  const normalizeBtDevices = (arr: any[]): InlineBtDevice[] =>
+    arr.map((b: any) => ({
+      name: String(b.name || 'Устройство'),
+      address: String(b.address || ''),
+      instance_id: String(b.instance_id || b.address || ''),
+      device_type: String(b.device_type || 'other'),
+      battery_percent: typeof b.battery_percent === 'number' ? b.battery_percent : -1,
+      connected: Boolean(b.connected),
+      paired: Boolean(b.paired ?? !b.discovered),
+      discovered: Boolean(b.discovered),
+      status: String(b.status || (b.connected ? 'Подключено' : 'Готово')),
+      transport: String(b.transport || 'Bluetooth'),
+    }));
+
+  const loadBluetoothDevices = async (activeScan = false) => {
+    setBtScanning(true);
+    try {
+      const r = await fetch(`/api/kernel/bluetooth/devices${activeScan ? '?scan=1' : ''}`);
+      if (r.ok) {
+        const d = await r.json();
+        if (Array.isArray(d?.devices)) {
+          setInlineBtList(normalizeBtDevices(d.devices));
+        }
+      }
+    } catch {
+      /* offline */
+    } finally {
+      setBtScanning(false);
+    }
+  };
+
+  const handleBluetoothAction = async (
+    dev: InlineBtDevice,
+    action: 'connect' | 'disconnect' | 'pair' | 'unpair',
+    pin = ''
+  ) => {
+    const key = `${dev.address || dev.instance_id || dev.name}_${action}`;
+    if (btBusyKey) return;
+    setBtBusyKey(key);
+    try {
+      const r = await fetch('/api/kernel/bluetooth/connect', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: dev.name,
+          address: dev.address,
+          instance_id: dev.instance_id,
+          action,
+          pin,
+        }),
+      });
+      const d = r.ok ? await r.json().catch(() => null) : null;
+      if (Array.isArray(d?.status?.devices)) {
+        setInlineBtList(normalizeBtDevices(d.status.devices));
+      } else {
+        await loadBluetoothDevices(false);
+      }
+      if (action === 'connect' || action === 'disconnect') {
+        void loadAudioDevices(true);
+      }
+      setBtPinTarget(null);
+      setBtPinValue('');
+      const fallbackMsg =
+        action === 'disconnect'
+          ? `Устройство «${dev.name}» отключено`
+          : action === 'unpair'
+          ? `Устройство «${dev.name}» забыто`
+          : action === 'pair'
+          ? `Сопряжение с «${dev.name}» выполнено`
+          : `Подключение к «${dev.name}» выполнено`;
+      props.onPushToast('Bluetooth', d?.message || fallbackMsg, d?.ok === false ? 'warning' : 'success');
+    } catch {
+      props.onPushToast('Bluetooth', `Не удалось выполнить действие для «${dev.name}»`, 'warning');
+    } finally {
+      setBtBusyKey(null);
+    }
+  };
+
+  useEffect(() => {
+    if (!open) return;
+    // Always fetch live Bluetooth devices on open so the Bluetooth capsule shows exact connected device + battery %!
+    void loadBluetoothDevices(false);
+  }, [open, props.bluetoothEnabled]);
+
   useEffect(() => {
     if (!open || !inlinePanel) return;
     if (inlinePanel === 'wifi') {
@@ -357,7 +466,7 @@ export const LumaControlCenter20: React.FC<LumaControlCenter20Props> = (props) =
         .then((d) => {
           if (Array.isArray(d?.networks)) {
             setInlineWifiList(
-              d.networks.slice(0, 6).map((n: any) => ({
+              d.networks.slice(0, 8).map((n: any) => ({
                 ssid: String(n.ssid || 'Сеть'),
                 signal: Number(n.signal || 0),
                 connected: Boolean(n.connected || (d.active_ssid && n.ssid === d.active_ssid)),
@@ -367,19 +476,7 @@ export const LumaControlCenter20: React.FC<LumaControlCenter20Props> = (props) =
         })
         .catch(() => {});
     } else if (inlinePanel === 'bluetooth') {
-      fetch('/api/kernel/bluetooth/devices')
-        .then((r) => (r.ok ? r.json() : null))
-        .then((d) => {
-          if (Array.isArray(d?.devices)) {
-            setInlineBtList(
-              d.devices.slice(0, 6).map((b: any) => ({
-                name: String(b.name || 'Устройство'),
-                connected: Boolean(b.connected),
-              }))
-            );
-          }
-        })
-        .catch(() => {});
+      void loadBluetoothDevices(false);
     }
   }, [open, inlinePanel]);
 
@@ -793,6 +890,8 @@ export const LumaControlCenter20: React.FC<LumaControlCenter20Props> = (props) =
           const isWifi = b.id === 'wifi';
           const isBt = b.id === 'bluetooth';
           const isShare = b.id === 'luma_share';
+          const connectedBtList = inlineBtList.filter((d) => d.connected);
+          const primaryBt = connectedBtList[0];
           const active = isWifi
             ? props.wifiEnabled
             : isBt
@@ -803,7 +902,9 @@ export const LumaControlCenter20: React.FC<LumaControlCenter20Props> = (props) =
           const title = isWifi
             ? props.wifiName || 'Wi-Fi'
             : isBt
-            ? props.bluetoothLabel || 'Bluetooth'
+            ? primaryBt
+              ? primaryBt.name
+              : props.bluetoothLabel || 'Bluetooth'
             : isShare
             ? 'Luma Share'
             : props.phoneName || 'Суперустройство';
@@ -812,9 +913,13 @@ export const LumaControlCenter20: React.FC<LumaControlCenter20Props> = (props) =
               ? 'Подключено'
               : 'Выкл'
             : isBt
-            ? props.bluetoothEnabled
-              ? 'Активно'
-              : 'Выкл'
+            ? !props.bluetoothEnabled
+              ? 'Выкл'
+              : primaryBt
+              ? `${
+                  primaryBt.battery_percent >= 0 ? `${primaryBt.battery_percent}% · ` : ''
+                }${connectedBtList.length > 1 ? `ещё +${connectedBtList.length - 1}` : 'Подключено'}`
+              : 'Выбрать устройство'
             : isShare
             ? props.lumaShareActive
               ? 'Видим рядом'
@@ -834,7 +939,11 @@ export const LumaControlCenter20: React.FC<LumaControlCenter20Props> = (props) =
                 isDark
                   ? 'bg-black/50 border-white/[0.08] hover:border-white/20'
                   : 'bg-zinc-100 border-zinc-200 hover:border-zinc-300'
-              } ${editMode ? 'ring-1 ring-sky-400/50 cursor-grab' : ''}`}
+              } ${editMode ? 'ring-1 ring-sky-400/50 cursor-grab' : ''} ${
+                (isWifi && inlinePanel === 'wifi') || (isBt && inlinePanel === 'bluetooth')
+                  ? 'border-sky-400/60 ring-1 ring-sky-400/30'
+                  : ''
+              }`}
             >
               <button
                 type="button"
@@ -851,6 +960,7 @@ export const LumaControlCenter20: React.FC<LumaControlCenter20Props> = (props) =
                 className={`w-10 h-10 ${shapeCls} flex items-center justify-center shrink-0 transition cursor-pointer ${
                   active ? 'text-white shadow-md' : tileInactiveCls
                 }`}
+                title={isBt ? 'Включить / выключить Bluetooth' : undefined}
               >
                 {isWifi ? (
                   <Wifi className="w-5 h-5" />
@@ -874,11 +984,30 @@ export const LumaControlCenter20: React.FC<LumaControlCenter20Props> = (props) =
                   }
                 }}
                 className="min-w-0 flex-1 text-left cursor-pointer"
+                title={isBt ? 'Выбрать устройство Bluetooth для подключения или отключения' : undefined}
               >
                 <div className="text-[12.5px] font-bold truncate leading-tight">{title}</div>
-                <div className="text-[10.5px] opacity-60 truncate">{subtitle}</div>
+                <div className="text-[10.5px] opacity-65 truncate">{subtitle}</div>
               </button>
-              <ChevronRight className="w-3.5 h-3.5 opacity-45 shrink-0" />
+              <button
+                type="button"
+                onClick={() => {
+                  if (isWifi) setInlinePanel((p) => (p === 'wifi' ? null : 'wifi'));
+                  else if (isBt) setInlinePanel((p) => (p === 'bluetooth' ? null : 'bluetooth'));
+                  else if (isShare) props.onToggleLumaShare();
+                  else {
+                    onClose();
+                    props.onOpenSuperDevice();
+                  }
+                }}
+                className="p-0.5 cursor-pointer"
+              >
+                <ChevronRight
+                  className={`w-3.5 h-3.5 opacity-55 shrink-0 transition-transform ${
+                    (isWifi && inlinePanel === 'wifi') || (isBt && inlinePanel === 'bluetooth') ? 'rotate-90 text-sky-400 opacity-100' : ''
+                  }`}
+                />
+              </button>
 
               {editMode && (
                 <div className="absolute -top-2 -right-1 flex gap-1">
@@ -903,27 +1032,69 @@ export const LumaControlCenter20: React.FC<LumaControlCenter20Props> = (props) =
         })}
       </div>
 
-      {/* Inline Expandable Live Quick Picker (Wi-Fi / Bluetooth) */}
+      {/* Inline Expandable Live Quick Picker (Wi-Fi / Full Bluetooth Manager) */}
       {inlinePanel && (
-        <div className={`p-3 rounded-2xl border space-y-2 text-xs ${subSurfaceCls}`}>
-          <div className="flex items-center justify-between">
-            <span className="font-bold">
-              {inlinePanel === 'wifi' ? 'Сети Wi-Fi рядом' : 'Устройства Bluetooth'}
+        <div className={`p-3 rounded-2xl border space-y-2.5 text-xs ${subSurfaceCls}`}>
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-bold flex items-center gap-1.5">
+              {inlinePanel === 'wifi' ? (
+                <>
+                  <Wifi className="w-3.5 h-3.5 text-sky-400" /> Сети Wi-Fi рядом
+                </>
+              ) : (
+                <>
+                  <Bluetooth className="w-3.5 h-3.5 text-sky-400" /> Устройства Bluetooth
+                </>
+              )}
             </span>
-            <button
-              type="button"
-              onClick={() => {
-                onClose();
-                if (inlinePanel === 'wifi') props.onOpenNetworkSettings();
-                else props.onOpenBluetoothSettings();
-              }}
-              className="text-sky-500 font-bold hover:underline cursor-pointer"
-            >
-              Все параметры →
-            </button>
+            <div className="flex items-center gap-1.5">
+              {inlinePanel === 'bluetooth' && (
+                <>
+                  <button
+                    type="button"
+                    disabled={btScanning}
+                    onClick={() => void loadBluetoothDevices(true)}
+                    title="Активный поиск устройств Bluetooth рядом"
+                    className={`px-2 py-0.5 rounded-lg border text-[10.5px] font-semibold inline-flex items-center gap-1 cursor-pointer transition ${
+                      isDark ? 'bg-white/5 border-white/10 hover:bg-white/15' : 'bg-white border-zinc-300 hover:bg-zinc-100'
+                    }`}
+                  >
+                    <RefreshCw className={`w-3 h-3 ${btScanning ? 'animate-spin text-sky-400' : ''}`} />
+                    {btScanning ? 'Поиск…' : 'Найти'}
+                  </button>
+                  {props.onOpenWirelessMonitor && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClose();
+                        props.onOpenWirelessMonitor?.();
+                      }}
+                      title="Открыть монитор батарей 2.4G / Bluetooth"
+                      className={`px-2 py-0.5 rounded-lg border text-[10.5px] font-semibold inline-flex items-center gap-1 cursor-pointer transition ${
+                        isDark ? 'bg-emerald-500/10 border-emerald-400/25 text-emerald-300 hover:bg-emerald-500/20' : 'bg-emerald-50 border-emerald-300 text-emerald-700'
+                      }`}
+                    >
+                      <BatteryCharging className="w-3 h-3" /> АКБ
+                    </button>
+                  )}
+                </>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  if (inlinePanel === 'wifi') props.onOpenNetworkSettings();
+                  else props.onOpenBluetoothSettings();
+                }}
+                className="text-sky-500 font-bold hover:underline cursor-pointer text-[11px]"
+              >
+                Все →
+              </button>
+            </div>
           </div>
+
           {inlinePanel === 'wifi' && inlineWifiList.length > 0 && (
-            <div className="space-y-1 max-h-36 overflow-y-auto">
+            <div className="space-y-1 max-h-40 overflow-y-auto">
               {inlineWifiList.map((n) => (
                 <button
                   key={n.ssid}
@@ -950,19 +1121,247 @@ export const LumaControlCenter20: React.FC<LumaControlCenter20Props> = (props) =
               ))}
             </div>
           )}
-          {inlinePanel === 'bluetooth' && inlineBtList.length > 0 && (
-            <div className="space-y-1 max-h-36 overflow-y-auto">
-              {inlineBtList.map((b) => (
-                <div
-                  key={b.name}
-                  className={`px-2.5 py-1.5 rounded-xl flex items-center justify-between ${
-                    b.connected ? 'bg-blue-500/18 text-blue-400 font-bold' : ''
-                  }`}
-                >
-                  <span className="truncate">{b.name}</span>
-                  <span className="text-[10.5px] opacity-70">{b.connected ? 'Подкл.' : 'Готово'}</span>
+
+          {inlinePanel === 'bluetooth' && (
+            <div className="space-y-2">
+              {!props.bluetoothEnabled && (
+                <div className={`p-2.5 rounded-xl border flex items-center justify-between gap-2 ${isDark ? 'bg-black/30 border-white/10' : 'bg-white border-zinc-200'}`}>
+                  <span className="text-[11px] opacity-75">Радиомодуль Bluetooth выключен</span>
+                  <button
+                    type="button"
+                    onClick={props.onToggleBluetooth}
+                    className="px-2.5 py-1 rounded-lg bg-sky-500 hover:bg-sky-400 text-white text-[10.5px] font-bold cursor-pointer"
+                  >
+                    Включить
+                  </button>
                 </div>
-              ))}
+              )}
+
+              {btPinTarget && (
+                <div className={`p-2.5 rounded-xl border space-y-2 ${isDark ? 'bg-sky-500/10 border-sky-400/30' : 'bg-sky-50 border-sky-200'}`}>
+                  <div className="text-[11px] font-bold">Сопряжение с «{btPinTarget.name}» (PIN опционально)</div>
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      value={btPinValue}
+                      onChange={(e) => setBtPinValue(e.target.value)}
+                      placeholder="PIN-код (или оставьте пустым)"
+                      className={`flex-1 px-2 py-1 rounded-lg border text-[11px] outline-none ${
+                        isDark ? 'bg-black/40 border-white/15 text-white' : 'bg-white border-zinc-300 text-zinc-900'
+                      }`}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => void handleBluetoothAction(btPinTarget, 'pair', btPinValue)}
+                      className="px-2.5 py-1 rounded-lg bg-sky-500 text-white text-[10.5px] font-bold cursor-pointer"
+                    >
+                      Сопрячь
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setBtPinTarget(null);
+                        setBtPinValue('');
+                      }}
+                      className="p-1 rounded-lg opacity-65 hover:opacity-100 cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {inlineBtList.length === 0 ? (
+                <div className="py-4 text-center text-[11px] opacity-65 space-y-2">
+                  <div>{btScanning ? 'Идёт поиск устройств Bluetooth…' : 'Устройства не найдены'}</div>
+                  {!btScanning && (
+                    <button
+                      type="button"
+                      onClick={() => void loadBluetoothDevices(true)}
+                      className="px-3 py-1 rounded-lg bg-sky-500/20 text-sky-400 font-bold cursor-pointer hover:bg-sky-500/30"
+                    >
+                      Сканировать устройства рядом
+                    </button>
+                  )}
+                </div>
+              ) : (
+                (() => {
+                  const connectedDevs = inlineBtList.filter((d) => d.connected);
+                  const pairedDevs = inlineBtList.filter((d) => !d.connected && d.paired);
+                  const nearbyDevs = inlineBtList.filter((d) => !d.connected && !d.paired);
+
+                  const renderDevIcon = (type: string, isConn: boolean) => {
+                    const cls = `w-3.5 h-3.5 shrink-0 ${isConn ? 'text-sky-400' : 'opacity-70'}`;
+                    switch (type) {
+                      case 'headphones':
+                        return <Headphones className={cls} />;
+                      case 'mouse':
+                        return <Mouse className={cls} />;
+                      case 'keyboard':
+                        return <Keyboard className={cls} />;
+                      case 'gamepad':
+                        return <Gamepad2 className={cls} />;
+                      case 'phone':
+                        return <Smartphone className={cls} />;
+                      case 'watch':
+                        return <Watch className={cls} />;
+                      default:
+                        return <Bluetooth className={cls} />;
+                    }
+                  };
+
+                  const renderBtRow = (dev: InlineBtDevice, idx: number, section: 'connected' | 'paired' | 'nearby') => {
+                    const idKey = dev.address || dev.instance_id || `${dev.name}_${idx}`;
+                    const isBusy = btBusyKey !== null && btBusyKey.startsWith(`${dev.address || dev.instance_id || dev.name}_`);
+                    const hasBat = dev.battery_percent >= 0 && dev.battery_percent <= 100;
+                    const matchedAudio =
+                      section === 'connected'
+                        ? audioOutputs.find(
+                            (o) =>
+                              o.name &&
+                              (o.name.toLowerCase().includes(dev.name.toLowerCase()) ||
+                                dev.name.toLowerCase().includes(o.name.toLowerCase().split('(')[0].trim()))
+                          )
+                        : undefined;
+
+                    return (
+                      <div
+                        key={`${section}_${idKey}`}
+                        className={`px-2.5 py-2 rounded-xl border flex items-center justify-between gap-2 transition ${
+                          section === 'connected'
+                            ? isDark
+                              ? 'bg-sky-500/14 border-sky-400/35'
+                              : 'bg-sky-50 border-sky-300'
+                            : isDark
+                            ? 'bg-black/25 border-white/[0.06] hover:border-white/15'
+                            : 'bg-white/75 border-zinc-200 hover:border-zinc-300'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2 min-w-0 flex-1">
+                          <div
+                            className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
+                              section === 'connected' ? 'bg-sky-500/20' : isDark ? 'bg-white/5' : 'bg-zinc-200/70'
+                            }`}
+                          >
+                            {renderDevIcon(dev.device_type, section === 'connected')}
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <div className="text-[11.5px] font-bold truncate flex items-center gap-1.5">
+                              <span className="truncate">{dev.name}</span>
+                              {hasBat && (
+                                <span
+                                  className={`px-1.5 py-0.2 rounded-full text-[9.5px] font-mono font-extrabold shrink-0 ${
+                                    dev.battery_percent <= 20
+                                      ? 'bg-rose-500/20 text-rose-400'
+                                      : dev.battery_percent <= 45
+                                      ? 'bg-amber-500/20 text-amber-400'
+                                      : 'bg-emerald-500/20 text-emerald-400'
+                                  }`}
+                                >
+                                  {dev.battery_percent}%
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-[9.5px] opacity-60 truncate font-mono">
+                              {section === 'connected'
+                                ? 'Подключено сейчас'
+                                : section === 'paired'
+                                ? 'Сопряжено · не подключено'
+                                : 'Найдено рядом'}
+                              {dev.address ? ` · ${dev.address}` : ''}
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-1 shrink-0">
+                          {matchedAudio && !matchedAudio.is_default && (
+                            <button
+                              type="button"
+                              onClick={() => void handleSelectAudioDevice(matchedAudio)}
+                              title={`Вывести звук на ${matchedAudio.name}`}
+                              className="px-1.5 py-1 rounded-lg bg-emerald-500/18 hover:bg-emerald-500/30 text-emerald-300 text-[10px] font-bold inline-flex items-center gap-0.5 cursor-pointer"
+                            >
+                              <Volume2 className="w-3 h-3" />
+                            </button>
+                          )}
+                          {section === 'connected' ? (
+                            <button
+                              type="button"
+                              disabled={Boolean(btBusyKey)}
+                              onClick={() => void handleBluetoothAction(dev, 'disconnect')}
+                              className="px-2 py-1 rounded-lg bg-rose-500/18 hover:bg-rose-500/30 border border-rose-400/35 text-rose-300 text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                            >
+                              {isBusy ? <RefreshCw className="w-3 h-3 animate-spin" /> : <Unplug className="w-3 h-3" />}
+                              Отключить
+                            </button>
+                          ) : section === 'paired' ? (
+                            <>
+                              <button
+                                type="button"
+                                disabled={Boolean(btBusyKey)}
+                                onClick={() => void handleBluetoothAction(dev, 'connect')}
+                                className="px-2 py-1 rounded-lg bg-sky-500 hover:bg-sky-400 text-white text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                              >
+                                {isBusy ? <RefreshCw className="w-3 h-3 animate-spin" /> : <Link2 className="w-3 h-3" />}
+                                Подкл.
+                              </button>
+                              <button
+                                type="button"
+                                disabled={Boolean(btBusyKey)}
+                                onClick={() => void handleBluetoothAction(dev, 'unpair')}
+                                title="Забыть сопряжённое устройство"
+                                className={`p-1 rounded-lg border cursor-pointer disabled:opacity-50 ${
+                                  isDark ? 'border-white/10 hover:bg-rose-500/20 hover:text-rose-300' : 'border-zinc-300 hover:bg-rose-50 hover:text-rose-600'
+                                }`}
+                              >
+                                <Trash2 className="w-3 h-3" />
+                              </button>
+                            </>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={Boolean(btBusyKey)}
+                              onClick={() => setBtPinTarget(dev)}
+                              className="px-2 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/35 text-amber-300 text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                            >
+                              <Radio className="w-3 h-3" />
+                              Сопрячь
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  };
+
+                  return (
+                    <div className="space-y-2 max-h-60 overflow-y-auto pr-0.5">
+                      {connectedDevs.length > 0 && (
+                        <div className="space-y-1">
+                          <div className="text-[9.5px] font-mono uppercase tracking-wider text-sky-400 font-bold px-0.5">
+                            Подключённые ({connectedDevs.length})
+                          </div>
+                          {connectedDevs.map((d, i) => renderBtRow(d, i, 'connected'))}
+                        </div>
+                      )}
+                      {pairedDevs.length > 0 && (
+                        <div className="space-y-1">
+                          <div className="text-[9.5px] font-mono uppercase tracking-wider opacity-60 font-bold px-0.5">
+                            Сопряжённые ({pairedDevs.length})
+                          </div>
+                          {pairedDevs.map((d, i) => renderBtRow(d, i, 'paired'))}
+                        </div>
+                      )}
+                      {nearbyDevs.length > 0 && (
+                        <div className="space-y-1">
+                          <div className="text-[9.5px] font-mono uppercase tracking-wider text-amber-400 font-bold px-0.5">
+                            Доступные рядом ({nearbyDevs.length})
+                          </div>
+                          {nearbyDevs.map((d, i) => renderBtRow(d, i, 'nearby'))}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()
+              )}
             </div>
           )}
         </div>

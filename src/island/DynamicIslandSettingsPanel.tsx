@@ -63,35 +63,6 @@ export const DynamicIslandSettingsPanel: React.FC<DynamicIslandSettingsPanelProp
     return DEFAULT_ISLAND_V2_CONFIG;
   });
 
-  const [statusBarMode, setStatusBarMode] = useState<'always' | 'hover' | 'hidden'>(() => {
-    try {
-      const m = localStorage.getItem('luma_top_statusbar_mode_v1');
-      if (m === 'hover' || m === 'hidden' || m === 'always') return m;
-    } catch {
-      // ignore
-    }
-    return 'always';
-  });
-
-  useEffect(() => {
-    const onBarMode = (ev: Event) => {
-      const m = (ev as CustomEvent)?.detail;
-      if (m === 'always' || m === 'hover' || m === 'hidden') setStatusBarMode(m);
-    };
-    window.addEventListener('luma-top-statusbar-mode-changed', onBarMode);
-    return () => window.removeEventListener('luma-top-statusbar-mode-changed', onBarMode);
-  }, []);
-
-  const changeStatusBarMode = (mode: 'always' | 'hover' | 'hidden') => {
-    setStatusBarMode(mode);
-    try {
-      localStorage.setItem('luma_top_statusbar_mode_v1', mode);
-    } catch {
-      // ignore
-    }
-    window.dispatchEvent(new CustomEvent('luma-top-statusbar-mode-changed', { detail: mode }));
-  };
-
   useEffect(() => {
     fetch('/api/kernel/island/v2/config')
       .then((r) => (r.ok ? r.json() : null))
@@ -133,11 +104,11 @@ export const DynamicIslandSettingsPanel: React.FC<DynamicIslandSettingsPanelProp
               <Sparkles className="w-4 h-4 text-fuchsia-400" />
               <span>Dynamic Island 2.0</span>
               <span className="px-2 py-0.5 rounded-full bg-fuchsia-500/20 text-fuchsia-300 border border-fuchsia-400/40 text-[10px] font-mono font-bold">
-                BETA H26.12.4 · LumaCore-RS 4.0 (Rust)
+                BETA H26.12.5 · LumaCore-RS 4.0 (Rust)
               </span>
             </div>
             <div className={`text-[11px] mt-0.5 ${mutedCls}`}>
-              Полноценный интерактивный Rust Win32-оверлей поверх всех окон, Баннер трека, Караоке-подсветка текущего слова песни, Живая движущаяся волна и физика 60–240 FPS.
+              Полноценный интерактивный Rust Win32-оверлей поверх всех окон, Баннер трека, Караоке-подсветка текущего слова песни, Живая движущаяся волна и чистый интерфейс без ореолов.
             </div>
           </div>
           <div className="flex items-center gap-2">
@@ -199,34 +170,6 @@ export const DynamicIslandSettingsPanel: React.FC<DynamicIslandSettingsPanelProp
             <div className={`text-[10px] ${mutedCls}`}>Временное скрытие (горячая клавиша Ctrl+Shift+I)</div>
           </button>
         </div>
-
-        {/* Top Status Bar Visibility Mode Quick Control */}
-        <div className="pt-2 border-t border-white/10 space-y-1.5">
-          <div className="flex items-center justify-between gap-2">
-            <span className="font-bold">Верхняя строка состояния (Status Bar)</span>
-            <span className={`text-[10px] ${mutedCls}`}>Чтобы не перекрывать Dynamic Island 2.0</span>
-          </div>
-          <div className="grid grid-cols-3 gap-1.5">
-            {(
-              [
-                ['always', 'Всегда видна'],
-                ['hover', 'При наведении'],
-                ['hidden', 'Всегда скрыта'],
-              ] as ['always' | 'hover' | 'hidden', string][]
-            ).map(([mId, lbl]) => (
-              <button
-                key={mId}
-                type="button"
-                onClick={() => changeStatusBarMode(mId)}
-                className={`py-1.5 px-2.5 rounded-xl border font-bold cursor-pointer transition ${
-                  statusBarMode === mId ? 'border-fuchsia-400/70 bg-fuchsia-500/20 text-fuchsia-200' : btnCls
-                }`}
-              >
-                {lbl}
-              </button>
-            ))}
-          </div>
-        </div>
       </div>
 
       {/* Live Sandbox / Demo Triggers */}
@@ -284,7 +227,7 @@ export const DynamicIslandSettingsPanel: React.FC<DynamicIslandSettingsPanelProp
                 body: JSON.stringify({
                   app: 'Telegram',
                   sender: 'Даниил',
-                  body: 'Как тебе новый Dynamic Island 2.0 с Liquid Glass в H26.12.2?',
+                  body: 'Как тебе новый Dynamic Island 2.0 с Liquid Glass в H26.12.5?',
                 }),
               })
             }
@@ -360,7 +303,7 @@ export const DynamicIslandSettingsPanel: React.FC<DynamicIslandSettingsPanelProp
           >
             <div className="font-black">1. Classic Pitch Black (#0A0A0C)</div>
             <div className={`text-[10.5px] mt-0.5 ${mutedCls}`}>
-              Глубокий чёрный корпус, мягкая тень и динамическая обводка (статичный цвет / акцент / цвет обложки трека).
+              Глубокий чёрный корпус, мягкая тень и тонкая динамическая обводка (статичный цвет / акцент / цвет обложки трека).
             </div>
           </button>
           <button
@@ -372,7 +315,7 @@ export const DynamicIslandSettingsPanel: React.FC<DynamicIslandSettingsPanelProp
           >
             <div className="font-black">2. Liquid Glass (Acrylic / Mica)</div>
             <div className={`text-[10.5px] mt-0.5 ${mutedCls}`}>
-              Матовое стекло с размытием фона, внутренней стеклянной кромкой и цветным бликом, следующим за курсором.
+              Чистое матовое стекло с размытием фона и аккуратной внутренней стеклянной кромкой без ореола при наведении.
             </div>
           </button>
         </div>
