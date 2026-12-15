@@ -30,7 +30,7 @@ func defaultHotkeys20() []HotkeyBinding {
 	return []HotkeyBinding{
 		{ID: "luma_ai", Label: "Открыть Luma AI 2.0", Description: "Выдвижная панель системного ИИ справа", Combo: "Alt+A", DefaultCombo: "Alt+A", Category: "Ассистент и поиск"},
 		{ID: "quick_search", Label: "Luma Quick Search", Description: "Глобальный поиск программ, файлов, калькулятор", Combo: "Alt+Space", DefaultCombo: "Alt+Space", Category: "Ассистент и поиск"},
-		{ID: "screen_search", Label: "Обвести для поиска (Luma Screen Search)", Description: "Выделение области экрана для анализа и перевода", Combo: "Ctrl+Shift+Space", DefaultCombo: "Ctrl+Shift+Space", Category: "Ассистент и поиск"},
+		{ID: "screen_search", Label: "CircleX Search (Обвести для поиска)", Description: "Заморозка экрана, обводка/подчёркивание, Google Lens, Multi-QR и встроенный браузер", Combo: "Ctrl+Shift+C", DefaultCombo: "Ctrl+Shift+C", Category: "Ассистент и поиск"},
 		{ID: "screenshot", Label: "Быстрый скриншот", Description: "Снимок экрана с сохранением и вставкой в заметки", Combo: "Ctrl+Shift+S", DefaultCombo: "Ctrl+Shift+S", Category: "Инструменты"},
 		{ID: "smart_clipboard", Label: "Умный буфер обмена", Description: "История буфера до 30 элементов и скриншоты", Combo: "Win+V", DefaultCombo: "Win+V", Category: "Инструменты"},
 		{ID: "control_center", Label: "Панель управления Luma", Description: "Быстрые переключатели, сеть, яркость и звук", Combo: "Alt+C", DefaultCombo: "Alt+C", Category: "Оболочка"},

@@ -10,6 +10,11 @@ use crate::island_state::{apply_sync_json, format_sync_response_json, SharedIsla
 use crate::security::{json_escape, validate_http_request};
 
 #[cfg(windows)]
+use crate::hotkeys_win32 as hotkeys_platform;
+#[cfg(not(windows))]
+use crate::hotkeys_unix as hotkeys_platform;
+
+#[cfg(windows)]
 use crate::island_win32 as island_platform;
 #[cfg(not(windows))]
 use crate::island_unix as island_platform;
@@ -23,6 +28,7 @@ pub struct GatewayContext {
     pub boot_time: Instant,
     pub subsystem_pid: Arc<AtomicU32>,
     pub island_state: SharedIslandState,
+    pub hotkey_bus: hotkeys_platform::SharedHotkeyBus,
 }
 
 pub fn run_gateway_server(ctx: Arc<GatewayContext>) -> io::Result<()> {
@@ -260,20 +266,79 @@ fn handle_client(mut client: TcpStream, ctx: Arc<GatewayContext>) -> io::Result<
         }
     }
 
-    // 4. Screenshot Without Island: hide Rust Win32 overlay for 1 frame before forwarding capture!
-    let is_island_screenshot = req.path == "/api/kernel/island/v2/screenshot";
-    if is_island_screenshot {
+    // 3b. Native Rust endpoint: GET /api/kernel/rust/events (drains global Windows RegisterHotKey triggers)
+    if req.path == "/api/kernel/rust/events" {
+        let (evs, combo) = hotkeys_platform::drain_pending_events(&ctx.hotkey_bus);
+        let mut items_json = String::from("[");
+        for (i, ev) in evs.iter().enumerate() {
+            if i > 0 {
+                items_json.push(',');
+            }
+            items_json.push('"');
+            items_json.push_str(&json_escape(ev));
+            items_json.push('"');
+        }
+        items_json.push(']');
+        let resp_json = format!(
+            r#"{{"ok":true,"events":{},"circlex_hotkey":"{}"}}"#,
+            items_json,
+            json_escape(&combo)
+        );
+        return write_simple_json(&mut client, 200, "OK", &resp_json);
+    }
+
+    // 3c. Native Rust endpoint: POST /api/kernel/circlex/hotkey (live-rebinds global RegisterHotKey!)
+    if req.path == "/api/kernel/circlex/hotkey" && req.method.eq_ignore_ascii_case("POST") {
+        let body_str = String::from_utf8_lossy(&req.body);
+        if let Some(combo) = extract_json_str_field(&body_str, "hotkey") {
+            let applied = hotkeys_platform::set_circlex_hotkey(&ctx.hotkey_bus, &combo);
+            let resp_json = format!(r#"{{"ok":true,"hotkey":"{}"}}"#, json_escape(&applied));
+            return write_simple_json(&mut client, 200, "OK", &resp_json);
+        }
+        return write_simple_json(&mut client, 400, "Bad Request", r#"{"ok":false,"error":"missing hotkey"}"#);
+    }
+
+    // 4. Screenshot / CircleX Capture Without Island: hide Rust Win32 overlay for 1 frame before capture!
+    let is_clean_capture = req.path == "/api/kernel/island/v2/screenshot"
+        || (req.path == "/api/kernel/capture/screen-now" && !req.raw_target.contains("prefer_cached=1"));
+    if is_clean_capture {
         island_platform::set_temp_hidden(&ctx.island_state, true);
         thread::sleep(Duration::from_millis(65));
     }
 
     let forward_res = forward_to_subsystem(&mut client, &req, &ctx);
 
-    if is_island_screenshot {
+    if is_clean_capture {
         island_platform::set_temp_hidden(&ctx.island_state, false);
     }
 
     forward_res
+}
+
+fn extract_json_str_field(body: &str, key: &str) -> Option<String> {
+    let needle = format!("\"{}\"", key);
+    let idx = body.find(&needle)?;
+    let rest = &body[idx + needle.len()..];
+    let colon = rest.find(':')?;
+    let after = rest[colon + 1..].trim_start();
+    if !after.starts_with('"') {
+        return None;
+    }
+    let mut out = String::new();
+    let mut esc = false;
+    for ch in after[1..].chars() {
+        if esc {
+            out.push(ch);
+            esc = false;
+        } else if ch == '\\' {
+            esc = true;
+        } else if ch == '"' {
+            return Some(out);
+        } else {
+            out.push(ch);
+        }
+    }
+    None
 }
 
 fn forward_to_subsystem(

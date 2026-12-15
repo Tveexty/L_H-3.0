@@ -1,5 +1,9 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
+#[cfg(not(windows))]
+mod hotkeys_unix;
+#[cfg(windows)]
+mod hotkeys_win32;
 mod island_state;
 #[cfg(not(windows))]
 mod island_unix;
@@ -23,6 +27,11 @@ use proxy::{run_gateway_server, GatewayContext};
 use security::init_session_token;
 
 #[cfg(windows)]
+use hotkeys_win32 as hotkeys_platform;
+#[cfg(not(windows))]
+use hotkeys_unix as hotkeys_platform;
+
+#[cfg(windows)]
 use island_win32 as island_platform;
 #[cfg(not(windows))]
 use island_unix as island_platform;
@@ -34,7 +43,7 @@ const EDITION: &str = match option_env!("LUMA_EDITION") {
 
 const BETA_VERSION: &str = match option_env!("LUMA_BETA_VERSION") {
     Some(v) => v,
-    None => "H26.12.6",
+    None => "H26.12.7",
 };
 
 fn main() {
@@ -79,9 +88,20 @@ fn main() {
 
     let session_token = init_session_token();
     let island_state = new_shared_island_state();
+    let hotkey_bus = hotkeys_platform::new_shared_hotkey_bus();
 
     // 1. Start Native Rust Win32 Interactive Dynamic Island 2.0 Overlay (topmost over ALL Windows apps)
     island_platform::start_overlay_thread(Arc::clone(&island_state));
+
+    // 1b. Start Native Rust Global Hotkeys (Ctrl+Shift+C CircleX Search / Ctrl+Shift+Space / Alt+Space)
+    if !headless {
+        hotkeys_platform::start_global_hotkey_thread(
+            Arc::clone(&hotkey_bus),
+            Arc::clone(&island_state),
+            subsystem_port,
+            session_token.clone(),
+        );
+    }
 
     // 2. Extract embedded Go subsystems engine & start Rust Watchdog supervisor
     let stop_flag = Arc::new(AtomicBool::new(false));
@@ -113,6 +133,7 @@ fn main() {
         boot_time: Instant::now(),
         subsystem_pid: Arc::clone(&sub_pid),
         island_state,
+        hotkey_bus,
     });
 
     // 3. Launch Luma OS Desktop Window pointing at our Rust Security Gateway (unless -headless)

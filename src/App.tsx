@@ -207,7 +207,12 @@ import {
   WallpaperTransitionMode,
   WidgetBgMode,
 } from './components/LumaDesktopCanvas';
-import { LumaLensSearchOverlay } from './components/LumaLensSearchOverlay';
+import {
+  LumaLensSearchOverlay,
+  loadLocalCircleXConfig,
+  matchKeyboardEventToCombo,
+} from './components/LumaLensSearchOverlay';
+import { LumaTrayOverflowFlyout, TrayOverflowChevronButton } from './components/LumaTrayOverflowFlyout';
 import {
   DEFAULT_ACCESSIBILITY_CONFIG,
   DEFAULT_GESTURE_CONFIG,
@@ -834,7 +839,7 @@ const TASKBAR_ELEMENT_META: Record<
   luma_folder: { label: 'Папка Luma', shortLabel: 'Luma', canTearOff: true, desc: 'Системные приложения в одной папке' },
   start: { label: 'Пуск', shortLabel: 'Пуск', canTearOff: true, desc: 'Главное меню приложений и поиска' },
   search: { label: 'Поиск (Alt+R)', shortLabel: 'Поиск', canTearOff: true, desc: 'Мгновенный поиск программ и файлов' },
-  circle_search: { label: 'Luma Screen Search', shortLabel: 'Circle', canTearOff: true, desc: 'Обвести область экрана и распознать' },
+  circle_search: { label: 'CircleX Search', shortLabel: 'CircleX', canTearOff: true, desc: 'Обвести, подчеркнуть, Google Lens, Multi-QR и встроенный браузер (Ctrl+Shift+C)' },
   windows_strip: { label: 'Открытые окна и приложения', shortLabel: 'Окна', canTearOff: false, desc: 'Полоса запущенных и закреплённых программ' },
   control_hub: { label: 'Панель управления (TAB)', shortLabel: 'Панель', canTearOff: true, desc: 'Стиль ОС: звук, яркость, Wi-Fi, плеер' },
   tasks: { label: 'Задачи', shortLabel: 'Задачи', canTearOff: true, desc: 'Список всех открытых окон и задач' },
@@ -1341,21 +1346,67 @@ export default function App() {
         setLensSearchOpen(true);
       });
   }, []);
+  const circleXHotkeyRef = useRef<string>(loadLocalCircleXConfig().hotkey || 'Ctrl+Shift+C');
   useEffect(() => {
+    const syncHotkeyToRust = (combo: string) => {
+      if (!combo) return;
+      fetch('/api/kernel/circlex/hotkey', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ hotkey: combo }),
+      }).catch(() => {});
+    };
+    syncHotkeyToRust(circleXHotkeyRef.current);
+
     const onOpenEvent = (e: Event) => {
       const det = (e as CustomEvent<{ imageSrc?: string; preCaptured?: boolean }>).detail;
       openUnifiedCircleSearch({ imageSrc: det?.imageSrc || null, preCaptured: Boolean(det?.preCaptured) });
     };
+    const onHotkeyChanged = (e: Event) => {
+      const combo = (e as CustomEvent<{ hotkey?: string }>).detail?.hotkey;
+      if (combo) {
+        circleXHotkeyRef.current = combo;
+        syncHotkeyToRust(combo);
+      }
+    };
     const onKeyHot = (e: KeyboardEvent) => {
-      if ((e.ctrlKey && e.shiftKey && e.code === 'Space') || (e.altKey && e.shiftKey && e.code === 'KeyS')) {
+      if (
+        matchKeyboardEventToCombo(e, circleXHotkeyRef.current) ||
+        (e.ctrlKey && e.shiftKey && e.code === 'Space') ||
+        (e.altKey && e.shiftKey && e.code === 'KeyS')
+      ) {
         e.preventDefault();
         openUnifiedCircleSearch({ preCaptured: false });
       }
     };
+
+    // Poll Rust LumaCore-RS 4.0 global Windows RegisterHotKey bus (works over Chrome, Telegram, Games!)
+    let stopped = false;
+    const pollId = window.setInterval(() => {
+      if (stopped) return;
+      fetch('/api/kernel/rust/events')
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => {
+          if (stopped || !Array.isArray(d?.events) || d.events.length === 0) return;
+          for (const ev of d.events as string[]) {
+            if (ev === 'circlex_open') {
+              openUnifiedCircleSearch({ preCaptured: true });
+            } else if (ev === 'spotlight_open') {
+              window.dispatchEvent(new CustomEvent('luma-toggle-spotlight', { detail: { source: 'rust_hotkey' } }));
+            }
+          }
+        })
+        .catch(() => {});
+    }, 350);
+
     window.addEventListener('luma-circle-search-open', onOpenEvent);
+    window.addEventListener('luma-circlex-hotkey-changed', onHotkeyChanged);
     window.addEventListener('keydown', onKeyHot);
     return () => {
+      stopped = true;
+      window.clearInterval(pollId);
       window.removeEventListener('luma-circle-search-open', onOpenEvent);
+      window.removeEventListener('luma-circlex-hotkey-changed', onHotkeyChanged);
       window.removeEventListener('keydown', onKeyHot);
     };
   }, [openUnifiedCircleSearch]);
@@ -2920,6 +2971,7 @@ export default function App() {
     return true;
   });
   const [wirelessMonitorFlyoutOpen, setWirelessMonitorFlyoutOpen] = useState<boolean>(false);
+  const [trayOverflowOpen, setTrayOverflowOpen] = useState<boolean>(false);
   const pushToastRef = useRef(pushToast);
   pushToastRef.current = pushToast;
 
@@ -12739,14 +12791,14 @@ export default function App() {
                         id: `notif_${Date.now()}`,
                         app: 'LumaCore',
                         icon: 'Bell',
-                        title: 'Проверка уведомлений Luma OS 1.9 (Fluorine)',
-                        message: 'Система оповещений Luma OS 1.9 (Fluorine) работает штатно.',
+                        title: `Проверка уведомлений Luma OS ${liveSystem?.version || 'H26.12.7'}`,
+                        message: `Система оповещений Luma OS ${liveSystem?.version || 'H26.12.7'} работает штатно.`,
                         time: tStr,
                         unread: true,
                       },
                       ...prev,
                     ]);
-                    pushToast('Luma OS 1.9 (Fluorine)', 'Тестовое уведомление доставлено', 'success');
+                    pushToast(`Luma OS ${liveSystem?.version || 'H26.12.7'}`, 'Тестовое уведомление доставлено', 'success');
                   }}
                   surfaceCls={surfaceCls}
                   btnCls={btnCls}
@@ -12758,7 +12810,9 @@ export default function App() {
                 <div className="space-y-4">
                   <div className={`p-4 rounded-xl border flex flex-wrap items-center justify-between gap-3 ${surfaceCls}`}>
                     <div>
-                      <div className="text-sm font-bold">Luma OS 1.9 (Fluorine · F-10) · LumaCore 2.1.0</div>
+                      <div className="text-sm font-bold">
+                        Luma OS {liveSystem?.is_beta ? `Beta ${liveSystem.version}` : liveSystem?.version || '2.0.5'} · LumaCore-RS 4.0 (Rust)
+                      </div>
                       <div className={`text-xs font-mono ${mutedCls}`}>
                         {liveSystem?.os_name || 'Luma Runtime'} · {customDeviceName || liveSystem?.hostname || 'host'} · IPC 127.0.0.1:49215
                       </div>
@@ -14129,7 +14183,7 @@ export default function App() {
                           <StatusPill active={updateChannel === 'beta'} />
                         </div>
                         <div className={`text-[11px] mt-1 ${mutedCls}`}>
-                          Тестовые сборки H26.12.x (актуальная H26.12.6) сразу из GitHub (beta_manifest.json).
+                          Тестовые сборки H26.12.x (актуальная H26.12.7) сразу из GitHub (beta_manifest.json).
                         </div>
                       </button>
                     </div>
@@ -14140,7 +14194,7 @@ export default function App() {
                           <div>
                             <div className="font-extrabold flex items-center gap-2 flex-wrap">
                               <span className="text-fuchsia-300">
-                                Доступная бета-сборка: {betaInfo.latest_beta_version || 'H26.12.6'}
+                                Доступная бета-сборка: {betaInfo.latest_beta_version || 'H26.12.7'}
                               </span>
                               {betaInfo.build_date && (
                                 <span className="text-[10px] font-mono opacity-65">{betaInfo.build_date}</span>
@@ -14158,7 +14212,7 @@ export default function App() {
                                 onClick={() =>
                                   void handleStartGitHubUpdate(
                                     betaInfo.download_url,
-                                    betaInfo.latest_beta_version || 'H26.12.6'
+                                    betaInfo.latest_beta_version || 'H26.12.7'
                                   )
                                 }
                                 className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-fuchsia-600 to-violet-600 hover:brightness-110 text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
@@ -14166,7 +14220,7 @@ export default function App() {
                                 <Download className="w-3.5 h-3.5" />
                                 {liveSystem?.is_beta && liveSystem.version === betaInfo.latest_beta_version
                                   ? `Переустановить ${betaInfo.latest_beta_version}`
-                                  : `Установить Бета-клиент ${betaInfo.latest_beta_version || 'H26.12.6'}`}
+                                  : `Установить Бета-клиент ${betaInfo.latest_beta_version || 'H26.12.7'}`}
                               </button>
                             )}
                             {liveSystem?.is_beta && (
@@ -14507,7 +14561,7 @@ export default function App() {
               {settingsTab === 'about' && (() => {
                 const isRunningBeta = Boolean(liveSystem?.is_beta);
                 const activeBuildVer = isRunningBeta
-                  ? (liveSystem?.version || 'H26.12.6')
+                  ? (liveSystem?.version || 'H26.12.7')
                   : (liveSystem?.version || '2.0.5');
                 const proDownloadHref = isRunningBeta
                   ? `/beta/LumaOS_${activeBuildVer}_Pro.exe`
@@ -14546,7 +14600,7 @@ export default function App() {
                           )}
                         </div>
                         <div className={`text-xs mt-1 leading-relaxed ${mutedCls}`}>
-                          Гибридное Rust-ядро LumaCore-RS 4.0 · Вечное сохранение всех настроек между обновлениями · Dynamic Island 2.0 (новый плеер с обложкой, 5-полосным эквалайзером, волной и караоке `lrclib.net`) · Bluetooth-менеджер в Панели управления · Монитор батарей 2.4GHz/BT · 21 автономное приложение
+                          Гибридное Rust-ядро LumaCore-RS 4.0 · CircleX Search (Ctrl+Shift+C: Google Lens, Multi-QR, встроенный браузер) · Область скрытых значков в системном трее · Вечное сохранение всех настроек · Dynamic Island 2.0 · Bluetooth-менеджер и Монитор батарей 2.4GHz/BT · 21 автономное приложение
                         </div>
                       </div>
                       <div className="flex flex-wrap items-center gap-2">
@@ -15594,6 +15648,22 @@ export default function App() {
               </button>
             )}
 
+            {/* Luma OS H26.12.7: System Tray Hidden Icons Overflow Chevron (^) */}
+            <TrayOverflowChevronButton
+              open={trayOverflowOpen}
+              isDark={isDark}
+              isPixel={isPixel}
+              taskbarPosition={taskbarPosition}
+              btnCls={btnCls}
+              onClick={() => {
+                setControlCenterOpen(false);
+                setWirelessMonitorFlyoutOpen(false);
+                setStartMenuOpen(false);
+                setKbdPopoverOpen(false);
+                setTrayOverflowOpen((v) => !v);
+              }}
+            />
+
             <button
               onClick={() => {
                 setKbdPopoverOpen((v) => !v);
@@ -15938,17 +16008,17 @@ export default function App() {
                   {...makeDragHandlers(true)}
                   onClick={() => runTaskbarElementAction('circle_search')}
                   onContextMenu={openElCtxMenu}
-                  title="Luma Screen Search (Ctrl+Shift+Space) · перетащите по панели или на стол · ПКМ — меню"
+                  title={`CircleX Search (${circleXHotkeyRef.current}) · Обвести, подчеркнуть, Google Lens и Multi-QR · ПКМ — меню`}
                   className={`h-8 px-2.5 rounded-full border flex items-center gap-1.5 text-xs font-bold transition cursor-grab active:cursor-grabbing shrink-0 ${dropIndicatorCls} ${
                     isBeingDragged ? 'opacity-50' : ''
                   } ${
                     lensSearchOpen
-                      ? 'bg-gradient-to-r from-sky-500 to-violet-600 border-sky-300 text-white shadow-lg shadow-sky-500/35'
-                      : 'bg-gradient-to-r from-sky-500/18 to-violet-500/18 border-sky-400/35 text-sky-200 hover:from-sky-500/30 hover:to-violet-500/30'
+                      ? 'bg-gradient-to-r from-blue-500 to-indigo-600 border-blue-300 text-white shadow-lg shadow-blue-500/35'
+                      : 'bg-gradient-to-r from-blue-500/18 to-indigo-500/18 border-blue-400/35 text-sky-200 hover:from-blue-500/30 hover:to-indigo-500/30'
                   }`}
                 >
                   <ScanSearch className="w-3.5 h-3.5 text-sky-300" />
-                  <span className="hidden lg:inline text-[11px]">Circle</span>
+                  <span className="hidden lg:inline text-[11px]">CircleX</span>
                 </button>
               );
             }
@@ -16606,6 +16676,22 @@ export default function App() {
             if (elId === 'tray_cc') {
               return (
                 <React.Fragment key={elId}>
+                  {/* Luma OS H26.12.7: Small Compact Hidden Tray Icons Overflow Chevron Button (^) */}
+                  <TrayOverflowChevronButton
+                    open={trayOverflowOpen}
+                    isDark={isDark}
+                    isPixel={isPixel}
+                    taskbarPosition={taskbarPosition}
+                    btnCls={btnCls}
+                    onClick={() => {
+                      setControlCenterOpen(false);
+                      setWirelessMonitorFlyoutOpen(false);
+                      setStartMenuOpen(false);
+                      setKbdPopoverOpen(false);
+                      setTrayOverflowOpen((v) => !v);
+                    }}
+                  />
+
                   {/* Luma OS H26.12.5: Multi-style Wireless Device Battery Monitor Indicator (Capsule / Vertical / Number / Circle) */}
                   <WirelessTaskbarIndicator
                     devices={wirelessMonitor.devices}
@@ -16615,6 +16701,7 @@ export default function App() {
                     active={wirelessMonitorFlyoutOpen}
                     onClick={() => {
                       setControlCenterOpen(false);
+                      setTrayOverflowOpen(false);
                       setWirelessMonitorFlyoutOpen((v) => !v);
                     }}
                   />
@@ -19183,7 +19270,7 @@ export default function App() {
                   {t('multitasking', 'Обзор окон и Мультизадачность')} · {t('desktopLabel', 'Стол')} {activeDesktop}
                 </div>
                 <div className="text-xs font-mono text-zinc-400">
-                  Luma OS 1.9 (Fluorine · F-10) · Space — Luma Peek · Alt+W — Обзор · 📌 Поверх окон
+                  Luma OS {liveSystem?.is_beta ? `Beta ${liveSystem.version}` : liveSystem?.version || '2.0.5'} · Space — Luma Peek · Alt+W — Обзор · Ctrl+Shift+C — CircleX Search
                 </div>
               </div>
             </div>
@@ -19600,7 +19687,40 @@ export default function App() {
         onPushToast={pushToast}
       />
 
-      {/* ==================== LUMA OS 1.7.2 (OXYGEN): MODULAR WIDGET PANEL + Luma Window Engine/WAYBAR SCROLL ACTIONS ==================== */}
+      {/* ==================== LUMA OS BETA H26.12.7: SYSTEM TRAY HIDDEN ICONS OVERFLOW FLYOUT ==================== */}
+      <LumaTrayOverflowFlyout
+        open={trayOverflowOpen}
+        onClose={() => setTrayOverflowOpen(false)}
+        isDark={isDark}
+        taskbarPosition={taskbarPosition}
+        onOpenCircleX={() => openUnifiedCircleSearch({ preCaptured: false })}
+        onOpenDynamicIslandSettings={() => openWindow('settings', 'island')}
+        onOpenWirelessBattery={() => setWirelessMonitorFlyoutOpen(true)}
+        onOpenWallpaperEngine={() => openWindow('settings', 'appearance')}
+        onOpenConnect={() => openWindow('connect')}
+        onOpenTaskMgr={() => openWindow('taskmgr')}
+        onPushToast={pushToast}
+      />
+
+      {/* ==================== MODULAR WIDGET PANEL + WAYBAR SCROLL ACTIONS ==================== */}
+      {(() => {
+        let liveWTemp = '—';
+        let liveWDesc = 'Погода';
+        let liveWCity = liveSystem?.location?.city || 'Luma OS';
+        try {
+          const cachedW = localStorage.getItem('luma_taskbar_weather_v1');
+          if (cachedW) {
+            const wObj = JSON.parse(cachedW) as { currentTemp?: number; desc?: string; city?: string };
+            if (typeof wObj.currentTemp === 'number') {
+              liveWTemp = `${wObj.currentTemp > 0 ? '+' : ''}${Math.round(wObj.currentTemp)}°`;
+            }
+            if (wObj.desc) liveWDesc = wObj.desc;
+            if (wObj.city) liveWCity = wObj.city;
+          }
+        } catch {
+          // ignore
+        }
+        return (
       <LumaModularPanelBar
         config={modularPanelCfg}
         onChangeConfig={setModularPanelCfg}
@@ -19608,9 +19728,9 @@ export default function App() {
         isPro={editionInfo.is_pro}
         isAdmin={editionInfo.is_admin}
         visualNoiseHidden={visualNoiseHidden}
-        weatherTemp="+21°"
-        weatherDesc="Ясно"
-        weatherCity={liveSystem?.location?.city || 'Luma OS'}
+        weatherTemp={liveWTemp}
+        weatherDesc={liveWDesc}
+        weatherCity={liveWCity}
         cpuLoad={cpuLoad}
         gpuLoad={Math.round(liveSystem?.gpu_percent || 0)}
         ramLoad={ramLoad}
@@ -19650,6 +19770,8 @@ export default function App() {
         onOpenEditionSettings={() => openWindow('settings', 'about')}
         onPushToast={pushToast}
       />
+        );
+      })()}
 
       {/* ==================== LUMA OS 1.7.2 (OXYGEN): Luma OSFULL-SCREEN FILE TRANSFER WAVE ==================== */}
       <LumaHarmonyTransferWave isDark={isDark} onPushToast={pushToast} />
@@ -19849,7 +19971,7 @@ export default function App() {
             <div className={`p-3 rounded-xl border border-emerald-500/35 bg-emerald-500/10 text-[11px] flex items-start gap-2`}>
               <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
               <span>
-                Текущая сборка <b>2.0</b> будет автоматически сохранена в <code>%APPDATA%/LumaOS/versions</code>, а все ваши виджеты, папки, обои и настройки останутся на месте.
+                Текущая сборка <b>{liveSystem?.version || 'H26.12.7'}</b> будет автоматически сохранена в <code>%APPDATA%/LumaOS/versions</code>, а все ваши виджеты, папки, обои и настройки останутся на месте.
               </span>
             </div>
 

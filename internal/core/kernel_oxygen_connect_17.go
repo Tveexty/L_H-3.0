@@ -237,7 +237,7 @@ func getOxygenConnectStatusSnapshot() map[string]interface{} {
 func hostDeviceName() string {
 	h, err := os.Hostname()
 	if err != nil || h == "" {
-		return "Luma OS 1.9 (Fluorine)"
+		return "Luma OS PC"
 	}
 	return h
 }
