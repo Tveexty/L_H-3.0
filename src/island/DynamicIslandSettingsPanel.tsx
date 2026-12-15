@@ -104,11 +104,11 @@ export const DynamicIslandSettingsPanel: React.FC<DynamicIslandSettingsPanelProp
               <Sparkles className="w-4 h-4 text-fuchsia-400" />
               <span>Dynamic Island 2.0</span>
               <span className="px-2 py-0.5 rounded-full bg-fuchsia-500/20 text-fuchsia-300 border border-fuchsia-400/40 text-[10px] font-mono font-bold">
-                BETA H26.12.5 · LumaCore-RS 4.0 (Rust)
+                BETA H26.12.6 · LumaCore-RS 4.0 (Rust)
               </span>
             </div>
             <div className={`text-[11px] mt-0.5 ${mutedCls}`}>
-              Полноценный интерактивный Rust Win32-оверлей поверх всех окон, Баннер трека, Караоке-подсветка текущего слова песни, Живая движущаяся волна и чистый интерфейс без ореолов.
+              Полноценный интерактивный Rust Win32-оверлей поверх всех окон, новый полноэкранный дизайн плеера с обложкой и 5-полосным эквалайзером, живое караоке по словам, волнистый таймлайн и чистый интерфейс без ореолов.
             </div>
           </div>
           <div className="flex items-center gap-2">
@@ -192,7 +192,7 @@ export const DynamicIslandSettingsPanel: React.FC<DynamicIslandSettingsPanelProp
         <div className="flex flex-wrap gap-1.5">
           <button
             type="button"
-            onClick={() => fireDemo({ type: 'music', title: 'Blinding Lights', artist: 'The Weeknd', color: '#f43f5e' })}
+            onClick={() => fireDemo({ type: 'music', title: 'Ticking Away', artist: 'VALORANT, Grabbitz, bbno$', color: '#b83c49' })}
             className="px-3 py-1.5 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 font-bold inline-flex items-center gap-1.5 cursor-pointer"
           >
             <Music className="w-3.5 h-3.5" /> Музыка + Текст
@@ -227,7 +227,7 @@ export const DynamicIslandSettingsPanel: React.FC<DynamicIslandSettingsPanelProp
                 body: JSON.stringify({
                   app: 'Telegram',
                   sender: 'Даниил',
-                  body: 'Как тебе новый Dynamic Island 2.0 с Liquid Glass в H26.12.5?',
+                  body: 'Как тебе новый дизайн плеера Dynamic Island 2.0 в H26.12.6?',
                 }),
               })
             }

@@ -155,11 +155,23 @@ pub fn wait_for_port_ready(port: u16, timeout_ms: u64) -> bool {
 }
 
 /// Launches the Luma OS desktop window (Edge / Chrome app window) on Windows when not headless.
+/// Anchors the browser shell to a persistent `%APPDATA%\LumaOS\ShellProfile` user-data-dir so
+/// localStorage, custom themes, widgets, and preferences NEVER reset across beta or stable updates.
 #[cfg(windows)]
 pub fn open_desktop_shell_window(url: &str, fullscreen: bool) {
     let pf86 = env::var("ProgramFiles(x86)").unwrap_or_default();
     let pf = env::var("ProgramFiles").unwrap_or_default();
     let local = env::var("LOCALAPPDATA").unwrap_or_default();
+    let appdata = env::var("APPDATA").unwrap_or_else(|_| local.clone());
+
+    let profile_dir = if !appdata.is_empty() {
+        let dir = PathBuf::from(&appdata).join("LumaOS").join("ShellProfile");
+        let _ = std::fs::create_dir_all(&dir);
+        Some(dir)
+    } else {
+        None
+    };
+
     let candidates = [
         PathBuf::from(&pf86).join("Microsoft\\Edge\\Application\\msedge.exe"),
         PathBuf::from(&pf).join("Microsoft\\Edge\\Application\\msedge.exe"),
@@ -170,6 +182,11 @@ pub fn open_desktop_shell_window(url: &str, fullscreen: bool) {
     for bin in &candidates {
         if bin.exists() {
             let mut cmd = Command::new(bin);
+            if let Some(ref pdir) = profile_dir {
+                cmd.arg(format!("--user-data-dir={}", pdir.display()));
+                cmd.arg("--no-first-run");
+                cmd.arg("--no-default-browser-check");
+            }
             cmd.arg(format!("--app={}", url));
             if fullscreen {
                 cmd.arg("--start-fullscreen");

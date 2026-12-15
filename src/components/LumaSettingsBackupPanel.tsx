@@ -247,15 +247,51 @@ export const LumaSettingsBackupPanel: React.FC<{
     try {
       const { bundle } = pendingImport;
       let restoredUi = 0;
+      const importedMirror: Record<string, string | number> = { __updated_at: Date.now() };
+      let importedShellState: Record<string, unknown> | null = null;
+
       for (const [k, v] of Object.entries(bundle.local_storage)) {
         const cat = classifyStorageKey(k);
         if (!cats[cat]) continue;
         try {
-          localStorage.setItem(k, v);
+          if (k === 'luma_os_1_0_4_state') {
+            try {
+              const parsed = JSON.parse(v) as Record<string, unknown>;
+              parsed.updated_at = Date.now();
+              const freshStr = JSON.stringify(parsed);
+              localStorage.setItem(k, freshStr);
+              importedShellState = parsed;
+            } catch {
+              localStorage.setItem(k, v);
+            }
+          } else {
+            localStorage.setItem(k, v);
+            if (k.startsWith('luma_') || k.startsWith('nothing_os_')) {
+              importedMirror[k] = v;
+            }
+          }
           restoredUi++;
         } catch {
           /* quota */
         }
+      }
+
+      // Immediately persist imported UI settings into EternalStateStore on disk before reload!
+      try {
+        const statePatch: Record<string, unknown> = {
+          force_reset: true,
+          local_storage_mirror: importedMirror,
+        };
+        if (importedShellState) {
+          statePatch.shell_state = importedShellState;
+        }
+        await fetch('/api/kernel/state', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ patch: statePatch }),
+        });
+      } catch {
+        /* offline */
       }
 
       let restoredKernel = 0;

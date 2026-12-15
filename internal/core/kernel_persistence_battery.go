@@ -14,11 +14,12 @@ import (
 // so upgrading to any future Luma OS version or clearing WebView2 cache NEVER loses data!
 
 type EternalStateStore struct {
-	mu       sync.RWMutex
-	dir      string
-	filePath string
-	bakPath  string
-	data     map[string]json.RawMessage
+	mu             sync.RWMutex
+	dir            string
+	filePath       string
+	bakPath        string
+	preUpgradePath string
+	data           map[string]json.RawMessage
 }
 
 func resolveEternalLumaDir() string {
@@ -34,27 +35,96 @@ func resolveEternalLumaDir() string {
 func NewEternalStateStore() *EternalStateStore {
 	dir := resolveEternalLumaDir()
 	s := &EternalStateStore{
-		dir:      dir,
-		filePath: filepath.Join(dir, "luma_permanent_state.json"),
-		bakPath:  filepath.Join(dir, "luma_permanent_state.bak.json"),
-		data:     make(map[string]json.RawMessage),
+		dir:            dir,
+		filePath:       filepath.Join(dir, "luma_permanent_state.json"),
+		bakPath:        filepath.Join(dir, "luma_permanent_state.bak.json"),
+		preUpgradePath: filepath.Join(dir, "luma_permanent_state.pre_upgrade.json"),
+		data:           make(map[string]json.RawMessage),
 	}
 	s.loadFromDisk()
 	return s
 }
 
+func extractShellUpdatedAt(raw json.RawMessage) int64 {
+	if len(raw) < 2 {
+		return 0
+	}
+	var meta struct {
+		UpdatedAt int64 `json:"updated_at"`
+	}
+	if json.Unmarshal(raw, &meta) == nil {
+		return meta.UpdatedAt
+	}
+	return 0
+}
+
+func isDefaultBootShellState(raw json.RawMessage) bool {
+	if len(raw) < 2 {
+		return false
+	}
+	var meta struct {
+		IsDefaultBoot bool `json:"is_default_boot"`
+	}
+	return json.Unmarshal(raw, &meta) == nil && meta.IsDefaultBoot
+}
+
+func parseStateFile(path string) map[string]json.RawMessage {
+	raw, err := os.ReadFile(path)
+	if err != nil || len(raw) < 2 {
+		return nil
+	}
+	var parsed map[string]json.RawMessage
+	if json.Unmarshal(raw, &parsed) == nil && len(parsed) > 0 {
+		return parsed
+	}
+	return nil
+}
+
 func (s *EternalStateStore) loadFromDisk() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	for _, p := range []string{s.filePath, s.bakPath} {
-		raw, err := os.ReadFile(p)
-		if err != nil || len(raw) < 2 {
+
+	primary := parseStateFile(s.filePath)
+	bak := parseStateFile(s.bakPath)
+	pre := parseStateFile(s.preUpgradePath)
+
+	chosen := primary
+	if chosen == nil {
+		chosen = bak
+	}
+	if chosen == nil {
+		chosen = pre
+	}
+	if chosen == nil {
+		return
+	}
+
+	// Self-healing merge: if primary lost local_storage_mirror or shell_state during an older update race,
+	// recover missing user branches automatically from rolling .bak or .pre_upgrade!
+	for _, fallback := range []map[string]json.RawMessage{bak, pre} {
+		if fallback == nil {
 			continue
 		}
-		var parsed map[string]json.RawMessage
-		if json.Unmarshal(raw, &parsed) == nil && parsed != nil {
-			s.data = parsed
-			return
+		if _, hasMirror := chosen["local_storage_mirror"]; !hasMirror {
+			if m, ok := fallback["local_storage_mirror"]; ok && len(m) > 2 {
+				chosen["local_storage_mirror"] = m
+			}
+		}
+		if _, hasShell := chosen["shell_state"]; !hasShell {
+			if sh, ok := fallback["shell_state"]; ok && len(sh) > 2 {
+				chosen["shell_state"] = sh
+			}
+		}
+	}
+
+	s.data = chosen
+
+	// Keep a rolling pre-upgrade safety copy whenever valid user settings exist on disk
+	if len(s.data) > 0 {
+		if raw, err := json.MarshalIndent(s.data, "", "  "); err == nil && len(raw) > 2 {
+			if existingPre, errPre := os.ReadFile(s.preUpgradePath); errPre != nil || len(raw) >= len(existingPre) {
+				_ = os.WriteFile(s.preUpgradePath, raw, 0o600)
+			}
 		}
 	}
 }
@@ -72,11 +142,59 @@ func (s *EternalStateStore) GetAll() map[string]json.RawMessage {
 func (s *EternalStateStore) MergeAndSave(patch map[string]json.RawMessage) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	for k, v := range patch {
-		if len(v) > 0 && string(v) != "null" {
-			s.data[k] = v
+
+	forceReset := false
+	if rawForce, ok := patch["force_reset"]; ok {
+		var b bool
+		if json.Unmarshal(rawForce, &b) == nil && b {
+			forceReset = true
 		}
 	}
+
+	for k, v := range patch {
+		if k == "force_reset" || len(v) == 0 || string(v) == "null" {
+			continue
+		}
+
+		// Per-key deep merge for local_storage_mirror so partial updates NEVER erase other saved settings
+		if k == "local_storage_mirror" && !forceReset {
+			var incoming map[string]json.RawMessage
+			if json.Unmarshal(v, &incoming) == nil && incoming != nil {
+				merged := make(map[string]json.RawMessage)
+				if existingRaw, exists := s.data[k]; exists && len(existingRaw) > 2 {
+					_ = json.Unmarshal(existingRaw, &merged)
+				}
+				for mk, mv := range incoming {
+					if len(mv) == 0 || string(mv) == "null" {
+						delete(merged, mk)
+					} else {
+						merged[mk] = mv
+					}
+				}
+				if encoded, err := json.Marshal(merged); err == nil {
+					s.data[k] = encoded
+				}
+				continue
+			}
+		}
+
+		// Anti-wipe guard for shell_state: never let an older or unhydrated default boot overwrite newer saved user settings!
+		if k == "shell_state" && !forceReset {
+			if existingRaw, exists := s.data[k]; exists && len(existingRaw) > 2 {
+				if isDefaultBootShellState(v) {
+					continue
+				}
+				existingTs := extractShellUpdatedAt(existingRaw)
+				incomingTs := extractShellUpdatedAt(v)
+				if existingTs > 0 && incomingTs > 0 && incomingTs < existingTs {
+					continue
+				}
+			}
+		}
+
+		s.data[k] = v
+	}
+
 	raw, err := json.MarshalIndent(s.data, "", "  ")
 	if err != nil {
 		return err

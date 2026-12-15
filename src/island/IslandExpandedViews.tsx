@@ -10,7 +10,7 @@ import {
   Download,
   Flag,
   FolderOpen,
-  Headphones,
+  Heart,
   Hourglass,
   Lock,
   Mic,
@@ -53,64 +53,58 @@ import {
 } from './types';
 import { formatSpeedCompact, formatStopwatchShort, formatTimerMMSS } from './IslandCompactViews';
 
-// ==================== LUMA OS BETA H26.12.4: EXPANDED VIEWS (TRACK BANNER + WORD KARAOKE + MOVING WAVE) ====================
+// ==================== LUMA OS BETA H26.12.6: EXPANDED VIEWS (APPLE/MATERIAL MUSIC CARD DESIGN) ====================
 
-const FlowWaveBackdrop: React.FC<{ color: string; playing: boolean }> = ({ color, playing }) => {
+function parseHexRgb(hex: string): [number, number, number] {
+  const clean = (hex || '#c84b54').replace('#', '').trim();
+  const full = clean.length === 3 ? clean.split('').map((c) => c + c).join('') : clean;
+  if (full.length !== 6) return [196, 78, 86];
+  const r = parseInt(full.slice(0, 2), 16);
+  const g = parseInt(full.slice(2, 4), 16);
+  const b = parseInt(full.slice(4, 6), 16);
+  if (Number.isNaN(r) || Number.isNaN(g) || Number.isNaN(b)) return [196, 78, 86];
+  return [r, g, b];
+}
+
+function rgbToHex(r: number, g: number, b: number): string {
+  const c = (n: number) => Math.max(0, Math.min(255, Math.round(n))).toString(16).padStart(2, '0');
+  return `#${c(r)}${c(g)}${c(b)}`;
+}
+
+function mixHex(hexA: string, hexB: string, weightB: number): string {
+  const [r1, g1, b1] = parseHexRgb(hexA);
+  const [r2, g2, b2] = parseHexRgb(hexB);
+  const w = Math.max(0, Math.min(1, weightB));
+  return rgbToHex(r1 * (1 - w) + r2 * w, g1 * (1 - w) + g2 * w, b1 * (1 - w) + b2 * w);
+}
+
+function hexToRgba(hex: string, alpha: number): string {
+  const [r, g, b] = parseHexRgb(hex);
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
+
+function formatMusicElapsed(sec: number): string {
+  const s = Math.max(0, Math.floor(sec));
+  const m = Math.floor(s / 60);
+  const rem = s % 60;
+  return `${m}:${String(rem).padStart(2, '0')}`;
+}
+
+function formatMusicRemaining(remSec: number): string {
+  const s = Math.max(0, Math.floor(remSec));
+  const m = Math.floor(s / 60);
+  const rem = s % 60;
+  return `−${m}:${String(rem).padStart(2, '0')}`;
+}
+
+/** 5-bar symmetric vertical animated equalizer matching the top-right corner of the music card design. */
+const MusicEqualizer5Bars: React.FC<{ color: string; playing: boolean; onClick?: () => void; title?: string }> = ({
+  color,
+  playing,
+  onClick,
+  title,
+}) => {
   const [phase, setPhase] = useState(0);
-  useEffect(() => {
-    if (!playing) return;
-    let raf = 0;
-    let last = performance.now();
-    const step = (now: number) => {
-      const dt = Math.min(0.05, (now - last) / 1000);
-      last = now;
-      setPhase((p) => (p + dt * 3.1) % (Math.PI * 40));
-      raf = requestAnimationFrame(step);
-    };
-    raf = requestAnimationFrame(step);
-    return () => cancelAnimationFrame(raf);
-  }, [playing]);
-
-  const buildRibbon = (amp: number, freq: number, speedMult: number, yBase: number) => {
-    const pts: string[] = [];
-    const w = 440;
-    for (let x = 0; x <= w; x += 10) {
-      const nx = x / w;
-      const y =
-        yBase +
-        Math.sin(nx * freq - phase * speedMult) * amp +
-        Math.cos(nx * (freq * 1.6) + phase * 0.7 * speedMult) * (amp * 0.42);
-      pts.push(`${x === 0 ? 'M' : 'L'}${x},${y.toFixed(1)}`);
-    }
-    return pts.join(' ');
-  };
-
-  const a = playing ? 1 : 0.28;
-  return (
-    <svg
-      viewBox="0 0 440 160"
-      preserveAspectRatio="none"
-      className="pointer-events-none absolute inset-x-0 bottom-0 h-32 w-full opacity-35"
-      aria-hidden="true"
-    >
-      <path d={buildRibbon(14 * a, 7.5, 1.0, 92)} fill="none" stroke={color} strokeWidth="2.2" opacity="0.7" />
-      <path d={buildRibbon(10 * a, 10.5, 1.35, 108)} fill="none" stroke="#ffffff" strokeWidth="1.4" opacity="0.32" />
-      <path d={buildRibbon(17 * a, 5.5, 0.75, 122)} fill="none" stroke={color} strokeWidth="3" opacity="0.4" />
-    </svg>
-  );
-};
-
-const AnimatedWaveSeekbar: React.FC<{
-  positionSec: number;
-  durationSec: number;
-  playing: boolean;
-  accentColor: string;
-  onSeek: (sec: number) => void;
-}> = ({ positionSec, durationSec, playing, accentColor, onSeek }) => {
-  const [phase, setPhase] = useState(0);
-  const svgRef = useRef<SVGSVGElement | null>(null);
-  const draggingRef = useRef(false);
-
   useEffect(() => {
     if (!playing) return;
     let raf = 0;
@@ -118,39 +112,116 @@ const AnimatedWaveSeekbar: React.FC<{
     const tick = (now: number) => {
       const dt = Math.min(0.05, (now - last) / 1000);
       last = now;
-      setPhase((p) => (p + dt * 5.6) % (Math.PI * 40));
+      setPhase((p) => (p + dt * 5.2) % (Math.PI * 40));
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
   }, [playing]);
 
+  const baseHeights = [16, 10, 26, 11, 15];
+  const phases = [0.0, 1.3, 0.6, 2.2, 1.7];
+
+  return (
+    <button
+      type="button"
+      onClick={(e) => {
+        e.stopPropagation();
+        onClick?.();
+      }}
+      title={title}
+      className="flex items-center justify-center gap-[3.5px] h-8 px-1 shrink-0 cursor-pointer transition-opacity hover:opacity-90"
+    >
+      {baseHeights.map((baseH, idx) => {
+        const h = playing
+          ? Math.max(6, Math.min(28, baseH + Math.sin(phase + phases[idx]) * (idx === 2 ? 5.5 : 4.2)))
+          : Math.round(baseH * 0.78);
+        return (
+          <span
+            key={idx}
+            className="w-[3.4px] rounded-full transition-[height] duration-75"
+            style={{ height: `${h.toFixed(1)}px`, backgroundColor: color }}
+          />
+        );
+      })}
+    </button>
+  );
+};
+
+/** Stacked speaker/output-device icon matching the bottom-right control in the music card design. */
+const AudioOutputDeviceIcon: React.FC<{ className?: string }> = ({ className = 'w-[22px] h-[22px]' }) => (
+  <svg viewBox="0 0 24 24" fill="none" className={className} aria-hidden="true">
+    {/* Back stacked card accent */}
+    <path
+      d="M5.5 7.5V18.2C5.5 19.3 6.4 20.2 7.5 20.2H15.2"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+    {/* Front speaker enclosure */}
+    <rect x="8.5" y="3.5" width="10.5" height="14" rx="2.2" fill="currentColor" />
+    {/* Tweeter dot */}
+    <circle cx="13.75" cy="7.2" r="1.15" fill="#231215" />
+    {/* Woofer cone ring */}
+    <circle cx="13.75" cy="12.7" r="2.8" stroke="#231215" strokeWidth="1.65" />
+    <circle cx="13.75" cy="12.7" r="0.95" fill="#231215" />
+  </svg>
+);
+
+/** Squiggly sinusoidal wave on the played segment -> solid circular playhead dot -> clean flat unplayed line. */
+const AnimatedWaveSeekbar: React.FC<{
+  positionSec: number;
+  durationSec: number;
+  playing: boolean;
+  accentColor: string;
+  waveEnabled: boolean;
+  onSeek: (sec: number) => void;
+}> = ({ positionSec, durationSec, playing, accentColor, waveEnabled, onSeek }) => {
+  const [phase, setPhase] = useState(0);
+  const svgRef = useRef<SVGSVGElement | null>(null);
+  const draggingRef = useRef(false);
+
+  useEffect(() => {
+    if (!playing || !waveEnabled) return;
+    let raf = 0;
+    let last = performance.now();
+    const tick = (now: number) => {
+      const dt = Math.min(0.05, (now - last) / 1000);
+      last = now;
+      setPhase((p) => (p + dt * 4.4) % (Math.PI * 40));
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [playing, waveEnabled]);
+
   const safeDur = Math.max(1, durationSec);
   const pct = Math.max(0, Math.min(1, positionSec / safeDur));
-  const width = 280;
-  const height = 22;
+  const width = 264;
+  const height = 20;
   const midY = height / 2;
-  const amp = playing ? 4.8 : 1.5;
+  const amp = waveEnabled ? (playing ? 3.5 : 2.8) : 0;
+  const playheadX = Math.max(4, Math.min(width - 4, pct * width));
 
-  const wavePath = useMemo(() => {
-    const d: string[] = [];
-    for (let x = 0; x <= width; x += 3) {
-      const nx = x / width;
-      // Soft taper near edges so ends join cleanly
-      const edgeEnv = Math.sin(Math.min(1, nx * 8) * (Math.PI / 2)) * Math.sin(Math.min(1, (1 - nx) * 8) * (Math.PI / 2));
-      const y =
-        midY +
-        (Math.sin(nx * 24 - phase) * amp + Math.sin(nx * 41 + phase * 1.3) * (amp * 0.34)) * edgeEnv;
-      d.push(`${x === 0 ? 'M' : 'L'}${x.toFixed(1)},${y.toFixed(2)}`);
+  const playedWavePath = useMemo(() => {
+    if (!waveEnabled || playheadX <= 6) {
+      return `M 2,${midY} L ${playheadX.toFixed(1)},${midY}`;
     }
-    return d.join(' ');
-  }, [phase, amp, midY]);
-
-  const playheadX = pct * width;
-  const edgeEnvHead =
-    Math.sin(Math.min(1, pct * 8) * (Math.PI / 2)) * Math.sin(Math.min(1, (1 - pct) * 8) * (Math.PI / 2));
-  const playheadY =
-    midY + (Math.sin(pct * 24 - phase) * amp + Math.sin(pct * 41 + phase * 1.3) * (amp * 0.34)) * edgeEnvHead;
+    const pts: string[] = [];
+    const step = 2.5;
+    // Regular clean sinusoidal squiggle (~11.5 smooth waves across full width, tapering softly into the playhead dot)
+    const freq = (Math.PI * 2 * 11.2) / width;
+    for (let x = 2; x <= playheadX; x += step) {
+      const distFromEnd = Math.max(0, playheadX - x);
+      const endTaper = Math.min(1, distFromEnd / 10);
+      const startTaper = Math.min(1, (x - 2) / 6);
+      const y = midY + Math.sin(x * freq - phase) * amp * endTaper * startTaper;
+      pts.push(`${x === 2 ? 'M' : 'L'}${x.toFixed(1)},${y.toFixed(2)}`);
+    }
+    pts.push(`L${playheadX.toFixed(1)},${midY.toFixed(2)}`);
+    return pts.join(' ');
+  }, [phase, amp, midY, playheadX, waveEnabled]);
 
   const seekFromClientX = (clientX: number) => {
     if (!svgRef.current) return;
@@ -159,8 +230,6 @@ const AnimatedWaveSeekbar: React.FC<{
     const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
     onSeek(ratio * safeDur);
   };
-
-  const clipId = 'luma-wave-played-clip';
 
   return (
     <svg
@@ -188,36 +257,30 @@ const AnimatedWaveSeekbar: React.FC<{
           // ignore
         }
       }}
-      className="flex-1 h-[22px] cursor-pointer touch-none select-none overflow-visible"
-      aria-label="Живая волна прогресса трека"
+      className="flex-1 h-[20px] cursor-pointer touch-none select-none overflow-visible"
+      aria-label="Шкала воспроизведения трека"
     >
-      <defs>
-        <clipPath id={clipId}>
-          <rect x="0" y="-6" width={Math.max(2, playheadX)} height={height + 12} />
-        </clipPath>
-      </defs>
-      {/* Unplayed subtle wave */}
-      <path d={wavePath} fill="none" stroke="rgba(255,255,255,0.22)" strokeWidth="2.1" strokeLinecap="round" />
-      {/* Played glowing animated wave */}
-      <path
-        d={wavePath}
-        clipPath={`url(#${clipId})`}
-        fill="none"
-        stroke={accentColor}
+      {/* Unplayed right segment: clean flat straight track */}
+      <line
+        x1={playheadX}
+        y1={midY}
+        x2={width - 2}
+        y2={midY}
+        stroke="rgba(255,255,255,0.32)"
         strokeWidth="2.8"
         strokeLinecap="round"
-        style={{ filter: `drop-shadow(0 0 6px ${accentColor}aa)` }}
       />
-      {/* Luminous wave-riding playhead orb */}
-      <circle
-        cx={playheadX}
-        cy={playheadY}
-        r="4.2"
-        fill="#ffffff"
+      {/* Played left segment: smooth continuous sinusoidal squiggly wave */}
+      <path
+        d={playedWavePath}
+        fill="none"
         stroke={accentColor}
-        strokeWidth="2"
-        style={{ filter: `drop-shadow(0 0 8px ${accentColor})` }}
+        strokeWidth="3.1"
+        strokeLinecap="round"
+        strokeLinejoin="round"
       />
+      {/* Solid circular playhead dot matching the wave tint */}
+      <circle cx={playheadX} cy={midY} r="4.4" fill={accentColor} />
     </svg>
   );
 };
@@ -332,10 +395,34 @@ export const IslandExpandedContent: React.FC<ExpandedViewProps> = ({
 }) => {
   const [replyText, setReplyText] = useState('');
   const [showAudioOutputs, setShowAudioOutputs] = useState(false);
-  const [showLyricsPane, setShowLyricsPane] = useState(config.lyrics_enabled);
+  const [showLyricsPane, setShowLyricsPane] = useState(false);
+  const [likedTracks, setLikedTracks] = useState<Record<string, boolean>>(() => {
+    try {
+      const raw = localStorage.getItem('luma_island_liked_tracks_v1');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object') return parsed as Record<string, boolean>;
+      }
+    } catch {
+      // ignore
+    }
+    return {};
+  });
   const [customTimerMin, setCustomTimerMin] = useState(5);
   const [idleToolTab, setIdleToolTab] = useState<'hub' | 'timer' | 'alarm'>('hub');
   const activeLyricRef = useRef<HTMLDivElement | null>(null);
+
+  const toggleTrackLiked = (trackKey: string) => {
+    setLikedTracks((prev) => {
+      const next = { ...prev, [trackKey]: !prev[trackKey] };
+      try {
+        localStorage.setItem('luma_island_liked_tracks_v1', JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  };
 
   const karaoke = useMemo(
     () => resolveActiveKaraokeState(lyrics.lines, media.position_sec || 0, media.duration_sec || 0),
@@ -344,8 +431,10 @@ export const IslandExpandedContent: React.FC<ExpandedViewProps> = ({
   const activeLyricIdx = karaoke.lineIdx;
 
   useEffect(() => {
-    activeLyricRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-  }, [activeLyricIdx]);
+    if (showLyricsPane) {
+      activeLyricRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  }, [activeLyricIdx, showLyricsPane]);
 
   // 1. EXPANDED CALL CARD
   if (primary.kind === 'call' && call.active) {
@@ -668,297 +757,343 @@ export const IslandExpandedContent: React.FC<ExpandedViewProps> = ({
     );
   }
 
-  // 8. EXPANDED MUSIC CARD (Active Track Banner + Classic / Vinyl / Live Flow Wave + Word-by-Word Karaoke Lyrics + Moving Wave Seekbar!)
+  // 8. EXPANDED MUSIC CARD (H26.12.6 Visual Design: Full-bleed Art Tint + 5-Bar EQ + Clean Karaoke Line + Squiggly Wave + 5-Icon Bar)
   if (primary.kind === 'music' && media.available) {
-    const dom = media.dominant_hex || '#38bdf8';
+    const dom = media.dominant_hex || '#c44b55';
     const dur = media.duration_sec > 0 ? media.duration_sec : 200;
     const pos = Math.min(dur, Math.max(0, media.position_sec || 0));
+    const rem = Math.max(0, dur - pos);
     const curStyle: IslandMusicStyle = STYLE_CYCLE.includes(config.expanded_music_style)
       ? config.expanded_music_style
       : 'flow_wave';
     const isVinyl = curStyle === 'waves';
-    const isFlowWave = curStyle === 'flow_wave';
-    const useWaveSeekbar = config.wave_seekbar_enabled || isFlowWave;
+    const useWaveSeekbar = config.wave_seekbar_enabled || curStyle === 'flow_wave';
+
+    // Adaptive color wash derived from album art dominant color (soft pastel accent + rich deep card tint)
+    const softTint = mixHex(dom, '#ffffff', 0.36);
+    const eqTint = mixHex(dom, '#ff9aa2', 0.22);
+    const midTint = mixHex(dom, '#1b0d10', 0.54);
+    const bottomTint = mixHex(dom, '#261115', 0.40);
+    const trackKey = `${media.title}|${media.artist}`;
+    const isLiked = Boolean(likedTracks[trackKey]);
 
     const cycleMusicStyle = () => {
       const nextStyle = STYLE_CYCLE[(STYLE_CYCLE.indexOf(curStyle) + 1) % STYLE_CYCLE.length];
       onUpdateConfig({ expanded_music_style: nextStyle });
     };
 
+    const activeLyricText = karaoke.lineText?.trim() || '';
+
     return (
-      <div className="w-full h-full p-3.5 flex flex-col justify-between gap-2 text-white select-none relative overflow-hidden">
-        {/* Multi-ribbon Flow Wave backdrop (H26.12.5: circular blur-3xl halo removed for clean card clarity) */}
-        {isFlowWave && <FlowWaveBackdrop color={dom} playing={media.is_playing} />}
-
-        {/* ACTIVE TRACK BANNER (when track_banner_enabled is true!) */}
-        {config.track_banner_enabled && (
+      <div className="w-full h-full px-5 pt-4 pb-3.5 flex flex-col justify-between text-white select-none relative overflow-hidden">
+        {/* Full-bleed Album Artwork Backdrop with Smooth Top-Dark to Dominant-Bottom Color Wash */}
+        {media.thumbnail_base64 ? (
+          <img
+            src={media.thumbnail_base64}
+            alt=""
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 w-full h-full object-cover scale-[1.04] opacity-75"
+          />
+        ) : (
           <div
-            className="relative z-10 rounded-2xl overflow-hidden border border-white/15 px-3 py-1.5 flex items-center justify-between gap-2 shrink-0"
-            style={{
-              background: `linear-gradient(100deg, ${dom}52 0%, rgba(15,23,42,0.78) 58%, ${dom}38 100%)`,
-              boxShadow: `inset 0 1px 0 rgba(255,255,255,0.22), 0 6px 18px -6px ${dom}66`,
-            }}
-          >
-            {media.thumbnail_base64 && (
-              <img
-                src={media.thumbnail_base64}
-                alt=""
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-0 w-full h-full object-cover opacity-25 blur-md scale-110"
-              />
-            )}
-            <div className="relative z-10 flex items-center gap-2 min-w-0">
-              <span
-                className={`w-2 h-2 rounded-full shrink-0 ${media.is_playing ? 'animate-pulse' : 'opacity-50'}`}
-                style={{ backgroundColor: dom, boxShadow: `0 0 8px ${dom}` }}
-              />
-              <span className="text-[9.5px] font-black uppercase tracking-wider text-white/90 shrink-0">
-                {media.is_playing ? 'Сейчас играет' : 'На паузе'}
-              </span>
-              <span className="text-white/35 text-[10px]">·</span>
-              <span className="text-[10.5px] font-bold text-white/95 truncate">
-                {media.title}
-                {media.artist ? ` — ${media.artist}` : ''}
-              </span>
-            </div>
-            <span className="relative z-10 px-2 py-0.5 rounded-full bg-black/45 border border-white/15 text-[9px] font-mono font-bold text-white/85 shrink-0">
-              {media.source_app || 'GSMTC'}
-            </span>
-          </div>
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0"
+            style={{ background: `linear-gradient(155deg, ${mixHex(dom, '#10121a', 0.65)} 0%, ${bottomTint} 100%)` }}
+          />
         )}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0"
+          style={{
+            background: `linear-gradient(180deg, rgba(16,11,13,0.72) 0%, ${hexToRgba(midTint, 0.72)} 48%, ${hexToRgba(
+              bottomTint,
+              0.92
+            )} 100%)`,
+          }}
+        />
 
-        {/* Top row: Vinyl/Square Cover + Title/Artist + Style & Output switches */}
-        <div className="flex items-center gap-3 relative z-10">
+        {/* ROW 1: Square Rounded Cover (56x56) + Bold Track Title & Artist + 5-Bar Equalizer */}
+        <div className="relative z-10 flex items-center gap-3.5">
           <div
-            className={`w-13 h-13 shrink-0 overflow-hidden border border-white/20 shadow-lg flex items-center justify-center relative ${
-              isVinyl ? 'rounded-full' : 'rounded-2xl'
+            className={`shrink-0 overflow-hidden shadow-[0_8px_20px_rgba(0,0,0,0.45)] flex items-center justify-center relative ${
+              isVinyl ? 'rounded-full' : 'rounded-[15px]'
             } ${isVinyl && media.is_playing ? 'luma-vinyl-spin' : ''}`}
-            style={{ width: '52px', height: '52px', background: `linear-gradient(135deg, ${dom}, #090d16)` }}
+            style={{
+              width: '56px',
+              height: '56px',
+              background: `linear-gradient(135deg, ${dom}, #130b0d)`,
+            }}
           >
             {media.thumbnail_base64 ? (
               <img src={media.thumbnail_base64} alt="" className="w-full h-full object-cover" />
             ) : (
-              <Music className="w-6 h-6 text-white" />
+              <Music className="w-6 h-6 text-white/90" />
             )}
-            {isVinyl && (
-              <span className="w-3.5 h-3.5 rounded-full bg-[#0a0a0c] border border-white/30 absolute" />
-            )}
+            {isVinyl && <span className="w-3.5 h-3.5 rounded-full bg-[#120c0e] border border-white/25 absolute" />}
           </div>
 
           <div className="min-w-0 flex-1">
-            {!config.track_banner_enabled && (
-              <div className="text-[10px] font-bold uppercase tracking-wider opacity-70 flex items-center gap-1.5">
-                <span className="truncate">{media.source_app || 'GSMTC'}</span>
-              </div>
-            )}
-            <div className="text-sm font-black truncate leading-tight">{media.title}</div>
-            <div className="text-xs text-white/65 truncate">{media.artist || 'Неизвестный исполнитель'}</div>
-          </div>
-
-          <div className="flex flex-col items-end gap-1 shrink-0">
-            <div className="flex items-center gap-1">
-              <button
-                type="button"
-                onClick={cycleMusicStyle}
-                className="px-2 py-0.5 rounded-lg bg-white/12 hover:bg-white/22 text-[9.5px] font-bold cursor-pointer transition"
-                title="Переключить стиль плеера: Классика / Винил / Живая волна"
-              >
-                {STYLE_LABEL[curStyle]}
-              </button>
-              <button
-                type="button"
-                onClick={() => setShowLyricsPane((v) => !v)}
-                className={`px-2 py-0.5 rounded-lg text-[9.5px] font-bold cursor-pointer transition ${
-                  showLyricsPane ? 'bg-white/25 text-white' : 'bg-white/10 text-white/70 hover:bg-white/20'
-                }`}
-                title="Синхронный караоке-текст песен по словам (lrclib.net)"
-              >
-                Текст
-              </button>
-              <button
-                type="button"
-                onClick={() => setShowAudioOutputs((v) => !v)}
-                className={`p-1 rounded-lg cursor-pointer transition ${
-                  showAudioOutputs ? 'bg-sky-500 text-white' : 'bg-white/10 hover:bg-white/20 text-white/80'
-                }`}
-                title="Переключить аудиовыход Windows"
-              >
-                <Headphones className="w-3.5 h-3.5" />
-              </button>
+            <div className="text-[19px] font-bold tracking-[-0.015em] text-white truncate leading-[1.18]">
+              {media.title}
+            </div>
+            <div className="text-[13.5px] font-medium text-white/75 truncate mt-0.5 leading-snug">
+              {media.artist || media.source_app || 'Неизвестный исполнитель'}
             </div>
           </div>
+
+          <MusicEqualizer5Bars
+            color={eqTint}
+            playing={media.is_playing}
+            onClick={cycleMusicStyle}
+            title={`Стиль плеера: ${STYLE_LABEL[curStyle]} (нажмите для смены)`}
+          />
         </div>
 
-        {/* Audio Output Switcher Dropdown */}
-        {showAudioOutputs && (
-          <div className="relative z-10 rounded-xl bg-black/60 border border-white/15 p-2 space-y-1 max-h-24 overflow-y-auto">
-            <div className="text-[9.5px] font-bold uppercase text-white/50 px-1 flex items-center gap-1">
-              <Volume2 className="w-3 h-3" /> Аудиовыход Windows
-            </div>
-            {(media.audio_outputs || []).length > 0 ? (
-              media.audio_outputs!.map((dev) => (
-                <button
-                  key={dev.id}
-                  type="button"
-                  onClick={() => {
-                    onControlMedia('set_output', { outputId: dev.id });
-                    setShowAudioOutputs(false);
-                  }}
-                  className={`w-full px-2 py-1 rounded-lg text-left text-[11px] flex items-center justify-between cursor-pointer ${
-                    dev.id === media.active_output_id || dev.is_default
-                      ? 'bg-sky-500/25 text-sky-300 font-bold'
-                      : 'hover:bg-white/10 text-white/80'
-                  }`}
-                >
-                  <span className="truncate">{dev.name}</span>
-                  {(dev.id === media.active_output_id || dev.is_default) && <Check className="w-3 h-3 shrink-0" />}
-                </button>
-              ))
+        {/* ROW 2: Clean Single-Line Live Synced Karaoke Lyric (click to open full scrollable lyrics) */}
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            setShowAudioOutputs(false);
+            setShowLyricsPane((v) => !v);
+          }}
+          title="Нажмите, чтобы открыть полный синхронный текст песни"
+          className="relative z-10 w-full text-left cursor-pointer py-0.5 transition-opacity hover:opacity-95 min-h-[24px] flex items-center"
+        >
+          {config.lyrics_enabled && activeLyricText ? (
+            config.lyrics_word_highlight && karaoke.words.length > 0 ? (
+              <div className="text-[15.5px] font-bold tracking-[-0.01em] leading-snug truncate w-full">
+                {karaoke.words.map((wd, wIdx) => {
+                  const isCurrentWord = wIdx === karaoke.activeWordIdx && karaoke.activeWordProgress < 1;
+                  const isSungWord =
+                    wIdx < karaoke.activeWordIdx ||
+                    (wIdx === karaoke.activeWordIdx && karaoke.activeWordProgress >= 1);
+                  const sweepPct = Math.round(karaoke.activeWordProgress * 100);
+                  const suffix = wIdx < karaoke.words.length - 1 ? ' ' : '';
+
+                  if (isCurrentWord) {
+                    return (
+                      <span
+                        key={`${wd.start_ms}_${wIdx}`}
+                        style={{
+                          backgroundImage: `linear-gradient(90deg, #ffffff ${sweepPct}%, rgba(255,255,255,0.44) ${Math.min(
+                            100,
+                            sweepPct + 18
+                          )}%)`,
+                          WebkitBackgroundClip: 'text',
+                          WebkitTextFillColor: 'transparent',
+                        }}
+                      >
+                        {wd.text}
+                        {suffix}
+                      </span>
+                    );
+                  }
+
+                  return (
+                    <span
+                      key={`${wd.start_ms}_${wIdx}`}
+                      style={{ color: isSungWord ? '#ffffff' : 'rgba(255,255,255,0.42)' }}
+                    >
+                      {wd.text}
+                      {suffix}
+                    </span>
+                  );
+                })}
+              </div>
             ) : (
-              <div className="text-[10.5px] text-white/55 px-1">Аудиоустройства синхронизируются с Windows…</div>
+              <div className="text-[15.5px] font-bold tracking-[-0.01em] leading-snug text-white truncate w-full">
+                {activeLyricText}
+              </div>
+            )
+          ) : (
+            <div className="text-[14px] font-semibold tracking-[-0.01em] leading-snug text-white/48 truncate w-full">
+              {lyrics.loading
+                ? 'Синхронизация текста песни…'
+                : media.album
+                ? media.album
+                : media.source_app || 'Windows Media'}
+            </div>
+          )}
+        </button>
+
+        {/* ROW 3: Squiggly Wave Timeline (Elapsed | Wave + Dot + Flat Remaining | -Remaining) */}
+        <div className="relative z-10 flex items-center gap-3 text-[12px] font-medium text-white/85 tabular-nums">
+          <span className="shrink-0 min-w-[30px] text-left">{formatMusicElapsed(pos)}</span>
+          <AnimatedWaveSeekbar
+            positionSec={pos}
+            durationSec={dur}
+            playing={media.is_playing}
+            accentColor={softTint}
+            waveEnabled={useWaveSeekbar}
+            onSeek={(sec) => onControlMedia('playpause', { seekSec: sec })}
+          />
+          <span className="shrink-0 min-w-[36px] text-right">{formatMusicRemaining(rem)}</span>
+        </div>
+
+        {/* ROW 4: 5-Button Bottom Transport Bar (Heart · Prev · Translucent Circle Play/Pause · Next · Output Device) */}
+        <div className="relative z-10 grid grid-cols-5 items-center justify-items-center pt-0.5">
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              toggleTrackLiked(trackKey);
+            }}
+            className="w-10 h-10 rounded-full flex items-center justify-center hover:bg-white/10 active:scale-90 transition cursor-pointer"
+            title={isLiked ? 'Убрать из избранного' : 'В избранное'}
+          >
+            <Heart
+              className="w-[21px] h-[21px] transition-colors"
+              style={isLiked ? { color: softTint, fill: softTint } : { color: 'rgba(255,255,255,0.88)' }}
+              strokeWidth={2}
+            />
+          </button>
+
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onControlMedia('prev');
+            }}
+            className="w-10 h-10 rounded-full flex items-center justify-center text-white hover:bg-white/10 active:scale-90 transition cursor-pointer"
+            title="Предыдущий трек"
+          >
+            <SkipBack className="w-[22px] h-[22px] fill-white text-white" />
+          </button>
+
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onControlMedia('playpause');
+            }}
+            className="w-[52px] h-[52px] rounded-full bg-white/[0.18] hover:bg-white/[0.26] text-white flex items-center justify-center cursor-pointer transition active:scale-92"
+            title={media.is_playing ? 'Пауза' : 'Воспроизвести'}
+          >
+            {media.is_playing ? (
+              <Pause className="w-[22px] h-[22px] fill-white text-white" />
+            ) : (
+              <Play className="w-[22px] h-[22px] fill-white text-white ml-0.5" />
             )}
+          </button>
+
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onControlMedia('next');
+            }}
+            className="w-10 h-10 rounded-full flex items-center justify-center text-white hover:bg-white/10 active:scale-90 transition cursor-pointer"
+            title="Следующий трек"
+          >
+            <SkipForward className="w-[22px] h-[22px] fill-white text-white" />
+          </button>
+
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              setShowLyricsPane(false);
+              setShowAudioOutputs((v) => !v);
+            }}
+            className={`w-10 h-10 rounded-full flex items-center justify-center transition active:scale-90 cursor-pointer ${
+              showAudioOutputs ? 'bg-white/20 text-white' : 'text-white/90 hover:bg-white/10'
+            }`}
+            title="Переключить аудиовыход Windows"
+          >
+            <AudioOutputDeviceIcon className="w-[22px] h-[22px]" />
+          </button>
+        </div>
+
+        {/* Inline Overlay: Windows CoreAudio Output Device Switcher */}
+        {showAudioOutputs && (
+          <div
+            onPointerDown={(e) => e.stopPropagation()}
+            className="absolute inset-0 z-20 bg-[#120d10]/92 backdrop-blur-md p-4 flex flex-col gap-2"
+          >
+            <div className="flex items-center justify-between">
+              <div className="text-xs font-bold text-white/90 flex items-center gap-1.5">
+                <Volume2 className="w-3.5 h-3.5" style={{ color: softTint }} /> Аудиовыход Windows
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowAudioOutputs(false)}
+                className="p-1 rounded-full bg-white/10 hover:bg-white/20 text-white/80 cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+            <div className="flex-1 overflow-y-auto space-y-1 pr-0.5">
+              {(media.audio_outputs || []).length > 0 ? (
+                media.audio_outputs!.map((dev) => {
+                  const active = dev.id === media.active_output_id || dev.is_default;
+                  return (
+                    <button
+                      key={dev.id}
+                      type="button"
+                      onClick={() => {
+                        onControlMedia('set_output', { outputId: dev.id });
+                        setShowAudioOutputs(false);
+                      }}
+                      className={`w-full px-3 py-2 rounded-xl text-left text-xs flex items-center justify-between cursor-pointer transition ${
+                        active ? 'bg-white/18 text-white font-bold' : 'bg-white/[0.05] hover:bg-white/12 text-white/80'
+                      }`}
+                    >
+                      <span className="truncate">{dev.name}</span>
+                      {active && <Check className="w-3.5 h-3.5 shrink-0" style={{ color: softTint }} />}
+                    </button>
+                  );
+                })
+              ) : (
+                <div className="text-xs text-white/55 py-6 text-center">Аудиоустройства синхронизируются с Windows…</div>
+              )}
+            </div>
           </div>
         )}
 
-        {/* Synced Karaoke Lyrics Viewer with Exact Word-by-Word Highlighting! */}
+        {/* Inline Overlay: Full Scrollable Synced Karaoke Lyrics Drawer */}
         {showLyricsPane && !showAudioOutputs && (
-          <div className="relative z-10 rounded-xl bg-white/[0.06] border border-white/10 px-3 py-1.5 h-[72px] overflow-y-auto space-y-1 text-center">
-            {lyrics.loading ? (
-              <div className="text-[11px] text-white/55 py-3">Поиск синхронного текста на lrclib.net…</div>
-            ) : lyrics.lines.length > 0 ? (
-              lyrics.lines.map((line, idx) => {
-                const isActive = idx === activeLyricIdx;
-                const cleanLine = line.text.replace(/<\d{1,2}:\d{2}(?:\.\d{1,3})?>/g, '').trim();
-                if (!isActive || !config.lyrics_word_highlight || karaoke.words.length === 0) {
+          <div
+            onPointerDown={(e) => e.stopPropagation()}
+            className="absolute inset-0 z-20 bg-[#120d10]/90 backdrop-blur-md p-4 flex flex-col gap-2"
+          >
+            <div className="flex items-center justify-between">
+              <div className="text-xs font-bold text-white/90 truncate">
+                {media.title} — Текст песни
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowLyricsPane(false)}
+                className="p-1 rounded-full bg-white/10 hover:bg-white/20 text-white/80 cursor-pointer shrink-0"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+            <div className="flex-1 overflow-y-auto space-y-1.5 text-center px-1">
+              {lyrics.loading ? (
+                <div className="text-xs text-white/55 py-8">Поиск синхронного текста на lrclib.net…</div>
+              ) : lyrics.lines.length > 0 ? (
+                lyrics.lines.map((line, idx) => {
+                  const isActive = idx === activeLyricIdx;
+                  const cleanLine = line.text.replace(/<\d{1,2}:\d{2}(?:\.\d{1,3})?>/g, '').trim();
                   return (
                     <div
                       key={`${line.time_ms}_${idx}`}
                       ref={isActive ? activeLyricRef : undefined}
-                      style={isActive ? { color: dom } : undefined}
                       className={`transition-all duration-200 leading-snug ${
-                        isActive ? 'text-xs font-black scale-[1.02]' : 'text-[10.5px] text-white/35'
+                        isActive ? 'text-[14.5px] font-bold text-white' : 'text-[12px] text-white/40'
                       }`}
                     >
                       {cleanLine}
                     </div>
                   );
-                }
-
-                // Word-by-word Karaoke rendering on active lyric line!
-                return (
-                  <div
-                    key={`${line.time_ms}_${idx}`}
-                    ref={activeLyricRef}
-                    className="text-[12.5px] font-extrabold leading-relaxed flex flex-wrap items-center justify-center gap-x-1 gap-y-0.5 py-0.5"
-                  >
-                    {karaoke.words.map((wd, wIdx) => {
-                      const isCurrentWord = wIdx === karaoke.activeWordIdx && karaoke.activeWordProgress < 1;
-                      const isSungWord =
-                        wIdx < karaoke.activeWordIdx ||
-                        (wIdx === karaoke.activeWordIdx && karaoke.activeWordProgress >= 1);
-                      const sweepPct = Math.round(karaoke.activeWordProgress * 100);
-
-                      if (isCurrentWord) {
-                        return (
-                          <span
-                            key={`${wd.start_ms}_${wIdx}`}
-                            style={{
-                              backgroundColor: `${dom}2e`,
-                              boxShadow: `0 0 12px ${dom}55, inset 0 -1.5px 0 ${dom}`,
-                              transform: 'scale(1.08)',
-                            }}
-                            className="px-1.5 py-0.2 rounded-md inline-block transition-transform duration-100"
-                          >
-                            <span
-                              style={{
-                                backgroundImage: `linear-gradient(90deg, #ffffff ${sweepPct}%, ${dom} ${sweepPct}%, rgba(255,255,255,0.48) ${Math.min(
-                                  100,
-                                  sweepPct + 16
-                                )}%)`,
-                                WebkitBackgroundClip: 'text',
-                                WebkitTextFillColor: 'transparent',
-                              }}
-                            >
-                              {wd.text}
-                            </span>
-                          </span>
-                        );
-                      }
-
-                      return (
-                        <span
-                          key={`${wd.start_ms}_${wIdx}`}
-                          className={`inline-block transition-colors duration-150 ${
-                            isSungWord ? 'text-white/95' : 'text-white/38'
-                          }`}
-                        >
-                          {wd.text}
-                        </span>
-                      );
-                    })}
-                  </div>
-                );
-              })
-            ) : (
-              <div className="text-[10.5px] text-white/45 py-3">{lyrics.error || 'Синхронный текст не найден'}</div>
-            )}
+                })
+              ) : (
+                <div className="text-xs text-white/50 py-8">{lyrics.error || 'Синхронный текст не найден'}</div>
+              )}
+            </div>
           </div>
         )}
-
-        {/* Interactive Timeline (Animated Moving Audio Wave OR Classic Slider) + Transport Controls */}
-        <div className="space-y-1.5 relative z-10">
-          <div className="flex items-center gap-2 text-[10px] font-mono text-white/65 tabular-nums">
-            <span className="w-8 text-left">{formatTimerMMSS(pos)}</span>
-            {useWaveSeekbar ? (
-              <AnimatedWaveSeekbar
-                positionSec={pos}
-                durationSec={dur}
-                playing={media.is_playing}
-                accentColor={dom}
-                onSeek={(sec) => onControlMedia('playpause', { seekSec: sec })}
-              />
-            ) : (
-              <input
-                type="range"
-                min={0}
-                max={Math.max(1, Math.round(dur))}
-                value={Math.round(pos)}
-                onChange={(e) => onControlMedia('playpause', { seekSec: Number(e.target.value) })}
-                className="flex-1 h-1.5 rounded-full cursor-pointer"
-                style={{ accentColor: dom }}
-              />
-            )}
-            <span className="w-8 text-right">{formatTimerMMSS(dur)}</span>
-          </div>
-
-          <div className="flex items-center justify-center gap-5">
-            <button
-              type="button"
-              onClick={() => onControlMedia('prev')}
-              className="p-1.5 rounded-full hover:bg-white/15 cursor-pointer transition active:scale-90"
-              title="Предыдущий трек"
-            >
-              <SkipBack className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() => onControlMedia('playpause')}
-              style={{ backgroundColor: dom, boxShadow: `0 6px 20px -4px ${dom}aa` }}
-              className="w-9 h-9 rounded-full text-white flex items-center justify-center cursor-pointer transition active:scale-90"
-              title={media.is_playing ? 'Пауза' : 'Воспроизвести'}
-            >
-              {media.is_playing ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4 ml-0.5" />}
-            </button>
-            <button
-              type="button"
-              onClick={() => onControlMedia('next')}
-              className="p-1.5 rounded-full hover:bg-white/15 cursor-pointer transition active:scale-90"
-              title="Следующий трек"
-            >
-              <SkipForward className="w-4 h-4" />
-            </button>
-          </div>
-        </div>
       </div>
     );
   }

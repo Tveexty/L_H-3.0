@@ -174,7 +174,14 @@ export const DynamicIslandOverlay: React.FC<DynamicIslandOverlayProps> = ({
   const targetW = (expanded ? primary.expandedWidth : primary.compactWidth) + stretchW;
   const targetH = (expanded ? primary.expandedHeight : primary.compactHeight) + stretchH;
   const targetRadius = expanded
-    ? Math.min(config.corner_radius <= 4 ? config.corner_radius : Math.max(22, config.corner_radius + 8), targetH / 2)
+    ? Math.min(
+        config.corner_radius <= 4
+          ? config.corner_radius
+          : primary.kind === 'music'
+          ? 36
+          : Math.max(24, config.corner_radius + 8),
+        targetH / 2
+      )
     : Math.min(config.corner_radius, targetH / 2);
 
   const springBox = useIslandSpringGeometry(
@@ -468,7 +475,14 @@ export const DynamicIslandOverlay: React.FC<DynamicIslandOverlayProps> = ({
         }`
       : '1px solid rgba(255,255,255,0.08)';
 
-  const chassisStyle: React.CSSProperties = isLiquidGlass
+  const isExpandedMusic = expanded && primary.kind === 'music' && media.available;
+  const chassisStyle: React.CSSProperties = isExpandedMusic
+    ? {
+        backgroundColor: '#130e10',
+        border: '1px solid rgba(255,255,255,0.10)',
+        boxShadow: '0 22px 54px rgba(0,0,0,0.68)',
+      }
+    : isLiquidGlass
     ? {
         backgroundColor: 'rgba(14,18,28,0.78)',
         backdropFilter: `blur(${config.glass_blur_px}px) saturate(165%)`,

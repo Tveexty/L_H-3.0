@@ -1599,7 +1599,11 @@ export default function App() {
   const [virtualDesktops, setVirtualDesktops] = useState<number[]>([1, 2, 3]);
   const [snapCommands, setSnapCommands] = useState<Partial<Record<DexWinId, { zone: SnapZone; seq: number }>>>({});
   const snapSeqRef = useRef<number>(0);
-  const shellDiskHydratedRef = useRef<boolean>(false);
+  const shellDiskHydratedRef = useRef<boolean>(
+    typeof window !== 'undefined' &&
+      Boolean((window as unknown as { __LUMA_DISK_HYDRATED__?: boolean }).__LUMA_DISK_HYDRATED__)
+  );
+  const latestShellPayloadRef = useRef<Record<string, unknown> | null>(null);
 
   // --- Luma OS 2.0 (LumaCore 3.0) Shell State: Luma AI 2.0 Drawer, Folder Launcher, Calendar/Notif Popup, VPN, AOD, eBook, Multi-Monitor, Connect 2.0 ---
   const [aiEnabled, setAiEnabled] = useState<boolean>(savedState?.aiEnabled ?? true);
@@ -4429,22 +4433,29 @@ export default function App() {
       githubAutoUpdate,
       githubRepoUrl,
       groupedViewStyle,
+      showFloatingBluetoothOsd,
+      wallpaperClock,
+      windowsDesktopSyncEnabled,
+      wallpaperEngineCfg,
+      showTaskbarWeather,
     };
+    // CRITICAL (H26.12.6): NEVER write factory defaults to localStorage or disk before disk hydration finishes!
+    if (!shellDiskHydratedRef.current) return;
+    latestShellPayloadRef.current = payload;
     const lsTimer = window.setTimeout(() => {
       try {
         localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
       } catch {
         // ignore quota errors
       }
-    }, 200);
-    if (!shellDiskHydratedRef.current) return () => window.clearTimeout(lsTimer);
+    }, 180);
     const syncTimer = window.setTimeout(() => {
       fetch('/api/kernel/state', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ patch: { shell_state: payload } }),
       }).catch(() => {});
-    }, 650);
+    }, 550);
     return () => {
       window.clearTimeout(lsTimer);
       window.clearTimeout(syncTimer);
@@ -4560,16 +4571,57 @@ export default function App() {
     githubAutoUpdate,
     githubRepoUrl,
     groupedViewStyle,
+    showFloatingBluetoothOsd,
+    wallpaperClock,
+    windowsDesktopSyncEnabled,
+    wallpaperEngineCfg,
+    showTaskbarWeather,
   ]);
 
-  // --- Eternal Disk State Hydration on boot (protects apps, themes, wallpapers & language across upgrades) ---
+  // Instant flush on window close / tab hide so the latest tweak is always persisted on disk
   useEffect(() => {
+    const flushNow = () => {
+      if (!shellDiskHydratedRef.current || !latestShellPayloadRef.current) return;
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(latestShellPayloadRef.current));
+      } catch {
+        // ignore
+      }
+      fetch('/api/kernel/state', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ patch: { shell_state: latestShellPayloadRef.current } }),
+        keepalive: true,
+      }).catch(() => {});
+    };
+    const onVis = () => {
+      if (document.visibilityState === 'hidden') flushNow();
+    };
+    window.addEventListener('beforeunload', flushNow);
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      window.removeEventListener('beforeunload', flushNow);
+      document.removeEventListener('visibilitychange', onVis);
+    };
+  }, []);
+
+  // --- Eternal Disk State Hydration fallback (primary hydration runs pre-render in src/main.tsx) ---
+  useEffect(() => {
+    if (Boolean((window as unknown as { __LUMA_DISK_HYDRATED__?: boolean }).__LUMA_DISK_HYDRATED__)) {
+      shellDiskHydratedRef.current = true;
+      return;
+    }
     fetch('/api/kernel/state')
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
         const st = d?.state?.shell_state;
         const hasLocal = Boolean(localStorage.getItem(STORAGE_KEY));
         if (st && !hasLocal) {
+          try {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(st));
+          } catch {
+            // ignore
+          }
           if (st.themeKey) setThemeKey(st.themeKey);
           if (st.lang) setLang(st.lang);
           if (st.designStyle === 'matrix' || st.designStyle === 'glass' || st.designStyle === 'nova') {
@@ -4614,6 +4666,11 @@ export default function App() {
           }
           if (typeof st.taskbarCollapseSysFolder === 'boolean') setTaskbarCollapseSysFolder(st.taskbarCollapseSysFolder);
           if (typeof st.taskbarAutoHide === 'boolean') setTaskbarAutoHide(st.taskbarAutoHide);
+          if (typeof st.showFloatingBluetoothOsd === 'boolean') setShowFloatingBluetoothOsd(st.showFloatingBluetoothOsd);
+          if (st.wallpaperClock && typeof st.wallpaperClock === 'object') setWallpaperClock(st.wallpaperClock);
+          if (typeof st.windowsDesktopSyncEnabled === 'boolean') setWindowsDesktopSyncEnabled(st.windowsDesktopSyncEnabled);
+          if (st.wallpaperEngineCfg && typeof st.wallpaperEngineCfg === 'object') setWallpaperEngineCfg(st.wallpaperEngineCfg);
+          if (typeof st.showTaskbarWeather === 'boolean') setShowTaskbarWeather(st.showTaskbarWeather);
         }
         shellDiskHydratedRef.current = true;
       })
@@ -14072,7 +14129,7 @@ export default function App() {
                           <StatusPill active={updateChannel === 'beta'} />
                         </div>
                         <div className={`text-[11px] mt-1 ${mutedCls}`}>
-                          Тестовые сборки H26.12.1 / H26.12.2+ сразу из GitHub (beta_manifest.json).
+                          Тестовые сборки H26.12.x (актуальная H26.12.6) сразу из GitHub (beta_manifest.json).
                         </div>
                       </button>
                     </div>
@@ -14083,7 +14140,7 @@ export default function App() {
                           <div>
                             <div className="font-extrabold flex items-center gap-2 flex-wrap">
                               <span className="text-fuchsia-300">
-                                Доступная бета-сборка: {betaInfo.latest_beta_version || 'H26.12.1'}
+                                Доступная бета-сборка: {betaInfo.latest_beta_version || 'H26.12.6'}
                               </span>
                               {betaInfo.build_date && (
                                 <span className="text-[10px] font-mono opacity-65">{betaInfo.build_date}</span>
@@ -14101,7 +14158,7 @@ export default function App() {
                                 onClick={() =>
                                   void handleStartGitHubUpdate(
                                     betaInfo.download_url,
-                                    betaInfo.latest_beta_version || 'H26.12.1'
+                                    betaInfo.latest_beta_version || 'H26.12.6'
                                   )
                                 }
                                 className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-fuchsia-600 to-violet-600 hover:brightness-110 text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
@@ -14109,7 +14166,7 @@ export default function App() {
                                 <Download className="w-3.5 h-3.5" />
                                 {liveSystem?.is_beta && liveSystem.version === betaInfo.latest_beta_version
                                   ? `Переустановить ${betaInfo.latest_beta_version}`
-                                  : `Установить Бета-клиент ${betaInfo.latest_beta_version || 'H26.12.1'}`}
+                                  : `Установить Бета-клиент ${betaInfo.latest_beta_version || 'H26.12.6'}`}
                               </button>
                             )}
                             {liveSystem?.is_beta && (
@@ -14410,7 +14467,7 @@ export default function App() {
                   <div className={`p-4 rounded-2xl border space-y-3 ${surfaceCls}`}>
                     <div className="flex items-center justify-between">
                       <div>
-                        <div className="text-sm font-bold">Диагностика служб LumaCore 1.4</div>
+                        <div className="text-sm font-bold">Диагностика служб LumaCore-RS 4.0</div>
                         <div className={`text-xs ${mutedCls}`}>{diagnosticsTime}</div>
                       </div>
                       <button
@@ -14426,8 +14483,8 @@ export default function App() {
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs font-mono">
                       {[
-                        ['Ядро LumaCore 1.4', kernelConnected ? 'ONLINE · 49215' : 'FALLBACK'],
-                        ['Ядро LumaShield 1.4', `AES-256-GCM #${cryptoKeyVersion} · 55+ правил + Guard`],
+                        ['Ядро LumaCore-RS 4.0', kernelConnected ? 'ONLINE · 49216/49215' : 'FALLBACK'],
+                        ['Защита LumaShield 2.0', `AES-256-GCM #${cryptoKeyVersion} · X-Luma-Token`],
                         ['Телеметрия', `CPU ${cpuLoad}% · RAM ${ramLoad}%`],
                         ['Окна ОС на панели', `${hostWindows.length} активн.`],
                       ].map(([k, v]) => (
@@ -14446,22 +14503,50 @@ export default function App() {
                 <LumaSettingsBackupPanel isDark={isDark} onPushToast={pushToast} />
               )}
 
-              {/* ABOUT + COMPLETE VERSION HISTORY (WITH 1.7 OXYGEN) */}
-              {settingsTab === 'about' && (
+              {/* ABOUT + COMPLETE PATCH NOTES & VERSION HISTORY */}
+              {settingsTab === 'about' && (() => {
+                const isRunningBeta = Boolean(liveSystem?.is_beta);
+                const activeBuildVer = isRunningBeta
+                  ? (liveSystem?.version || 'H26.12.6')
+                  : (liveSystem?.version || '2.0.5');
+                const proDownloadHref = isRunningBeta
+                  ? `/beta/LumaOS_${activeBuildVer}_Pro.exe`
+                  : '/LumaOS_2.0.5_Pro.exe';
+                const baseDownloadHref = isRunningBeta
+                  ? `/beta/LumaOS_${activeBuildVer}_Base.exe`
+                  : '/LumaOS_2.0.5_Base.exe';
+                const allVersionKeys = Object.keys(VERSION_HISTORY);
+                const filteredEntries = Object.entries(VERSION_HISTORY).filter(([ver]) => {
+                  if (changelogFilter === 'all') return true;
+                  if (changelogFilter === '__beta__') return ver.startsWith('H26.');
+                  if (changelogFilter === '__stable__') return !ver.startsWith('H26.');
+                  return ver === changelogFilter;
+                });
+
+                return (
                 <div className="space-y-4">
                   <div className={`p-4 rounded-2xl border space-y-3 ${surfaceCls}`}>
                     <div className="flex flex-wrap items-center justify-between gap-3">
                       <div>
-                        <div className="text-base font-extrabold font-mono flex items-center gap-2">
-                          <span>{editionInfo.edition_label.toUpperCase()} (OXYGEN · СТИЛЬ ОС)</span>
+                        <div className="text-base font-extrabold font-mono flex items-center gap-2 flex-wrap">
+                          <span>
+                            {isRunningBeta
+                              ? `LUMA OS BETA ${activeBuildVer} · LUMACORE-RS 4.0`
+                              : `LUMA OS ${activeBuildVer} HORIZON · LUMACORE 3.0`}
+                          </span>
                           <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
                             editionInfo.is_pro ? 'bg-blue-600 text-white' : 'bg-white/10 text-white/75'
                           }`}>
                             {editionInfo.is_pro ? (editionInfo.is_admin ? 'PRO · ПОЛНЫЕ ПРАВА' : 'PRO EDITION') : 'BASE EDITION'}
                           </span>
+                          {isRunningBeta && (
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-fuchsia-500/20 text-fuchsia-300 border border-fuchsia-400/40">
+                              β BETA CLIENT
+                            </span>
+                          )}
                         </div>
-                        <div className={`text-xs mt-1 ${mutedCls}`}>
-                          Аккуратная панель задач в стиле Windows · Скрытие модульной панели и конструктора · Беспроводной 2-й экран по Windows Miracast (Источник, Приёмник, Дублировать / Расширить) · Свои обои · Панель управления в Стиле ОС · Luma Photo Studio · Суперустройство
+                        <div className={`text-xs mt-1 leading-relaxed ${mutedCls}`}>
+                          Гибридное Rust-ядро LumaCore-RS 4.0 · Вечное сохранение всех настроек между обновлениями · Dynamic Island 2.0 (новый плеер с обложкой, 5-полосным эквалайзером, волной и караоке `lrclib.net`) · Bluetooth-менеджер в Панели управления · Монитор батарей 2.4GHz/BT · 21 автономное приложение
                         </div>
                       </div>
                       <div className="flex flex-wrap items-center gap-2">
@@ -14469,7 +14554,7 @@ export default function App() {
                           <button
                             onClick={async () => {
                               const r = await fetch('/api/kernel/edition/elevate', { method: 'POST' }).catch(() => null);
-                              if (r?.ok) pushToast('Luma OS 1.9 Pro', 'Запрошен перезапуск с полными правами Администратора (UAC)', 'success');
+                              if (r?.ok) pushToast(`Luma OS ${activeBuildVer} Pro`, 'Запрошен перезапуск с полными правами Администратора (UAC)', 'success');
                             }}
                             className="px-3 py-2 rounded-xl bg-amber-500 text-black text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
                           >
@@ -14477,15 +14562,15 @@ export default function App() {
                           </button>
                         )}
                         <a
-                          href="/LumaOS_1.9_Pro.exe"
-                          download="LumaOS_1.9_Pro.exe"
+                          href={proDownloadHref}
+                          download={`LumaOS_${activeBuildVer}_Pro.exe`}
                           className="px-3 py-2 rounded-xl bg-blue-600 text-white text-xs font-mono font-bold inline-flex items-center gap-1.5"
                         >
                           <Download className="w-3.5 h-3.5" /> Pro EXE
                         </a>
                         <a
-                          href="/LumaOS_1.9_Base.exe"
-                          download="LumaOS_1.9_Base.exe"
+                          href={baseDownloadHref}
+                          download={`LumaOS_${activeBuildVer}_Base.exe`}
                           className={`px-3 py-2 rounded-xl border text-xs font-mono font-bold inline-flex items-center gap-1.5 ${btnCls}`}
                         >
                           <Download className="w-3.5 h-3.5" /> Base EXE
@@ -14494,92 +14579,182 @@ export default function App() {
                     </div>
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 text-[11px]">
                       <div className={`p-3 rounded-xl border ${!editionInfo.is_pro ? 'border-sky-400/60 bg-sky-500/10' : 'border-white/10 bg-white/[0.03]'}`}>
-                        <div className="font-black text-xs mb-1">Luma OS 1.9 Base (Обычная)</div>
-                        <ul className={`space-y-0.5 ${mutedCls}`}>
-                          <li>• Все новинки 1.8 Fluorine: 4 новых 2.5D-обоев, оптический блюр, Luma Glass Reveal, Luma Adaptive, 15 новых виджетов, Word-редактор и PowerShell</li>
-                          <li>• Беспроводной 2-й экран Miracast (Источник, Приёмник, Дублировать / Расширить)</li>
-                          <li>• Luma Photo Studio (до 2K), Проводник, свои обои с диска и Панель управления в Стиле ОС</li>
-                          <li>• Суперустройство, Luma Connect, Luma Screen Search и защита без запроса UAC</li>
+                        <div className="font-black text-xs mb-1">Luma OS {activeBuildVer} Base (Без UAC)</div>
+                        <ul className={`space-y-1 ${mutedCls}`}>
+                          <li>• Гибридное ядро Rust LumaCore-RS 4.0 + вечное сохранение всех настроек на диске</li>
+                          <li>• Dynamic Island 2.0 (поверх всех окон Windows, новый плеер, караоке, жесты)</li>
+                          <li>• Bluetooth-менеджер в Панели управления + Монитор батарей 2.4GHz/BT</li>
+                          <li>• Все 21 автономных приложения (обновление отдельно от ОС) без запроса UAC</li>
                         </ul>
                       </div>
                       <div className={`p-3 rounded-xl border ${editionInfo.is_pro ? 'border-blue-400/70 bg-blue-600/15' : 'border-white/10 bg-white/[0.03]'}`}>
                         <div className="font-black text-xs mb-1 flex items-center gap-1.5">
-                          <Crown className="w-3.5 h-3.5 text-amber-300" /> Luma OS 1.9 Pro (Полные права + Макс. опции)
+                          <Crown className="w-3.5 h-3.5 text-amber-300" /> Luma OS {activeBuildVer} Pro (Полные права Admin)
                         </div>
-                        <ul className={`space-y-0.5 ${mutedCls}`}>
-                          <li>• Все новинки 1.8 Fluorine + LumaCore 2.0, SDK v4.0 плагины, Miracast и полные права Администратора</li>
-                          <li>• Luma Photo Studio Pro 4K (30 шагов Undo) + Системные ассоциации файлов</li>
-                          <li>• Расширенная защита + Luma SwapBoost + Стоп-зарядка батареи</li>
-                          <li>• Суперустройство Pro + игровой буст правил окон + Developer SDK Studio</li>
+                        <ul className={`space-y-1 ${mutedCls}`}>
+                          <li>• Все функции Base + полные системные права Администратора Windows (UAC)</li>
+                          <li>• Управление службами Windows, автозагрузкой, питанием и низкоуровневыми хуками</li>
+                          <li>• Luma Broadcast Studio Pro, Cut Studio Pro 4K, VPN Pro и Developer SDK v4.0</li>
+                          <li>• Расширенная защита LumaShield 2.0, Private Vault и мгновенный OTA-откат</li>
                         </ul>
                       </div>
                     </div>
                   </div>
 
-                  <div className={`p-3.5 rounded-xl border space-y-2 ${surfaceCls}`}>
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="font-bold">История версий ({Object.keys(VERSION_HISTORY).length})</span>
-                      <button
-                        onClick={() => setChangelogFilter('all')}
-                        className={`px-2 py-0.5 rounded font-mono text-[11px] cursor-pointer ${
-                          changelogFilter === 'all' ? 'bg-[var(--luma-accent)] text-white' : btnCls
-                        }`}
-                      >
-                        Все
-                      </button>
-                    </div>
-                    <div className="flex flex-wrap gap-1">
-                      {Object.keys(VERSION_HISTORY).map((v) => (
+                  {/* Clean Compact Patch Notes Navigation Bar */}
+                  <div className={`p-3.5 rounded-2xl border space-y-2.5 ${surfaceCls}`}>
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <span className="font-extrabold">Патч-ноуты и история версий ({allVersionKeys.length})</span>
+                      <div className="flex items-center gap-1.5">
                         <button
-                          key={v}
-                          onClick={() => setChangelogFilter(v)}
-                          className={`px-2 py-0.5 rounded font-mono text-[11px] cursor-pointer ${
-                            changelogFilter === v ? 'bg-[var(--luma-accent)] text-white font-bold' : btnCls
+                          type="button"
+                          onClick={() => setChangelogFilter('all')}
+                          className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer transition ${
+                            changelogFilter === 'all' ? 'bg-[var(--luma-accent)] text-white' : btnCls
                           }`}
                         >
-                          v{v}
+                          Все
                         </button>
-                      ))}
+                        <button
+                          type="button"
+                          onClick={() => setChangelogFilter('__beta__')}
+                          className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer transition ${
+                            changelogFilter === '__beta__' ? 'bg-fuchsia-600 text-white' : btnCls
+                          }`}
+                        >
+                          Бета H26.12.x
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setChangelogFilter('__stable__')}
+                          className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer transition ${
+                            changelogFilter === '__stable__' ? 'bg-blue-600 text-white' : btnCls
+                          }`}
+                        >
+                          Стабильные
+                        </button>
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {allVersionKeys.map((v) => {
+                        const shortChip = v.split(' ')[0];
+                        const isBetaChip = shortChip.startsWith('H26.');
+                        const isSelected = changelogFilter === v;
+                        return (
+                          <button
+                            key={v}
+                            type="button"
+                            title={v}
+                            onClick={() => setChangelogFilter(isSelected ? 'all' : v)}
+                            className={`px-2.5 py-1 rounded-lg font-mono text-[11px] cursor-pointer transition border ${
+                              isSelected
+                                ? isBetaChip
+                                  ? 'bg-fuchsia-600 border-fuchsia-400 text-white font-bold'
+                                  : 'bg-[var(--luma-accent)] border-transparent text-white font-bold'
+                                : isBetaChip
+                                ? 'border-fuchsia-500/35 bg-fuchsia-500/10 text-fuchsia-300 hover:bg-fuchsia-500/20'
+                                : btnCls
+                            }`}
+                          >
+                            {isBetaChip ? shortChip : `v${shortChip}`}
+                          </button>
+                        );
+                      })}
                     </div>
                   </div>
 
-                  {Object.entries(VERSION_HISTORY)
-                    .filter(([ver]) => changelogFilter === 'all' || changelogFilter === ver)
-                    .map(([ver, items], idx) => {
-                      const isLatest = idx === 0 && changelogFilter === 'all';
-                      const isBetaEntry = ver.startsWith('H26.');
-                      return (
-                        <div
-                          key={ver}
-                          className={`p-4 rounded-xl border space-y-2 ${
-                            isLatest
-                              ? 'border-[var(--luma-accent)]/60 bg-[var(--luma-accent)]/[0.06]'
-                              : isBetaEntry
-                              ? 'border-fuchsia-500/40 bg-fuchsia-500/[0.05]'
-                              : surfaceCls
-                          }`}
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-xs font-mono font-bold flex items-center gap-2 flex-wrap">
-                              <span>Версия {ver}</span>
-                              {isBetaEntry && (
-                                <span className="px-1.5 py-0.5 rounded bg-fuchsia-500/20 text-fuchsia-300 text-[10px] font-black">
-                                  BETA
-                                </span>
-                              )}
+                  {/* Structured Patch Note Cards */}
+                  {filteredEntries.map(([ver, items], idx) => {
+                    const shortVer = ver.split(' ')[0];
+                    const descPart = ver.includes('(') ? ver.slice(ver.indexOf('(') + 1).replace(/\)\s*$/, '') : '';
+                    const isBetaEntry = shortVer.startsWith('H26.');
+                    const isInstalled = shortVer.toLowerCase() === activeBuildVer.toLowerCase();
+                    const isLatest = idx === 0 && (changelogFilter === 'all' || changelogFilter === '__beta__');
+                    const headline = items[0] || '';
+                    const details = items.slice(1);
+                    const patchDocUrl = `https://github.com/Tveexty/L_H-3.0/blob/main/docs/patch_notes/PATCH_NOTES_${shortVer}.md`;
+
+                    return (
+                      <div
+                        key={ver}
+                        className={`p-4 rounded-2xl border space-y-2.5 ${
+                          isInstalled
+                            ? 'border-emerald-500/55 bg-emerald-500/[0.06]'
+                            : isLatest
+                            ? 'border-[var(--luma-accent)]/60 bg-[var(--luma-accent)]/[0.06]'
+                            : isBetaEntry
+                            ? 'border-fuchsia-500/35 bg-fuchsia-500/[0.04]'
+                            : surfaceCls
+                        }`}
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="text-sm font-mono font-black">
+                              {isBetaEntry ? `Beta ${shortVer}` : `Luma OS v${shortVer}`}
                             </span>
-                            {isLatest && <StatusPill active={true} />}
+                            {isBetaEntry && (
+                              <span className="px-1.5 py-0.5 rounded-md bg-fuchsia-500/20 text-fuchsia-300 border border-fuchsia-400/30 text-[10px] font-black">
+                                BETA
+                              </span>
+                            )}
+                            {isInstalled && (
+                              <span className="px-2 py-0.5 rounded-md bg-emerald-500/20 text-emerald-300 border border-emerald-400/35 text-[10px] font-black">
+                                УСТАНОВЛЕНА
+                              </span>
+                            )}
+                            {isLatest && !isInstalled && (
+                              <span className="px-2 py-0.5 rounded-md bg-sky-500/20 text-sky-300 border border-sky-400/35 text-[10px] font-black">
+                                НОВАЯ
+                              </span>
+                            )}
                           </div>
-                          <ul className="space-y-1 text-xs leading-relaxed">
-                            {items.map((line, i) => (
-                              <li key={i}>{line}</li>
-                            ))}
-                          </ul>
+                          <a
+                            href={patchDocUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            className={`text-[11px] font-mono underline underline-offset-2 opacity-75 hover:opacity-100 ${mutedCls}`}
+                          >
+                            GitHub Patch Note →
+                          </a>
                         </div>
-                      );
-                    })}
+
+                        {descPart && <div className={`text-[11px] ${mutedCls}`}>{descPart}</div>}
+
+                        {headline && (
+                          <div className="px-3 py-2 rounded-xl bg-white/[0.05] border border-white/10 text-[11.5px] font-bold leading-snug">
+                            {headline}
+                          </div>
+                        )}
+
+                        {details.length > 0 && (
+                          <ul className="space-y-1.5 text-xs leading-relaxed">
+                            {details.map((line, i) => {
+                              const colonIdx = line.indexOf(':');
+                              const hasLead = colonIdx > 0 && colonIdx < 78;
+                              return (
+                                <li key={i} className="flex items-start gap-2">
+                                  <span className="mt-1.5 w-1.5 h-1.5 rounded-full bg-[var(--luma-accent)] shrink-0 opacity-80" />
+                                  <span>
+                                    {hasLead ? (
+                                      <>
+                                        <strong className="font-bold">{line.slice(0, colonIdx + 1)}</strong>
+                                        {line.slice(colonIdx + 1)}
+                                      </>
+                                    ) : (
+                                      line
+                                    )}
+                                  </span>
+                                </li>
+                              );
+                            })}
+                          </ul>
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
-              )}
+                );
+              })()}
             </div>
           </div>
         </DexWindow>

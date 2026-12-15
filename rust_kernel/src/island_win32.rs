@@ -60,6 +60,7 @@ const ULW_ALPHA: DWORD = 0x0000_0002;
 const TRANSPARENT_BK: i32 = 1;
 const DT_LEFT: UINT = 0x0000_0000;
 const DT_CENTER: UINT = 0x0000_0001;
+const DT_RIGHT: UINT = 0x0000_0002;
 const DT_VCENTER: UINT = 0x0000_0004;
 const DT_SINGLELINE: UINT = 0x0000_0020;
 const DT_NOPREFIX: UINT = 0x0000_0800;
@@ -702,19 +703,11 @@ impl OverlayRenderer {
 
         // Compute target dimensions cleanly for both Compact and Expanded over external Windows apps
         let (target_w, target_h, target_r) = if expanded {
-            let h: f64 = if is_music {
-                let mut mh: f64 = 184.0;
-                if snap.track_banner_enabled {
-                    mh += 26.0;
-                }
-                if snap.lyrics_enabled && !snap.lyric_line.is_empty() {
-                    mh += 34.0;
-                }
-                mh
+            if is_music {
+                (404.0_f64.min(CANVAS_W as f64 - 24.0), 228.0_f64.min(CANVAS_H as f64 - 16.0), 36.0)
             } else {
-                138.0
-            };
-            (436.0_f64.min(CANVAS_W as f64 - 24.0), h.min(CANVAS_H as f64 - 20.0), 30.0)
+                (416.0_f64.min(CANVAS_W as f64 - 24.0), 144.0_f64.min(CANVAS_H as f64 - 20.0), 30.0)
+            }
         } else {
             let cw = snap.capsule_w.clamp(138.0, 340.0);
             let ch = snap.capsule_h.clamp(32.0, 48.0);
@@ -767,10 +760,19 @@ impl OverlayRenderer {
             0, 0, 0, 0.42,
         );
 
-        // 2. Capsule chassis: Classic Pitch Black (#0A0A0C) or Liquid Glass (H26.12.5: cursor/ambient halo removed)
-        if is_glass {
+        // 2. Capsule chassis: Expanded Music rich vertical wash OR Classic Pitch Black / Liquid Glass
+        if expanded && is_music {
+            let bot_r = ((acc_r as f64) * 0.48 + 26.0).clamp(24.0, 150.0) as u8;
+            let bot_g = ((acc_g as f64) * 0.44 + 14.0).clamp(16.0, 130.0) as u8;
+            let bot_b = ((acc_b as f64) * 0.46 + 18.0).clamp(18.0, 140.0) as u8;
+            draw_rounded_vgrad_sdf(
+                buf, w, h, cap_x, cap_y, cap_w, cap_h, cap_r,
+                20, 14, 17, 0.96,
+                bot_r, bot_g, bot_b, 0.97,
+            );
+            draw_rounded_border_sdf(buf, w, h, cap_x, cap_y, cap_w, cap_h, cap_r, 1.0, 255, 255, 255, 0.14);
+        } else if is_glass {
             draw_rounded_sdf(buf, w, h, cap_x, cap_y, cap_w, cap_h, cap_r, 18, 24, 38, 0.84);
-            // Crisp top inner glass edge without radial cursor halo
             draw_rounded_border_sdf(buf, w, h, cap_x, cap_y, cap_w, cap_h, cap_r, 1.2, 255, 255, 255, 0.28);
         } else {
             draw_rounded_sdf(buf, w, h, cap_x, cap_y, cap_w, cap_h, cap_r, 10, 10, 14, 0.96);
@@ -940,130 +942,158 @@ impl OverlayRenderer {
         acc_g: u8,
         acc_b: u8,
     ) {
-        let pad = 16.0;
-        let mut cy = y + 12.0;
+        let pad = 20.0;
+        let soft_r = ((acc_r as f64) * 0.64 + 255.0 * 0.36).clamp(0.0, 255.0) as u8;
+        let soft_g = ((acc_g as f64) * 0.64 + 255.0 * 0.36).clamp(0.0, 255.0) as u8;
+        let soft_b = ((acc_b as f64) * 0.64 + 255.0 * 0.36).clamp(0.0, 255.0) as u8;
 
-        // A. Active Track Banner strip (when enabled!)
-        if snap.track_banner_enabled && snap.primary_kind == "music" {
-            let banner_h = 22.0;
-            draw_rounded_sdf(
-                buf, w, h,
-                x + pad, cy, cw - pad * 2.0, banner_h, 11.0,
-                acc_r, acc_g, acc_b, 0.18,
-            );
-            draw_rounded_border_sdf(
-                buf, w, h,
-                x + pad, cy, cw - pad * 2.0, banner_h, 11.0, 0.9,
-                acc_r, acc_g, acc_b, 0.45,
-            );
-            // Pulsing live dot
-            draw_rounded_sdf(buf, w, h, x + pad + 8.0, cy + 7.5, 7.0, 7.0, 3.5, acc_r, acc_g, acc_b, 0.98);
-            let src_lbl = if snap.source_app.is_empty() { "Windows Media" } else { &snap.source_app };
-            let banner_txt = format!(
-                "{}  ·  {}  ·  {}",
-                if snap.is_playing { "СЕЙЧАС ИГРАЕТ" } else { "НА ПАУЗЕ" },
-                snap.title,
-                src_lbl
-            );
-            self.draw_text(
-                buf, w, h, self.font_banner, &banner_txt,
-                (x + pad + 20.0) as i32, cy as i32, (cw - pad * 2.0 - 28.0) as i32, banner_h as i32,
-                DT_LEFT, 235, 246, 255, 0.95,
-            );
-            cy += banner_h + 8.0;
-        }
+        if snap.primary_kind == "music" {
+            self.has_media_controls = true;
+            let row1_y = y + 16.0;
 
-        // B. Header row: Cover Art badge + Track Title + Artist
-        let art_sz = 46.0;
-        let art_r = if snap.music_style == "waves" { art_sz * 0.5 } else { 12.0 };
-        draw_rounded_sdf(buf, w, h, x + pad, cy, art_sz, art_sz, art_r, acc_r, acc_g, acc_b, 0.88);
-        if snap.music_style == "waves" {
-            // Vinyl inner groove + center hole
-            draw_rounded_border_sdf(buf, w, h, x + pad + 6.0, cy + 6.0, art_sz - 12.0, art_sz - 12.0, (art_sz - 12.0) * 0.5, 1.0, 255, 255, 255, 0.28);
-            draw_rounded_sdf(buf, w, h, x + pad + art_sz * 0.5 - 5.0, cy + art_sz * 0.5 - 5.0, 10.0, 10.0, 5.0, 12, 12, 16, 0.95);
-        } else {
-            let icon = if snap.primary_kind == "music" { "♫" } else { "◈" };
-            self.draw_text(
-                buf, w, h, self.font_bold, icon,
-                (x + pad) as i32, cy as i32, art_sz as i32, art_sz as i32,
-                DT_CENTER, 255, 255, 255, 0.98,
-            );
-        }
-
-        let tx = (x + pad + art_sz + 12.0) as i32;
-        let tw = (cw - pad * 2.0 - art_sz - 16.0).max(80.0) as i32;
-        self.draw_text(buf, w, h, self.font_bold, &snap.title, tx, cy as i32 + 2, tw, 22, DT_LEFT, 255, 255, 255, 0.98);
-        self.draw_text(buf, w, h, self.font_sub, &snap.subtitle, tx, cy as i32 + 24, tw, 18, DT_LEFT, 185, 198, 218, 0.88);
-        cy += art_sz + 10.0;
-
-        // C. Word-by-Word Karaoke Lyrics spotlight!
-        if snap.lyrics_enabled && snap.primary_kind == "music" && !snap.lyric_line.is_empty() {
-            let lyr_h = 30.0;
-            draw_rounded_sdf(buf, w, h, x + pad, cy, cw - pad * 2.0, lyr_h, 10.0, 255, 255, 255, 0.06);
-            if snap.lyrics_word_highlight && !snap.lyric_words.is_empty() {
-                self.render_karaoke_words(
-                    buf, w, h,
-                    x + pad + 10.0, cy, cw - pad * 2.0 - 20.0, lyr_h,
-                    &snap.lyric_words, snap.active_word_idx,
-                    acc_r, acc_g, acc_b,
-                );
+            // ROW 1: 54x54 Rounded Cover Art + Bold Title/Artist + 5-Bar Symmetric Equalizer
+            let art_sz = 54.0;
+            let art_r = if snap.music_style == "waves" { art_sz * 0.5 } else { 14.0 };
+            draw_rounded_sdf(buf, w, h, x + pad, row1_y, art_sz, art_sz, art_r, acc_r, acc_g, acc_b, 0.90);
+            if snap.music_style == "waves" {
+                draw_rounded_border_sdf(buf, w, h, x + pad + 6.0, row1_y + 6.0, art_sz - 12.0, art_sz - 12.0, (art_sz - 12.0) * 0.5, 1.0, 255, 255, 255, 0.28);
+                draw_rounded_sdf(buf, w, h, x + pad + art_sz * 0.5 - 5.0, row1_y + art_sz * 0.5 - 5.0, 10.0, 10.0, 5.0, 16, 12, 14, 0.96);
             } else {
                 self.draw_text(
-                    buf, w, h, self.font_karaoke, &snap.lyric_line,
-                    (x + pad + 10.0) as i32, cy as i32, (cw - pad * 2.0 - 20.0) as i32, lyr_h as i32,
+                    buf, w, h, self.font_bold, "♫",
+                    (x + pad) as i32, row1_y as i32, art_sz as i32, art_sz as i32,
                     DT_CENTER, 255, 255, 255, 0.96,
                 );
             }
-            cy += lyr_h + 8.0;
-        }
 
-        // D. Interactive Moving Animated Audio Wave Timeline (60 FPS!)
-        if snap.primary_kind == "music" {
-            self.has_media_controls = true;
-            let bar_x = x + pad;
-            let bar_w = cw - pad * 2.0;
-            let bar_h = 22.0;
-            self.seek_rect = (bar_x, cy, bar_w, bar_h);
+            // 5-bar symmetric animated equalizer on top right
+            let eq_w = 34.0;
+            let eq_x0 = x + cw - pad - eq_w;
+            let eq_mid_y = row1_y + art_sz * 0.5;
+            let eq_base: [f64; 5] = [15.0, 9.0, 25.0, 10.0, 14.0];
+            let eq_ph: [f64; 5] = [0.0, 1.3, 0.6, 2.2, 1.7];
+            for bi in 0..5 {
+                let bh = if snap.is_playing {
+                    (eq_base[bi] + (self.wave_phase * 1.2 + eq_ph[bi]).sin() * if bi == 2 { 5.0 } else { 3.8 }).clamp(5.0, 28.0)
+                } else {
+                    eq_base[bi] * 0.78
+                };
+                draw_rounded_sdf(
+                    buf, w, h,
+                    eq_x0 + (bi as f64) * 6.8,
+                    eq_mid_y - bh * 0.5,
+                    3.4, bh, 1.7,
+                    soft_r, soft_g, soft_b, 0.96,
+                );
+            }
 
+            let tx = (x + pad + art_sz + 14.0) as i32;
+            let tw = (eq_x0 - (x + pad + art_sz + 22.0)).max(80.0) as i32;
+            self.draw_text(buf, w, h, self.font_bold, &snap.title, tx, row1_y as i32 + 5, tw, 24, DT_LEFT, 255, 255, 255, 0.99);
+            self.draw_text(buf, w, h, self.font_sub, &snap.subtitle, tx, row1_y as i32 + 30, tw, 20, DT_LEFT, 232, 224, 226, 0.78);
+
+            // ROW 2: Clean Boxless Single-Line Karaoke Lyric Spotlight
+            let lyr_y = row1_y + art_sz + 14.0;
+            let lyr_h = 26.0;
+            if snap.lyrics_enabled && !snap.lyric_line.is_empty() {
+                if snap.lyrics_word_highlight && !snap.lyric_words.is_empty() {
+                    self.render_karaoke_words(
+                        buf, w, h,
+                        x + pad, lyr_y, cw - pad * 2.0, lyr_h,
+                        &snap.lyric_words, snap.active_word_idx,
+                    );
+                } else {
+                    self.draw_text(
+                        buf, w, h, self.font_karaoke, &snap.lyric_line,
+                        (x + pad) as i32, lyr_y as i32, (cw - pad * 2.0) as i32, lyr_h as i32,
+                        DT_LEFT, 255, 255, 255, 0.98,
+                    );
+                }
+            } else {
+                let fallback_lbl = if snap.source_app.is_empty() { "Windows Media" } else { &snap.source_app };
+                self.draw_text(
+                    buf, w, h, self.font_sub, fallback_lbl,
+                    (x + pad) as i32, lyr_y as i32, (cw - pad * 2.0) as i32, lyr_h as i32,
+                    DT_LEFT, 255, 255, 255, 0.48,
+                );
+            }
+
+            // ROW 3: Elapsed (M:SS) | Squiggly Wave + Solid Dot + Flat Unplayed Line | Remaining (-M:SS)
+            let seek_y = lyr_y + lyr_h + 12.0;
+            let seek_h = 20.0;
+            let dur = if snap.duration_sec > 0.5 { snap.duration_sec } else { 200.0 };
+            let pos = snap.position_sec.clamp(0.0, dur);
+            let rem = (dur - pos).max(0.0);
             let progress = if snap.duration_sec > 0.5 {
-                (snap.position_sec / snap.duration_sec).clamp(0.0, 1.0)
+                (pos / dur).clamp(0.0, 1.0)
             } else {
                 (snap.progress_pct as f64 / 100.0).clamp(0.0, 1.0)
             };
 
-            if snap.wave_seekbar_enabled || snap.music_style == "flow_wave" {
-                draw_animated_wave(
-                    buf, w, h,
-                    bar_x, cy + bar_h * 0.5, bar_w,
-                    if snap.is_playing { 6.2 } else { 2.0 },
-                    progress, self.wave_phase,
-                    acc_r, acc_g, acc_b, 90, 100, 120,
-                );
-            } else {
-                draw_rounded_sdf(buf, w, h, bar_x, cy + 9.0, bar_w, 4.0, 2.0, 255, 255, 255, 0.16);
-                draw_rounded_sdf(buf, w, h, bar_x, cy + 9.0, (bar_w * progress).max(4.0), 4.0, 2.0, acc_r, acc_g, acc_b, 0.98);
-            }
-            // Playhead glowing orb
+            let elapsed_txt = format!("{}:{:02}", (pos as u64) / 60, (pos as u64) % 60);
+            let rem_txt = format!("-{}:{:02}", (rem as u64) / 60, (rem as u64) % 60);
+            let lbl_w = 38.0;
+            self.draw_text(buf, w, h, self.font_sub, &elapsed_txt, (x + pad) as i32, seek_y as i32, lbl_w as i32, seek_h as i32, DT_LEFT, 255, 255, 255, 0.85);
+            self.draw_text(buf, w, h, self.font_sub, &rem_txt, (x + cw - pad - lbl_w) as i32, seek_y as i32, lbl_w as i32, seek_h as i32, DT_RIGHT, 255, 255, 255, 0.85);
+
+            let bar_x = x + pad + lbl_w + 6.0;
+            let bar_w = (cw - pad * 2.0 - lbl_w * 2.0 - 12.0).max(80.0);
+            self.seek_rect = (bar_x, seek_y, bar_w, seek_h);
+
+            draw_animated_wave(
+                buf, w, h,
+                bar_x, seek_y + seek_h * 0.5, bar_w,
+                if snap.wave_seekbar_enabled || snap.music_style == "flow_wave" {
+                    if snap.is_playing { 3.5 } else { 2.6 }
+                } else {
+                    0.0
+                },
+                progress, self.wave_phase,
+                soft_r, soft_g, soft_b, 255, 255, 255,
+            );
+            // Solid circular playhead dot matching the wave tint
             let px = bar_x + bar_w * progress;
-            draw_rounded_sdf(buf, w, h, px - 5.0, cy + bar_h * 0.5 - 5.0, 10.0, 10.0, 5.0, 255, 255, 255, 0.98);
-            cy += bar_h + 8.0;
+            draw_rounded_sdf(buf, w, h, px - 4.5, seek_y + seek_h * 0.5 - 4.5, 9.0, 9.0, 4.5, soft_r, soft_g, soft_b, 0.99);
 
-            // E. Interactive Media Control Buttons (⏮  ⏯  ⏭)
-            let btn_y = (y + ch - 44.0).max(cy);
-            let mid_x = x + cw * 0.5;
-            self.btn_prev_rect = (mid_x - 86.0, btn_y, 44.0, 32.0);
-            self.btn_play_rect = (mid_x - 24.0, btn_y - 2.0, 48.0, 36.0);
-            self.btn_next_rect = (mid_x + 42.0, btn_y, 44.0, 32.0);
+            // ROW 4: 5-Icon Bottom Transport Bar (♡ · ⏮ · Translucent Circle ⏸/▶ · ⏭ · 🔊)
+            let btn_row_cy = y + ch - 34.0;
+            let col_w = (cw - pad * 2.0) / 5.0;
+            let col_cx = |idx: usize| x + pad + col_w * (idx as f64 + 0.5);
 
-            draw_rounded_sdf(buf, w, h, self.btn_prev_rect.0, self.btn_prev_rect.1, 44.0, 32.0, 14.0, 255, 255, 255, 0.10);
-            draw_rounded_sdf(buf, w, h, self.btn_play_rect.0, self.btn_play_rect.1, 48.0, 36.0, 18.0, acc_r, acc_g, acc_b, 0.94);
-            draw_rounded_sdf(buf, w, h, self.btn_next_rect.0, self.btn_next_rect.1, 44.0, 32.0, 14.0, 255, 255, 255, 0.10);
+            // Col 0: Heart
+            let hx = col_cx(0);
+            self.draw_text(buf, w, h, self.font_bold, "♡", (hx - 18.0) as i32, (btn_row_cy - 18.0) as i32, 36, 36, DT_CENTER, 255, 255, 255, 0.88);
 
-            self.draw_text(buf, w, h, self.font_bold, "⏮", self.btn_prev_rect.0 as i32, self.btn_prev_rect.1 as i32, 44, 32, DT_CENTER, 240, 245, 255, 0.95);
-            self.draw_text(buf, w, h, self.font_bold, if snap.is_playing { "⏸" } else { "▶" }, self.btn_play_rect.0 as i32, self.btn_play_rect.1 as i32, 48, 36, DT_CENTER, 255, 255, 255, 0.98);
-            self.draw_text(buf, w, h, self.font_bold, "⏭", self.btn_next_rect.0 as i32, self.btn_next_rect.1 as i32, 44, 32, DT_CENTER, 240, 245, 255, 0.95);
+            // Col 1: Prev
+            let prev_cx = col_cx(1);
+            self.btn_prev_rect = (prev_cx - 22.0, btn_row_cy - 20.0, 44.0, 40.0);
+            self.draw_text(buf, w, h, self.font_bold, "⏮", self.btn_prev_rect.0 as i32, self.btn_prev_rect.1 as i32, 44, 40, DT_CENTER, 255, 255, 255, 0.96);
+
+            // Col 2: Large translucent circular Play/Pause (50x50)
+            let play_cx = col_cx(2);
+            self.btn_play_rect = (play_cx - 25.0, btn_row_cy - 25.0, 50.0, 50.0);
+            draw_rounded_sdf(buf, w, h, self.btn_play_rect.0, self.btn_play_rect.1, 50.0, 50.0, 25.0, 255, 255, 255, 0.18);
+            self.draw_text(buf, w, h, self.font_bold, if snap.is_playing { "⏸" } else { "▶" }, self.btn_play_rect.0 as i32, self.btn_play_rect.1 as i32, 50, 50, DT_CENTER, 255, 255, 255, 0.99);
+
+            // Col 3: Next
+            let next_cx = col_cx(3);
+            self.btn_next_rect = (next_cx - 22.0, btn_row_cy - 20.0, 44.0, 40.0);
+            self.draw_text(buf, w, h, self.font_bold, "⏭", self.btn_next_rect.0 as i32, self.btn_next_rect.1 as i32, 44, 40, DT_CENTER, 255, 255, 255, 0.96);
+
+            // Col 4: Speaker Output Icon
+            let spk_cx = col_cx(4);
+            self.draw_text(buf, w, h, self.font_bold, "🔊", (spk_cx - 18.0) as i32, (btn_row_cy - 18.0) as i32, 36, 36, DT_CENTER, 255, 255, 255, 0.88);
         } else {
             // Non-music expanded summary (Timer / Network / Battery)
+            let cy = y + 16.0;
+            let art_sz = 44.0;
+            draw_rounded_sdf(buf, w, h, x + pad, cy, art_sz, art_sz, 12.0, acc_r, acc_g, acc_b, 0.88);
+            self.draw_text(buf, w, h, self.font_bold, "◈", (x + pad) as i32, cy as i32, art_sz as i32, art_sz as i32, DT_CENTER, 255, 255, 255, 0.98);
+            let tx = (x + pad + art_sz + 12.0) as i32;
+            let tw = (cw - pad * 2.0 - art_sz - 16.0).max(80.0) as i32;
+            self.draw_text(buf, w, h, self.font_bold, &snap.title, tx, cy as i32 + 2, tw, 22, DT_LEFT, 255, 255, 255, 0.98);
+            self.draw_text(buf, w, h, self.font_sub, &snap.subtitle, tx, cy as i32 + 24, tw, 18, DT_LEFT, 185, 198, 218, 0.88);
+
             let info = format!(
                 "↓ {:.1} МБ/с  ·  ↑ {:.1} МБ/с  ·  Батарея {}%  ·  ПКМ — свернуть",
                 snap.net_down_mbps, snap.net_up_mbps, snap.battery_percent
@@ -1076,7 +1106,7 @@ impl OverlayRenderer {
         }
     }
 
-    /// Renders a lyric line word-by-word, spotlighting the exact currently sung word with a glowing pill!
+    /// Renders a clean single-line karaoke lyric: bright white for sung/current words, soft translucent grey for upcoming words.
     unsafe fn render_karaoke_words(
         &mut self,
         buf: &mut [u8],
@@ -1088,65 +1118,37 @@ impl OverlayRenderer {
         row_h: f64,
         words: &[String],
         active_idx: i32,
-        acc_r: u8,
-        acc_g: u8,
-        acc_b: u8,
     ) {
         let old_font = SelectObject(self.text_dc, self.font_karaoke);
         let mut widths: Vec<f64> = Vec::with_capacity(words.len());
         let space_w = 5.5;
-        let mut total_w = 0.0;
-        for (i, word) in words.iter().enumerate() {
+        for word in words {
             let u16s: Vec<u16> = word.encode_utf16().collect();
             let mut sz = SIZE { cx: 0, cy: 0 };
             if !u16s.is_empty() {
                 GetTextExtentPoint32W(self.text_dc, u16s.as_ptr(), u16s.len() as i32, &mut sz);
             }
-            let ww = (sz.cx as f64).max(10.0);
-            widths.push(ww);
-            total_w += ww + if i > 0 { space_w } else { 0.0 };
+            widths.push((sz.cx as f64).max(8.0));
         }
         SelectObject(self.text_dc, old_font);
 
-        let mut cursor_x = if total_w < max_w {
-            x + (max_w - total_w) * 0.5
-        } else {
-            x
-        };
-
+        let mut cursor_x = x;
         for (i, word) in words.iter().enumerate() {
             let ww = widths[i];
-            if cursor_x + ww > x + max_w + 8.0 {
+            if cursor_x + ww > x + max_w + 4.0 {
                 break;
             }
             let idx_i = i as i32;
-            if idx_i == active_idx {
-                // Active sung word: glowing accent karaoke pill + crisp bright text!
-                draw_rounded_sdf(
-                    buf, w, h,
-                    cursor_x - 4.0, y + 4.0, ww + 8.0, row_h - 8.0, 6.0,
-                    acc_r, acc_g, acc_b, 0.36,
-                );
-                self.draw_text(
-                    buf, w, h, self.font_karaoke, word,
-                    cursor_x as i32, y as i32, (ww + 4.0) as i32, row_h as i32,
-                    DT_LEFT, 255, 255, 255, 1.0,
-                );
-            } else if active_idx >= 0 && idx_i < active_idx {
-                // Already sung word
-                self.draw_text(
-                    buf, w, h, self.font_karaoke, word,
-                    cursor_x as i32, y as i32, (ww + 4.0) as i32, row_h as i32,
-                    DT_LEFT, 226, 232, 240, 0.86,
-                );
+            let alpha = if active_idx < 0 || idx_i <= active_idx {
+                1.0
             } else {
-                // Upcoming word
-                self.draw_text(
-                    buf, w, h, self.font_karaoke, word,
-                    cursor_x as i32, y as i32, (ww + 4.0) as i32, row_h as i32,
-                    DT_LEFT, 160, 174, 196, 0.56,
-                );
-            }
+                0.44
+            };
+            self.draw_text(
+                buf, w, h, self.font_karaoke, word,
+                cursor_x as i32, y as i32, (ww + 4.0) as i32, row_h as i32,
+                DT_LEFT, 255, 255, 255, alpha,
+            );
             cursor_x += ww + space_w;
         }
     }
@@ -1257,6 +1259,45 @@ fn rounded_sdf(px: f64, py: f64, x: f64, y: f64, rw: f64, rh: f64, radius: f64) 
     dx.hypot(dy) - rad
 }
 
+fn draw_rounded_vgrad_sdf(
+    buf: &mut [u8],
+    w: usize,
+    h: usize,
+    x: f64,
+    y: f64,
+    rw: f64,
+    rh: f64,
+    radius: f64,
+    r0: u8,
+    g0: u8,
+    b0: u8,
+    a0: f64,
+    r1: u8,
+    g1: u8,
+    b1: u8,
+    a1: f64,
+) {
+    let x0 = (x.floor() as i32 - 1).max(0) as usize;
+    let y0 = (y.floor() as i32 - 1).max(0) as usize;
+    let x1 = ((x + rw).ceil() as i32 + 1).min(w as i32 - 1) as usize;
+    let y1 = ((y + rh).ceil() as i32 + 1).min(h as i32 - 1) as usize;
+    let denom = rh.max(1.0);
+    for py in y0..=y1 {
+        let t = ((py as f64 - y) / denom).clamp(0.0, 1.0);
+        let r = (r0 as f64 * (1.0 - t) + r1 as f64 * t) as u8;
+        let g = (g0 as f64 * (1.0 - t) + g1 as f64 * t) as u8;
+        let b = (b0 as f64 * (1.0 - t) + b1 as f64 * t) as u8;
+        let a = a0 * (1.0 - t) + a1 * t;
+        for px in x0..=x1 {
+            let d = rounded_sdf(px as f64 + 0.5, py as f64 + 0.5, x, y, rw, rh, radius);
+            if d < 0.75 {
+                let cov = if d > -0.75 { (0.75 - d) / 1.5 } else { 1.0 };
+                blend_premul_pixel(buf, w, h, px, py, r, g, b, a * cov);
+            }
+        }
+    }
+}
+
 fn draw_rounded_sdf(
     buf: &mut [u8],
     w: usize,
@@ -1353,7 +1394,8 @@ fn draw_radial_glow(
     }
 }
 
-/// Renders a 60 FPS moving multi-harmonic animated audio wave seekbar with anti-aliased thickness!
+/// Renders the reference H26.12.6 seekbar: smooth animated sinusoidal squiggly wave on the played portion
+/// transitioning cleanly into a straight flat translucent horizontal line for the remaining track.
 fn draw_animated_wave(
     buf: &mut [u8],
     w: usize,
@@ -1373,28 +1415,30 @@ fn draw_animated_wave(
 ) {
     let split_x = x0 + wave_w * progress.clamp(0.0, 1.0);
     let steps = (wave_w as i32).max(16);
+    let freq = (std::f64::consts::PI * 2.0 * 11.2) / wave_w.max(1.0);
     for i in 0..=steps {
         let t = i as f64 / steps as f64;
         let px = x0 + t * wave_w;
         let active = px <= split_x;
-        let local_amp = if active { amp } else { amp * 0.35 };
-        // Smooth edge taper
-        let env = (t * std::f64::consts::PI).sin().powf(0.45);
-        let y_off = ((t * 22.0 - phase).sin() * 0.65 + (t * 37.0 - phase * 1.45).sin() * 0.35)
-            * local_amp
-            * env;
-        let py = y_mid + y_off;
-        let (cr, cg, cb, al) = if active {
-            (ar, ag, ab, 0.96)
+        let py = if active && amp > 0.1 {
+            let dist_end = (split_x - px).max(0.0);
+            let end_taper = (dist_end / 10.0).min(1.0);
+            let start_taper = ((px - x0) / 6.0).min(1.0);
+            y_mid + ((px - x0) * freq - phase).sin() * amp * end_taper * start_taper
         } else {
-            (ir, ig, ib, 0.42)
+            y_mid
+        };
+        let (cr, cg, cb, al) = if active {
+            (ar, ag, ab, 0.98)
+        } else {
+            (ir, ig, ib, 0.32)
         };
         let ix = px.round() as i32;
         let iy = py.round() as i32;
         for dy in -1..=1 {
             let yy = iy + dy;
             if ix >= 0 && ix < w as i32 && yy >= 0 && yy < h as i32 {
-                let weight = if dy == 0 { 1.0 } else { 0.45 };
+                let weight = if dy == 0 { 1.0 } else { 0.55 };
                 blend_premul_pixel(buf, w, h, ix as usize, yy as usize, cr, cg, cb, al * weight);
             }
         }

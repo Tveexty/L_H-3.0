@@ -34,7 +34,7 @@ const EDITION: &str = match option_env!("LUMA_EDITION") {
 
 const BETA_VERSION: &str = match option_env!("LUMA_BETA_VERSION") {
     Some(v) => v,
-    None => "H26.12.5",
+    None => "H26.12.6",
 };
 
 fn main() {

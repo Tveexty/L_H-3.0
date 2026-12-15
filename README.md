@@ -10,7 +10,7 @@
 
 <p>
   <a href="https://github.com/Tveexty/L_H-3.0/releases/tag/v2.0.5"><img src="https://img.shields.io/badge/Stable-v2.0.5%20Horizon%20(Weekly)-2563eb?style=for-the-badge" alt="Release v2.0.5" /></a>
-  <a href="https://github.com/Tveexty/L_H-3.0/releases/tag/vH26.12.5"><img src="https://img.shields.io/badge/Beta%20Client-H26.12.5%20%C2%B7%20Rust%20LumaCore--RS%204.0-ea580c?style=for-the-badge" alt="Beta H26.12.5" /></a>
+  <a href="https://github.com/Tveexty/L_H-3.0/releases/tag/vH26.12.6"><img src="https://img.shields.io/badge/Beta%20Client-H26.12.6%20%C2%B7%20Rust%20LumaCore--RS%204.0-ea580c?style=for-the-badge" alt="Beta H26.12.6" /></a>
   <img src="https://img.shields.io/badge/Apps-21%20Standalone%20Modules-10b981?style=for-the-badge" alt="21 Standalone Apps" />
   <img src="https://img.shields.io/badge/Kernel-LumaCore--RS%204.0%20(Rust)-0ea5e9?style=for-the-badge" alt="LumaCore-RS 4.0" />
 </p>
@@ -20,15 +20,15 @@
   &nbsp;&nbsp;·&nbsp;&nbsp;
   <a href="https://github.com/Tveexty/L_H-3.0/raw/main/LumaOS_2.0.5_Base.exe">⬇️ Скачать LumaOS_2.0.5_Base.exe (Base)</a>
   <br />
-  <a href="https://github.com/Tveexty/L_H-3.0/raw/main/beta/LumaOS_H26.12.5_Pro.exe">🦀 Бета-клиент H26.12.5 Pro (Rust-ядро LumaCore-RS 4.0 + BT-менеджер + Монитор батарей)</a>
+  <a href="https://github.com/Tveexty/L_H-3.0/raw/main/beta/LumaOS_H26.12.6_Pro.exe">🦀 Бета-клиент H26.12.6 Pro (Вечное сохранение настроек + Новый плеер Dynamic Island 2.0)</a>
   &nbsp;&nbsp;·&nbsp;&nbsp;
-  <a href="https://github.com/Tveexty/L_H-3.0/raw/main/beta/LumaOS_H26.12.5_Base.exe">🦀 Бета-клиент H26.12.5 Base</a>
+  <a href="https://github.com/Tveexty/L_H-3.0/raw/main/beta/LumaOS_H26.12.6_Base.exe">🦀 Бета-клиент H26.12.6 Base</a>
   <br />
   <a href="https://github.com/Tveexty/L_H-3.0/releases/tag/v2.0.5">📦 Релиз v2.0.5</a>
   &nbsp;&nbsp;·&nbsp;&nbsp;
   <a href="docs/patch_notes/PATCH_NOTES_2.0.5.md">📝 Патч-ноут 2.0.5</a>
   &nbsp;&nbsp;·&nbsp;&nbsp;
-  <a href="docs/patch_notes/PATCH_NOTES_H26.12.5.md">🦀 Патч-ноут Beta H26.12.5</a>
+  <a href="docs/patch_notes/PATCH_NOTES_H26.12.6.md">🦀 Патч-ноут Beta H26.12.6</a>
   &nbsp;&nbsp;·&nbsp;&nbsp;
   <a href="CHANGELOG.md">📜 Полный Changelog</a>
 </h3>
@@ -41,25 +41,25 @@
 
 ---
 
-## Что нового в **Luma OS 2.0.5 + Бета-тест клиент `H26.12.5`**
+## Что нового в **Luma OS 2.0.5 + Бета-тест клиент `H26.12.6`**
 
 | Функция | Описание |
 | :--- | :--- |
-| **🔋 Монитор батарей 2.4GHz / Bluetooth (Beta `H26.12.5`)** | Встроенный системный монитор батарей (по мотивам `Wireless-Device-Battery-Monitor`): поддержка 2.4GHz HID (Logitech HID++ 2.0, Razer, SteelSeries, Ardor, Ajazz, IO, VXE/ATK, Lamzu, Scyrox, Rapoo, Darmoshark, Keychron) + BT/BLE, 4 стиля значка в панели задач (Капсула / Столбик / Число % / Кольцо), честное «Неизвестно», фильтрация скачков «Прежние показания», JSONL-история с графиками 24ч/7д, свои имена/значки/цвета, Совместимый режим и 1-клик обезличенная диагностика. |
-| **📶 Полноценный Bluetooth-менеджер в Панели управления (Beta `H26.12.5`)** | Интерактивный выбор подключённых, сопряжённых и ближайших Bluetooth-устройств прямо внутри Панели управления: подключение, отключение, сопряжение (PIN), удаление («Забыть»), активный поиск рядом и переключение вывода звука через нативные Win32 `bthprops.cpl` + WinRT `AudioPlaybackConnection`. Плюс отключаемое плавающее окно заряда Bluetooth (`×` и Настройки). |
-| **✨ Чистый UI без световых ореолов (Beta `H26.12.5`)** | Полностью удалён курсорный ореол наведения в Dynamic Island 2.0 (веб + Rust Win32) и в Настройках, а настройки Status Bar убраны из раздела Dynamic Island 2.0 (оставлены в Настройках → Уведомления). |
+| **💾 Вечное 4-уровневое сохранение всех настроек (Beta `H26.12.6`)** | Если пользователь уже заходил в Luma OS, все настройки (темы, обои, Dynamic Island, Панель управления, Часы, Погода, Bluetooth, Виджеты, Сетка — `shell_state` + 35+ ключей `luma_*`) гарантированно сохраняются между обновлениями и перезапусками: предзагрузка с диска ДО рендера React, автоматическое зеркалирование на диск, постоянный профиль `%APPDATA%\LumaOS\ShellProfile` и анти-вайп защита `EternalStateStore`. |
+| **🎵 Новый визуальный дизайн плеера Dynamic Island 2.0 (Beta `H26.12.6`)** | Карточка `404×228` (`r=36px`) с полноэкранной обложкой трека и адаптивным градиентным тонированием, 5-полосный пастельный эквалайзер, чистая строка живого караоке-текста песни без рамок (`lrclib.net`), волнистый таймлайн проигранной части с точкой и прямой линией (`M:SS` / `−M:SS`) и 5-кнопочная нижняя панель управления (Избранное `♡`, `⏮`, полупрозрачная круглая `⏸`/`▶`, `⏭`, переключатель аудиовыхода Windows) — в веб-оболочке и в нативном Rust Win32-оверлее. |
+| **📝 Исправленные Патч-ноуты и «О системе» (Beta `H26.12.6`)** | Удалены устаревшие упоминания `1.9` / `OXYGEN` / `LumaCore 1.4`, добавлены компактные чипы версий с фильтрами `Все` / `Бета H26.12.x` / `Стабильные`, точный бейдж `УСТАНОВЛЕНА`, структурированные списки и ссылки на GitHub. |
+| **🔋 Монитор батарей 2.4GHz / Bluetooth + Bluetooth-менеджер (Beta `H26.12.5+`)** | Встроенный системный монитор батарей (2.4GHz HID Logitech/Razer/SteelSeries/Ardor/Ajazz/IO/VXE/Scyrox + BT/BLE, 4 стиля значка, JSONL-графики 24ч/7д, честное «Неизвестно», диагностика) и полноценный менеджер Bluetooth прямо в Панели управления + отключаемое плавающее окно Bluetooth. |
 | **🦀 Гибридное Rust-ядро `LumaCore-RS 4.0` (Beta `H26.12.4+`)** | Главный `.exe` скомпилирован на **Rust (`rust_kernel/`)**: шлюз безопасности на `127.0.0.1:49216`, 256-битный CSPRNG-токен `X-Luma-Token` (`BCryptGenRandom`), защита от DNS-rebinding (`Host`/`Origin`/`POST`+`JSON`), встроенный Watchdog подсистем и нативный Win32 Dynamic Island 2.0 поверх всех окон Windows. |
-| **🏝️ Dynamic Island 2.0 — Баннер, Караоке, Живая волна и Поверх всех окон** | Настраиваемый **баннер активного трека**, **пословная караоке-подсветка текста песен** (`lrclib.net` + Enhanced LRC), стиль плеера **«Живая волна»** (60 FPS анимированная волна вместо плоской линии), сверхплавная 4x sub-stepped физика пружин и интерактивная работа (`⏮ ⏯ ⏭`, перемотка, свайпы) поверх любых приложений Windows. |
 | **📦 21 автономное приложение-дополнение (`apps/<id>/`)** | Все 21 встроенных приложения отделены от ядра ОС: выбирайте галочкой 1–3 модуля в **Магазине приложений Luma** и обновляйте напрямую из GitHub **без смены версии Luma OS (`2.0.5`)**. |
 
 ---
 
-## Сравнение каналов и редакций **Luma OS `2.0.5` & Beta `H26.12.5`**
+## Сравнение каналов и редакций **Luma OS `2.0.5` & Beta `H26.12.6`**
 
-| Возможности | `Luma OS 2.0.5 Base` | `Luma OS 2.0.5 Pro` | `Beta H26.12.5 (Base/Pro)` |
+| Возможности | `Luma OS 2.0.5 Base` | `Luma OS 2.0.5 Pro` | `Beta H26.12.6 (Base/Pro)` |
 | :--- | :---: | :---: | :---: |
 | **Цикл обновлений** | Еженедельный стабильный `2.x.x` | Еженедельный стабильный `2.x.x` | Личные тестовые задачи `H26.12.x` |
-| **Rust-ядро `LumaCore-RS 4.0` + Dynamic Island 2.0 + Монитор батарей 2.4G/BT** | — (чистая стабильная база) | — (чистая стабильная база) | **✅ Полностью (Rust + Zero-Flicker + BT-менеджер)** |
+| **Rust-ядро `LumaCore-RS 4.0` + Новый плеер Dynamic Island 2.0 + Вечное сохранение + BT/АКБ** | — (чистая стабильная база) | — (чистая стабильная база) | **✅ Полностью (Rust + Zero-Flicker + BT/АКБ)** |
 | **21 автономное приложение (обновляются без ОС)** | ✅ Полностью | ✅ Полностью | ✅ Полностью |
 | **Права в Windows** | Пользователь (без UAC) | **Полные права Администратора (UAC)** | Base или Pro на выбор |
 
