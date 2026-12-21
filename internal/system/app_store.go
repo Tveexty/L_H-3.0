@@ -171,12 +171,12 @@ func loadBuiltinStoreCatalogLocked() []StoreAppManifestEntry {
 func defaultBuiltinStoreCatalog() []StoreAppManifestEntry {
 	return []StoreAppManifestEntry{
 		{
-			ID: "luma_browser", Name: "Luma Browser", Category: "Интернет и Автономность", Version: "2.1.0",
-			MinOSVersion: "2.1.0", SizeMB: 9.8, Icon: "Globe", Color: "from-blue-600 to-indigo-600",
+			ID: "luma_browser", Name: "Luma Browser", Category: "Интернет и Автономность", Version: "2.1.1",
+			MinOSVersion: "2.1.0", SizeMB: 56.0, Icon: "Globe", Color: "from-blue-600 to-indigo-600",
 			Author: "Luma OS Core", Removable: true, Core: false, Standalone: true,
-			Summary:     "Собственный многовкладочный браузер на базе Chromium WebView2 с Luma Shield, подсказками, закладками и историей",
-			Description: "Полноценный встроенный браузер Luma OS: вкладки, инкогнито, умный омнибокс с автоподсказками и выбором поисковика, закладки, история, защита от рекламы/трекеров Luma Shield и нативный движок Chromium WebView2 для любых сайтов без ограничений iframe/CORS.",
-			Changelog:   "v2.1.0: Первый релиз Luma Browser — вкладки, Speed Dial, закладки/история на диске, Luma Shield и нативный движок Chromium WebView2.",
+			Summary:     "Отдельный нативный браузер Luma Browser 2.1.1 (Chromium WebView2) с импортом из Chrome, 7 темами, Game Mode, Luma Shield и умным сном вкладок",
+			Description: "Полноценное отдельное приложение Windows на Chromium WebView2: 7 встроенных тем с живыми обоями + режим Game, 12 форм вкладок/кнопок/плиток, настраиваемые контуры («Поток», градиент, сплошной цвет), 4 виджета на стартовой странице (Часы, Таймер Фокус, Неделя, Заметка), боковая панель с закреплёнными сайтами, менеджер загрузок, блокировщик рекламы Luma Shield (MV3, 50 300 доменов / 18 211 правил), умный сон и выгрузка фоновых вкладок, а также импорт закладок, истории, Top Sites и поисковика из Google Chrome.",
+			Changelog:   "v2.1.1: Полный перезапуск как отдельное приложение Windows (LumaBrowser.exe), импорт данных из Google Chrome, 7 тем + Game Mode, 12 форм и анимированные контуры, 4 виджета, Luma Shield MV3 (50 300 доменов), менеджер загрузок и умный сон вкладок.",
 			ModuleURL:   DefaultAppStoreManifestURL,
 		},
 		{

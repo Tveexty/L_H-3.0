@@ -184,7 +184,53 @@ export const LumaAutonomyPanel: React.FC<LumaAutonomyPanelProps> = ({
             Свободно выбирайте браузер по умолчанию, обработчики файлов и состав модульных приложений (скачивание/удаление без обновления ОС).
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={async () => {
+              try {
+                const r = await fetch('/api/kernel/browser/standalone', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ action: 'launch' }),
+                });
+                const d = await r.json();
+                if (d?.launched) {
+                  onPushToast('Luma Browser 2.1.1', 'Запущен как отдельное приложение', 'success');
+                } else {
+                  onOpenBrowser();
+                }
+              } catch {
+                onOpenBrowser();
+              }
+            }}
+            className="px-3 py-1.5 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+          >
+            <Globe className="w-3.5 h-3.5" /> Запустить отдельно
+          </button>
+          <button
+            type="button"
+            onClick={async () => {
+              try {
+                const r = await fetch('/api/kernel/browser/standalone', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ action: 'import_chrome' }),
+                });
+                const d = await r.json();
+                if (d?.launched) {
+                  onPushToast('Импорт из Chrome', 'Открыт мастер импорта в отдельном Luma Browser', 'success');
+                } else {
+                  onOpenBrowser();
+                }
+              } catch {
+                onOpenBrowser();
+              }
+            }}
+            className={`px-3 py-1.5 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer ${cardCls}`}
+          >
+            <ExternalLink className="w-3.5 h-3.5 text-sky-400" /> Импорт из Chrome
+          </button>
           <button
             type="button"
             onClick={() => void loadStatus()}

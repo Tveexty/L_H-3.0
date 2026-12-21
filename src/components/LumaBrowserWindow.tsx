@@ -5,6 +5,7 @@ import {
   ArrowRight,
   Bookmark,
   Clock,
+  Download,
   ExternalLink,
   EyeOff,
   Globe,
@@ -139,8 +140,24 @@ export const LumaBrowserWindow: React.FC<LumaBrowserWindowProps> = ({
   const [nativeSupported, setNativeSupported] = useState(false);
   const [nativeOpen, setNativeOpen] = useState(false);
   const [reloadNonce, setReloadNonce] = useState(0);
+  const [standaloneStatus, setStandaloneStatus] = useState<{
+    installed: boolean;
+    supported: boolean;
+    downloading: boolean;
+    progress_pct: number;
+    error: string;
+    path: string;
+  }>({ installed: false, supported: false, downloading: false, progress_pct: 0, error: '', path: '' });
+  const [chromeModalOpen, setChromeModalOpen] = useState(false);
+  const [chromeProfiles, setChromeProfiles] = useState<
+    { id: string; name: string; path: string; browser_name: string; has_bookmarks: boolean; has_history: boolean }[]
+  >([]);
+  const [chromeSelectedPath, setChromeSelectedPath] = useState('');
+  const [chromeImporting, setChromeImporting] = useState(false);
+  const [chromeSummary, setChromeSummary] = useState('');
   const suggestTimerRef = useRef<number | null>(null);
   const addressRef = useRef<HTMLInputElement | null>(null);
+  const wasDownloadingRef = useRef(false);
 
   const activeTab = useMemo(
     () => tabs.find((t) => t.id === activeTabId) || tabs[0],
@@ -174,8 +191,37 @@ export const LumaBrowserWindow: React.FC<LumaBrowserWindowProps> = ({
     }
   }, []);
 
+  const refreshStandaloneStatus = useCallback(async () => {
+    try {
+      const r = await fetch('/api/kernel/browser/standalone', { cache: 'no-store' });
+      if (!r.ok) return;
+      const d = await r.json();
+      setStandaloneStatus({
+        installed: Boolean(d.installed),
+        supported: Boolean(d.supported),
+        downloading: Boolean(d.downloading),
+        progress_pct: Number(d.progress_pct || 0),
+        error: String(d.error || ''),
+        path: String(d.path || ''),
+      });
+      if (wasDownloadingRef.current && !d.downloading && d.installed && d.supported) {
+        wasDownloadingRef.current = false;
+        void fetch('/api/kernel/browser/standalone', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'launch' }),
+        });
+        onPushToast('Luma Browser 2.1.1', 'Скачивание завершено — запускаем отдельное приложение!', 'success');
+      }
+      if (d.downloading) wasDownloadingRef.current = true;
+    } catch {
+      /* offline */
+    }
+  }, [onPushToast]);
+
   useEffect(() => {
     void loadBrowserState();
+    void refreshStandaloneStatus();
     fetch('/api/kernel/browser/native', { cache: 'no-store' })
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
@@ -185,7 +231,92 @@ export const LumaBrowserWindow: React.FC<LumaBrowserWindowProps> = ({
         }
       })
       .catch(() => {});
-  }, [loadBrowserState]);
+  }, [loadBrowserState, refreshStandaloneStatus]);
+
+  useEffect(() => {
+    if (!standaloneStatus.downloading) return;
+    const t = window.setInterval(() => {
+      void refreshStandaloneStatus();
+    }, 900);
+    return () => window.clearInterval(t);
+  }, [standaloneStatus.downloading, refreshStandaloneStatus]);
+
+  const launchStandaloneApp = async (targetUrl?: string, openImport = false) => {
+    try {
+      const r = await fetch('/api/kernel/browser/standalone', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: openImport ? 'import_chrome' : 'launch',
+          url: targetUrl && targetUrl !== 'luma://home' ? targetUrl : '',
+        }),
+      });
+      const d = await r.json();
+      if (d?.launched) {
+        onPushToast('Luma Browser 2.1.1', openImport ? 'Открыт мастер импорта из Chrome' : 'Запущен как отдельное приложение Windows', 'success');
+      } else {
+        onPushToast('Luma Browser 2.1.1', d?.error || 'Отдельное окно LumaBrowser.exe доступно на Windows', 'info');
+      }
+    } catch {
+      onPushToast('Luma Browser 2.1.1', 'Не удалось запустить LumaBrowser.exe', 'warning');
+    }
+  };
+
+  const installStandaloneApp = async () => {
+    try {
+      wasDownloadingRef.current = true;
+      setStandaloneStatus((s) => ({ ...s, downloading: true, progress_pct: 1, error: '' }));
+      await fetch('/api/kernel/browser/standalone', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'install' }),
+      });
+      onPushToast('Luma Browser 2.1.1', 'Начато скачивание отдельного приложения (54 МБ)...', 'info');
+    } catch {
+      wasDownloadingRef.current = false;
+      onPushToast('Luma Browser 2.1.1', 'Ошибка запуска скачивания', 'warning');
+    }
+  };
+
+  const openChromeImportModal = async () => {
+    setChromeModalOpen(true);
+    setChromeSummary('');
+    try {
+      const r = await fetch('/api/kernel/browser/chrome-profiles', { cache: 'no-store' });
+      const d = await r.json();
+      const list = Array.isArray(d?.profiles) ? d.profiles : [];
+      setChromeProfiles(list);
+      if (list[0]?.path) setChromeSelectedPath(list[0].path);
+    } catch {
+      setChromeProfiles([]);
+    }
+  };
+
+  const runQuickChromeImport = async () => {
+    if (!chromeSelectedPath) return;
+    setChromeImporting(true);
+    setChromeSummary('');
+    try {
+      const r = await fetch('/api/kernel/browser/import-chrome', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ profile_path: chromeSelectedPath, bookmarks: true, search_engine: true }),
+      });
+      const d = await r.json();
+      if (d?.ok) {
+        if (Array.isArray(d.bookmarks)) setBookmarks(d.bookmarks);
+        if (d.settings) setSettings({ ...DEFAULT_SETTINGS, ...d.settings });
+        setChromeSummary(`Импортировано закладок: +${d.bookmarks_added || 0}${d.detected_engine ? ` · Поисковик: ${d.detected_engine}` : ''}`);
+        onPushToast('Импорт из Chrome', `Закладки обновлены (+${d.bookmarks_added || 0})`, 'success');
+      } else {
+        setChromeSummary(d?.error || 'Не удалось выполнить импорт');
+      }
+    } catch {
+      setChromeSummary('Ошибка связи с ядром');
+    } finally {
+      setChromeImporting(false);
+    }
+  };
 
   const recordHistory = useCallback(
     (urlStr: string, titleStr: string, incognito: boolean) => {
@@ -445,7 +576,66 @@ export const LumaBrowserWindow: React.FC<LumaBrowserWindowProps> = ({
   const mutedCls = isDark ? 'text-zinc-400' : 'text-slate-500';
 
   return (
-    <div className={`w-full h-full flex flex-col overflow-hidden ${shellBg}`}>
+    <div className={`relative w-full h-full flex flex-col overflow-hidden ${shellBg}`}>
+      {/* Standalone Luma Browser 2.1.1 Bar */}
+      <div
+        className={`flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 border-b text-[11px] ${
+          isDark
+            ? 'bg-gradient-to-r from-cyan-950/60 via-slate-900/90 to-indigo-950/60 border-cyan-500/20'
+            : 'bg-gradient-to-r from-cyan-50 via-white to-indigo-50 border-cyan-200'
+        }`}
+      >
+        <div className="flex items-center gap-2 min-w-0">
+          <span
+            className={`w-2 h-2 rounded-full shrink-0 ${
+              standaloneStatus.installed ? 'bg-emerald-400' : standaloneStatus.downloading ? 'bg-sky-400 animate-pulse' : 'bg-amber-400'
+            }`}
+          />
+          <span className="font-bold truncate">
+            {standaloneStatus.installed
+              ? 'Luma Browser 2.1.1 — отдельное приложение готово к запуску'
+              : standaloneStatus.downloading
+              ? `Скачивание LumaBrowser.exe… ${standaloneStatus.progress_pct}%`
+              : 'Luma Browser 2.1.1 — скачайте отдельное окно Windows (.exe)'}
+          </span>
+          {standaloneStatus.error && <span className="text-rose-400 truncate">({standaloneStatus.error})</span>}
+        </div>
+        <div className="flex items-center gap-1.5 shrink-0">
+          {standaloneStatus.downloading && (
+            <div className="w-24 h-1.5 rounded-full bg-white/10 overflow-hidden">
+              <div className="h-full bg-gradient-to-r from-cyan-400 to-blue-500 transition-all" style={{ width: `${Math.max(4, standaloneStatus.progress_pct)}%` }} />
+            </div>
+          )}
+          {standaloneStatus.installed ? (
+            <button
+              type="button"
+              onClick={() => void launchStandaloneApp(activeTab?.url, false)}
+              className="px-2.5 py-1 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white font-bold inline-flex items-center gap-1 cursor-pointer"
+            >
+              <ExternalLink className="w-3 h-3" /> Открыть отдельно
+            </button>
+          ) : (
+            <button
+              type="button"
+              disabled={standaloneStatus.downloading}
+              onClick={() => void installStandaloneApp()}
+              className="px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white font-bold inline-flex items-center gap-1 cursor-pointer"
+            >
+              <Download className="w-3 h-3" /> {standaloneStatus.downloading ? 'Загрузка…' : 'Скачать и запустить'}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => void openChromeImportModal()}
+            className={`px-2.5 py-1 rounded-lg border font-bold inline-flex items-center gap-1 cursor-pointer ${
+              isDark ? 'border-white/15 bg-white/5 hover:bg-white/10' : 'border-slate-300 bg-white hover:bg-slate-100'
+            }`}
+          >
+            <Download className="w-3 h-3 text-sky-400" /> Импорт из Chrome
+          </button>
+        </div>
+      </div>
+
       {/* Tab Strip */}
       <div className={`flex items-center gap-1 px-2 pt-2 pb-1 border-b overflow-x-auto ${barBg}`}>
         {tabs.map((tab) => {
@@ -924,6 +1114,99 @@ export const LumaBrowserWindow: React.FC<LumaBrowserWindowProps> = ({
           </aside>
         )}
       </div>
+
+      {/* Chrome Data Import Modal */}
+      {chromeModalOpen && (
+        <div className="absolute inset-0 z-50 bg-black/65 backdrop-blur-sm flex items-center justify-center p-4">
+          <div
+            className={`w-full max-w-md rounded-2xl border shadow-2xl p-5 space-y-4 ${
+              isDark ? 'bg-[#0f172a] border-white/15 text-zinc-100' : 'bg-white border-slate-200 text-slate-900'
+            }`}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="text-sm font-black flex items-center gap-2">
+                <Download className="w-4 h-4 text-sky-400" /> Импорт данных из Google Chrome
+              </div>
+              <button
+                type="button"
+                onClick={() => setChromeModalOpen(false)}
+                className="p-1 rounded-lg hover:bg-white/10 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {chromeProfiles.length > 0 ? (
+              <div className="space-y-3 text-xs">
+                <div>
+                  <label className={`block text-[11px] font-semibold mb-1 ${mutedCls}`}>Найденный профиль Chrome</label>
+                  <select
+                    value={chromeSelectedPath}
+                    onChange={(e) => setChromeSelectedPath(e.target.value)}
+                    className={`w-full px-3 py-2 rounded-xl border text-xs ${
+                      isDark ? 'bg-slate-900 border-white/15 text-white' : 'bg-slate-50 border-slate-300 text-slate-900'
+                    }`}
+                  >
+                    {chromeProfiles.map((pr) => (
+                      <option key={pr.id} value={pr.path}>
+                        {pr.browser_name} · {pr.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <p className={`text-[11px] leading-relaxed ${mutedCls}`}>
+                  Быстрый импорт перенесёт закладки и поисковую систему в Companion и профиль Luma Browser. Для полного переноса SQLite-истории (до 400 записей) и Top Sites откройте мастер прямо в отдельном окне <b>LumaBrowser.exe</b>.
+                </p>
+                {chromeSummary && (
+                  <div className="p-2.5 rounded-xl bg-emerald-500/15 border border-emerald-400/30 text-emerald-300 text-[11px] font-semibold">
+                    {chromeSummary}
+                  </div>
+                )}
+                <div className="flex flex-wrap gap-2 pt-1">
+                  <button
+                    type="button"
+                    disabled={chromeImporting}
+                    onClick={() => void runQuickChromeImport()}
+                    className="flex-1 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white font-bold cursor-pointer"
+                  >
+                    {chromeImporting ? 'Импортируем…' : 'Импортировать закладки'}
+                  </button>
+                  {standaloneStatus.installed && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setChromeModalOpen(false);
+                        void launchStandaloneApp('', true);
+                      }}
+                      className="flex-1 py-2 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white font-bold inline-flex items-center justify-center gap-1 cursor-pointer"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5" /> Полный импорт
+                    </button>
+                  )}
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-3 text-xs">
+                <p className={mutedCls}>
+                  Профили Google Chrome не обнаружены на этом компьютере. Вы также можете запустить мастер импорта напрямую в отдельном приложении Luma Browser.
+                </p>
+                {standaloneStatus.installed && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setChromeModalOpen(false);
+                      void launchStandaloneApp('', true);
+                    }}
+                    className="w-full py-2 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white font-bold cursor-pointer"
+                  >
+                    Открыть мастер импорта в LumaBrowser.exe
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 };

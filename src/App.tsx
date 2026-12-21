@@ -3097,6 +3097,39 @@ export default function App() {
       setCalendarNotifOpen(false);
       return;
     }
+    if (rawStr === 'luma_browser') {
+      if (uninstalledStoreApps.includes('luma_browser')) {
+        pushToast('Магазин приложений Luma', 'Luma Browser удалён — установите его в Магазине приложений', 'info');
+        return openWindow('app_store');
+      }
+      setStartMenuOpen(false);
+      setControlCenterOpen(false);
+      void (async () => {
+        try {
+          const r = await fetch('/api/kernel/browser/standalone', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action: 'launch' }),
+          });
+          const d = await r.json().catch(() => null);
+          if (d?.launched) {
+            pushToast('Luma Browser 2.1.1', 'Открыт как отдельное приложение', 'success');
+            return;
+          }
+        } catch {
+          /* fall back to Companion window */
+        }
+        triggerDockBounce('luma_browser');
+        zCounterRef.current += 1;
+        const nextZ = zCounterRef.current;
+        touchWindowMru('luma_luma_browser');
+        setWindows((prev) => ({
+          ...prev,
+          luma_browser: { open: true, minimized: false, z: nextZ, desktop: activeDesktop },
+        }));
+      })();
+      return;
+    }
     if (id === 'settings' && tab) setSettingsTab(tab);
     triggerDockBounce(id);
     zCounterRef.current += 1;
@@ -3124,13 +3157,36 @@ export default function App() {
       openWindow('app_store');
       return;
     }
-    if (url) {
-      setBrowserInitialUrl(url);
-      window.setTimeout(() => {
-        window.dispatchEvent(new CustomEvent('luma-browser-open-url', { detail: { url, newTab: true } }));
-      }, 60);
-    }
-    openWindow('luma_browser');
+    void (async () => {
+      try {
+        const r = await fetch('/api/kernel/browser/standalone', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'launch', url: url || '' }),
+        });
+        const d = await r.json().catch(() => null);
+        if (d?.launched) {
+          pushToast('Luma Browser 2.1.1', 'Ссылка открыта в отдельном окне Luma Browser', 'success');
+          return;
+        }
+      } catch {
+        /* fallback below */
+      }
+      if (url) {
+        setBrowserInitialUrl(url);
+        window.setTimeout(() => {
+          window.dispatchEvent(new CustomEvent('luma-browser-open-url', { detail: { url, newTab: true } }));
+        }, 60);
+      }
+      triggerDockBounce('luma_browser');
+      zCounterRef.current += 1;
+      const nextZ = zCounterRef.current;
+      touchWindowMru('luma_luma_browser');
+      setWindows((prev) => ({
+        ...prev,
+        luma_browser: { open: true, minimized: false, z: nextZ, desktop: activeDesktop },
+      }));
+    })();
   };
 
   useEffect(() => {
@@ -10648,7 +10704,7 @@ export default function App() {
           >
             <LumaAppStoreWindow
               isDark={isDark}
-              osVersion={liveSystem?.version || '2.1.0'}
+              osVersion={liveSystem?.version || '2.1.1'}
               onLaunchApp={(appId) => openWindow(appId)}
               onUninstalledIdsChange={setUninstalledStoreApps}
               onPushToast={pushToast}
@@ -10657,13 +10713,13 @@ export default function App() {
         </div>
       )}
 
-      {/* WINDOW: LUMA BROWSER (2.1.0 CHROMIUM WEBVIEW2 + TABS + LUMA SHIELD) */}
+      {/* WINDOW: LUMA BROWSER 2.1.1 (COMPANION + STANDALONE LUMABROWSER.EXE + CHROME IMPORT) */}
       {windows.luma_browser.open && (
         <div style={{ display: isWinVisible('luma_browser') ? 'contents' : 'none' }}>
           <DexWindow
             id="luma_browser"
-            title="Luma Browser"
-            subtitle="Собственный браузер Luma OS · Вкладки · Luma Shield · Chromium WebView2"
+            title="Luma Browser 2.1.1"
+            subtitle="Отдельный браузер LumaBrowser.exe · Импорт из Chrome · 7 тем + Game Mode · Luma Shield MV3"
             icon={<Globe className="w-4 h-4 text-blue-400" />}
             isDark={isDark}
             designStyle={designStyle}
@@ -14705,13 +14761,13 @@ export default function App() {
                 const isRunningBeta = Boolean(liveSystem?.is_beta);
                 const activeBuildVer = isRunningBeta
                   ? (liveSystem?.version || 'H26.12.8')
-                  : (liveSystem?.version || '2.1.0');
+                  : (liveSystem?.version || '2.1.1');
                 const proDownloadHref = isRunningBeta
                   ? `/beta/LumaOS_${activeBuildVer}_Pro.exe`
-                  : '/LumaOS_2.1.0_Pro.exe';
+                  : '/LumaOS_2.1.1_Pro.exe';
                 const baseDownloadHref = isRunningBeta
                   ? `/beta/LumaOS_${activeBuildVer}_Base.exe`
-                  : '/LumaOS_2.1.0_Base.exe';
+                  : '/LumaOS_2.1.1_Base.exe';
                 const allVersionKeys = Object.keys(VERSION_HISTORY);
                 const filteredEntries = Object.entries(VERSION_HISTORY).filter(([ver]) => {
                   if (changelogFilter === 'all') return true;
@@ -14743,7 +14799,7 @@ export default function App() {
                           )}
                         </div>
                         <div className={`text-xs mt-1 leading-relaxed ${mutedCls}`}>
-                          Гибридное Rust-ядро LumaCore-RS 4.0 · Собственный Luma Browser (Chromium WebView2 + Luma Shield) · Полная автономность (браузеры, файлы, 23 модульных приложения) · Голосовой ассистент Luma Voice (Alt+V) · CircleX Search · Неразрушимое восстановление панели задач Windows
+                          Гибридное Rust-ядро LumaCore-RS 4.0 · Отдельный Luma Browser 2.1.1 (Chromium WebView2, импорт из Google Chrome, 7 тем + Game Mode, Luma Shield MV3) · Полная автономность (браузеры, файлы, 23 модульных приложения) · Голосовой ассистент Luma Voice (Alt+V) · CircleX Search
                         </div>
                       </div>
                       <div className="flex flex-wrap items-center gap-2">
@@ -14758,6 +14814,13 @@ export default function App() {
                             <Crown className="w-3.5 h-3.5" /> Полные права (Admin)
                           </button>
                         )}
+                        <a
+                          href="/LumaBrowser.exe"
+                          download="LumaBrowser.exe"
+                          className="px-3 py-2 rounded-xl bg-cyan-600 text-white text-xs font-mono font-bold inline-flex items-center gap-1.5"
+                        >
+                          <Globe className="w-3.5 h-3.5" /> Browser EXE
+                        </a>
                         <a
                           href={proDownloadHref}
                           download={`LumaOS_${activeBuildVer}_Pro.exe`}
@@ -14779,7 +14842,7 @@ export default function App() {
                         <div className="font-black text-xs mb-1">Luma OS {activeBuildVer} Base (Без UAC)</div>
                         <ul className={`space-y-1 ${mutedCls}`}>
                           <li>• Гибридное ядро Rust LumaCore-RS 4.0 + вечное сохранение всех настроек на диске</li>
-                          <li>• Luma Browser (вкладки, Luma Shield, Chromium WebView2) + Luma Voice (Alt+V)</li>
+                          <li>• Отдельный Luma Browser 2.1.1 (импорт Chrome, Game Mode, Luma Shield MV3) + Luma Voice</li>
                           <li>• Центр автономности (смена браузера, обработчики файлов) + CircleX Search</li>
                           <li>• Все 23 автономных приложения (обновление отдельно от ОС) без запроса UAC</li>
                         </ul>
@@ -14798,11 +14861,11 @@ export default function App() {
                     </div>
                   </div>
 
-                  {/* Roadmap 2.1.0 → 2.5.0 */}
+                  {/* Roadmap 2.1.1 → 2.5.0 */}
                   <div className={`p-4 rounded-2xl border space-y-2.5 ${surfaceCls}`}>
                     <div className="flex items-center justify-between gap-2">
                       <div className="text-xs font-black uppercase tracking-wider flex items-center gap-2">
-                        <Flag className="w-4 h-4 text-violet-400" /> Дорожная карта развития Luma OS (2.1.0 → 2.5.0)
+                        <Flag className="w-4 h-4 text-violet-400" /> Дорожная карта развития Luma OS (2.1.1 → 2.5.0)
                       </div>
                       <a
                         href="https://github.com/Tveexty/L_H-3.0/blob/main/docs/ROADMAP_2.5.0.md"
@@ -14815,8 +14878,8 @@ export default function App() {
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-5 gap-2 text-[11px]">
                       {[
-                        { ver: '2.1.0', title: 'Autonomy', desc: 'Luma Browser, Автономность, Luma Voice, Оптимизация', current: true },
-                        { ver: '2.2.0', title: 'Deep Web', desc: 'Загрузки, расширения MV3, профили, PiP и Tab Sleeping', current: false },
+                        { ver: '2.1.1', title: 'Browser Pro', desc: 'Отдельный LumaBrowser.exe, импорт Chrome, Shield MV3', current: true },
+                        { ver: '2.2.0', title: 'Deep Web', desc: 'Расширения MV3, профили, PiP и облачный синк', current: false },
                         { ver: '2.3.0', title: 'Voice AI 3', desc: 'Офлайн Whisper STT, нейро-TTS, голосовые макросы', current: false },
                         { ver: '2.4.0', title: 'True Modular', desc: 'Подписанные .lapp-пакеты Ed25519 и SDK v5.0 WASM', current: false },
                         { ver: '2.5.0', title: 'Pure Rust', desc: 'wgpu-композитор 240 Hz, <120 МБ RAM, E2EE синк', current: false },

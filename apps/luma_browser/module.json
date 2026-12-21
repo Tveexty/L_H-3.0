@@ -2,9 +2,9 @@
   "id": "luma_browser",
   "name": "Luma Browser",
   "category": "Интернет и Автономность",
-  "version": "2.1.0",
+  "version": "2.1.1",
   "min_os_version": "2.1.0",
-  "size_mb": 9.8,
+  "size_mb": 56.0,
   "icon": "Globe",
   "color": "from-blue-600 to-indigo-600",
   "author": "Luma OS Core",
@@ -12,7 +12,7 @@
   "core": false,
   "standalone": true,
   "bundle_mode": "native",
-  "summary": "Собственный многовкладочный браузер на базе Chromium WebView2 с Luma Shield, подсказками, закладками и историей",
-  "description": "Полноценный встроенный браузер Luma OS: вкладки, инкогнито, умный омнибокс с автоподсказками и выбором поисковика, закладки, история, защита от рекламы/трекеров Luma Shield и нативный движок Chromium WebView2 для сайтов без ограничений iframe/CORS.",
-  "changelog": "v2.1.0: Первый релиз Luma Browser — вкладки, Speed Dial, закладки/история на диске, Luma Shield и нативный движок Chromium WebView2."
+  "summary": "Отдельный нативный браузер Luma Browser 2.1.1 (Chromium WebView2) с импортом из Chrome, 7 темами, Game Mode, Luma Shield и умным сном вкладок",
+  "description": "Полноценное отдельное приложение Windows на Chromium WebView2: 7 встроенных тем с живыми обоями + режим Game, 12 форм вкладок/кнопок/плиток, настраиваемые контуры («Поток», градиент, сплошной цвет), 4 виджета на стартовой странице (Часы, Таймер Фокус, Неделя, Заметка), боковая панель с закреплёнными сайтами, менеджер загрузок, блокировщик рекламы Luma Shield (MV3, 50 300 доменов / 18 211 правил), умный сон и выгрузка фоновых вкладок, а также импорт закладок, истории, Top Sites и поисковика из Google Chrome.",
+  "changelog": "v2.1.1: Полный перезапуск как отдельное приложение Windows (LumaBrowser.exe), импорт данных из Google Chrome, 7 тем + Game Mode, 12 форм и анимированные контуры, 4 виджета, Luma Shield MV3 (50 300 доменов), менеджер загрузок и умный сон вкладок."
 }

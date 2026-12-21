@@ -101,8 +101,24 @@ func detectInstalledBrowsers() []DetectedBrowser {
 		},
 	}
 
+	lumaExe := ""
+	lumaCandidates := []string{}
+	if exe, err := os.Executable(); err == nil {
+		dir := filepath.Dir(exe)
+		lumaCandidates = append(lumaCandidates,
+			filepath.Join(dir, "LumaBrowser.exe"),
+			filepath.Join(dir, "apps", "luma_browser", "LumaBrowser.exe"),
+		)
+	}
+	lumaCandidates = append(lumaCandidates,
+		filepath.Join(local, "LumaBrowser", "LumaBrowser.exe"),
+		filepath.Join(os.Getenv("APPDATA"), "LumaOS", "apps", "luma_browser", "LumaBrowser.exe"),
+		"LumaBrowser.exe",
+	)
+	lumaExe = firstExistingFile(lumaCandidates)
+
 	out := []DetectedBrowser{
-		{ID: "luma_browser", Name: "Luma Browser (Chromium)", ExecPath: "", Installed: true, IsBuiltin: true, Icon: "Globe"},
+		{ID: "luma_browser", Name: "Luma Browser 2.1.1 (Отдельное приложение)", ExecPath: lumaExe, Installed: true, IsBuiltin: true, Icon: "Globe"},
 		{ID: "system_default", Name: "Браузер Windows по умолчанию", ExecPath: "", Installed: true, IsBuiltin: false, Icon: "ExternalLink"},
 	}
 	for _, d := range defs {

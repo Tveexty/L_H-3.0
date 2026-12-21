@@ -3,7 +3,9 @@
 package core
 
 import (
+	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -14,10 +16,9 @@ import (
 	"github.com/jchv/go-webview2"
 )
 
-// ==================== LUMA OS 2.1.0: LUMA BROWSER NATIVE CHROMIUM (WEBVIEW2) ====================
-// Dedicated persistent Chromium WebView2 browser engine (%APPDATA%\LumaOS\WebView2_LumaBrowser)
-// giving Luma Browser true HTTPS origin, full cookies/sessions, zero CORS/X-Frame-Options blocking,
-// and optional Luma Shield cosmetic ad/tracker hiding!
+// ==================== LUMA OS 2.1.1: LUMA BROWSER STANDALONE + NATIVE CHROMIUM ====================
+// Dedicated standalone LumaBrowser.exe launcher (detached visible GUI window with IPC URL routing)
+// plus fallback embedded Chromium WebView2 viewport (%APPDATA%\LumaOS\WebView2_LumaBrowser).
 
 var (
 	lbNativeMu     sync.Mutex
@@ -58,6 +59,77 @@ func isLumaBrowserNativeSupported() bool {
 
 func isLumaBrowserNativeVisible() bool {
 	return lbNativeOpen.Load()
+}
+
+func standaloneLumaBrowserInstallTarget() string {
+	local := os.Getenv("LOCALAPPDATA")
+	if local == "" {
+		if cfg, err := os.UserConfigDir(); err == nil && cfg != "" {
+			local = cfg
+		} else {
+			local = os.TempDir()
+		}
+	}
+	return filepath.Join(local, "LumaBrowser", "LumaBrowser.exe")
+}
+
+func findStandaloneLumaBrowserExe() string {
+	candidates := []string{}
+	if exe, err := os.Executable(); err == nil {
+		dir := filepath.Dir(exe)
+		candidates = append(candidates,
+			filepath.Join(dir, "LumaBrowser.exe"),
+			filepath.Join(dir, "apps", "luma_browser", "LumaBrowser.exe"),
+		)
+	}
+	if local := os.Getenv("LOCALAPPDATA"); local != "" {
+		candidates = append(candidates, filepath.Join(local, "LumaBrowser", "LumaBrowser.exe"))
+	}
+	if appData := os.Getenv("APPDATA"); appData != "" {
+		candidates = append(candidates, filepath.Join(appData, "LumaOS", "apps", "luma_browser", "LumaBrowser.exe"))
+	}
+	candidates = append(candidates,
+		"LumaBrowser.exe",
+		filepath.Join("apps", "luma_browser", "LumaBrowser.exe"),
+	)
+	for _, p := range candidates {
+		if st, err := os.Stat(p); err == nil && !st.IsDir() {
+			if abs, err := filepath.Abs(p); err == nil {
+				return abs
+			}
+			return p
+		}
+	}
+	return ""
+}
+
+func launchStandaloneLumaBrowser(targetURL string, openImport bool) (int, string, bool, error) {
+	exePath := findStandaloneLumaBrowserExe()
+	if exePath == "" {
+		return 0, "", true, fmt.Errorf("LumaBrowser.exe не найден")
+	}
+	args := []string{}
+	clean := strings.TrimSpace(targetURL)
+	if clean != "" && !strings.HasPrefix(strings.ToLower(clean), "luma://") {
+		low := strings.ToLower(clean)
+		if strings.HasPrefix(low, "http://") || strings.HasPrefix(low, "https://") {
+			args = append(args, clean)
+		}
+	}
+	if openImport {
+		args = append(args, "--import-chrome")
+	}
+	cmd := exec.Command(exePath, args...)
+	cmd.Dir = filepath.Dir(exePath)
+	if err := cmd.Start(); err != nil {
+		return 0, exePath, true, err
+	}
+	pid := 0
+	if cmd.Process != nil {
+		pid = cmd.Process.Pid
+		go func() { _ = cmd.Wait() }()
+	}
+	return pid, exePath, true, nil
 }
 
 func positionLumaBrowserWindow(hwnd uintptr, mode string, reqX, reqY, reqW, reqH int) {

@@ -143,7 +143,7 @@ const renderStoreIcon = (name: string) => {
 
 export const LumaAppStoreWindow: React.FC<LumaAppStoreWindowProps> = ({
   isDark,
-  osVersion = '2.1.0',
+  osVersion = '2.1.1',
   onLaunchApp,
   onUninstalledIdsChange,
   onPushToast,

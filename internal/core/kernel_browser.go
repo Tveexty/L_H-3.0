@@ -145,7 +145,7 @@ func fetchBrowserSuggestions(query string) []string {
 	if err != nil {
 		return []string{}
 	}
-	req.Header.Set("User-Agent", "LumaBrowser/2.1.0")
+	req.Header.Set("User-Agent", "LumaBrowser/2.1.1")
 	resp, err := client.Do(req)
 	if err != nil {
 		return []string{}
@@ -404,4 +404,232 @@ func registerLumaBrowserRoutes(mux *http.ServeMux) {
 		}
 		_ = json.NewEncoder(w).Encode(handleLumaBrowserNativeAction(req.Action, req.URL, shield, req.X, req.Y, req.W, req.H))
 	})
+
+	mux.HandleFunc("/api/kernel/browser/standalone", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		if r.Method == http.MethodGet {
+			_ = json.NewEncoder(w).Encode(getStandaloneLumaBrowserStatus())
+			return
+		}
+		if r.Method != http.MethodPost {
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
+		var req struct {
+			Action     string `json:"action"`
+			URL        string `json:"url"`
+			OpenImport bool   `json:"open_import"`
+		}
+		if err := json.NewDecoder(io.LimitReader(r.Body, 32*1024)).Decode(&req); err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": err.Error()})
+			return
+		}
+		switch strings.ToLower(strings.TrimSpace(req.Action)) {
+		case "", "status":
+			_ = json.NewEncoder(w).Encode(getStandaloneLumaBrowserStatus())
+		case "launch", "open":
+			exe := findStandaloneLumaBrowserExe()
+			if exe == "" {
+				st := getStandaloneLumaBrowserStatus()
+				st["ok"] = false
+				st["launched"] = false
+				st["error"] = "LumaBrowser.exe ещё не скачан"
+				_ = json.NewEncoder(w).Encode(st)
+				return
+			}
+			pid, exePath, supported, err := launchStandaloneLumaBrowser(req.URL, req.OpenImport)
+			st := getStandaloneLumaBrowserStatus()
+			st["supported"] = supported
+			st["path"] = exePath
+			if err != nil {
+				st["ok"] = false
+				st["launched"] = false
+				st["error"] = err.Error()
+			} else {
+				st["ok"] = true
+				st["launched"] = true
+				st["pid"] = pid
+			}
+			_ = json.NewEncoder(w).Encode(st)
+		case "import_chrome":
+			exe := findStandaloneLumaBrowserExe()
+			if exe == "" {
+				st := getStandaloneLumaBrowserStatus()
+				st["ok"] = false
+				st["launched"] = false
+				st["error"] = "LumaBrowser.exe ещё не скачан"
+				_ = json.NewEncoder(w).Encode(st)
+				return
+			}
+			pid, exePath, supported, err := launchStandaloneLumaBrowser("", true)
+			st := getStandaloneLumaBrowserStatus()
+			st["supported"] = supported
+			st["path"] = exePath
+			if err != nil {
+				st["ok"] = false
+				st["launched"] = false
+				st["error"] = err.Error()
+			} else {
+				st["ok"] = true
+				st["launched"] = true
+				st["pid"] = pid
+			}
+			_ = json.NewEncoder(w).Encode(st)
+		case "install", "download":
+			started := startStandaloneLumaBrowserDownload()
+			st := getStandaloneLumaBrowserStatus()
+			st["ok"] = true
+			st["started"] = started
+			_ = json.NewEncoder(w).Encode(st)
+		default:
+			w.WriteHeader(http.StatusBadRequest)
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": "unknown standalone action"})
+		}
+	})
+
+	registerLumaBrowserImportRoutes(mux)
 }
+
+const lumaBrowserDownloadURL = "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/LumaBrowser.exe"
+
+var (
+	lbInstallMu          sync.Mutex
+	lbInstallDownloading bool
+	lbInstallDownloaded  int64
+	lbInstallTotal       int64
+	lbInstallError       string
+)
+
+func getStandaloneLumaBrowserStatus() map[string]interface{} {
+	exe := findStandaloneLumaBrowserExe()
+	lbInstallMu.Lock()
+	downloading := lbInstallDownloading
+	dlBytes := lbInstallDownloaded
+	totalBytes := lbInstallTotal
+	dlErr := lbInstallError
+	lbInstallMu.Unlock()
+
+	pct := 0
+	if totalBytes > 0 {
+		pct = int(dlBytes * 100 / totalBytes)
+		if pct > 100 {
+			pct = 100
+		}
+	}
+	return map[string]interface{}{
+		"ok":               true,
+		"installed":        exe != "",
+		"path":             exe,
+		"supported":        isLumaBrowserNativeSupported(),
+		"version":          "2.1.1",
+		"download_url":     lumaBrowserDownloadURL,
+		"downloading":      downloading,
+		"bytes_downloaded": dlBytes,
+		"total_bytes":      totalBytes,
+		"progress_pct":     pct,
+		"error":            dlErr,
+	}
+}
+
+func startStandaloneLumaBrowserDownload() bool {
+	lbInstallMu.Lock()
+	if lbInstallDownloading {
+		lbInstallMu.Unlock()
+		return false
+	}
+	lbInstallDownloading = true
+	lbInstallDownloaded = 0
+	lbInstallTotal = 0
+	lbInstallError = ""
+	lbInstallMu.Unlock()
+
+	go func() {
+		defer func() {
+			lbInstallMu.Lock()
+			lbInstallDownloading = false
+			lbInstallMu.Unlock()
+		}()
+		target := standaloneLumaBrowserInstallTarget()
+		if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
+			lbInstallMu.Lock()
+			lbInstallError = err.Error()
+			lbInstallMu.Unlock()
+			return
+		}
+		client := &http.Client{Timeout: 5 * time.Minute}
+		resp, err := client.Get(lumaBrowserDownloadURL)
+		if err != nil {
+			lbInstallMu.Lock()
+			lbInstallError = err.Error()
+			lbInstallMu.Unlock()
+			return
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			lbInstallMu.Lock()
+			lbInstallError = fmt.Sprintf("Ошибка загрузки: HTTP %d", resp.StatusCode)
+			lbInstallMu.Unlock()
+			return
+		}
+		lbInstallMu.Lock()
+		lbInstallTotal = resp.ContentLength
+		lbInstallMu.Unlock()
+
+		tmpPath := target + ".tmp"
+		out, err := os.OpenFile(tmpPath, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o755)
+		if err != nil {
+			lbInstallMu.Lock()
+			lbInstallError = err.Error()
+			lbInstallMu.Unlock()
+			return
+		}
+		buf := make([]byte, 64*1024)
+		var written int64
+		for {
+			n, rerr := resp.Body.Read(buf)
+			if n > 0 {
+				if _, werr := out.Write(buf[:n]); werr != nil {
+					_ = out.Close()
+					_ = os.Remove(tmpPath)
+					lbInstallMu.Lock()
+					lbInstallError = werr.Error()
+					lbInstallMu.Unlock()
+					return
+				}
+				written += int64(n)
+				lbInstallMu.Lock()
+				lbInstallDownloaded = written
+				lbInstallMu.Unlock()
+			}
+			if rerr == io.EOF {
+				break
+			}
+			if rerr != nil {
+				_ = out.Close()
+				_ = os.Remove(tmpPath)
+				lbInstallMu.Lock()
+				lbInstallError = rerr.Error()
+				lbInstallMu.Unlock()
+				return
+			}
+		}
+		_ = out.Close()
+		if written < 1024*1024 {
+			_ = os.Remove(tmpPath)
+			lbInstallMu.Lock()
+			lbInstallError = "Загруженный файл LumaBrowser.exe повреждён или слишком мал"
+			lbInstallMu.Unlock()
+			return
+		}
+		if err := os.Rename(tmpPath, target); err != nil {
+			_ = os.Remove(tmpPath)
+			lbInstallMu.Lock()
+			lbInstallError = err.Error()
+			lbInstallMu.Unlock()
+			return
+		}
+	}()
+	return true
+}
+
