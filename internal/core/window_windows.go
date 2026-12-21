@@ -35,6 +35,8 @@ var (
 	procSetWindowPos        = user32WinDLL.NewProc("SetWindowPos")
 	procShowWindow          = user32WinDLL.NewProc("ShowWindow")
 	procFindWindowW         = user32WinDLL.NewProc("FindWindowW")
+	procFindWindowExWin     = user32WinDLL.NewProc("FindWindowExW")
+	procIsWindowVisibleWin  = user32WinDLL.NewProc("IsWindowVisible")
 	procSystemParametersInf = user32WinDLL.NewProc("SystemParametersInfoW")
 	procGetSystemMetrics    = user32WinDLL.NewProc("GetSystemMetrics")
 )
@@ -189,12 +191,23 @@ func setWindowsTaskbarVisible(visible bool) {
 	if visible {
 		cmd = uintptr(swShow)
 	}
-	for _, cls := range []string{"Shell_TrayWnd", "Shell_SecondaryTrayWnd"} {
-		if hwnd := findWindowByClass(cls); hwnd != 0 {
+	if hwnd := findWindowByClass("Shell_TrayWnd"); hwnd != 0 {
+		_, _, _ = procShowWindow.Call(hwnd, cmd)
+	}
+	if secPtr, err := syscall.UTF16PtrFromString("Shell_SecondaryTrayWnd"); err == nil {
+		var prev uintptr
+		for i := 0; i < 8; i++ {
+			hwnd, _, _ := procFindWindowExWin.Call(0, prev, uintptr(unsafe.Pointer(secPtr)), 0)
+			if hwnd == 0 {
+				break
+			}
 			_, _, _ = procShowWindow.Call(hwnd, cmd)
+			prev = hwnd
 		}
 	}
+	nativeWinMu.Lock()
 	winTaskbarHidden = !visible
+	nativeWinMu.Unlock()
 }
 
 func applyDesktopWorkArea(cfg ShellModeConfig) {
@@ -272,7 +285,7 @@ func extractLumaExeVersion(pathStr string) string {
 // syncWindowsAutostartToNewestExe guarantees Windows reboot ALWAYS starts the NEWEST installed Luma OS version
 // and cleans any stale duplicate LumaOS*.exe Run entries or old Startup folder shortcuts!
 func syncWindowsAutostartToNewestExe(startFullscreen bool) {
-	exe, err := os.Executable()
+	exe, err := resolveLumaHostExe()
 	if err != nil || exe == "" {
 		return
 	}
@@ -359,7 +372,7 @@ foreach ($p in $props) {
 `)
 		return err
 	}
-	exe, err := os.Executable()
+	exe, err := resolveLumaHostExe()
 	if err != nil || exe == "" {
 		return fmt.Errorf("cannot locate LumaOS executable")
 	}
@@ -513,10 +526,12 @@ func isNativeFullscreen() bool {
 // runNativeDesktopWindow hosts Luma OS 1.2.0 (Lithium) inside its standalone Win32 WebView2 GUI window
 // with permanent version-independent WebView2 DataPath so user widgets, folders & apps survive EVERY update!
 func runNativeDesktopWindow(url string, forceFullscreen bool) bool {
+	enableProcessDPIAwarenessWin()
 	cfg := loadShellConfig()
 	if forceFullscreen {
 		cfg.StartFullscreen = true
 	}
+	updateCircleXHookCombo(LoadCircleXConfig().Hotkey)
 
 	cfgDir, err := os.UserConfigDir()
 	if err != nil {
@@ -541,9 +556,9 @@ func runNativeDesktopWindow(url string, forceFullscreen bool) bool {
 	}
 	_ = os.MkdirAll(dataPath, 0o700)
 
-	// Luma OS 2.0.3 (LumaCore 3.0): Hardware GPU-composited WebView2 profile for silky 60-120 FPS animations
+	// Luma OS (LumaCore-RS 4.0): Hardware GPU-composited WebView2 profile for silky 60-120 FPS animations
 	if os.Getenv("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS") == "" {
-		_ = os.Setenv("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", "--disable-features=TranslateUI,msImplicitSignin --enable-gpu-rasterization --enable-zero-copy")
+		_ = os.Setenv("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", "--disable-features=TranslateUI,msImplicitSignin --enable-gpu-rasterization --enable-zero-copy --autoplay-policy=no-user-gesture-required")
 	}
 
 	w := webview2.NewWithOptions(webview2.WebViewOptions{
@@ -563,6 +578,7 @@ func runNativeDesktopWindow(url string, forceFullscreen bool) bool {
 		return false
 	}
 	defer func() {
+		closeCircleXNativePanel()
 		restoreWindowsShell()
 		w.Destroy()
 	}()
@@ -649,7 +665,39 @@ func runNativeDesktopWindow(url string, forceFullscreen bool) bool {
 	go startWin32AltTabHook(w, hwnd, stopHotkeys)
 	go startNativeTouchpadRawInputListener(w, hwnd, stopHotkeys)
 
-	// Apply persisted shell mode (fullscreen, hide Windows taskbar, reserve work area, touchpad gesture override)
+	// Lightweight HWND_TOPMOST Z-order & taskbar keeper: guarantees Luma OS stays reliably ABOVE all other windows
+	// whenever AlwaysOnTop is enabled and prevents Windows 11 explorer.exe from resurfacing Shell_TrayWnd.
+	go func() {
+		ticker := time.NewTicker(650 * time.Millisecond)
+		defer ticker.Stop()
+		const swpNoActivateKeep = 0x0010
+		for {
+			select {
+			case <-stopHotkeys:
+				return
+			case <-ticker.C:
+				if topmostSuspendedFlag.Load() || isWindowsSnippingToolActive() || isCircleXNativePanelVisible() {
+					continue
+				}
+				nativeWinMu.Lock()
+				keepTop := activeShellCfg.AlwaysOnTop || pinnedLumaWindowTopmost
+				hideWinBar := activeShellCfg.HideWindowsTaskbar
+				nativeWinMu.Unlock()
+				if hideWinBar {
+					if tray := findWindowByClass("Shell_TrayWnd"); tray != 0 {
+						if vis, _, _ := procIsWindowVisibleWin.Call(tray); vis != 0 {
+							setWindowsTaskbarVisible(false)
+						}
+					}
+				}
+				if keepTop && hwnd != 0 {
+					_, _, _ = procSetWindowPos.Call(hwnd, hwndTopmost, 0, 0, 0, 0, swpNoMove|swpNoSize|swpNoActivateKeep|swpNoOwnerZOrder)
+				}
+			}
+		}
+	}()
+
+	// Apply persisted shell mode (fullscreen, AlwaysOnTop, hide Windows taskbar, reserve work area, touchpad gesture override)
 	if cfg.ReplaceHotkeys {
 		system.SetWindowsTouchpadGesturesDisabled(true)
 	}
@@ -661,6 +709,29 @@ func runNativeDesktopWindow(url string, forceFullscreen bool) bool {
 		f := true
 		toggleNativeFullscreen(&f)
 	}
+	if cfg.AlwaysOnTop && hwnd != 0 {
+		_, _, _ = procSetWindowPos.Call(hwnd, hwndTopmost, 0, 0, 0, 0, swpNoMove|swpNoSize|swpNoOwnerZOrder)
+	}
+
+	// 1-shot post-init pass so WebView2 never leaves L• icon visible in the Windows taskbar
+	// and persisted AlwaysOnTop / HideWindowsTaskbar survive initial window creation.
+	go func() {
+		time.Sleep(350 * time.Millisecond)
+		cur := getShellConfig()
+		w.Dispatch(func() {
+			h := uintptr(w.Window())
+			if h != 0 {
+				hideWindowFromWindowsTaskbar(h)
+				if cur.AlwaysOnTop {
+					_, _, _ = procSetWindowPos.Call(h, hwndTopmost, 0, 0, 0, 0, swpNoMove|swpNoSize|swpNoOwnerZOrder)
+				}
+			}
+			if cur.HideWindowsTaskbar {
+				setWindowsTaskbarVisible(false)
+				applyDesktopWorkArea(cur)
+			}
+		})
+	}()
 
 	w.Navigate(url)
 	w.Run()
@@ -907,7 +978,10 @@ func bringLumaHomeNow() {
 	})
 }
 
+var topmostSuspendedFlag atomic.Bool
+
 func suspendWindowTopmost(suspend bool) {
+	topmostSuspendedFlag.Store(suspend)
 	nativeWinMu.Lock()
 	wv := nativeWebView
 	restoreTop := activeShellCfg.AlwaysOnTop || pinnedLumaWindowTopmost
@@ -926,6 +1000,77 @@ func suspendWindowTopmost(suspend bool) {
 		}
 		_, _, _ = procSetWindowPos.Call(hwnd, insertAfter, 0, 0, 0, 0, swpNoMove|swpNoSize|swpNoOwnerZOrder)
 	})
+}
+
+var (
+	cxHookMu       sync.RWMutex
+	cxHookNeedCtrl = true
+	cxHookNeedShft = true
+	cxHookNeedAlt  = false
+	cxHookNeedWin  = false
+	cxHookVK       uint32 = 0x43 // Default: 'C' -> Ctrl+Shift+C
+)
+
+func updateCircleXHookCombo(combo string) {
+	needCtrl, needShift, needAlt, needWin := false, false, false, false
+	var vk uint32
+	for _, raw := range strings.Split(combo, "+") {
+		p := strings.ToUpper(strings.TrimSpace(raw))
+		switch p {
+		case "CTRL", "CONTROL":
+			needCtrl = true
+		case "SHIFT":
+			needShift = true
+		case "ALT":
+			needAlt = true
+		case "WIN", "META", "SUPER":
+			needWin = true
+		case "SPACE":
+			vk = hkVkSpace
+		case "TAB":
+			vk = hkVkTab
+		case "ENTER", "RETURN":
+			vk = hkVkReturn
+		default:
+			if strings.HasPrefix(p, "F") && len(p) >= 2 && len(p) <= 3 {
+				var fn int
+				if _, err := fmt.Sscanf(p, "F%d", &fn); err == nil && fn >= 1 && fn <= 12 {
+					vk = uint32(0x6F + fn)
+				}
+			} else if len(p) == 1 {
+				c := p[0]
+				if (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') {
+					vk = uint32(c)
+				}
+			}
+		}
+	}
+	if vk == 0 || (!needCtrl && !needShift && !needAlt && !needWin) {
+		needCtrl, needShift, needAlt, needWin = true, true, false, false
+		vk = 0x43 // Ctrl+Shift+C
+	}
+	cxHookMu.Lock()
+	cxHookNeedCtrl = needCtrl
+	cxHookNeedShft = needShift
+	cxHookNeedAlt = needAlt
+	cxHookNeedWin = needWin
+	cxHookVK = vk
+	cxHookMu.Unlock()
+}
+
+func matchesCircleXHook(vk uint32, altDown, ctrlDown, shiftDown, winDown bool) bool {
+	// Always allow legacy Ctrl+Shift+Space
+	if vk == hkVkSpace && ctrlDown && shiftDown && !altDown && !winDown {
+		return true
+	}
+	cxHookMu.RLock()
+	ok := vk == cxHookVK &&
+		ctrlDown == cxHookNeedCtrl &&
+		shiftDown == cxHookNeedShft &&
+		altDown == cxHookNeedAlt &&
+		winDown == cxHookNeedWin
+	cxHookMu.RUnlock()
+	return ok
 }
 
 type kbdLLHookStruct struct {
@@ -1105,22 +1250,35 @@ func win32KbdLLHookProc(nCode int, wParam uintptr, lParam uintptr) uintptr {
 				}
 			}
 
-			// --- -1. HIGHEST PRIORITY (Luma OS 1.9): Emergency Lock Screen Safe Recovery (Ctrl + Alt + Shift + Backspace) ---
-			// Works globally EVEN IF WebView2 is frozen: immediately unloads custom Lock Screen, restores Win+L policy
-			// & Windows Taskbar, and hands off directly to native Windows LogonUI.exe!
-			if isDown && info.VkCode == hkVkBack && (info.Flags&hkLlkhfAltDown) != 0 {
-				ctrlSt, _, _ := procHookGetAsyncKeyState.Call(hkVkControl)
-				shiftSt, _, _ := procHookGetAsyncKeyState.Call(hkVkShift)
-				if (ctrlSt&0x8000) != 0 && (shiftSt&0x8000) != 0 {
-					kbdAltTabActive = false
-					go func() {
-						defer func() { _ = recover() }()
-						releaseAltTabTopmost()
-						restoreWindowsShell()
-						safeWebViewEval(wv, stopCh, `window.dispatchEvent(new CustomEvent('luma-lock-emergency-recovery',{detail:{source:'hotkey_ctrl_alt_shift_backspace'}}));`)
-						_ = system.TriggerEmergencyLogonUIRecovery("hotkey_ctrl_alt_shift_backspace")
-					}()
-					return 1
+			// --- -1. HIGHEST PRIORITY: Emergency Shell / Lock Screen Safe Recovery ---
+			// Ctrl + Alt + Shift + Backspace -> Emergency LogonUI Recovery
+			// Ctrl + Alt + Shift + W -> Emergency Windows Taskbar, WorkArea, Touchpad & AlwaysOnTop Restore
+			if isDown && (info.Flags&hkLlkhfAltDown) != 0 {
+				const hkVkW = 0x57
+				if info.VkCode == hkVkBack || info.VkCode == hkVkW {
+					ctrlSt, _, _ := procHookGetAsyncKeyState.Call(hkVkControl)
+					shiftSt, _, _ := procHookGetAsyncKeyState.Call(hkVkShift)
+					if (ctrlSt&0x8000) != 0 && (shiftSt&0x8000) != 0 {
+						kbdAltTabActive = false
+						isW := info.VkCode == hkVkW
+						go func(restoreOnly bool) {
+							defer func() { _ = recover() }()
+							releaseAltTabTopmost()
+							restoreWindowsShell()
+							if restoreOnly {
+								cfg := getShellConfig()
+								cfg.HideWindowsTaskbar = false
+								cfg.AlwaysOnTop = false
+								cfg.ReplaceHotkeys = false
+								applyShellModeConfig(cfg)
+								safeWebViewEval(wv, stopCh, `window.dispatchEvent(new CustomEvent('luma-shell-restored',{detail:{source:'hotkey_ctrl_alt_shift_w'}}));`)
+							} else {
+								safeWebViewEval(wv, stopCh, `window.dispatchEvent(new CustomEvent('luma-lock-emergency-recovery',{detail:{source:'hotkey_ctrl_alt_shift_backspace'}}));`)
+								_ = system.TriggerEmergencyLogonUIRecovery("hotkey_ctrl_alt_shift_backspace")
+							}
+						}(isW)
+						return 1
+					}
 				}
 			}
 
@@ -1251,7 +1409,7 @@ func win32KbdLLHookProc(nCode int, wParam uintptr, lParam uintptr) uintptr {
 				}
 			}
 
-			// --- 1a. Luma OS 1.9 Luma Quick Search Command Center Hotkey (Alt + Space) — works over ANY Windows window! ---
+			// --- 1a. Global Luma Quick Search Command Center Hotkey (Alt + Space) — works over ANY Windows window! ---
 			if isDown && info.VkCode == hkVkSpace && !kbdAltTabActive && (info.Flags&hkLlkhfAltDown) != 0 && uibridge.IsAltSpaceSpotlightEnabled() {
 				ctrlSt, _, _ := procHookGetAsyncKeyState.Call(hkVkControl)
 				shiftSt, _, _ := procHookGetAsyncKeyState.Call(hkVkShift)
@@ -1267,15 +1425,23 @@ func win32KbdLLHookProc(nCode int, wParam uintptr, lParam uintptr) uintptr {
 				}
 			}
 
-			// --- 1b. Global Luma Screen Search Hotkey (Ctrl + Shift + Space) — works over Chrome, YouTube, Telegram & Games! ---
-			if isDown && info.VkCode == hkVkSpace && !kbdAltTabActive && (info.Flags&hkLlkhfAltDown) == 0 {
+			// --- 1b. Global CircleX Search Hotkey (Default Ctrl+Shift+C + custom combo + Ctrl+Shift+Space) ---
+			// Works over Chrome, YouTube, Telegram, Explorer & Games: hides Dynamic Island for 1 frame,
+			// captures the real external screen BEFORE bringing Luma OS forward, and freezes it in CircleX!
+			if isDown && !kbdAltTabActive {
+				altDown := (info.Flags & hkLlkhfAltDown) != 0
 				ctrlSt, _, _ := procHookGetAsyncKeyState.Call(hkVkControl)
 				shiftSt, _, _ := procHookGetAsyncKeyState.Call(hkVkShift)
-				if (ctrlSt&0x8000) != 0 && (shiftSt&0x8000) != 0 {
+				ctrlDown := (ctrlSt & 0x8000) != 0
+				shiftDown := kbdShiftDown || (shiftSt&0x8000) != 0
+				winDown := kbdLWinDown || kbdRWinDown
+				if matchesCircleXHook(info.VkCode, altDown, ctrlDown, shiftDown, winDown) {
 					go func() {
 						defer func() { _ = recover() }()
-						// Capture real external app screen BEFORE Luma OS comes forward!
+						notifyRustIslandTempHide(true)
+						time.Sleep(45 * time.Millisecond)
 						preCap := preCaptureScreenForCircleSearch()
+						notifyRustIslandTempHide(false)
 						if lumaHwnd != 0 {
 							forceBringLumaToFront(lumaHwnd, false)
 						}

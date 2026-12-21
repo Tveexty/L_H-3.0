@@ -1074,9 +1074,12 @@ var (
 )
 
 // preCaptureScreenForCircleSearch captures the active external Windows screen (Chrome/YouTube/Telegram/Games)
-// BEFORE Luma OS comes to the foreground when triggered via global hotkey Ctrl+Shift+Space!
+// BEFORE Luma OS comes to the foreground when triggered via global hotkey Ctrl+Shift+C / Ctrl+Shift+Space!
 func preCaptureScreenForCircleSearch() bool {
-	b64, w, h, err := captureFullScreenPNG()
+	b64, w, h, err := captureFullScreenJPEG(2560, 92)
+	if err != nil || b64 == "" {
+		b64, w, h, err = captureFullScreenPNG()
+	}
 	if err != nil || b64 == "" {
 		return false
 	}

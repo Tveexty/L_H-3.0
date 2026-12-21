@@ -1,4 +1,5 @@
 #![cfg(not(windows))]
+#![allow(dead_code)]
 
 use std::sync::{Arc, Mutex};
 

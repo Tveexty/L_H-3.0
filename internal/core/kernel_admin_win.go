@@ -86,7 +86,7 @@ func getAdminStatus() AdminStatusInfo {
 	if u, err := user.Current(); err == nil && u.Username != "" {
 		uname = u.Username
 	}
-	exe, _ := os.Executable()
+	exe, _ := resolveLumaHostExe()
 	level := "Medium"
 	eType := "Standard (Limited Token)"
 	if elevated {
@@ -113,7 +113,7 @@ func restartAsAdministrator() map[string]interface{} {
 			"message":       "Luma OS уже запущена с правами Администратора (UAC High).",
 		}
 	}
-	exe, err := os.Executable()
+	exe, err := resolveLumaHostExe()
 	if err != nil || exe == "" {
 		return map[string]interface{}{
 			"ok":    false,
@@ -123,16 +123,8 @@ func restartAsAdministrator() map[string]interface{} {
 	verbPtr, _ := syscall.UTF16PtrFromString("runas")
 	filePtr, _ := syscall.UTF16PtrFromString(exe)
 	argsStr := ""
-	if len(os.Args) > 1 {
-		var quoted []string
-		for _, a := range os.Args[1:] {
-			if strings.ContainsAny(a, " \t") {
-				quoted = append(quoted, `"`+a+`"`)
-			} else {
-				quoted = append(quoted, a)
-			}
-		}
-		argsStr = strings.Join(quoted, " ")
+	if getShellConfig().StartFullscreen {
+		argsStr = "--fullscreen"
 	}
 	var argsPtr *uint16
 	if argsStr != "" {
@@ -170,7 +162,7 @@ func restartAsAdministrator() map[string]interface{} {
 	return map[string]interface{}{
 		"ok":         true,
 		"restarting": true,
-		"message":    "Запущен экземпляр Luma OS 1.6 с правами Администратора (UAC). Текущее окно завершится через мгновение...",
+		"message":    "Запущен экземпляр Luma OS с правами Администратора (UAC). Текущее окно завершится через мгновение...",
 	}
 }
 

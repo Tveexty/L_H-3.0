@@ -185,6 +185,15 @@ extern "system" {
     fn PostMessageW(hWnd: HWND, Msg: UINT, wParam: WPARAM, lParam: LPARAM) -> BOOL;
     fn PostQuitMessage(nExitCode: i32);
     fn ShowWindow(hWnd: HWND, nCmdShow: i32) -> BOOL;
+    fn SetWindowPos(
+        hWnd: HWND,
+        hWndInsertAfter: HWND,
+        X: i32,
+        Y: i32,
+        cx: i32,
+        cy: i32,
+        uFlags: UINT,
+    ) -> BOOL;
     fn SetTimer(hWnd: HWND, nIDEvent: usize, uElapse: UINT, lpTimerFunc: *const c_void) -> usize;
     fn GetSystemMetrics(nIndex: i32) -> i32;
     fn GetDC(hWnd: HWND) -> HDC;
@@ -684,6 +693,18 @@ impl OverlayRenderer {
 
         if !self.shown {
             ShowWindow(self.hwnd, SW_SHOWNOACTIVATE);
+            const SWP_NOSIZE: UINT = 0x0001;
+            const SWP_NOMOVE: UINT = 0x0002;
+            const SWP_NOACTIVATE: UINT = 0x0010;
+            SetWindowPos(
+                self.hwnd,
+                (-1isize) as HWND,
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+            );
             self.shown = true;
             OVERLAY_VISIBLE_NOW.store(true, Ordering::Relaxed);
         }

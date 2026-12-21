@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"html"
 	"io"
 	"mime/multipart"
 	"net"
@@ -19,22 +20,26 @@ import (
 	"time"
 )
 
-// ==================== LUMA OS BETA H26.12.7: CIRCLEX SEARCH ENGINE ====================
-// Full 1:1 desktop Circle to Search backend inspired by CircleX Search:
+// ==================== LUMA OS BETA H26.12.8: CIRCLEX SEARCH ENGINE ====================
+// Complete, unbreakable desktop Circle to Search backend inspired by CircleX Search:
 //  - Privacy-first temporary crop storage under %TEMP%/LumaCircleX with immediate auto-deletion
 //    on new selection, overlay close, AND startup crash-recovery sweep
-//  - Direct Google Lens visual search upload (https://lens.google.com/v3/upload) + WinRT OCR
-//  - SSRF-hardened integrated browser panel proxy (/api/kernel/circlex/proxy) with persistent
-//    local cookie jar (preserves Google Lens language preference) and X-Frame-Options stripping
+//  - Direct Google Lens upload (https://lens.google.com/v3/upload with SOCS cookie) + WinRT OCR
+//  - Real server-side web search results (DuckDuckGo HTML + Wikipedia API) so the results panel
+//    ALWAYS renders rich clickable results (NEVER a blank broken SPA iframe!)
+//  - Native Windows WebView2 integrated browser panel (/api/kernel/circlex/native-panel) so
+//    Google Lens & any website render at their TRUE HTTPS origin with ZERO CORS/X-Frame-Options errors
+//  - Capture-behind-Luma endpoint (/api/kernel/circlex/capture-behind) to freeze Windows apps behind Luma
 //  - Customizable global hotkey & theme configuration persisted under %APPDATA%/LumaOS/circlex_config.json
 
 type CircleXConfig struct {
-	Hotkey        string `json:"hotkey"`         // default: "Ctrl+Shift+C"
-	Theme         string `json:"theme"`          // "auto" | "dark" | "light"
-	AutoQR        bool   `json:"auto_qr"`        // automatically detect single/multiple QR codes
-	DefaultEngine string `json:"default_engine"` // "google_lens" | "yandex" | "luma_ai"
-	SoundEnabled  bool   `json:"sound_enabled"`
-	Language      string `json:"language"`       // "ru" | "en" | "auto"
+	Hotkey              string `json:"hotkey"`                 // default: "Ctrl+Shift+C"
+	Theme               string `json:"theme"`                  // "auto" | "dark" | "light"
+	AutoQR              bool   `json:"auto_qr"`                // automatically detect single/multiple QR codes
+	DefaultEngine       string `json:"default_engine"`         // "google_lens" | "yandex" | "luma_ai"
+	SoundEnabled        bool   `json:"sound_enabled"`
+	Language            string `json:"language"`               // "ru" | "en" | "auto"
+	AutoOpenNativePanel bool   `json:"auto_open_native_panel"` // open real Google Lens WebView2 window automatically
 }
 
 type CircleXLensRequest struct {
@@ -49,6 +54,14 @@ type CircleXSearchBarRequest struct {
 	Engine string `json:"engine"` // google | duckduckgo | yandex
 }
 
+type CircleXWebResult struct {
+	Title   string `json:"title"`
+	URL     string `json:"url"`
+	Snippet string `json:"snippet"`
+	Domain  string `json:"domain"`
+	Source  string `json:"source"`
+}
+
 var (
 	circleXCfgMu     sync.RWMutex
 	circleXCfgLoaded bool
@@ -57,9 +70,13 @@ var (
 	circleXProxyOnce   sync.Once
 	circleXProxyClient *http.Client
 
-	reCircleXHeadOpen = regexp.MustCompile(`(?i)<head(\s[^>]*)?>`)
-	reCircleXBodyEnd  = regexp.MustCompile(`(?i)</body>`)
-	reCircleXMetaCSP  = regexp.MustCompile(`(?i)<meta[^>]+http-equiv\s*=\s*["']?content-security-policy["']?[^>]*>`)
+	reCircleXHeadOpen   = regexp.MustCompile(`(?i)<head(\s[^>]*)?>`)
+	reCircleXBodyEnd    = regexp.MustCompile(`(?i)</body>`)
+	reCircleXMetaCSP    = regexp.MustCompile(`(?i)<meta[^>]+http-equiv\s*=\s*["']?content-security-policy["']?[^>]*>`)
+	reDDGResultLink     = regexp.MustCompile(`(?is)<a[^>]+class="[^"]*result__a[^"]*"[^>]+href="([^"]+)"[^>]*>(.*?)</a>`)
+	reDDGResultSnippet  = regexp.MustCompile(`(?is)class="[^"]*result__snippet[^"]*"[^>]*>(.*?)</(?:a|div|span)>`)
+	reHTMLTagsStrip     = regexp.MustCompile(`(?s)<[^>]+>`)
+	reWhitespaceCollapse = regexp.MustCompile(`\s+`)
 )
 
 func circleXTempDir() string {
@@ -90,12 +107,13 @@ func circleXConfigPath() string {
 
 func defaultCircleXConfig() CircleXConfig {
 	return CircleXConfig{
-		Hotkey:        "Ctrl+Shift+C",
-		Theme:         "auto",
-		AutoQR:        true,
-		DefaultEngine: "google_lens",
-		SoundEnabled:  true,
-		Language:      "ru",
+		Hotkey:              "Ctrl+Shift+C",
+		Theme:               "auto",
+		AutoQR:              true,
+		DefaultEngine:       "google_lens",
+		SoundEnabled:        true,
+		Language:            "ru",
+		AutoOpenNativePanel: false,
 	}
 }
 
@@ -124,8 +142,10 @@ func LoadCircleXConfig() CircleXConfig {
 			}
 			circleXCfg.AutoQR = parsed.AutoQR
 			circleXCfg.SoundEnabled = parsed.SoundEnabled
+			circleXCfg.AutoOpenNativePanel = parsed.AutoOpenNativePanel
 		}
 	}
+	updateCircleXHookCombo(circleXCfg.Hotkey)
 	return circleXCfg
 }
 
@@ -150,14 +170,27 @@ func SaveCircleXConfig(cfg CircleXConfig) CircleXConfig {
 	if raw, err := json.MarshalIndent(cfg, "", "  "); err == nil {
 		_ = os.WriteFile(circleXConfigPath(), raw, 0o600)
 	}
+	updateCircleXHookCombo(cfg.Hotkey)
 	return cfg
 }
 
 func getCircleXHTTPClient() *http.Client {
 	circleXProxyOnce.Do(func() {
 		jar, _ := cookiejar.New(nil)
+		// Seed standard EU/EEA non-personalized preference cookie so Google Lens redirects cleanly
+		if gURL, err := url.Parse("https://google.com"); err == nil && jar != nil {
+			jar.SetCookies(gURL, []*http.Cookie{
+				{Name: "SOCS", Value: "CAESHAgBEhJnd3NfMjAyNDA4MTUtMF9SQzIaAnJ1IAEaBgiA_b22Bg", Domain: ".google.com", Path: "/"},
+				{Name: "CONSENT", Value: "YES+cb.20240815-07-p0.ru+FX+410", Domain: ".google.com", Path: "/"},
+			})
+		}
+		if lURL, err := url.Parse("https://lens.google.com"); err == nil && jar != nil {
+			jar.SetCookies(lURL, []*http.Cookie{
+				{Name: "SOCS", Value: "CAESHAgBEhJnd3NfMjAyNDA4MTUtMF9SQzIaAnJ1IAEaBgiA_b22Bg", Domain: ".google.com", Path: "/"},
+			})
+		}
 		circleXProxyClient = &http.Client{
-			Timeout: 18 * time.Second,
+			Timeout: 16 * time.Second,
 			Jar:     jar,
 		}
 	})
@@ -219,10 +252,10 @@ func uploadCropToGoogleLens(jpegBytes []byte, hl string) (lensURL string, err er
 	req.Header.Set("Accept-Language", hl+",en-US;q=0.9,en;q=0.8")
 	req.Header.Set("Origin", "https://lens.google.com")
 	req.Header.Set("Referer", "https://lens.google.com/")
+	req.Header.Set("Cookie", "SOCS=CAESHAgBEhJnd3NfMjAyNDA4MTUtMF9SQzIaAnJ1IAEaBgiA_b22Bg")
 
-	// Inspect redirect Location directly first (Google Lens v3 returns 302 -> https://lens.google.com/search?ep=...&p=...)
 	noRedirectClient := &http.Client{
-		Timeout: 12 * time.Second,
+		Timeout: 10 * time.Second,
 		Jar:     getCircleXHTTPClient().Jar,
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
 			return http.ErrUseLastResponse
@@ -239,10 +272,17 @@ func uploadCropToGoogleLens(jpegBytes []byte, hl string) (lensURL string, err er
 		if strings.HasPrefix(loc, "/") {
 			loc = "https://lens.google.com" + loc
 		}
+		// Unwrap EU consent.google.com?continue=<actual_lens_url> cleanly if returned
+		if strings.Contains(loc, "consent.google.com") {
+			if u, perr := url.Parse(loc); perr == nil {
+				if cont := u.Query().Get("continue"); strings.HasPrefix(cont, "https://lens.google.com") {
+					return cont, nil
+				}
+			}
+		}
 		return loc, nil
 	}
 
-	// Sometimes Google responds 200 with a meta refresh or canonical URL containing /search?
 	snippet, _ := io.ReadAll(io.LimitReader(resp.Body, 128*1024))
 	bodyText := string(snippet)
 	reLensLink := regexp.MustCompile(`https://lens\.google\.com/search\?[^"'<>\s]+`)
@@ -250,6 +290,168 @@ func uploadCropToGoogleLens(jpegBytes []byte, hl string) (lensURL string, err er
 		return strings.ReplaceAll(match, "&amp;", "&"), nil
 	}
 	return "", fmt.Errorf("google lens upload returned status %d", resp.StatusCode)
+}
+
+func cleanHTMLText(s string) string {
+	s = reHTMLTagsStrip.ReplaceAllString(s, " ")
+	s = html.UnescapeString(s)
+	s = reWhitespaceCollapse.ReplaceAllString(s, " ")
+	return strings.TrimSpace(s)
+}
+
+func unwrapDDGRedirectURL(rawHref string) string {
+	h := strings.TrimSpace(html.UnescapeString(rawHref))
+	if strings.HasPrefix(h, "//") {
+		h = "https:" + h
+	}
+	if u, err := url.Parse(h); err == nil {
+		if uddg := u.Query().Get("uddg"); uddg != "" {
+			return uddg
+		}
+	}
+	return h
+}
+
+// fetchCircleXWebResults fetches real, structured, clickable search cards (Wikipedia + DuckDuckGo HTML)
+// so CircleX Search ALWAYS displays live web matches immediately without ever relying on a broken SPA iframe!
+func fetchCircleXWebResults(query string, lang string) []CircleXWebResult {
+	q := strings.TrimSpace(query)
+	if q == "" {
+		return []CircleXWebResult{}
+	}
+	if len([]rune(q)) > 220 {
+		q = string([]rune(q)[:220])
+	}
+	if lang == "" || lang == "auto" {
+		lang = "ru"
+	}
+
+	var (
+		mu      sync.Mutex
+		results []CircleXWebResult
+		wg      sync.WaitGroup
+	)
+	seen := make(map[string]bool)
+	addResult := func(item CircleXWebResult) {
+		if item.URL == "" || item.Title == "" {
+			return
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		if seen[item.URL] {
+			return
+		}
+		seen[item.URL] = true
+		if item.Domain == "" {
+			if u, err := url.Parse(item.URL); err == nil {
+				item.Domain = strings.TrimPrefix(u.Hostname(), "www.")
+			}
+		}
+		results = append(results, item)
+	}
+
+	client := &http.Client{Timeout: 4500 * time.Millisecond}
+
+	// 1. DuckDuckGo HTML Search (clean server-rendered results)
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		ddgURL := "https://html.duckduckgo.com/html/?q=" + url.QueryEscape(q)
+		req, err := http.NewRequest(http.MethodGet, ddgURL, nil)
+		if err != nil {
+			return
+		}
+		req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
+		req.Header.Set("Accept-Language", lang+",en;q=0.8")
+		resp, err := client.Do(req)
+		if err != nil {
+			return
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode != 200 {
+			return
+		}
+		raw, err := io.ReadAll(io.LimitReader(resp.Body, 512*1024))
+		if err != nil {
+			return
+		}
+		page := string(raw)
+		links := reDDGResultLink.FindAllStringSubmatch(page, 10)
+		snips := reDDGResultSnippet.FindAllStringSubmatch(page, 10)
+		for i, m := range links {
+			if len(m) < 3 {
+				continue
+			}
+			href := unwrapDDGRedirectURL(m[1])
+			if !strings.HasPrefix(href, "http://") && !strings.HasPrefix(href, "https://") {
+				continue
+			}
+			title := cleanHTMLText(m[2])
+			snip := ""
+			if i < len(snips) && len(snips[i]) >= 2 {
+				snip = cleanHTMLText(snips[i][1])
+			}
+			addResult(CircleXWebResult{
+				Title:   title,
+				URL:     href,
+				Snippet: snip,
+				Source:  "Web",
+			})
+		}
+	}()
+
+	// 2. Wikipedia OpenSearch / Query API (instant encyclopedia cards!)
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		wikiLang := "ru"
+		if strings.HasPrefix(strings.ToLower(lang), "en") {
+			wikiLang = "en"
+		}
+		wikiURL := fmt.Sprintf("https://%s.wikipedia.org/w/api.php?action=query&list=search&srsearch=%s&srlimit=3&utf8=1&format=json", wikiLang, url.QueryEscape(q))
+		req, err := http.NewRequest(http.MethodGet, wikiURL, nil)
+		if err != nil {
+			return
+		}
+		req.Header.Set("User-Agent", "LumaOS-CircleX/4.0 (https://github.com/Tveexty/L_H-3.0)")
+		resp, err := client.Do(req)
+		if err != nil {
+			return
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode != 200 {
+			return
+		}
+		var parsed struct {
+			Query struct {
+				Search []struct {
+					Title   string `json:"title"`
+					Snippet string `json:"snippet"`
+				} `json:"search"`
+			} `json:"query"`
+		}
+		if json.NewDecoder(io.LimitReader(resp.Body, 128*1024)).Decode(&parsed) == nil {
+			for _, item := range parsed.Query.Search {
+				pageURL := fmt.Sprintf("https://%s.wikipedia.org/wiki/%s", wikiLang, url.PathEscape(strings.ReplaceAll(item.Title, " ", "_")))
+				addResult(CircleXWebResult{
+					Title:   item.Title + " — Википедия",
+					URL:     pageURL,
+					Snippet: cleanHTMLText(item.Snippet),
+					Domain:  wikiLang + ".wikipedia.org",
+					Source:  "Wikipedia",
+				})
+			}
+		}
+	}()
+
+	wg.Wait()
+	if results == nil {
+		return []CircleXWebResult{}
+	}
+	if len(results) > 10 {
+		results = results[:10]
+	}
+	return results
 }
 
 func resolveCircleXSearchBarURL(rawInput, engine string) (targetURL string, isDirectURL bool, query string) {
@@ -274,7 +476,7 @@ func resolveCircleXSearchBarURL(rawInput, engine string) (targetURL string, isDi
 	q := url.QueryEscape(in)
 	switch strings.ToLower(strings.TrimSpace(engine)) {
 	case "duckduckgo":
-		return "https://duckduckgo.com/?q=" + q, false, in
+		return "https://html.duckduckgo.com/html/?q=" + q, false, in
 	case "yandex":
 		return "https://yandex.ru/search/?text=" + q, false, in
 	default:
@@ -331,7 +533,6 @@ func handleCircleXWebProxy(w http.ResponseWriter, r *http.Request) {
 		ct = "text/html; charset=utf-8"
 	}
 
-	// Non-HTML assets pass through directly without X-Frame-Options
 	if !strings.Contains(strings.ToLower(ct), "text/html") {
 		w.Header().Set("Content-Type", ct)
 		w.Header().Set("Cache-Control", "private, max-age=120")
@@ -342,7 +543,6 @@ func handleCircleXWebProxy(w http.ResponseWriter, r *http.Request) {
 
 	rawHTML, _ := io.ReadAll(io.LimitReader(resp.Body, 5<<20))
 	htmlStr := string(rawHTML)
-	// Strip meta CSP that could prevent embedded navigation
 	htmlStr = reCircleXMetaCSP.ReplaceAllString(htmlStr, "")
 
 	baseTag := fmt.Sprintf(`<base href="%s" target="_self" />`, htmlEscapeSimple(finalURL.String()))
@@ -352,7 +552,6 @@ func handleCircleXWebProxy(w http.ResponseWriter, r *http.Request) {
 		htmlStr = baseTag + "\n" + htmlStr
 	}
 
-	// Inject lightweight CircleX integrated panel link interceptor so clicks navigate smoothly INSIDE the panel
 	bridgeScript := fmt.Sprintf(`<script>
 (function(){
   try {
@@ -405,6 +604,7 @@ func htmlEscapeSimple(s string) string {
 func registerCircleXSearchRoutes(mux *http.ServeMux, kernel *LumaKernel) {
 	// Crash-protection privacy sweep on every kernel boot!
 	SweepCircleXTempCaptures()
+	_ = LoadCircleXConfig()
 
 	// 1. CircleX Search Settings & Customizable Global Hotkey
 	mux.HandleFunc("/api/kernel/circlex/config", func(w http.ResponseWriter, r *http.Request) {
@@ -429,7 +629,7 @@ func registerCircleXSearchRoutes(mux *http.ServeMux, kernel *LumaKernel) {
 		})
 	})
 
-	// 2. Direct Google Lens Upload + Local WinRT OCR + Privacy Auto-Delete
+	// 2. Direct Google Lens Upload + Local WinRT OCR + Live Web Cards + Privacy Auto-Delete
 	mux.HandleFunc("/api/kernel/circlex/lens", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		if r.Method != http.MethodPost {
@@ -437,7 +637,7 @@ func registerCircleXSearchRoutes(mux *http.ServeMux, kernel *LumaKernel) {
 			return
 		}
 		var req CircleXLensRequest
-		if err := json.NewDecoder(io.LimitReader(r.Body, 16<<20)).Decode(&req); err != nil {
+		if err := json.NewDecoder(io.LimitReader(r.Body, 24<<20)).Decode(&req); err != nil {
 			w.WriteHeader(http.StatusBadRequest)
 			_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": err.Error()})
 			return
@@ -459,6 +659,11 @@ func registerCircleXSearchRoutes(mux *http.ServeMux, kernel *LumaKernel) {
 			jpegBytes = rawImg
 		}
 
+		hl := strings.TrimSpace(req.Language)
+		if hl == "" {
+			hl = LoadCircleXConfig().Language
+		}
+
 		var (
 			ocrText      string
 			lensURL      string
@@ -467,7 +672,7 @@ func registerCircleXSearchRoutes(mux *http.ServeMux, kernel *LumaKernel) {
 			wg           sync.WaitGroup
 		)
 
-		// Run local OS OCR + Direct Google Lens upload in parallel for ultra-fast results!
+		// Run local OS OCR + Direct Google Lens upload in parallel
 		if len(rawImg) > 0 {
 			wg.Add(1)
 			go func() {
@@ -484,10 +689,6 @@ func registerCircleXSearchRoutes(mux *http.ServeMux, kernel *LumaKernel) {
 			wg.Add(1)
 			go func() {
 				defer wg.Done()
-				hl := strings.TrimSpace(req.Language)
-				if hl == "" {
-					hl = LoadCircleXConfig().Language
-				}
 				u, err := uploadCropToGoogleLens(jpegBytes, hl)
 				if err == nil && u != "" {
 					lensURL = u
@@ -505,6 +706,31 @@ func registerCircleXSearchRoutes(mux *http.ServeMux, kernel *LumaKernel) {
 		}
 		qEsc := url.QueryEscape(q)
 
+		// Fetch quick translation + real clickable web search cards in parallel
+		var (
+			translation string
+			webResults  []CircleXWebResult
+			wg2         sync.WaitGroup
+		)
+		if ocrText != "" {
+			wg2.Add(1)
+			go func() {
+				defer wg2.Done()
+				translation = quickTranslateSnippet(ocrText)
+			}()
+		}
+		if q != "" {
+			wg2.Add(1)
+			go func() {
+				defer wg2.Done()
+				webResults = fetchCircleXWebResults(q, hl)
+			}()
+		}
+		wg2.Wait()
+		if webResults == nil {
+			webResults = []CircleXWebResult{}
+		}
+
 		fallbackURL := "https://lens.google.com/"
 		if qEsc != "" {
 			fallbackURL = "https://www.google.com/search?q=" + qEsc
@@ -514,19 +740,15 @@ func registerCircleXSearchRoutes(mux *http.ServeMux, kernel *LumaKernel) {
 			finalURL = fallbackURL
 		}
 
-		// Translate quick snippet if OCR text exists
-		translation := ""
-		if ocrText != "" {
-			if tr := quickTranslateSnippet(ocrText); tr != "" {
-				translation = tr
-			}
+		ddgURL := "https://html.duckduckgo.com/html/?q=" + qEsc
+		if qEsc == "" {
+			ddgURL = "https://duckduckgo.com/"
 		}
-
 		engines := []map[string]string{
 			{"id": "google_lens", "name": "Google Lens", "url": finalURL},
 			{"id": "google_web", "name": "Google Поиск", "url": "https://www.google.com/search?q=" + qEsc},
 			{"id": "yandex_img", "name": "Яндекс Картинки", "url": "https://yandex.ru/images/search?text=" + qEsc},
-			{"id": "duckduckgo", "name": "DuckDuckGo", "url": "https://duckduckgo.com/?q=" + qEsc},
+			{"id": "duckduckgo", "name": "DuckDuckGo", "url": ddgURL},
 		}
 
 		_ = json.NewEncoder(w).Encode(map[string]interface{}{
@@ -542,12 +764,13 @@ func registerCircleXSearchRoutes(mux *http.ServeMux, kernel *LumaKernel) {
 			"height":          height,
 			"gesture_kind":    req.GestureKind,
 			"engines":         engines,
+			"web_results":     webResults,
 			"privacy_purged":  true,
 			"elapsed_ms":      time.Since(t0).Milliseconds(),
 		})
 	})
 
-	// 3. Instant Search Bar Resolver (Direct URL or Web Query without drawing!)
+	// 3. Instant Search Bar Resolver (Direct URL or Web Query + Live Search Cards without drawing!)
 	mux.HandleFunc("/api/kernel/circlex/search-bar", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		if r.Method != http.MethodPost {
@@ -561,31 +784,94 @@ func registerCircleXSearchRoutes(mux *http.ServeMux, kernel *LumaKernel) {
 			return
 		}
 		targetURL, isDirect, q := resolveCircleXSearchBarURL(req.Input, req.Engine)
+		var webResults []CircleXWebResult
+		if !isDirect && q != "" {
+			webResults = fetchCircleXWebResults(q, LoadCircleXConfig().Language)
+		}
+		if webResults == nil {
+			webResults = []CircleXWebResult{}
+		}
+		embedURL := targetURL
+		if !isDirect && q != "" && (req.Engine == "" || req.Engine == "google") {
+			// Embed clean server-rendered DuckDuckGo HTML inside iframe while keeping real Google URL for Native WebView2 / Browser!
+			embedURL = "https://html.duckduckgo.com/html/?q=" + url.QueryEscape(q)
+		}
 		_ = json.NewEncoder(w).Encode(map[string]interface{}{
-			"ok":         true,
-			"url":        targetURL,
-			"proxy_url":  "/api/kernel/circlex/proxy?url=" + url.QueryEscape(targetURL),
-			"is_direct":  isDirect,
-			"query":      q,
+			"ok":          true,
+			"url":         targetURL,
+			"embed_url":   embedURL,
+			"proxy_url":   "/api/kernel/circlex/proxy?url=" + url.QueryEscape(embedURL),
+			"is_direct":   isDirect,
+			"query":       q,
+			"web_results": webResults,
 		})
 	})
 
-	// 4. Privacy Auto-Delete Cleanup Endpoint (invoked whenever overlay closes or new circle begins)
+	// 4. Native Integrated Windows WebView2 Results Panel (renders real Google Lens at true origin!)
+	mux.HandleFunc("/api/kernel/circlex/native-panel", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		if r.Method == http.MethodGet {
+			_ = json.NewEncoder(w).Encode(handleCircleXNativePanelAction("status", "", 0, 0, 0, 0))
+			return
+		}
+		if r.Method != http.MethodPost {
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
+		var req struct {
+			Action string `json:"action"`
+			URL    string `json:"url"`
+			X      int    `json:"x"`
+			Y      int    `json:"y"`
+			W      int    `json:"w"`
+			H      int    `json:"h"`
+		}
+		if err := json.NewDecoder(io.LimitReader(r.Body, 32*1024)).Decode(&req); err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": err.Error()})
+			return
+		}
+		_ = json.NewEncoder(w).Encode(handleCircleXNativePanelAction(req.Action, req.URL, req.X, req.Y, req.W, req.H))
+	})
+
+	// 5. Capture Windows Desktop / Apps BEHIND Luma OS (hides Luma briefly -> captures -> restores Luma!)
+	mux.HandleFunc("/api/kernel/circlex/capture-behind", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		b64, width, height, err := captureBehindLumaWindow()
+		if err != nil || b64 == "" {
+			msg := "capture failed"
+			if err != nil {
+				msg = err.Error()
+			}
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": msg})
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{
+			"ok":           true,
+			"image_base64": b64,
+			"width":        width,
+			"height":       height,
+		})
+	})
+
+	// 6. Privacy Auto-Delete Cleanup Endpoint (invoked whenever overlay closes or new circle begins)
 	mux.HandleFunc("/api/kernel/circlex/cleanup", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		removed := SweepCircleXTempCaptures()
-		// Also clear cached pre-captured screen frame in memory for privacy!
 		_, _, _, _ = consumePreCapturedScreen()
+		if r.URL.Query().Get("keep_panel") != "1" {
+			closeCircleXNativePanel()
+		}
 		_ = json.NewEncoder(w).Encode(map[string]interface{}{
 			"ok":            true,
 			"removed_files": removed,
 		})
 	})
 
-	// 5. Integrated Browser Panel Proxy (strips X-Frame-Options so Google Lens & sites render inside panel!)
+	// 7. Integrated Browser Panel Proxy (SSRF-hardened, strips X-Frame-Options)
 	mux.HandleFunc("/api/kernel/circlex/proxy", handleCircleXWebProxy)
 
-	// 6. Global Hotkey Pre-Capture Endpoint (invoked by Rust RegisterHotKey thread BEFORE bringing Luma OS forward!)
+	// 8. Global Hotkey Pre-Capture Endpoint
 	mux.HandleFunc("/api/kernel/circlex/precapture", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		ok := preCaptureScreenForCircleSearch()

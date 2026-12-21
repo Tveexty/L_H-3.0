@@ -1324,8 +1324,8 @@ export default function App() {
       setLensSearchOpen(true);
       return;
     }
-    // Capture the real live desktop BEFORE mounting the overlay so GDI BitBlt never screenshots a dark overlay!
-    fetch(`/api/kernel/capture/screen-now?t=${Date.now()}`)
+    // Capture the real live desktop BEFORE mounting the overlay (fast crisp JPEG ~50ms!)
+    fetch(`/api/kernel/capture/screen-now?format=jpeg&t=${Date.now()}`)
       .then((r) => r.json())
       .then((d) => {
         if (d?.ok && d?.image_base64) {
@@ -7067,17 +7067,26 @@ export default function App() {
 
   // --- Windows Shell Mode Sync (Fullscreen-on-Start, Autostart, Hide Windows Taskbar + Replace Hotkeys & Touchpad) ---
   useEffect(() => {
-    fetch('/api/kernel/shell-mode')
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => {
-        if (d?.ok && d?.config) {
-          setShellMode(d.config);
-          if (typeof d.config.replace_hotkeys === 'boolean') {
-            setWinKeyToLuma(d.config.replace_hotkeys);
+    const refreshShellMode = () => {
+      fetch('/api/kernel/shell-mode')
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => {
+          if (d?.ok && d?.config) {
+            setShellMode(d.config);
+            if (typeof d.config.replace_hotkeys === 'boolean') {
+              setWinKeyToLuma(d.config.replace_hotkeys);
+            }
           }
-        }
-      })
-      .catch(() => {});
+        })
+        .catch(() => {});
+    };
+    refreshShellMode();
+    const onRestored = () => {
+      refreshShellMode();
+      pushToast('Оболочка Windows', 'Панель задач, жесты и горячие клавиши Windows восстановлены (Ctrl+Alt+Shift+W)', 'info');
+    };
+    window.addEventListener('luma-shell-restored', onRestored);
+    return () => window.removeEventListener('luma-shell-restored', onRestored);
   }, []);
 
   const handleApplyShellMode = async (next: ShellModeState) => {
@@ -11572,12 +11581,33 @@ export default function App() {
                         Замена системных горячих клавиш и жестов тачпада Windows, автозапуск, полный экран при старте и скрытие панели задач Windows.
                       </div>
                     </div>
-                    <button
-                      onClick={() => void handleRestoreWindowsTaskbar()}
-                      className={`px-3 py-1.5 rounded-xl border font-semibold cursor-pointer ${btnCls}`}
-                    >
-                      Восстановить оболочку Windows
-                    </button>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {(!shellMode.start_fullscreen || !shellMode.hide_windows_taskbar) && (
+                        <button
+                          type="button"
+                          disabled={shellModeSaving}
+                          onClick={() =>
+                            void handleApplyShellMode({
+                              ...shellMode,
+                              start_fullscreen: true,
+                              hide_windows_taskbar: true,
+                              reserve_work_area: true,
+                              replace_hotkeys: true,
+                            })
+                          }
+                          className="px-3 py-1.5 rounded-xl bg-[var(--luma-accent)] hover:brightness-110 text-white font-bold cursor-pointer disabled:opacity-50"
+                        >
+                          Включить поверх Windows
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => void handleRestoreWindowsTaskbar()}
+                        className={`px-3 py-1.5 rounded-xl border font-semibold cursor-pointer ${btnCls}`}
+                      >
+                        Восстановить оболочку Windows
+                      </button>
+                    </div>
                   </div>
 
                   {/* Flagship 1.6.7 Master Toggle: Замена горячих клавиш и жестов тачпада Windows */}
@@ -11690,7 +11720,7 @@ export default function App() {
                   </div>
 
                   <div className={`p-3 rounded-xl border font-mono text-[11px] ${btnCls}`}>
-                    Экстренное восстановление панели и жестов Windows: <span className="text-[var(--luma-accent)] font-bold">Ctrl + Alt + Shift + W</span> (также всё автоматически возвращается при любом закрытии LumaOS_1.9_Pro.exe).
+                    Экстренное восстановление панели и жестов Windows: <span className="text-[var(--luma-accent)] font-bold">Ctrl + Alt + Shift + W</span> (также всё автоматически возвращается при любом закрытии Luma OS).
                   </div>
                 </div>
               )}
@@ -12791,14 +12821,14 @@ export default function App() {
                         id: `notif_${Date.now()}`,
                         app: 'LumaCore',
                         icon: 'Bell',
-                        title: `Проверка уведомлений Luma OS ${liveSystem?.version || 'H26.12.7'}`,
-                        message: `Система оповещений Luma OS ${liveSystem?.version || 'H26.12.7'} работает штатно.`,
+                        title: `Проверка уведомлений Luma OS ${liveSystem?.version || 'H26.12.8'}`,
+                        message: `Система оповещений Luma OS ${liveSystem?.version || 'H26.12.8'} работает штатно.`,
                         time: tStr,
                         unread: true,
                       },
                       ...prev,
                     ]);
-                    pushToast(`Luma OS ${liveSystem?.version || 'H26.12.7'}`, 'Тестовое уведомление доставлено', 'success');
+                    pushToast(`Luma OS ${liveSystem?.version || 'H26.12.8'}`, 'Тестовое уведомление доставлено', 'success');
                   }}
                   surfaceCls={surfaceCls}
                   btnCls={btnCls}
@@ -14183,7 +14213,7 @@ export default function App() {
                           <StatusPill active={updateChannel === 'beta'} />
                         </div>
                         <div className={`text-[11px] mt-1 ${mutedCls}`}>
-                          Тестовые сборки H26.12.x (актуальная H26.12.7) сразу из GitHub (beta_manifest.json).
+                          Тестовые сборки H26.12.x (актуальная H26.12.8) сразу из GitHub (beta_manifest.json).
                         </div>
                       </button>
                     </div>
@@ -14194,7 +14224,7 @@ export default function App() {
                           <div>
                             <div className="font-extrabold flex items-center gap-2 flex-wrap">
                               <span className="text-fuchsia-300">
-                                Доступная бета-сборка: {betaInfo.latest_beta_version || 'H26.12.7'}
+                                Доступная бета-сборка: {betaInfo.latest_beta_version || 'H26.12.8'}
                               </span>
                               {betaInfo.build_date && (
                                 <span className="text-[10px] font-mono opacity-65">{betaInfo.build_date}</span>
@@ -14212,7 +14242,7 @@ export default function App() {
                                 onClick={() =>
                                   void handleStartGitHubUpdate(
                                     betaInfo.download_url,
-                                    betaInfo.latest_beta_version || 'H26.12.7'
+                                    betaInfo.latest_beta_version || 'H26.12.8'
                                   )
                                 }
                                 className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-fuchsia-600 to-violet-600 hover:brightness-110 text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
@@ -14220,7 +14250,7 @@ export default function App() {
                                 <Download className="w-3.5 h-3.5" />
                                 {liveSystem?.is_beta && liveSystem.version === betaInfo.latest_beta_version
                                   ? `Переустановить ${betaInfo.latest_beta_version}`
-                                  : `Установить Бета-клиент ${betaInfo.latest_beta_version || 'H26.12.7'}`}
+                                  : `Установить Бета-клиент ${betaInfo.latest_beta_version || 'H26.12.8'}`}
                               </button>
                             )}
                             {liveSystem?.is_beta && (
@@ -14561,7 +14591,7 @@ export default function App() {
               {settingsTab === 'about' && (() => {
                 const isRunningBeta = Boolean(liveSystem?.is_beta);
                 const activeBuildVer = isRunningBeta
-                  ? (liveSystem?.version || 'H26.12.7')
+                  ? (liveSystem?.version || 'H26.12.8')
                   : (liveSystem?.version || '2.0.5');
                 const proDownloadHref = isRunningBeta
                   ? `/beta/LumaOS_${activeBuildVer}_Pro.exe`
@@ -15648,7 +15678,7 @@ export default function App() {
               </button>
             )}
 
-            {/* Luma OS H26.12.7: System Tray Hidden Icons Overflow Chevron (^) */}
+            {/* Luma OS H26.12.8: System Tray Hidden Icons Overflow Chevron (^) */}
             <TrayOverflowChevronButton
               open={trayOverflowOpen}
               isDark={isDark}
@@ -16676,7 +16706,7 @@ export default function App() {
             if (elId === 'tray_cc') {
               return (
                 <React.Fragment key={elId}>
-                  {/* Luma OS H26.12.7: Small Compact Hidden Tray Icons Overflow Chevron Button (^) */}
+                  {/* Luma OS H26.12.8: Small Compact Hidden Tray Icons Overflow Chevron Button (^) */}
                   <TrayOverflowChevronButton
                     open={trayOverflowOpen}
                     isDark={isDark}
@@ -19687,7 +19717,7 @@ export default function App() {
         onPushToast={pushToast}
       />
 
-      {/* ==================== LUMA OS BETA H26.12.7: SYSTEM TRAY HIDDEN ICONS OVERFLOW FLYOUT ==================== */}
+      {/* ==================== LUMA OS BETA H26.12.8: SYSTEM TRAY HIDDEN ICONS OVERFLOW FLYOUT ==================== */}
       <LumaTrayOverflowFlyout
         open={trayOverflowOpen}
         onClose={() => setTrayOverflowOpen(false)}
@@ -19971,7 +20001,7 @@ export default function App() {
             <div className={`p-3 rounded-xl border border-emerald-500/35 bg-emerald-500/10 text-[11px] flex items-start gap-2`}>
               <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
               <span>
-                Текущая сборка <b>{liveSystem?.version || 'H26.12.7'}</b> будет автоматически сохранена в <code>%APPDATA%/LumaOS/versions</code>, а все ваши виджеты, папки, обои и настройки останутся на месте.
+                Текущая сборка <b>{liveSystem?.version || 'H26.12.8'}</b> будет автоматически сохранена в <code>%APPDATA%/LumaOS/versions</code>, а все ваши виджеты, папки, обои и настройки останутся на месте.
               </span>
             </div>
 

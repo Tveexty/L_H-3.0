@@ -104,7 +104,7 @@ export const DynamicIslandSettingsPanel: React.FC<DynamicIslandSettingsPanelProp
               <Sparkles className="w-4 h-4 text-fuchsia-400" />
               <span>Dynamic Island 2.0</span>
               <span className="px-2 py-0.5 rounded-full bg-fuchsia-500/20 text-fuchsia-300 border border-fuchsia-400/40 text-[10px] font-mono font-bold">
-                BETA H26.12.7 · LumaCore-RS 4.0 (Rust)
+                BETA H26.12.8 · LumaCore-RS 4.0 (Rust)
               </span>
             </div>
             <div className={`text-[11px] mt-0.5 ${mutedCls}`}>
@@ -227,7 +227,7 @@ export const DynamicIslandSettingsPanel: React.FC<DynamicIslandSettingsPanelProp
                 body: JSON.stringify({
                   app: 'Telegram',
                   sender: 'Даниил',
-                  body: 'Оцени CircleX Search и скрытые значки трея в H26.12.7!',
+                  body: 'Оцени CircleX Search и скрытые значки трея в H26.12.8!',
                 }),
               })
             }

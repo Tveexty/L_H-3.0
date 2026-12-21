@@ -1,4 +1,5 @@
 #![cfg(windows)]
+#![allow(dead_code)]
 
 use std::ffi::c_void;
 use std::io::Write;

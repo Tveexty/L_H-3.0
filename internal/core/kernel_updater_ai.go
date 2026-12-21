@@ -578,7 +578,7 @@ func StartGitHubSelfUpdate(downloadURL, targetVersion string, kernel *LumaKernel
 		defer resp.Body.Close()
 
 		total := resp.ContentLength
-		exePath, _ := os.Executable()
+		exePath, _ := resolveLumaHostExe()
 		targetDir := filepath.Dir(exePath)
 		if targetDir == "" || targetDir == "." {
 			targetDir = os.TempDir()
@@ -796,7 +796,7 @@ func rollbackVersionsDir() string {
 }
 
 func backupCurrentBinaryForRollback() {
-	exePath, err := os.Executable()
+	exePath, err := resolveLumaHostExe()
 	if err != nil || !strings.HasSuffix(strings.ToLower(exePath), ".exe") {
 		return
 	}
@@ -817,7 +817,7 @@ func findLocalVersionBinary(version string) string {
 		filepath.Join(rollbackVersionsDir(), name),
 		name,
 	}
-	if exePath, err := os.Executable(); err == nil && exePath != "" {
+	if exePath, err := resolveLumaHostExe(); err == nil && exePath != "" {
 		candidates = append(candidates, filepath.Join(filepath.Dir(exePath), name))
 	}
 	for _, c := range candidates {
@@ -835,6 +835,8 @@ func ListRollbackReleases(repoURL string) []RollbackReleaseEntry {
 	curated := []RollbackReleaseEntry{
 		{Version: "2.0.5 Pro", Tag: "v2.0.5", Title: "Luma OS 2.0.5 Pro (Horizon · Бета-клиент H26.12.x, Автономные модульные приложения, Удаление Dynamic Island, Все отчёты 2.0+)", DownloadURL: baseRaw + "/LumaOS_2.0.5_Pro.exe", Summary: "Еженедельный стабильный релиз 2.0.5: встроенный Бета-тест клиент (канал H26.12.x), отделение всех 20 встроенных приложений от ОС (обновление 1–3 выбранных приложений отдельно без смены версии ОС), полное удаление старого Dynamic Island (для переработки в бете) и возврат всех отчётов/истории версий после 2.0"},
 		{Version: "2.0.5 Base", Tag: "v2.0.5", Title: "Luma OS 2.0.5 Base (Horizon · Без UAC при старте)", DownloadURL: baseRaw + "/LumaOS_2.0.5_Base.exe", Summary: "Обычная редакция 2.0.5 без окна UAC: Бета-клиент H26.12.x, автономные модульные приложения, удаление Dynamic Island и все отчёты после 2.0"},
+		{Version: "H26.12.8 Pro (Beta)", Tag: "vH26.12.8", Title: "Luma OS Beta H26.12.8 Pro (Полное восстановление оболочки поверх Windows + AlwaysOnTop + 100% рабочий CircleX Search WebView2)", DownloadURL: baseRaw + "/beta/LumaOS_H26.12.8_Pro.exe", Summary: "Бета-тест клиент H26.12.8: нативное окно Win32 WebView2 под Rust LumaCore-RS 4.0, полноценный AlwaysOnTop поверх всех окон, скрытие панели задач Windows, WH_KEYBOARD_LL (Win/Alt+Tab/Win+D/Win+V/Ctrl+Shift+C/Ctrl+Alt+Shift+W), Per-Monitor DPI v2 и полностью исправленный CircleX Search с нативным окном Google Lens WebView2"},
+		{Version: "H26.12.8 Base (Beta)", Tag: "vH26.12.8", Title: "Luma OS Beta H26.12.8 Base (Оболочка поверх Windows + CircleX Search WebView2 · Без UAC)", DownloadURL: baseRaw + "/beta/LumaOS_H26.12.8_Base.exe", Summary: "Обычная редакция Бета-тест клиента H26.12.8 на Rust-ядре LumaCore-RS 4.0 без окна UAC"},
 		{Version: "H26.12.7 Pro (Beta)", Tag: "vH26.12.7", Title: "Luma OS Beta H26.12.7 Pro (CircleX Search 1:1, Область скрытых значков в трее, Глобальные хоткеи Rust Win32)", DownloadURL: baseRaw + "/beta/LumaOS_H26.12.7_Pro.exe", Summary: "Бета-тест клиент H26.12.7: полная переработка Circle to Search в CircleX Search (Google Lens + встроенный браузер + Multi-QR + Instant Search Bar + Ctrl+Shift+C), область скрытых значков системного трея (^) и комплексное исправление багов"},
 		{Version: "H26.12.7 Base (Beta)", Tag: "vH26.12.7", Title: "Luma OS Beta H26.12.7 Base (CircleX Search 1:1 + Скрытые значки трея · Без UAC)", DownloadURL: baseRaw + "/beta/LumaOS_H26.12.7_Base.exe", Summary: "Обычная редакция Бета-тест клиента H26.12.7 на Rust-ядре LumaCore-RS 4.0 без окна UAC"},
 		{Version: "H26.12.6 Pro (Beta)", Tag: "vH26.12.6", Title: "Luma OS Beta H26.12.6 Pro (Вечное сохранение настроек, Новый дизайн плеера Dynamic Island 2.0, Исправленные патч-ноуты)", DownloadURL: baseRaw + "/beta/LumaOS_H26.12.6_Pro.exe", Summary: "Бета-тест клиент H26.12.6: 4-уровневое вечное сохранение всех настроек между обновлениями, новый визуальный дизайн раскрытого плеера Dynamic Island 2.0 (обложка во всю карточку, 5-полосный EQ, караоке, волнистый таймлайн, 5 кнопок) и исправленные патч-ноуты / «О системе»"},

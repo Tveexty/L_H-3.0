@@ -1,20 +1,27 @@
 {
   "schema_version": 1,
   "channel": "beta",
-  "latest_version": "H26.12.7",
-  "tag": "vH26.12.7",
+  "latest_version": "H26.12.8",
+  "tag": "vH26.12.8",
   "base_os_version": "2.0.5",
-  "title": "Luma OS Beta H26.12.7 (CircleX Search 1:1, Область скрытых значков в системном трее, Глобальные хоткеи Rust Win32 и полное исправление багов · Декабрь 2026)",
-  "published_at": "2026-12-15T06:00:00Z",
-  "pro_url": "https://github.com/Tveexty/L_H-3.0/raw/main/beta/LumaOS_H26.12.7_Pro.exe",
-  "base_url": "https://github.com/Tveexty/L_H-3.0/raw/main/beta/LumaOS_H26.12.7_Base.exe",
-  "notes_url": "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/docs/patch_notes/PATCH_NOTES_H26.12.7.md",
+  "title": "Luma OS Beta H26.12.8 (Полное восстановление оболочки поверх Windows, AlwaysOnTop, WH_KEYBOARD_LL и 100% рабочий CircleX Search WebView2 · Декабрь 2026)",
+  "published_at": "2026-12-15T08:00:00Z",
+  "pro_url": "https://github.com/Tveexty/L_H-3.0/raw/main/beta/LumaOS_H26.12.8_Pro.exe",
+  "base_url": "https://github.com/Tveexty/L_H-3.0/raw/main/beta/LumaOS_H26.12.8_Base.exe",
+  "notes_url": "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/docs/patch_notes/PATCH_NOTES_H26.12.8.md",
   "changelog": [
-    "Полная переработка Circle to Search в точный аналог CircleX Search (1:1): полноэкранный оверлей с заморозкой и плавными 60 FPS жестами (Обвести, Заштриховать, Подчеркнуть текст) + регулируемые углы рамки, прямой визуальный поиск через Google Lens (/api/kernel/circlex/lens) во встроенной нижней панели браузера (Назад / Вперёд / Обновить / Адресная строка / Копировать URL / Открыть в браузере / Полный экран / Сворачивание в компактный Dock), мгновенная строка поиска и ввода URL без рисования, автоматический Smart & Multi-QR сканер с интерактивными кнопками Открыть/Копировать прямо поверх каждого QR-кода, авто-подстройка под Светлую и Тёмную тему ОС, настраиваемая глобальная клавиша (по умолчанию Ctrl+Shift+C) и мгновенное автоудаление временных скриншотов",
-    "Область скрытых значков системного трея на панели задач: компактная аккуратная кнопка-стрелка (^) слева от системного трея (работает во всех 4 положениях панели задач — снизу, сверху, слева и справа), открывает стеклянную сетку реальных фоновых/треевых приложений Windows с их нативными иконками .ico (открытие окна по ЛКМ, меню действий по ПКМ), блок быстрого доступа к резидентным службам Luma OS и кнопку вызова нативного трея Windows",
-    "Полное исправление багов до состояния готового продукта: добавлен нативный Rust Win32-поток глобальных горячих клавиш (RegisterHotKey: Ctrl+Shift+C, Ctrl+Shift+Space, Alt+Space — теперь работают поверх любых окон Windows в LumaCore-RS 4.0), добавлено автоскрытие Win32 Dynamic Island на 1 кадр при /api/kernel/capture/screen-now (остров больше не попадает в скриншот), исправлена реальная живая погода в LumaModularPanelBar вместо заглушки +21°/Ясно и удалены все оставшиеся устаревшие упоминания 1.9/2.0 из интерфейса"
+    "Полное восстановление режима оболочки поверх Windows под Rust-ядром LumaCore-RS 4.0: вместо обычного браузера Edge теперь запускается полноценное нативное окно Win32 WebView2 через Rust-шлюз (:49216) с безрамочным WS_POPUP Fullscreen, надёжным AlwaysOnTop (HWND_TOPMOST поверх всех окон с защитой Z-порядка), скрытием панели задач Windows (Shell_TrayWnd + SPI_SETWORKAREA), нативным хуком WH_KEYBOARD_LL (Win / Alt+Tab / Win+D / Win+V / Alt+Space / Ctrl+Shift+C / Ctrl+Alt+Shift+W), жестами тачпада, Per-Monitor DPI v2 и корректным автозапуском/UAC/OTA",
+    "Полное исправление CircleX Search (Circle to Search): живое измерение координат (рисование работает с первой попытки), быстрый JPEG-захват (~50 мс) и кнопка «Окна Windows» для снимка окон за Luma OS, 32 МБ лимит в Rust-шлюзе, реальные кликабельные веб-результаты (DuckDuckGo + Wikipedia) + WinRT OCR + перевод + Luma AI (никогда не пустой белый экран!) и встроенное нативное окно WebView2 для настоящего Google Lens без ошибок CORS и X-Frame-Options"
   ],
   "builds": [
+    {
+      "version": "H26.12.8",
+      "tag": "vH26.12.8",
+      "date": "2026-12-15",
+      "pro_url": "https://github.com/Tveexty/L_H-3.0/raw/main/beta/LumaOS_H26.12.8_Pro.exe",
+      "base_url": "https://github.com/Tveexty/L_H-3.0/raw/main/beta/LumaOS_H26.12.8_Base.exe",
+      "summary": "Полное восстановление оболочки поверх Windows (нативный Win32 WebView2 + AlwaysOnTop + Shell_TrayWnd + WH_KEYBOARD_LL + Per-Monitor DPI v2) и 100% рабочий CircleX Search с нативным окном Google Lens WebView2"
+    },
     {
       "version": "H26.12.7",
       "tag": "vH26.12.7",

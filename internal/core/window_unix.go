@@ -158,4 +158,6 @@ func isLumaPinnedWindowTopmost() bool {
 	return unixPinnedTopmost
 }
 
+func updateCircleXHookCombo(_ string) {}
+
 

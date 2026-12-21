@@ -71,16 +71,38 @@ fn spawn_subsystem_child(
     bin_path: &PathBuf,
     subsystem_port: u16,
     rpc_port: u16,
+    gateway_port: u16,
     session_token: &str,
+    headless: bool,
+    window_url: Option<&str>,
+    start_fullscreen: bool,
 ) -> io::Result<Child> {
     let mut cmd = Command::new(bin_path);
     cmd.arg("-port")
         .arg(subsystem_port.to_string())
         .arg("-rpc-port")
-        .arg(rpc_port.to_string())
-        .arg("-headless")
-        .env("LUMA_SESSION_TOKEN", session_token)
+        .arg(rpc_port.to_string());
+
+    if headless {
+        cmd.arg("-headless");
+    } else {
+        if let Some(u) = window_url {
+            if !u.trim().is_empty() {
+                cmd.arg("-window-url").arg(u);
+            }
+        }
+        if start_fullscreen {
+            cmd.arg("-fullscreen");
+        }
+    }
+
+    if let Ok(cur_exe) = env::current_exe() {
+        cmd.env("LUMA_HOST_EXE", cur_exe);
+    }
+
+    cmd.env("LUMA_SESSION_TOKEN", session_token)
         .env("LUMA_SUPERVISOR", "rust")
+        .env("LUMA_RUST_GATEWAY_PORT", gateway_port.to_string())
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
@@ -96,18 +118,33 @@ fn spawn_subsystem_child(
 }
 
 /// Starts a background Rust Watchdog supervisor thread that spawns and keeps the embedded
-/// Go subsystem alive on internal loopback 127.0.0.1:<subsystem_port>.
+/// Go subsystem (and its Native Win32 WebView2 Desktop Shell) alive on 127.0.0.1:<subsystem_port>.
+/// If the user cleanly closes Luma OS (exit code 0 in desktop mode), shuts down cleanly instead of respawning.
+#[allow(clippy::too_many_arguments)]
 pub fn start_subsystem_supervisor(
     bin_path: PathBuf,
     subsystem_port: u16,
     rpc_port: u16,
+    gateway_port: u16,
     session_token: String,
+    headless: bool,
+    window_url: Option<String>,
+    start_fullscreen: bool,
     stop_flag: Arc<AtomicBool>,
     pid_out: Arc<AtomicU32>,
 ) {
     thread::spawn(move || {
         while !stop_flag.load(Ordering::Relaxed) {
-            match spawn_subsystem_child(&bin_path, subsystem_port, rpc_port, &session_token) {
+            match spawn_subsystem_child(
+                &bin_path,
+                subsystem_port,
+                rpc_port,
+                gateway_port,
+                &session_token,
+                headless,
+                window_url.as_deref(),
+                start_fullscreen,
+            ) {
                 Ok(mut child) => {
                     pid_out.store(child.id(), Ordering::Relaxed);
                     loop {
@@ -118,8 +155,13 @@ pub fn start_subsystem_supervisor(
                             return;
                         }
                         match child.try_wait() {
-                            Ok(Some(_status)) => {
+                            Ok(Some(status)) => {
                                 pid_out.store(0, Ordering::Relaxed);
+                                // Clean user exit (closed Luma OS window / "Выйти из Luma OS" / UAC or OTA handoff)
+                                if !headless && status.success() {
+                                    stop_flag.store(true, Ordering::Relaxed);
+                                    std::process::exit(0);
+                                }
                                 break;
                             }
                             Ok(None) => thread::sleep(Duration::from_millis(250)),
@@ -158,6 +200,7 @@ pub fn wait_for_port_ready(port: u16, timeout_ms: u64) -> bool {
 /// Anchors the browser shell to a persistent `%APPDATA%\LumaOS\ShellProfile` user-data-dir so
 /// localStorage, custom themes, widgets, and preferences NEVER reset across beta or stable updates.
 #[cfg(windows)]
+#[allow(dead_code)]
 pub fn open_desktop_shell_window(url: &str, fullscreen: bool) {
     let pf86 = env::var("ProgramFiles(x86)").unwrap_or_default();
     let pf = env::var("ProgramFiles").unwrap_or_default();
@@ -204,4 +247,5 @@ pub fn open_desktop_shell_window(url: &str, fullscreen: bool) {
 }
 
 #[cfg(not(windows))]
+#[allow(dead_code)]
 pub fn open_desktop_shell_window(_url: &str, _fullscreen: bool) {}

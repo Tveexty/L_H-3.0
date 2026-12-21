@@ -832,9 +832,11 @@ func lumaSecurityMiddleware(next http.Handler) http.Handler {
 
 		if r.Body != nil && r.Method != http.MethodGet && r.Method != http.MethodHead {
 			maxBytes := int64(2 << 20)
-			if strings.Contains(p, "/capture") || strings.Contains(p, "/vault/items") ||
-				strings.Contains(p, "/phone-frame") || strings.Contains(p, "/faceid/") ||
-				strings.Contains(p, "/settings/import") || strings.Contains(p, "/fs") {
+			if strings.Contains(p, "/capture") || strings.Contains(p, "/circlex/") ||
+				strings.Contains(p, "/circle-search") || strings.Contains(p, "/lens/") ||
+				strings.Contains(p, "/vault/items") || strings.Contains(p, "/phone-frame") ||
+				strings.Contains(p, "/faceid/") || strings.Contains(p, "/settings/import") ||
+				strings.Contains(p, "/fs") {
 				maxBytes = 32 << 20
 			}
 			r.Body = http.MaxBytesReader(w, r.Body, maxBytes)
@@ -989,8 +991,9 @@ func Run(edition string, distFS fs.FS, srcFS fs.FS) {
 	runtime.LockOSThread()
 	httpPort := flag.Int("port", DefaultHttpPort, "HTTP port for Luma OS 1.9 (Fluorine) Desktop")
 	rpcPort := flag.Int("rpc-port", DefaultRpcPort, "TCP JSON-RPC 2.0 port for LumaCore 2.1")
-	headless := flag.Bool("headless", false, "Run LumaCore 2.1 daemon without opening desktop window")
-	startFullscreen := flag.Bool("fullscreen", false, "Start Luma OS 1.9 immediately in fullscreen mode")
+	headless := flag.Bool("headless", false, "Run LumaCore daemon without opening desktop window")
+	startFullscreen := flag.Bool("fullscreen", false, "Start Luma OS immediately in fullscreen mode")
+	windowURL := flag.String("window-url", "", "Override desktop WebView2 URL (used by Rust LumaCore-RS 4.0 Gateway)")
 	watchdogMonitor := flag.Bool("watchdog-monitor", false, "Run lightweight background Go Watchdog supervisor")
 	watchPID := flag.Int("watch-pid", 0, "Main Luma OS shell PID monitored by Watchdog")
 	watchPort := flag.Int("watch-port", DefaultHttpPort, "HTTP port monitored by Watchdog")
@@ -4180,6 +4183,10 @@ func Run(edition string, distFS fs.FS, srcFS fs.FS) {
 	}
 	mux.HandleFunc("/LumaOS_2.0.5_Pro.exe", serveNamedExe("LumaOS_2.0.5_Pro.exe"))
 	mux.HandleFunc("/LumaOS_2.0.5_Base.exe", serveNamedExe("LumaOS_2.0.5_Base.exe"))
+	mux.HandleFunc("/beta/LumaOS_H26.12.8_Pro.exe", serveNamedExe("LumaOS_H26.12.8_Pro.exe"))
+	mux.HandleFunc("/beta/LumaOS_H26.12.8_Base.exe", serveNamedExe("LumaOS_H26.12.8_Base.exe"))
+	mux.HandleFunc("/LumaOS_H26.12.8_Pro.exe", serveNamedExe("LumaOS_H26.12.8_Pro.exe"))
+	mux.HandleFunc("/LumaOS_H26.12.8_Base.exe", serveNamedExe("LumaOS_H26.12.8_Base.exe"))
 	mux.HandleFunc("/beta/LumaOS_H26.12.7_Pro.exe", serveNamedExe("LumaOS_H26.12.7_Pro.exe"))
 	mux.HandleFunc("/beta/LumaOS_H26.12.7_Base.exe", serveNamedExe("LumaOS_H26.12.7_Base.exe"))
 	mux.HandleFunc("/LumaOS_H26.12.7_Pro.exe", serveNamedExe("LumaOS_H26.12.7_Pro.exe"))
@@ -4389,13 +4396,16 @@ func Run(edition string, distFS fs.FS, srcFS fs.FS) {
 			}
 		}()
 		time.Sleep(120 * time.Millisecond)
-		// Launch lightweight singleton Go Watchdog supervisor (skip if already supervised via -watchdog-recovered)
-		if !*watchdogRecovered {
+		// Launch lightweight singleton Go Watchdog supervisor ONLY when NOT already supervised by Rust LumaCore-RS 4.0
+		if !*watchdogRecovered && !supervisedByRust {
 			system.StartCompanionWatchdog(*httpPort, false)
 		}
 
-		winURL := fmt.Sprintf("http://127.0.0.1:%d/", *httpPort)
-		// Host directly inside native standalone Win32 WebView2 GUI window (no Microsoft Edge!)
+		winURL := strings.TrimSpace(*windowURL)
+		if winURL == "" {
+			winURL = fmt.Sprintf("http://127.0.0.1:%d/", *httpPort)
+		}
+		// Host directly inside native standalone Win32 WebView2 GUI window (full Windows Shell Mode!)
 		if !runNativeDesktopWindow(winURL, *startFullscreen) {
 			openNativeDesktopWindow(winURL, 1440, 900, 40, 40)
 			select {}

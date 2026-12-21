@@ -31,12 +31,13 @@ pub struct GatewayContext {
     pub hotkey_bus: hotkeys_platform::SharedHotkeyBus,
 }
 
-pub fn run_gateway_server(ctx: Arc<GatewayContext>) -> io::Result<()> {
-    let bind_addr = format!("127.0.0.1:{}", ctx.listen_port);
-    let listener = TcpListener::bind(&bind_addr)?;
+pub fn run_gateway_with_listener(
+    listener: TcpListener,
+    ctx: Arc<GatewayContext>,
+) -> io::Result<()> {
     eprintln!(
-        "[LumaCore-RS 4.0] Security Gateway listening on http://{}/ -> subsystem 127.0.0.1:{}",
-        bind_addr, ctx.subsystem_port
+        "[LumaCore-RS 4.0] Security Gateway listening on http://127.0.0.1:{}/ -> subsystem 127.0.0.1:{}",
+        ctx.listen_port, ctx.subsystem_port
     );
 
     for incoming in listener.incoming() {
@@ -66,7 +67,7 @@ struct ParsedRequest {
 }
 
 fn read_http_request(stream: &mut TcpStream) -> io::Result<Option<ParsedRequest>> {
-    let _ = stream.set_read_timeout(Some(Duration::from_secs(15)));
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(30)));
     let mut reader = BufReader::new(stream.try_clone()?);
 
     let mut req_line = String::new();
@@ -114,6 +115,9 @@ fn read_http_request(stream: &mut TcpStream) -> io::Result<Option<ParsedRequest>
     }
 
     let max_body: usize = if path.contains("/capture")
+        || path.contains("/circlex/")
+        || path.contains("/circle-search")
+        || path.contains("/lens/")
         || path.contains("/vault/items")
         || path.contains("/phone-frame")
         || path.contains("/faceid/")
@@ -298,12 +302,25 @@ fn handle_client(mut client: TcpStream, ctx: Arc<GatewayContext>) -> io::Result<
         return write_simple_json(&mut client, 400, "Bad Request", r#"{"ok":false,"error":"missing hotkey"}"#);
     }
 
+    // 3d. Native Rust endpoint: POST /api/kernel/rust/island-temp-hide (used by Go WH_KEYBOARD_LL before pre-capture)
+    if req.path == "/api/kernel/rust/island-temp-hide" && req.method.eq_ignore_ascii_case("POST") {
+        let body_str = String::from_utf8_lossy(&req.body);
+        let hide = body_str.contains("true");
+        island_platform::set_temp_hidden(&ctx.island_state, hide);
+        let resp_json = format!(
+            r#"{{"ok":true,"hidden":{}}}"#,
+            if hide { "true" } else { "false" }
+        );
+        return write_simple_json(&mut client, 200, "OK", &resp_json);
+    }
+
     // 4. Screenshot / CircleX Capture Without Island: hide Rust Win32 overlay for 1 frame before capture!
     let is_clean_capture = req.path == "/api/kernel/island/v2/screenshot"
+        || req.path == "/api/kernel/circlex/capture-behind"
         || (req.path == "/api/kernel/capture/screen-now" && !req.raw_target.contains("prefer_cached=1"));
     if is_clean_capture {
         island_platform::set_temp_hidden(&ctx.island_state, true);
-        thread::sleep(Duration::from_millis(65));
+        thread::sleep(Duration::from_millis(60));
     }
 
     let forward_res = forward_to_subsystem(&mut client, &req, &ctx);
