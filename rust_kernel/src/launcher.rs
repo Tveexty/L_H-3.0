@@ -160,6 +160,7 @@ pub fn start_subsystem_supervisor(
                                 // Clean user exit (closed Luma OS window / "Выйти из Luma OS" / UAC or OTA handoff)
                                 if !headless && status.success() {
                                     stop_flag.store(true, Ordering::Relaxed);
+                                    restore_windows_taskbar_failsafe();
                                     std::process::exit(0);
                                 }
                                 break;
@@ -180,6 +181,7 @@ pub fn start_subsystem_supervisor(
                 thread::sleep(Duration::from_millis(750));
             }
         }
+        restore_windows_taskbar_failsafe();
     });
 }
 
@@ -249,3 +251,176 @@ pub fn open_desktop_shell_window(url: &str, fullscreen: bool) {
 #[cfg(not(windows))]
 #[allow(dead_code)]
 pub fn open_desktop_shell_window(_url: &str, _fullscreen: bool) {}
+
+/// Unconditional Windows taskbar & work area fail-safe called on clean exit, supervisor shutdown,
+/// and console/logoff/shutdown events so Shell_TrayWnd can NEVER remain hidden after Luma OS exits.
+#[cfg(windows)]
+pub fn restore_windows_taskbar_failsafe() {
+    use core::ffi::c_void;
+    type HWND = *mut c_void;
+    type BOOL = i32;
+    const SW_SHOW: i32 = 5;
+    const SWP_NOSIZE: u32 = 0x0001;
+    const SWP_NOMOVE: u32 = 0x0002;
+    const SWP_NOACTIVATE: u32 = 0x0010;
+    const SWP_SHOWWINDOW: u32 = 0x0040;
+    const SPI_GETWORKAREA: u32 = 0x0030;
+    const SPI_SETWORKAREA: u32 = 0x002F;
+    const SPIF_SENDCHANGE: u32 = 0x0002;
+    const SM_CXSCREEN: i32 = 0;
+    const SM_CYSCREEN: i32 = 1;
+    const WM_SETTINGCHANGE: u32 = 0x001A;
+    const SMTO_ABORTIFHUNG: u32 = 0x0002;
+
+    #[repr(C)]
+    struct RECT {
+        left: i32,
+        top: i32,
+        right: i32,
+        bottom: i32,
+    }
+
+    #[link(name = "user32")]
+    extern "system" {
+        fn FindWindowW(lp_class_name: *const u16, lp_window_name: *const u16) -> HWND;
+        fn FindWindowExW(
+            hwnd_parent: HWND,
+            hwnd_child_after: HWND,
+            lpsz_class: *const u16,
+            lpsz_window: *const u16,
+        ) -> HWND;
+        fn ShowWindow(hwnd: HWND, n_cmd_show: i32) -> BOOL;
+        fn SetWindowPos(
+            hwnd: HWND,
+            hwnd_insert_after: HWND,
+            x: i32,
+            y: i32,
+            cx: i32,
+            cy: i32,
+            u_flags: u32,
+        ) -> BOOL;
+        fn GetWindowRect(hwnd: HWND, lp_rect: *mut RECT) -> BOOL;
+        fn GetSystemMetrics(n_index: i32) -> i32;
+        fn SystemParametersInfoW(
+            ui_action: u32,
+            ui_param: u32,
+            pv_param: *mut c_void,
+            f_win_ini: u32,
+        ) -> BOOL;
+        fn SendMessageTimeoutW(
+            hwnd: HWND,
+            msg: u32,
+            w_param: usize,
+            l_param: isize,
+            fu_flags: u32,
+            u_timeout: u32,
+            lpdw_result: *mut usize,
+        ) -> isize;
+    }
+
+    fn utf16_z(s: &str) -> Vec<u16> {
+        s.encode_utf16().chain(std::iter::once(0)).collect()
+    }
+
+    unsafe {
+        let tray_cls = utf16_z("Shell_TrayWnd");
+        let tray = FindWindowW(tray_cls.as_ptr(), core::ptr::null());
+        let mut tray_h: i32 = 48;
+        if !tray.is_null() {
+            ShowWindow(tray, SW_SHOW);
+            SetWindowPos(
+                tray,
+                core::ptr::null_mut(),
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW,
+            );
+            let mut tr = RECT {
+                left: 0,
+                top: 0,
+                right: 0,
+                bottom: 0,
+            };
+            if GetWindowRect(tray, &mut tr) != 0 {
+                let h = tr.bottom - tr.top;
+                if (24..=140).contains(&h) {
+                    tray_h = h;
+                }
+            }
+        }
+
+        let sec_cls = utf16_z("Shell_SecondaryTrayWnd");
+        let mut prev: HWND = core::ptr::null_mut();
+        for _ in 0..8 {
+            let hwnd = FindWindowExW(
+                core::ptr::null_mut(),
+                prev,
+                sec_cls.as_ptr(),
+                core::ptr::null(),
+            );
+            if hwnd.is_null() {
+                break;
+            }
+            ShowWindow(hwnd, SW_SHOW);
+            SetWindowPos(
+                hwnd,
+                core::ptr::null_mut(),
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW,
+            );
+            prev = hwnd;
+        }
+
+        let scr_w = GetSystemMetrics(SM_CXSCREEN);
+        let scr_h = GetSystemMetrics(SM_CYSCREEN);
+        if scr_w > 0 && scr_h > 0 {
+            let mut work = RECT {
+                left: 0,
+                top: 0,
+                right: scr_w,
+                bottom: scr_h,
+            };
+            if SystemParametersInfoW(
+                SPI_GETWORKAREA,
+                0,
+                (&mut work as *mut RECT) as *mut c_void,
+                0,
+            ) != 0
+                && work.bottom >= scr_h
+            {
+                let mut restored = RECT {
+                    left: 0,
+                    top: 0,
+                    right: scr_w,
+                    bottom: scr_h - tray_h,
+                };
+                SystemParametersInfoW(
+                    SPI_SETWORKAREA,
+                    0,
+                    (&mut restored as *mut RECT) as *mut c_void,
+                    SPIF_SENDCHANGE,
+                );
+            }
+        }
+
+        let mut res: usize = 0;
+        SendMessageTimeoutW(
+            0xFFFF as HWND,
+            WM_SETTINGCHANGE,
+            0,
+            0,
+            SMTO_ABORTIFHUNG,
+            150,
+            &mut res,
+        );
+    }
+}
+
+#[cfg(not(windows))]
+pub fn restore_windows_taskbar_failsafe() {}
+

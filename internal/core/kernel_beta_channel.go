@@ -111,13 +111,14 @@ func setUpdateChannel(ch string) string {
 	return ch
 }
 
+var reBetaVersion = regexp.MustCompile(`^(\d{2})\.(\d{1,2})\.(\d+)$`)
+
 // parseBetaVersion extracts (year, month, build) from strings like "H26.12.1", "vH26.12.1", "26.12.2".
 func parseBetaVersion(v string) (int, int, int, bool) {
 	clean := strings.TrimSpace(strings.ToUpper(v))
 	clean = strings.TrimPrefix(clean, "V")
 	clean = strings.TrimPrefix(clean, "H")
-	re := regexp.MustCompile(`^(\d{2})\.(\d{1,2})\.(\d+)$`)
-	m := re.FindStringSubmatch(clean)
+	m := reBetaVersion.FindStringSubmatch(clean)
 	if len(m) != 4 {
 		return 0, 0, 0, false
 	}

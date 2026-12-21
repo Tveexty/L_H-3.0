@@ -18,7 +18,31 @@ export default defineConfig(() => {
     },
     build: {
       target: 'es2022',
+      minify: 'esbuild',
+      cssCodeSplit: true,
       chunkSizeWarningLimit: 1800,
+      rollupOptions: {
+        output: {
+          manualChunks(id) {
+            if (id.includes('node_modules/react/') || id.includes('node_modules/react-dom/')) {
+              return 'react-vendor';
+            }
+            if (id.includes('node_modules/lucide-react/')) {
+              return 'lucide-vendor';
+            }
+            if (
+              id.includes('LumaBroadcastStudioWindow') ||
+              id.includes('LumaCutStudioWindow') ||
+              id.includes('LumaCodeStudioWindow') ||
+              id.includes('LumaOfficeSuiteWindow') ||
+              id.includes('LumaPhotoEditorWindow')
+            ) {
+              return 'studio-suite';
+            }
+            return undefined;
+          },
+        },
+      },
     },
     server: {
       // HMR is disabled in AI Studio via DISABLE_HMR env var.

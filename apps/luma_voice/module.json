@@ -1,0 +1,18 @@
+{
+  "id": "luma_voice",
+  "name": "Luma Voice",
+  "category": "ИИ и Поиск",
+  "version": "2.1.0",
+  "min_os_version": "2.1.0",
+  "size_mb": 4.4,
+  "icon": "Mic",
+  "color": "from-cyan-500 to-fuchsia-600",
+  "author": "Luma OS Neural Core",
+  "removable": true,
+  "core": false,
+  "standalone": true,
+  "bundle_mode": "native",
+  "summary": "Собственный голосовой ассистент («Привет, Лума», Alt+V) с 60 FPS волной, STT/TTS и выполнением системных команд",
+  "description": "Голосовой ассистент Luma Voice: активация по фразе «Привет, Лума» или горячей клавише Alt+V, живая звуковая волна, распознавание русской и английской речи, озвучка ответов (Web Speech + Windows SAPI5), управление громкостью/медиа/таймерами/приложениями и мгновенные ответы через Luma AI.",
+  "changelog": "v2.1.0: Первый релиз Luma Voice — глобальный хоткей Alt+V, wake-word, текстовые и голосовые команды RU/EN, 60 FPS визуализатор и интеграция с Luma AI."
+}

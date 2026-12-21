@@ -24,6 +24,8 @@ pub struct GatewayContext {
     pub subsystem_port: u16,
     pub session_token: String,
     pub edition: String,
+    pub channel: String,
+    pub os_version: String,
     pub beta_version: String,
     pub boot_time: Instant,
     pub subsystem_pid: Arc<AtomicU32>,
@@ -43,6 +45,7 @@ pub fn run_gateway_with_listener(
     for incoming in listener.incoming() {
         match incoming {
             Ok(stream) => {
+                let _ = stream.set_nodelay(true);
                 let c = Arc::clone(&ctx);
                 thread::spawn(move || {
                     let _ = handle_client(stream, c);
@@ -125,6 +128,8 @@ fn read_http_request(stream: &mut TcpStream) -> io::Result<Option<ParsedRequest>
         || path.contains("/fs")
     {
         32 * 1024 * 1024
+    } else if path.contains("/browser/") || path.contains("/voice/") {
+        4 * 1024 * 1024
     } else {
         4 * 1024 * 1024
     };
@@ -239,8 +244,10 @@ fn handle_client(mut client: TcpStream, ctx: Arc<GatewayContext>) -> io::Result<
             .map(|s| s.sync_count)
             .unwrap_or(0);
         let payload = format!(
-            r#"{{"ok":true,"kernel_engine":"LumaCore-RS 4.0 (Rust)","rust_kernel":true,"rust_version":"4.0.0","edition":"{}","beta_version":"{}","gateway_port":{},"subsystem_port":{},"subsystem_pid":{},"uptime_sec":{},"security_hardened":true,"token_auth":"X-Luma-Token (256-bit CSPRNG)","island_v2_rust_overlay":true,"island_native_active":{},"island_sync_count":{}}}"#,
+            r#"{{"ok":true,"kernel_engine":"LumaCore-RS 4.0 (Rust)","rust_kernel":true,"rust_version":"4.0.0","edition":"{}","channel":"{}","os_version":"{}","beta_version":"{}","gateway_port":{},"subsystem_port":{},"subsystem_pid":{},"uptime_sec":{},"security_hardened":true,"token_auth":"X-Luma-Token (256-bit CSPRNG)","island_v2_rust_overlay":true,"island_native_active":{},"island_sync_count":{}}}"#,
             json_escape(&ctx.edition),
+            json_escape(&ctx.channel),
+            json_escape(&ctx.os_version),
             json_escape(&ctx.beta_version),
             ctx.listen_port,
             ctx.subsystem_port,
@@ -368,7 +375,10 @@ fn forward_to_subsystem(
         &backend_addr.parse().unwrap(),
         Duration::from_secs(3),
     ) {
-        Ok(s) => s,
+        Ok(s) => {
+            let _ = s.set_nodelay(true);
+            s
+        }
         Err(_) => {
             return write_simple_json(
                 client,

@@ -22,7 +22,10 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use island_state::new_shared_island_state;
-use launcher::{extract_embedded_subsystem, start_subsystem_supervisor, wait_for_port_ready};
+use launcher::{
+    extract_embedded_subsystem, restore_windows_taskbar_failsafe, start_subsystem_supervisor,
+    wait_for_port_ready,
+};
 use proxy::{run_gateway_with_listener, GatewayContext};
 use security::init_session_token;
 
@@ -41,10 +44,43 @@ const EDITION: &str = match option_env!("LUMA_EDITION") {
     None => "pro",
 };
 
+const OS_CHANNEL: &str = match option_env!("LUMA_CHANNEL") {
+    Some(v) => v,
+    None => "stable",
+};
+
+const OS_VERSION: &str = match option_env!("LUMA_OS_VERSION") {
+    Some(v) => v,
+    None => "2.1.0",
+};
+
 const BETA_VERSION: &str = match option_env!("LUMA_BETA_VERSION") {
     Some(v) => v,
-    None => "H26.12.8",
+    None => "",
 };
+
+#[cfg(windows)]
+fn install_console_ctrl_handler() {
+    type BOOL = i32;
+    type DWORD = u32;
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn SetConsoleCtrlHandler(
+            handler_routine: Option<unsafe extern "system" fn(DWORD) -> BOOL>,
+            add: BOOL,
+        ) -> BOOL;
+    }
+    unsafe extern "system" fn ctrl_handler(_ctrl_type: DWORD) -> BOOL {
+        restore_windows_taskbar_failsafe();
+        0
+    }
+    unsafe {
+        SetConsoleCtrlHandler(Some(ctrl_handler), 1);
+    }
+}
+
+#[cfg(not(windows))]
+fn install_console_ctrl_handler() {}
 
 #[cfg(windows)]
 fn enable_windows_dpi_awareness() {
@@ -122,7 +158,7 @@ fn focus_existing_luma_window() {
 #[cfg(not(windows))]
 fn focus_existing_luma_window() {}
 
-fn probe_same_beta_running(port: u16) -> bool {
+fn probe_same_instance_running(port: u16) -> bool {
     let addr: SocketAddr = match format!("127.0.0.1:{}", port).parse() {
         Ok(a) => a,
         Err(_) => return false,
@@ -142,8 +178,13 @@ fn probe_same_beta_running(port: u16) -> bool {
     }
     let mut resp = String::new();
     let _ = stream.read_to_string(&mut resp);
-    let needle = format!("\"beta_version\":\"{}\"", BETA_VERSION);
-    resp.contains(&needle)
+    let ver_needle = format!("\"os_version\":\"{}\"", OS_VERSION);
+    let ch_needle = format!("\"channel\":\"{}\"", OS_CHANNEL);
+    if !BETA_VERSION.is_empty() {
+        let beta_needle = format!("\"beta_version\":\"{}\"", BETA_VERSION);
+        return resp.contains(&ch_needle) && resp.contains(&beta_needle);
+    }
+    resp.contains(&ver_needle) && resp.contains(&ch_needle)
 }
 
 fn bind_gateway_listener(
@@ -169,13 +210,13 @@ fn bind_gateway_listener(
         }
     }
 
-    // 2. Check if the exact same beta version is already running on listen_port
-    if probe_same_beta_running(listen_port) && !headless {
+    // 2. Check if the exact same channel/version instance is already running on listen_port
+    if probe_same_instance_running(listen_port) && !headless {
         focus_existing_luma_window();
         return None;
     }
 
-    // 3. Otherwise (e.g. older build like H26.12.7 still holding 49216), pick next free even port pair
+    // 3. Otherwise (e.g. older build still holding 49216), pick next free even port pair
     if !explicit_port {
         let start = listen_port.saturating_add(2);
         let end = listen_port.saturating_add(24);
@@ -203,6 +244,7 @@ fn bind_gateway_listener(
 
 fn main() {
     enable_windows_dpi_awareness();
+    install_console_ctrl_handler();
 
     let args: Vec<String> = env::args().collect();
     let mut listen_port: u16 = 49216;
@@ -259,6 +301,14 @@ fn main() {
     // 2. Start Native Rust Win32 Interactive Dynamic Island 2.0 Overlay (topmost over ALL external Windows apps)
     island_platform::start_overlay_thread(Arc::clone(&island_state));
 
+    // 2b. Start global Rust Win32 hotkeys (CircleX Search + Alt+Space Spotlight + Alt+V Luma Voice)
+    hotkeys_platform::start_global_hotkey_thread(
+        Arc::clone(&hotkey_bus),
+        Arc::clone(&island_state),
+        subsystem_port,
+        session_token.clone(),
+    );
+
     // 3. Extract embedded Go subsystems engine & prepare Watchdog supervisor
     // Note: In desktop mode (!headless), the Go subsystem hosts Luma's full Native Win32 WebView2 Shell
     // pointed at our Rust Security Gateway (http://127.0.0.1:<listen_port>/) so ALL Windows Shell features
@@ -273,6 +323,8 @@ fn main() {
         subsystem_port,
         session_token: session_token.clone(),
         edition: EDITION.to_string(),
+        channel: OS_CHANNEL.to_string(),
+        os_version: OS_VERSION.to_string(),
         beta_version: BETA_VERSION.to_string(),
         boot_time: Instant::now(),
         subsystem_pid: Arc::clone(&sub_pid),
@@ -312,4 +364,5 @@ fn main() {
     }
 
     stop_flag.store(true, Ordering::Relaxed);
+    restore_windows_taskbar_failsafe();
 }

@@ -197,21 +197,14 @@ pub fn start_global_hotkey_thread(
             .map(|g| g.circlex_combo.clone())
             .unwrap_or_else(|_| "Ctrl+Shift+C".to_string());
 
-        let register_all = |combo: &str| {
+        let register_all = |_combo: &str| {
+            // Only register Alt+V (ID 4) for Luma Voice; Ctrl+Shift+C / Alt+Space are owned by Go WH_KEYBOARD_LL
+            // so hotkeys never double-trigger.
             UnregisterHotKey(null_mut(), 1);
             UnregisterHotKey(null_mut(), 2);
             UnregisterHotKey(null_mut(), 3);
-            if let Some((mods, vk)) = parse_combo_to_win32(combo) {
-                RegisterHotKey(null_mut(), 1, mods, vk);
-            } else {
-                RegisterHotKey(null_mut(), 1, MOD_CONTROL | MOD_SHIFT | MOD_NOREPEAT, b'C' as UINT);
-            }
-            // Legacy Ctrl+Shift+Space alias if user hasn't bound it as primary
-            if !combo.eq_ignore_ascii_case("Ctrl+Shift+Space") {
-                RegisterHotKey(null_mut(), 2, MOD_CONTROL | MOD_SHIFT | MOD_NOREPEAT, 0x20);
-            }
-            // Global Alt+Space Spotlight shortcut
-            RegisterHotKey(null_mut(), 3, MOD_ALT | MOD_NOREPEAT, 0x20);
+            UnregisterHotKey(null_mut(), 4);
+            RegisterHotKey(null_mut(), 4, MOD_ALT | MOD_NOREPEAT, 0x56);
         };
 
         register_all(&current_combo);
@@ -229,28 +222,10 @@ pub fn start_global_hotkey_thread(
             }
 
             while PeekMessageW(&mut msg, null_mut(), 0, 0, PM_REMOVE) != 0 {
-                if msg.message == WM_HOTKEY {
-                    match msg.w_param {
-                        1 | 2 => {
-                            // 1. Hide Dynamic Island overlay for 1 clean frame
-                            island_win32::set_temp_hidden(&island_state, true);
-                            thread::sleep(Duration::from_millis(55));
-                            // 2. Capture external app screen BEFORE Luma OS comes forward!
-                            trigger_subsystem_precapture(subsystem_port, &session_token);
-                            island_win32::set_temp_hidden(&island_state, false);
-                            // 3. Bring Luma OS forward & notify UI to open CircleX Search over frozen capture
-                            bring_luma_shell_to_front();
-                            if let Ok(mut guard) = bus.lock() {
-                                guard.pending_events.push("circlex_open".to_string());
-                            }
-                        }
-                        3 => {
-                            bring_luma_shell_to_front();
-                            if let Ok(mut guard) = bus.lock() {
-                                guard.pending_events.push("spotlight_open".to_string());
-                            }
-                        }
-                        _ => {}
+                if msg.message == WM_HOTKEY && msg.w_param == 4 {
+                    bring_luma_shell_to_front();
+                    if let Ok(mut guard) = bus.lock() {
+                        guard.pending_events.push("luma_voice".to_string());
                     }
                 }
             }

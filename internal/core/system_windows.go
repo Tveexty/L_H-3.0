@@ -1651,17 +1651,17 @@ func (p *platformProbe) ExecutePowerAction(action string) error {
 		cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
 		return cmd.Start()
 	case "shutdown":
-		restoreWindowsShell()
+		restoreWindowsShellForShutdown()
 		cmd := exec.Command("shutdown.exe", "/s", "/t", "0")
 		cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
 		return cmd.Start()
 	case "restart", "reboot":
-		restoreWindowsShell()
+		restoreWindowsShellForShutdown()
 		cmd := exec.Command("shutdown.exe", "/r", "/t", "0")
 		cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
 		return cmd.Start()
 	case "signout", "logout":
-		restoreWindowsShell()
+		restoreWindowsShellForShutdown()
 		procExitWin := modUser32.NewProc("ExitWindowsEx")
 		if r, _, _ := procExitWin.Call(0, 0); r != 0 {
 			return nil
@@ -1673,7 +1673,7 @@ func (p *platformProbe) ExecutePowerAction(action string) error {
 		StopWinRTNotificationWorker()
 		system.MarkCleanShutdown()
 		system.CleanupWinLockPolicy()
-		restoreWindowsShell()
+		restoreWindowsShellForShutdown()
 		go func() {
 			time.Sleep(180 * time.Millisecond)
 			nativeWinMu.Lock()
@@ -1683,6 +1683,7 @@ func (p *platformProbe) ExecutePowerAction(action string) error {
 				wv.Terminate()
 			}
 			time.Sleep(120 * time.Millisecond)
+			restoreWindowsShellForShutdown()
 			os.Exit(0)
 		}()
 		return nil

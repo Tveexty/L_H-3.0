@@ -39,6 +39,7 @@ var (
 	procIsWindowVisibleWin  = user32WinDLL.NewProc("IsWindowVisible")
 	procSystemParametersInf = user32WinDLL.NewProc("SystemParametersInfoW")
 	procGetSystemMetrics    = user32WinDLL.NewProc("GetSystemMetrics")
+	procSendMessageTimeoutW = user32WinDLL.NewProc("SendMessageTimeoutW")
 )
 
 const (
@@ -51,6 +52,11 @@ const (
 	swpNoZOrder          = 0x0004
 	swpNoMove            = 0x0002
 	swpNoSize            = 0x0001
+	tbSwpNoActivate      = 0x0010
+	tbSwpShowWindow      = 0x0040
+	tbWmSettingChange    = 0x001A
+	tbHwndBroadcast      = 0xFFFF
+	tbSmtoAbortIfHung    = 0x0002
 	monitorDefaultToNear = 2
 	dwmwaUseDarkMode     = 20
 	swHide               = 0
@@ -60,6 +66,7 @@ const (
 	spifSendChange       = 0x0002
 	smCXScreen           = 0
 	smCYScreen           = 1
+	tbHwndTop            = uintptr(0)
 	hwndTopmost          = ^uintptr(0) // -1
 	hwndNoTopmost        = ^uintptr(1) // -2
 )
@@ -101,6 +108,7 @@ var (
 	savedOrigWorkArea winRect
 	hasSavedWorkArea  bool
 	activeShellCfg    = defaultShellConfig()
+	shellShuttingDown atomic.Bool
 )
 
 func defaultShellConfig() ShellModeConfig {
@@ -187,12 +195,18 @@ func findWindowByClass(className string) uintptr {
 }
 
 func setWindowsTaskbarVisible(visible bool) {
+	if !visible && shellShuttingDown.Load() {
+		return
+	}
 	cmd := uintptr(swHide)
 	if visible {
 		cmd = uintptr(swShow)
 	}
 	if hwnd := findWindowByClass("Shell_TrayWnd"); hwnd != 0 {
 		_, _, _ = procShowWindow.Call(hwnd, cmd)
+		if visible {
+			_, _, _ = procSetWindowPos.Call(hwnd, tbHwndTop, 0, 0, 0, 0, swpNoMove|swpNoSize|tbSwpNoActivate|tbSwpShowWindow)
+		}
 	}
 	if secPtr, err := syscall.UTF16PtrFromString("Shell_SecondaryTrayWnd"); err == nil {
 		var prev uintptr
@@ -202,8 +216,15 @@ func setWindowsTaskbarVisible(visible bool) {
 				break
 			}
 			_, _, _ = procShowWindow.Call(hwnd, cmd)
+			if visible {
+				_, _, _ = procSetWindowPos.Call(hwnd, tbHwndTop, 0, 0, 0, 0, swpNoMove|swpNoSize|tbSwpNoActivate|tbSwpShowWindow)
+			}
 			prev = hwnd
 		}
+	}
+	if visible {
+		var result uintptr
+		_, _, _ = procSendMessageTimeoutW.Call(tbHwndBroadcast, tbWmSettingChange, 0, 0, tbSmtoAbortIfHung, 150, uintptr(unsafe.Pointer(&result)))
 	}
 	nativeWinMu.Lock()
 	winTaskbarHidden = !visible
@@ -226,7 +247,7 @@ func applyDesktopWorkArea(cfg ShellModeConfig) {
 		return
 	}
 
-	if cfg.HideWindowsTaskbar && cfg.ReserveWorkArea {
+	if cfg.HideWindowsTaskbar && cfg.ReserveWorkArea && !shellShuttingDown.Load() {
 		bar := int32(cfg.TaskbarSizePx)
 		if bar < 38 {
 			bar = 38
@@ -254,18 +275,47 @@ func applyDesktopWorkArea(cfg ShellModeConfig) {
 
 func restoreWindowsShell() {
 	nativeWinMu.Lock()
-	wasHidden := winTaskbarHidden
 	orig := savedOrigWorkArea
 	hadOrig := hasSavedWorkArea
 	nativeWinMu.Unlock()
 
-	if wasHidden {
-		setWindowsTaskbarVisible(true)
-	}
-	if hadOrig {
-		_, _, _ = procSystemParametersInf.Call(spiSetWorkArea, 0, uintptr(unsafe.Pointer(&orig)), spifSendChange)
+	setWindowsTaskbarVisible(true)
+
+	scrW, _, _ := procGetSystemMetrics.Call(smCXScreen)
+	scrH, _, _ := procGetSystemMetrics.Call(smCYScreen)
+	if scrW > 0 && scrH > 0 {
+		if hadOrig && orig.Bottom > orig.Top && orig.Bottom < int32(scrH) {
+			rc := orig
+			_, _, _ = procSystemParametersInf.Call(spiSetWorkArea, 0, uintptr(unsafe.Pointer(&rc)), spifSendChange)
+		} else {
+			trayH := int32(48)
+			if tray := findWindowByClass("Shell_TrayWnd"); tray != 0 {
+				var tr winRect
+				if r, _, _ := procGetWindowRect.Call(tray, uintptr(unsafe.Pointer(&tr))); r != 0 {
+					h := tr.Bottom - tr.Top
+					if h >= 24 && h <= 140 {
+						trayH = h
+					}
+				}
+			}
+			rc := winRect{Left: 0, Top: 0, Right: int32(scrW), Bottom: int32(scrH) - trayH}
+			_, _, _ = procSystemParametersInf.Call(spiSetWorkArea, 0, uintptr(unsafe.Pointer(&rc)), spifSendChange)
+		}
+	} else if hadOrig {
+		rc := orig
+		_, _, _ = procSystemParametersInf.Call(spiSetWorkArea, 0, uintptr(unsafe.Pointer(&rc)), spifSendChange)
 	}
 	system.RestoreWindowsTouchpadGestures()
+}
+
+func restoreWindowsShellForShutdown() {
+	shellShuttingDown.Store(true)
+	nativeWinMu.Lock()
+	activeShellCfg.HideWindowsTaskbar = false
+	activeShellCfg.AlwaysOnTop = false
+	pinnedLumaWindowTopmost = false
+	nativeWinMu.Unlock()
+	restoreWindowsShell()
 }
 
 func isWindowsAutostartEnabled() bool {
@@ -578,8 +628,9 @@ func runNativeDesktopWindow(url string, forceFullscreen bool) bool {
 		return false
 	}
 	defer func() {
+		closeLumaBrowserNativeWindow()
 		closeCircleXNativePanel()
-		restoreWindowsShell()
+		restoreWindowsShellForShutdown()
 		w.Destroy()
 	}()
 
@@ -676,21 +727,24 @@ func runNativeDesktopWindow(url string, forceFullscreen bool) bool {
 			case <-stopHotkeys:
 				return
 			case <-ticker.C:
-				if topmostSuspendedFlag.Load() || isWindowsSnippingToolActive() || isCircleXNativePanelVisible() {
+				if shellShuttingDown.Load() {
+					return
+				}
+				if topmostSuspendedFlag.Load() || isWindowsSnippingToolActive() || isCircleXNativePanelVisible() || isLumaBrowserNativeVisible() {
 					continue
 				}
 				nativeWinMu.Lock()
 				keepTop := activeShellCfg.AlwaysOnTop || pinnedLumaWindowTopmost
 				hideWinBar := activeShellCfg.HideWindowsTaskbar
 				nativeWinMu.Unlock()
-				if hideWinBar {
+				if hideWinBar && !shellShuttingDown.Load() {
 					if tray := findWindowByClass("Shell_TrayWnd"); tray != 0 {
 						if vis, _, _ := procIsWindowVisibleWin.Call(tray); vis != 0 {
 							setWindowsTaskbarVisible(false)
 						}
 					}
 				}
-				if keepTop && hwnd != 0 {
+				if keepTop && hwnd != 0 && !shellShuttingDown.Load() {
 					_, _, _ = procSetWindowPos.Call(hwnd, hwndTopmost, 0, 0, 0, 0, swpNoMove|swpNoSize|swpNoActivateKeep|swpNoOwnerZOrder)
 				}
 			}
@@ -717,8 +771,14 @@ func runNativeDesktopWindow(url string, forceFullscreen bool) bool {
 	// and persisted AlwaysOnTop / HideWindowsTaskbar survive initial window creation.
 	go func() {
 		time.Sleep(350 * time.Millisecond)
+		if shellShuttingDown.Load() {
+			return
+		}
 		cur := getShellConfig()
 		w.Dispatch(func() {
+			if shellShuttingDown.Load() {
+				return
+			}
 			h := uintptr(w.Window())
 			if h != 0 {
 				hideWindowFromWindowsTaskbar(h)
@@ -726,7 +786,7 @@ func runNativeDesktopWindow(url string, forceFullscreen bool) bool {
 					_, _, _ = procSetWindowPos.Call(h, hwndTopmost, 0, 0, 0, 0, swpNoMove|swpNoSize|swpNoOwnerZOrder)
 				}
 			}
-			if cur.HideWindowsTaskbar {
+			if cur.HideWindowsTaskbar && !shellShuttingDown.Load() {
 				setWindowsTaskbarVisible(false)
 				applyDesktopWorkArea(cur)
 			}

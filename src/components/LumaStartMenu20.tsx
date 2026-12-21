@@ -54,6 +54,7 @@ export interface LumaStartMenu20Props {
   onOpenWindow: (win: string) => void;
   onPowerAction: (action: 'shutdown' | 'sleep' | 'restart' | 'lock' | 'signout' | 'exit_luma') => void;
   recentAppsOverride?: StartRecentApp[];
+  uninstalledAppIds?: string[];
 }
 
 function fileBadgeMeta(kind: StartRecentFile['kind']): { bg: string; icon: React.ReactNode } {
@@ -90,6 +91,7 @@ export const LumaStartMenu20: React.FC<LumaStartMenu20Props> = ({
   onOpenWindow,
   onPowerAction,
   recentAppsOverride,
+  uninstalledAppIds = [],
 }) => {
   const [recentFiles, setRecentFiles] = useState<StartRecentFile[]>([]);
   const [powerMenuOpen, setPowerMenuOpen] = useState(false);
@@ -123,23 +125,30 @@ export const LumaStartMenu20: React.FC<LumaStartMenu20Props> = ({
   const topThree = recentFiles.slice(0, 3);
   const listFiles = recentFiles.slice(3, 11);
 
-  const defaultApps: StartRecentApp[] = recentAppsOverride || [
+  const rawDefaultApps: StartRecentApp[] = recentAppsOverride || [
     {
-      id: 'files',
+      id: 'luma_browser',
+      label: 'Luma Browser',
+      color: 'from-blue-600 to-indigo-600',
+      icon: <Globe className="w-6 h-6 text-white" />,
+      onLaunch: () => onOpenWindow('luma_browser'),
+    },
+    {
+      id: 'explorer',
       label: 'Файлы',
       color: 'from-amber-400 to-yellow-500',
       icon: <FolderOpen className="w-6 h-6 text-white" />,
       onLaunch: () => onOpenWindow('explorer'),
     },
     {
-      id: 'store',
+      id: 'app_store',
       label: 'Магазин Luma',
       color: 'from-blue-500 to-cyan-500',
       icon: <Globe className="w-6 h-6 text-white" />,
       onLaunch: () => onOpenWindow('app_store'),
     },
     {
-      id: 'broadcast',
+      id: 'broadcast_studio',
       label: 'Broadcast Studio',
       color: 'from-rose-600 to-purple-700',
       icon: <FileText className="w-6 h-6 text-white" />,
@@ -153,7 +162,7 @@ export const LumaStartMenu20: React.FC<LumaStartMenu20Props> = ({
       onLaunch: () => onOpenWindow('notes'),
     },
     {
-      id: 'connect',
+      id: 'superdevice',
       label: 'Luma Connect',
       color: 'from-sky-500 to-indigo-600',
       icon: <Smartphone className="w-6 h-6 text-white" />,
@@ -167,6 +176,7 @@ export const LumaStartMenu20: React.FC<LumaStartMenu20Props> = ({
       onLaunch: () => onOpenSettings(),
     },
   ];
+  const defaultApps = rawDefaultApps.filter((a) => !uninstalledAppIds.includes(a.id));
 
   const handleRmbBack = (e: React.MouseEvent) => {
     e.preventDefault();

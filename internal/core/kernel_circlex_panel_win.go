@@ -182,7 +182,7 @@ func ensureCircleXNativePanel(initialURL string, mode string, reqX, reqY, reqW, 
 		if err != nil || cfgDir == "" {
 			cfgDir = os.TempDir()
 		}
-		dataPath := filepath.Join(cfgDir, "LumaOS", "WebView2")
+		dataPath := filepath.Join(cfgDir, "LumaOS", "WebView2_Browser")
 		_ = os.MkdirAll(dataPath, 0o700)
 
 		w := webview2.NewWithOptions(webview2.WebViewOptions{

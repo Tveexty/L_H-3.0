@@ -75,8 +75,9 @@ var (
 	reCircleXMetaCSP    = regexp.MustCompile(`(?i)<meta[^>]+http-equiv\s*=\s*["']?content-security-policy["']?[^>]*>`)
 	reDDGResultLink     = regexp.MustCompile(`(?is)<a[^>]+class="[^"]*result__a[^"]*"[^>]+href="([^"]+)"[^>]*>(.*?)</a>`)
 	reDDGResultSnippet  = regexp.MustCompile(`(?is)class="[^"]*result__snippet[^"]*"[^>]*>(.*?)</(?:a|div|span)>`)
-	reHTMLTagsStrip     = regexp.MustCompile(`(?s)<[^>]+>`)
+	reHTMLTagsStrip      = regexp.MustCompile(`(?s)<[^>]+>`)
 	reWhitespaceCollapse = regexp.MustCompile(`\s+`)
+	reLensLink           = regexp.MustCompile(`https://lens\.google\.com/search\?[^"'<>\s]+`)
 )
 
 func circleXTempDir() string {
@@ -285,7 +286,6 @@ func uploadCropToGoogleLens(jpegBytes []byte, hl string) (lensURL string, err er
 
 	snippet, _ := io.ReadAll(io.LimitReader(resp.Body, 128*1024))
 	bodyText := string(snippet)
-	reLensLink := regexp.MustCompile(`https://lens\.google\.com/search\?[^"'<>\s]+`)
 	if match := reLensLink.FindString(bodyText); match != "" {
 		return strings.ReplaceAll(match, "&amp;", "&"), nil
 	}
@@ -506,6 +506,14 @@ func handleCircleXWebProxy(w http.ResponseWriter, r *http.Request) {
 	upReq.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
 	upReq.Header.Set("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8")
 	upReq.Header.Set("Accept-Language", "ru-RU,ru;q=0.9,en-US;q=0.8,en;q=0.7")
+	upReq.Header.Set("Sec-Ch-Ua", `"Chromium";v="131", "Not_A Brand";v="24"`)
+	upReq.Header.Set("Sec-Ch-Ua-Mobile", "?0")
+	upReq.Header.Set("Sec-Ch-Ua-Platform", `"Windows"`)
+	upReq.Header.Set("Sec-Fetch-Dest", "document")
+	upReq.Header.Set("Sec-Fetch-Mode", "navigate")
+	upReq.Header.Set("Sec-Fetch-Site", "none")
+	upReq.Header.Set("Sec-Fetch-User", "?1")
+	upReq.Header.Set("Upgrade-Insecure-Requests", "1")
 	if ct := r.Header.Get("Content-Type"); ct != "" {
 		upReq.Header.Set("Content-Type", ct)
 	}
@@ -517,8 +525,10 @@ func handleCircleXWebProxy(w http.ResponseWriter, r *http.Request) {
 		_, _ = fmt.Fprintf(w, `<!doctype html><html><body style="background:#0f172a;color:#f8fafc;font-family:system-ui;padding:28px;line-height:1.5;">
 <h3 style="margin:0 0 8px;">Не удалось загрузить страницу внутри панели</h3>
 <p style="opacity:.75;font-size:13px;">%s</p>
-<a href="%s" target="_blank" rel="noopener noreferrer" style="display:inline-block;margin-top:10px;padding:8px 14px;border-radius:10px;background:#2563eb;color:#fff;text-decoration:none;font-weight:700;font-size:13px;">Открыть в браузере ↗</a>
-</body></html>`, htmlEscapeSimple(err.Error()), htmlEscapeSimple(targetURL.String()))
+<div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:14px;">
+<button data-url="%s" onclick="window.parent.postMessage({type:'circlex-open-luma-browser',url:this.dataset.url},window.location.origin)" style="padding:9px 14px;border-radius:10px;background:#2563eb;color:#fff;border:none;font-weight:700;font-size:13px;cursor:pointer;">Открыть в Luma Browser (Chromium)</button>
+<button data-url="%s" onclick="window.parent.postMessage({type:'circlex-open-external',url:this.dataset.url},window.location.origin)" style="padding:9px 14px;border-radius:10px;background:rgba(255,255,255,.12);color:#fff;border:1px solid rgba(255,255,255,.22);font-weight:700;font-size:13px;cursor:pointer;">Открыть в выбранном браузере ↗</button>
+</div></body></html>`, htmlEscapeSimple(err.Error()), htmlEscapeSimple(targetURL.String()), htmlEscapeSimple(targetURL.String()))
 		return
 	}
 	defer resp.Body.Close()
@@ -543,6 +553,64 @@ func handleCircleXWebProxy(w http.ResponseWriter, r *http.Request) {
 
 	rawHTML, _ := io.ReadAll(io.LimitReader(resp.Body, 5<<20))
 	htmlStr := string(rawHTML)
+	lowHTML := strings.ToLower(htmlStr)
+	lowFinal := strings.ToLower(finalURL.String())
+
+	// Honest detection of browser-session / anti-bot / frame-protection walls (NEVER bypass challenges!)
+	challengeMarkers := []string{
+		"cf-browser-verification",
+		"challenge-platform",
+		"attention required",
+		"access denied",
+		"/sorry/index",
+		"recaptcha",
+		"hcaptcha",
+		"turnstile",
+		"smartcaptcha",
+		"captcha-page",
+	}
+	isBlockedOrChallenge := resp.StatusCode == http.StatusForbidden ||
+		resp.StatusCode == http.StatusTooManyRequests ||
+		resp.StatusCode == http.StatusServiceUnavailable ||
+		strings.Contains(lowFinal, "/sorry/")
+	if !isBlockedOrChallenge {
+		for _, marker := range challengeMarkers {
+			if strings.Contains(lowHTML, marker) && len(htmlStr) < 120000 {
+				isBlockedOrChallenge = true
+				break
+			}
+		}
+	}
+	if isBlockedOrChallenge {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("X-CircleX-Final-URL", finalURL.String())
+		w.Header().Set("X-CircleX-Requires-Browser", "1")
+		w.WriteHeader(http.StatusOK)
+		_, _ = fmt.Fprintf(w, `<!doctype html><html lang="ru"><head><meta charset="utf-8"><style>
+body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:radial-gradient(circle at top,#1e293b,#090d16);color:#f8fafc;font-family:Inter,system-ui,sans-serif;padding:20px;box-sizing:border-box}
+.card{max-width:460px;width:100%%;background:rgba(15,23,42,.88);border:1px solid rgba(148,163,184,.25);border-radius:20px;padding:24px;box-shadow:0 24px 60px rgba(0,0,0,.45)}
+.badge{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;font-size:11px;font-weight:700;background:rgba(56,189,248,.16);color:#7dd3fc;border:1px solid rgba(56,189,248,.3)}
+h3{margin:12px 0 6px;font-size:16px}
+p{margin:0 0 14px;font-size:13px;line-height:1.5;color:#cbd5e1}
+.url{font-family:ui-monospace,monospace;font-size:11px;color:#94a3b8;background:rgba(2,6,23,.5);padding:8px 10px;border-radius:10px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-bottom:16px}
+.actions{display:flex;gap:10px;flex-wrap:wrap}
+button{flex:1;min-width:170px;padding:10px 14px;border-radius:12px;border:none;font-size:12.5px;font-weight:700;cursor:pointer;transition:transform .12s ease,opacity .12s ease}
+button:hover{opacity:.92;transform:translateY(-1px)}
+.primary{background:linear-gradient(135deg,#2563eb,#4f46e5);color:#fff}
+.secondary{background:rgba(255,255,255,.09);color:#e2e8f0;border:1px solid rgba(255,255,255,.18)}
+</style></head><body><div class="card">
+<span class="badge">Защищённый сайт · HTTP %d</span>
+<h3>Сайт требует полноценную сессию браузера</h3>
+<p>Этот ресурс ограничивает встроенный просмотр или запрашивает подтверждение в интерактивном браузере. Откройте его напрямую в Luma Browser (Chromium WebView2) или вашем выбранном браузере.</p>
+<div class="url">%s</div>
+<div class="actions">
+<button class="primary" data-url="%s" onclick="window.parent.postMessage({type:'circlex-open-luma-browser',url:this.dataset.url},window.location.origin)">Открыть в Luma Browser (Chromium)</button>
+<button class="secondary" data-url="%s" onclick="window.parent.postMessage({type:'circlex-open-external',url:this.dataset.url},window.location.origin)">Открыть в выбранном браузере ↗</button>
+</div></div></body></html>`, resp.StatusCode, htmlEscapeSimple(finalURL.String()), htmlEscapeSimple(finalURL.String()), htmlEscapeSimple(finalURL.String()))
+		return
+	}
+
 	htmlStr = reCircleXMetaCSP.ReplaceAllString(htmlStr, "")
 
 	baseTag := fmt.Sprintf(`<base href="%s" target="_self" />`, htmlEscapeSimple(finalURL.String()))
@@ -751,22 +819,27 @@ func registerCircleXSearchRoutes(mux *http.ServeMux, kernel *LumaKernel) {
 			{"id": "duckduckgo", "name": "DuckDuckGo", "url": ddgURL},
 		}
 
+		lensRequiresBrowser := (!lensUploaded && hasImg && len(jpegBytes) > 0) ||
+			strings.Contains(strings.ToLower(finalURL), "/sorry/") ||
+			strings.Contains(strings.ToLower(finalURL), "consent.google.")
+
 		_ = json.NewEncoder(w).Encode(map[string]interface{}{
-			"ok":              true,
-			"lens_url":        finalURL,
-			"lens_uploaded":   lensUploaded,
-			"lens_error":      lensErr,
-			"proxy_url":       "/api/kernel/circlex/proxy?url=" + url.QueryEscape(finalURL),
-			"ocr_text":        ocrText,
-			"translation":     translation,
-			"dominant_colors": colors,
-			"width":           width,
-			"height":          height,
-			"gesture_kind":    req.GestureKind,
-			"engines":         engines,
-			"web_results":     webResults,
-			"privacy_purged":  true,
-			"elapsed_ms":      time.Since(t0).Milliseconds(),
+			"ok":                    true,
+			"lens_url":              finalURL,
+			"lens_uploaded":         lensUploaded,
+			"lens_requires_browser": lensRequiresBrowser,
+			"lens_error":            lensErr,
+			"proxy_url":             "/api/kernel/circlex/proxy?url=" + url.QueryEscape(finalURL),
+			"ocr_text":              ocrText,
+			"translation":           translation,
+			"dominant_colors":       colors,
+			"width":                 width,
+			"height":                height,
+			"gesture_kind":          req.GestureKind,
+			"engines":               engines,
+			"web_results":           webResults,
+			"privacy_purged":        true,
+			"elapsed_ms":            time.Since(t0).Milliseconds(),
 		})
 	})
 

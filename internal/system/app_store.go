@@ -171,6 +171,24 @@ func loadBuiltinStoreCatalogLocked() []StoreAppManifestEntry {
 func defaultBuiltinStoreCatalog() []StoreAppManifestEntry {
 	return []StoreAppManifestEntry{
 		{
+			ID: "luma_browser", Name: "Luma Browser", Category: "Интернет и Автономность", Version: "2.1.0",
+			MinOSVersion: "2.1.0", SizeMB: 9.8, Icon: "Globe", Color: "from-blue-600 to-indigo-600",
+			Author: "Luma OS Core", Removable: true, Core: false, Standalone: true,
+			Summary:     "Собственный многовкладочный браузер на базе Chromium WebView2 с Luma Shield, подсказками, закладками и историей",
+			Description: "Полноценный встроенный браузер Luma OS: вкладки, инкогнито, умный омнибокс с автоподсказками и выбором поисковика, закладки, история, защита от рекламы/трекеров Luma Shield и нативный движок Chromium WebView2 для любых сайтов без ограничений iframe/CORS.",
+			Changelog:   "v2.1.0: Первый релиз Luma Browser — вкладки, Speed Dial, закладки/история на диске, Luma Shield и нативный движок Chromium WebView2.",
+			ModuleURL:   DefaultAppStoreManifestURL,
+		},
+		{
+			ID: "luma_voice", Name: "Luma Voice", Category: "ИИ и Поиск", Version: "2.1.0",
+			MinOSVersion: "2.1.0", SizeMB: 4.4, Icon: "Mic", Color: "from-cyan-500 to-fuchsia-600",
+			Author: "Luma OS Neural Core", Removable: true, Core: false, Standalone: true,
+			Summary:     "Собственный голосовой ассистент («Привет, Лума», Alt+V) с 60 FPS волной, STT/TTS и выполнением системных команд",
+			Description: "Голосовой ассистент Luma Voice: активация по фразе «Привет, Лума» или горячей клавише Alt+V, живая звуковая волна, распознавание русской и английской речи, озвучка ответов (Web Speech + Windows SAPI5), управление громкостью/медиа/таймерами/приложениями и ответы через Luma AI.",
+			Changelog:   "v2.1.0: Первый релиз Luma Voice — глобальный хоткей Alt+V, wake-word, текстовые и голосовые команды RU/EN, 60 FPS визуализатор и интеграция с Luma AI.",
+			ModuleURL:   DefaultAppStoreManifestURL,
+		},
+		{
 			ID: "broadcast_studio", Name: "Luma Broadcast Studio", Category: "Творчество", Version: "2.0.4",
 			MinOSVersion: "2.0.2", SizeMB: 16.4, Icon: "Radio", Color: "from-rose-600 to-purple-700",
 			Author: "Luma OS Studio", Removable: true, Core: false,
@@ -537,7 +555,7 @@ func fetchRemoteAppStoreManifest(manifestURL string) (*StoreManifestFile, error)
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("User-Agent", "LumaOS-AppStore/2.0.5")
+	req.Header.Set("User-Agent", "LumaOS-AppStore/2.1.0")
 	req.Header.Set("Cache-Control", "no-cache")
 	resp, err := client.Do(req)
 	if err != nil {
@@ -577,7 +595,7 @@ func readLocalOrRemoteModuleArtifact(appID, fileName, remoteURL string, client *
 	// 1. Try remote GitHub URL first for real OTA per-app delivery
 	if strings.HasPrefix(remoteURL, "http://") || strings.HasPrefix(remoteURL, "https://") {
 		if req, err := http.NewRequest(http.MethodGet, remoteURL, nil); err == nil {
-			req.Header.Set("User-Agent", "LumaOS-AppStore/2.0.5")
+			req.Header.Set("User-Agent", "LumaOS-AppStore/2.1.0")
 			req.Header.Set("Cache-Control", "no-cache")
 			if resp, err := client.Do(req); err == nil {
 				defer resp.Body.Close()
@@ -734,7 +752,7 @@ func buildStandaloneModuleRunHTML(appID string, bundleHTML string, view *StoreAp
 	meta := map[string]interface{}{
 		"id":          appID,
 		"name":        appID,
-		"version":     "2.0.5",
+		"version":     "2.1.0",
 		"standalone":  true,
 		"runtimeMode": "standalone_override",
 	}
@@ -1099,7 +1117,7 @@ func RegisterAppStoreRoutes(mux *http.ServeMux) {
 		}
 		if len(rawBundle) == 0 {
 			name := html.EscapeString(appID)
-			ver := "2.0.5"
+			ver := "2.1.0"
 			if target != nil {
 				name = html.EscapeString(target.Name)
 				ver = html.EscapeString(target.InstalledVersion)

@@ -52,10 +52,10 @@ var (
 )
 
 const (
-	KernelVersion       = "2.0.5"
-	KernelBuildTag      = "2.0.5-r1"
+	KernelVersion       = "2.1.0"
+	KernelBuildTag      = "2.1.0-r1"
 	KernelCodename      = "Horizon"
-	KernelEngineVersion = "3.0.0"
+	KernelEngineVersion = "4.0.0"
 	SecurityCoreVersion = "3.5"
 	DefaultRpcPort      = 49215
 	DefaultHttpPort     = 49216
@@ -472,7 +472,7 @@ func (k *LumaKernel) SignIPC(payload []byte) string {
 
 func (k *LumaKernel) SystemSnapshot() HostHardwareSnapshot {
 	k.mu.RLock()
-	if time.Since(k.snapCacheAt) < 350*time.Millisecond && k.snapCache.Hostname != "" {
+	if time.Since(k.snapCacheAt) < 1200*time.Millisecond && k.snapCache.Hostname != "" {
 		cached := k.snapCache
 		k.mu.RUnlock()
 		return cached
@@ -562,6 +562,51 @@ func (k *LumaKernel) LaunchTarget(id, name, target, appType, args string) (map[s
 
 	pid := 0
 	launchedTarget := cleanTarget
+	lowTarget := strings.ToLower(cleanTarget)
+	if (strings.HasPrefix(lowTarget, "http://") || strings.HasPrefix(lowTarget, "https://")) && appType != "external_system" {
+		if exePath, isLuma := system.ResolveBrowserExecutable(""); isLuma {
+			proc := &ActiveProcess{
+				ID:        id,
+				Name:      name,
+				Target:    cleanTarget,
+				StartedAt: time.Now(),
+				PID:       0,
+			}
+			k.processes[id] = proc
+			return map[string]interface{}{
+				"launched":             true,
+				"open_in_luma_browser": true,
+				"id":                   id,
+				"name":                 name,
+				"target":               cleanTarget,
+				"browser_id":           "luma_browser",
+				"os":                   runtime.GOOS,
+			}, nil
+		} else if exePath != "" {
+			cmd := exec.Command(exePath, cleanTarget)
+			if err := cmd.Start(); err == nil {
+				if cmd.Process != nil {
+					pid = cmd.Process.Pid
+				}
+				k.processes[id] = &ActiveProcess{
+					ID:        id,
+					Name:      name,
+					Target:    cleanTarget,
+					StartedAt: time.Now(),
+					PID:       pid,
+				}
+				return map[string]interface{}{
+					"launched":     true,
+					"id":           id,
+					"name":         name,
+					"target":       cleanTarget,
+					"browser_exec": exePath,
+					"pid":          pid,
+					"os":           runtime.GOOS,
+				}, nil
+			}
+		}
+	}
 	if runtime.GOOS == "windows" {
 		switch strings.ToLower(cleanTarget) {
 		case "calc", "calc.exe":
@@ -1030,7 +1075,7 @@ func Run(edition string, distFS fs.FS, srcFS fs.FS) {
 		StopWinRTNotificationWorker()
 		system.MarkCleanShutdown()
 		system.CleanupWinLockPolicy()
-		restoreWindowsShell()
+		restoreWindowsShellForShutdown()
 		os.Exit(0)
 	}()
 
@@ -1241,7 +1286,7 @@ func Run(edition string, distFS fs.FS, srcFS fs.FS) {
 			Type    string `json:"type"`
 			Args    string `json:"args"`
 		}
-		_ = json.NewDecoder(r.Body).Decode(&payload)
+		_ = json.NewDecoder(io.LimitReader(r.Body, 64*1024)).Decode(&payload)
 		target := payload.URL
 		if target == "" {
 			target = payload.Target
@@ -1275,7 +1320,7 @@ func Run(edition string, distFS fs.FS, srcFS fs.FS) {
 			Type     string `json:"type"`
 			Args     string `json:"args"`
 		}
-		_ = json.NewDecoder(r.Body).Decode(&payload)
+		_ = json.NewDecoder(io.LimitReader(r.Body, 64*1024)).Decode(&payload)
 		target := payload.ExecPath
 		if target == "" {
 			target = payload.Path
@@ -2011,7 +2056,7 @@ func Run(edition string, distFS fs.FS, srcFS fs.FS) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		if r.Method == http.MethodPost {
 			var cfg ShellModeConfig
-			if err := json.NewDecoder(r.Body).Decode(&cfg); err != nil {
+			if err := json.NewDecoder(io.LimitReader(r.Body, 64*1024)).Decode(&cfg); err != nil {
 				w.WriteHeader(http.StatusBadRequest)
 				_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": err.Error()})
 				return
@@ -2034,6 +2079,19 @@ func Run(edition string, distFS fs.FS, srcFS fs.FS) {
 			"config":                     getShellConfig(),
 			"os":                         runtime.GOOS,
 			"touchpad_gestures_disabled": system.IsWindowsTouchpadGesturesDisabled(),
+		})
+	})
+
+	mux.HandleFunc("/api/kernel/taskbar/restore", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		if r.Method != http.MethodPost {
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
+		restoreWindowsShell()
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{
+			"ok":       true,
+			"restored": true,
 		})
 	})
 
@@ -2064,7 +2122,7 @@ func Run(edition string, distFS fs.FS, srcFS fs.FS) {
 			Mode string `json:"mode"` // quick | custom | startup
 			Path string `json:"path"`
 		}
-		_ = json.NewDecoder(r.Body).Decode(&payload)
+		_ = json.NewDecoder(io.LimitReader(r.Body, 64*1024)).Decode(&payload)
 		if payload.Mode == "" {
 			payload.Mode = "quick"
 		}
@@ -4127,6 +4185,9 @@ func Run(edition string, distFS fs.FS, srcFS fs.FS) {
 	RegisterIslandV2Routes(mux, kernel, osNotifBridge)
 	registerCircleXSearchRoutes(mux, kernel)
 	registerSystemTrayOverflowRoutes(mux, kernel)
+	system.RegisterAutonomyRoutes(mux)
+	registerLumaBrowserRoutes(mux)
+	registerLumaVoiceRoutes(mux, kernel)
 	mux.HandleFunc("/LumaConnect_2.0.apk", serveLumaConnectAPK)
 	mux.HandleFunc("/api/kernel/connect2/apk", serveLumaConnectAPK)
 	RegisterLumaCore30PreloadRoutes(mux)
@@ -4151,9 +4212,9 @@ func Run(edition string, distFS fs.FS, srcFS fs.FS) {
 		return ""
 	}
 
-	// Serve standalone executable download for LumaOS_2.0.5 (plus beta H26.12.x & builds/ archive)
+	// Serve standalone executable download for LumaOS_2.1.0 (plus archived 2.0.x & beta H26.12.x)
 	serveExe := func(w http.ResponseWriter, r *http.Request) {
-		for _, candidate := range []string{"LumaOS_2.0.5_Pro.exe", "LumaOS_2.0.5_Base.exe", "LumaOS_H26.12.7_Pro.exe", "LumaOS_H26.12.7_Base.exe", "LumaOS_H26.12.6_Pro.exe", "LumaOS_H26.12.6_Base.exe", "LumaOS_H26.12.5_Pro.exe", "LumaOS_H26.12.5_Base.exe", "LumaOS_H26.12.4_Pro.exe", "LumaOS_H26.12.4_Base.exe", "LumaOS_H26.12.3_Pro.exe", "LumaOS_H26.12.3_Base.exe", "LumaOS_H26.12.2_Pro.exe", "LumaOS_H26.12.2_Base.exe", "LumaOS_H26.12.1_Pro.exe", "LumaOS_H26.12.1_Base.exe", "LumaOS_2.0.4b_Pro.exe", "LumaOS_2.0.4b_Base.exe", "LumaOS_2.0.4_Pro.exe", "LumaOS_2.0.4_Base.exe", "LumaOS_2.0.3_Pro.exe", "LumaOS_2.0.3_Base.exe", "LumaOS_2.0.2_Pro.exe", "LumaOS_2.0.2_Base.exe", "LumaOS_2.0.1_Pro.exe", "LumaOS_2.0.1_Base.exe", "LumaOS_2.0.0_Pro.exe", "LumaOS_2.0.0_Base.exe", "LumaOS_1.9_Pro.exe", "LumaOS_1.9_Base.exe"} {
+		for _, candidate := range []string{"LumaOS_2.1.0_Pro.exe", "LumaOS_2.1.0_Base.exe", "LumaOS_2.0.5_Pro.exe", "LumaOS_2.0.5_Base.exe", "LumaOS_H26.12.8_Pro.exe", "LumaOS_H26.12.8_Base.exe", "LumaOS_H26.12.7_Pro.exe", "LumaOS_H26.12.7_Base.exe", "LumaOS_H26.12.6_Pro.exe", "LumaOS_H26.12.6_Base.exe", "LumaOS_H26.12.5_Pro.exe", "LumaOS_H26.12.5_Base.exe", "LumaOS_H26.12.4_Pro.exe", "LumaOS_H26.12.4_Base.exe", "LumaOS_H26.12.3_Pro.exe", "LumaOS_H26.12.3_Base.exe", "LumaOS_H26.12.2_Pro.exe", "LumaOS_H26.12.2_Base.exe", "LumaOS_H26.12.1_Pro.exe", "LumaOS_H26.12.1_Base.exe", "LumaOS_2.0.4b_Pro.exe", "LumaOS_2.0.4b_Base.exe", "LumaOS_2.0.4_Pro.exe", "LumaOS_2.0.4_Base.exe", "LumaOS_2.0.3_Pro.exe", "LumaOS_2.0.3_Base.exe", "LumaOS_2.0.2_Pro.exe", "LumaOS_2.0.2_Base.exe", "LumaOS_2.0.1_Pro.exe", "LumaOS_2.0.1_Base.exe", "LumaOS_2.0.0_Pro.exe", "LumaOS_2.0.0_Base.exe", "LumaOS_1.9_Pro.exe", "LumaOS_1.9_Base.exe"} {
 			if found := resolveExeOnDisk(candidate); found != "" {
 				w.Header().Set("Content-Type", "application/vnd.microsoft.portable-executable")
 				w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, filepath.Base(found)))
@@ -4164,7 +4225,7 @@ func Run(edition string, distFS fs.FS, srcFS fs.FS) {
 		exePath, err := os.Executable()
 		if err == nil && strings.HasSuffix(strings.ToLower(exePath), ".exe") {
 			w.Header().Set("Content-Type", "application/vnd.microsoft.portable-executable")
-			w.Header().Set("Content-Disposition", `attachment; filename="LumaOS_2.0.5_Pro.exe"`)
+			w.Header().Set("Content-Disposition", `attachment; filename="LumaOS_2.1.0_Pro.exe"`)
 			http.ServeFile(w, r, exePath)
 			return
 		}
@@ -4181,6 +4242,8 @@ func Run(edition string, distFS fs.FS, srcFS fs.FS) {
 			serveExe(w, r)
 		}
 	}
+	mux.HandleFunc("/LumaOS_2.1.0_Pro.exe", serveNamedExe("LumaOS_2.1.0_Pro.exe"))
+	mux.HandleFunc("/LumaOS_2.1.0_Base.exe", serveNamedExe("LumaOS_2.1.0_Base.exe"))
 	mux.HandleFunc("/LumaOS_2.0.5_Pro.exe", serveNamedExe("LumaOS_2.0.5_Pro.exe"))
 	mux.HandleFunc("/LumaOS_2.0.5_Base.exe", serveNamedExe("LumaOS_2.0.5_Base.exe"))
 	mux.HandleFunc("/beta/LumaOS_H26.12.8_Pro.exe", serveNamedExe("LumaOS_H26.12.8_Pro.exe"))
@@ -4227,8 +4290,8 @@ func Run(edition string, distFS fs.FS, srcFS fs.FS) {
 	mux.HandleFunc("/LumaOS_2.0.1_Base.exe", serveNamedExe("LumaOS_2.0.1_Base.exe"))
 	mux.HandleFunc("/LumaOS_2.0.0_Pro.exe", serveNamedExe("LumaOS_2.0.0_Pro.exe"))
 	mux.HandleFunc("/LumaOS_2.0.0_Base.exe", serveNamedExe("LumaOS_2.0.0_Base.exe"))
-	mux.HandleFunc("/LumaOS_2.0_Pro.exe", serveNamedExe("LumaOS_2.0.5_Pro.exe"))
-	mux.HandleFunc("/LumaOS_2.0_Base.exe", serveNamedExe("LumaOS_2.0.5_Base.exe"))
+	mux.HandleFunc("/LumaOS_2.0_Pro.exe", serveNamedExe("LumaOS_2.1.0_Pro.exe"))
+	mux.HandleFunc("/LumaOS_2.0_Base.exe", serveNamedExe("LumaOS_2.1.0_Base.exe"))
 	mux.HandleFunc("/LumaOS_1.9_Pro.exe", serveNamedExe("LumaOS_1.9_Pro.exe"))
 	mux.HandleFunc("/LumaOS_1.9_Base.exe", serveNamedExe("LumaOS_1.9_Base.exe"))
 	mux.HandleFunc("/LumaOS_1.9.exe", serveNamedExe("LumaOS_1.9_Pro.exe"))

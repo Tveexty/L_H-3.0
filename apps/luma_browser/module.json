@@ -1,0 +1,18 @@
+{
+  "id": "luma_browser",
+  "name": "Luma Browser",
+  "category": "Интернет и Автономность",
+  "version": "2.1.0",
+  "min_os_version": "2.1.0",
+  "size_mb": 9.8,
+  "icon": "Globe",
+  "color": "from-blue-600 to-indigo-600",
+  "author": "Luma OS Core",
+  "removable": true,
+  "core": false,
+  "standalone": true,
+  "bundle_mode": "native",
+  "summary": "Собственный многовкладочный браузер на базе Chromium WebView2 с Luma Shield, подсказками, закладками и историей",
+  "description": "Полноценный встроенный браузер Luma OS: вкладки, инкогнито, умный омнибокс с автоподсказками и выбором поисковика, закладки, история, защита от рекламы/трекеров Luma Shield и нативный движок Chromium WebView2 для сайтов без ограничений iframe/CORS.",
+  "changelog": "v2.1.0: Первый релиз Luma Browser — вкладки, Speed Dial, закладки/история на диске, Luma Shield и нативный движок Chromium WebView2."
+}

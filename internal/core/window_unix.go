@@ -83,6 +83,10 @@ func restoreWindowsShell() {
 	system.RestoreWindowsTouchpadGestures()
 }
 
+func restoreWindowsShellForShutdown() {
+	restoreWindowsShell()
+}
+
 func runNativeDesktopWindow(url string, forceFullscreen bool) bool {
 	return false
 }

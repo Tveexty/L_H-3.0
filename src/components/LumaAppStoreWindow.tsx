@@ -14,9 +14,11 @@ import {
   FolderOpen,
   Gamepad2,
   Github,
+  Globe,
   Image,
   Info,
   Layers,
+  Mic,
   PackageX,
   Play,
   Radio,
@@ -83,6 +85,10 @@ const renderStoreIcon = (name: string) => {
   switch (name) {
     case 'Radio':
       return <Radio className={cls} />;
+    case 'Globe':
+      return <Globe className={cls} />;
+    case 'Mic':
+      return <Mic className={cls} />;
     case 'Smartphone':
       return <Smartphone className={cls} />;
     case 'Sparkles':
@@ -137,7 +143,7 @@ const renderStoreIcon = (name: string) => {
 
 export const LumaAppStoreWindow: React.FC<LumaAppStoreWindowProps> = ({
   isDark,
-  osVersion = '2.0.5',
+  osVersion = '2.1.0',
   onLaunchApp,
   onUninstalledIdsChange,
   onPushToast,

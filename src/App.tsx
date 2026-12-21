@@ -5,6 +5,9 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { LumaModularAppHost } from './components/LumaModularAppHost';
+import { LumaBrowserWindow } from './components/LumaBrowserWindow';
+import { LumaAutonomyPanel } from './components/LumaAutonomyPanel';
+import { LumaVoiceAssistant } from './components/LumaVoiceAssistant';
 import { DynamicIslandOverlay } from './island/DynamicIslandOverlay';
 import { DynamicIslandSettingsPanel } from './island/DynamicIslandSettingsPanel';
 import {
@@ -495,7 +498,8 @@ type DexWinId =
   | 'photo_editor'
   | 'superdevice'
   | 'broadcast_studio'
-  | 'app_store';
+  | 'app_store'
+  | 'luma_browser';
 type AnimationPreset = 'harmony7' | 'standard' | 'spring' | 'glide' | 'silk' | 'elastic' | 'none';
 type TaskbarSizePreset = 'compact' | 'standard' | 'large';
 type FontPreset = 'sans' | 'mono' | 'rounded';
@@ -516,6 +520,7 @@ type SettingsTabId =
   | 'faceid'
   | 'display_brightness'
   | 'system_20'
+  | 'autonomy'
   | 'hotkeys'
   | 'superdevice_settings'
   | 'power'
@@ -787,6 +792,7 @@ const INITIAL_WINDOWS: Record<DexWinId, DexWinState> = {
   superdevice: { open: false, minimized: false, z: 20, desktop: 1 },
   broadcast_studio: { open: false, minimized: false, z: 20, desktop: 1 },
   app_store: { open: false, minimized: false, z: 20, desktop: 1 },
+  luma_browser: { open: false, minimized: false, z: 20, desktop: 1 },
 };
 
 type TaskbarElementId =
@@ -909,8 +915,31 @@ export default function App() {
     return true;
   });
   const [uninstalledStoreApps, setUninstalledStoreApps] = useState<string[]>([]);
+  const [voiceAssistantOpen, setVoiceAssistantOpen] = useState<boolean>(false);
+  const [browserInitialUrl, setBrowserInitialUrl] = useState<string | null>(null);
   const [customSystemApps, setCustomSystemApps] = useState<CustomSystemAppSpec[]>([]);
   const [openCustomApps, setOpenCustomApps] = useState<{ id: string; z: number; reloadKey: number }[]>([]);
+
+  useEffect(() => {
+    const syncUninstalledApps = async () => {
+      try {
+        const r = await fetch('/api/kernel/store/apps', { cache: 'no-store' });
+        if (!r.ok) return;
+        const d = await r.json();
+        if (Array.isArray(d?.uninstalled_ids)) {
+          setUninstalledStoreApps(d.uninstalled_ids);
+        }
+      } catch {
+        /* offline */
+      }
+    };
+    void syncUninstalledApps();
+    const onModulesChanged = () => {
+      void syncUninstalledApps();
+    };
+    window.addEventListener('luma-store-modules-changed', onModulesChanged);
+    return () => window.removeEventListener('luma-store-modules-changed', onModulesChanged);
+  }, []);
 
   const launchCustomSystemApp = (appId: string) => {
     zCounterRef.current += 1;
@@ -1377,13 +1406,16 @@ export default function App() {
       ) {
         e.preventDefault();
         openUnifiedCircleSearch({ preCaptured: false });
+      } else if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && e.code === 'KeyV') {
+        e.preventDefault();
+        setVoiceAssistantOpen((v) => !v);
       }
     };
 
     // Poll Rust LumaCore-RS 4.0 global Windows RegisterHotKey bus (works over Chrome, Telegram, Games!)
     let stopped = false;
     const pollId = window.setInterval(() => {
-      if (stopped) return;
+      if (stopped || (typeof document !== 'undefined' && document.hidden)) return;
       fetch('/api/kernel/rust/events')
         .then((r) => (r.ok ? r.json() : null))
         .then((d) => {
@@ -1393,6 +1425,8 @@ export default function App() {
               openUnifiedCircleSearch({ preCaptured: true });
             } else if (ev === 'spotlight_open') {
               window.dispatchEvent(new CustomEvent('luma-toggle-spotlight', { detail: { source: 'rust_hotkey' } }));
+            } else if (ev === 'luma_voice') {
+              setVoiceAssistantOpen((v) => !v);
             }
           }
         })
@@ -3020,8 +3054,18 @@ export default function App() {
       launchCustomSystemApp(rawStr.slice('custom:'.length));
       return;
     }
-    if (rawStr === 'luma_vpn' || rawStr === 'vpn') {
+    if (rawStr === 'luma_vpn' || rawStr === 'vpn' || rawStr === 'settings_vpn') {
       return openWindow('settings', 'vpn');
+    }
+    if (rawStr === 'luma_voice') {
+      if (uninstalledStoreApps.includes('luma_voice')) {
+        pushToast('Магазин приложений Luma', 'Luma Voice удалён — установите его в Магазине приложений', 'info');
+        return openWindow('app_store');
+      }
+      setVoiceAssistantOpen(true);
+      setStartMenuOpen(false);
+      setControlCenterOpen(false);
+      return;
     }
     if (rawStr === 'sdk_studio') {
       setPluginsTab('sdk_studio');
@@ -3072,6 +3116,21 @@ export default function App() {
     setTaskbarAppMenuId(null);
     setTaskbarHostWinPid(null);
     setTaskbarCtxMenu(null);
+  };
+
+  const openLumaBrowserUrl = (url?: string) => {
+    if (uninstalledStoreApps.includes('luma_browser')) {
+      pushToast('Магазин приложений Luma', 'Luma Browser удалён — установите его в Магазине приложений', 'info');
+      openWindow('app_store');
+      return;
+    }
+    if (url) {
+      setBrowserInitialUrl(url);
+      window.setTimeout(() => {
+        window.dispatchEvent(new CustomEvent('luma-browser-open-url', { detail: { url, newTab: true } }));
+      }, 60);
+    }
+    openWindow('luma_browser');
   };
 
   useEffect(() => {
@@ -5515,14 +5574,20 @@ export default function App() {
   useEffect(() => {
     pollSystemTelemetry();
     const intervalMs = powerProfile === 'saver' ? Math.max(4500, telemetryIntervalMs) : telemetryIntervalMs;
-    const id = window.setInterval(pollSystemTelemetry, intervalMs);
+    const id = window.setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      pollSystemTelemetry();
+    }, intervalMs);
     return () => window.clearInterval(id);
   }, [powerProfile, telemetryIntervalMs]);
 
   useEffect(() => {
     pollHostWindows();
-    const winPollMs = gpuProfile === 'performance' || gpuProfile === 'eco' ? 4000 : 2500;
-    const id = window.setInterval(pollHostWindows, winPollMs);
+    const winPollMs = gpuProfile === 'performance' || gpuProfile === 'eco' ? 4500 : 3200;
+    const id = window.setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      pollHostWindows();
+    }, winPollMs);
     return () => window.clearInterval(id);
   }, [gpuProfile]);
 
@@ -8332,6 +8397,7 @@ export default function App() {
   // Taskbar pinned + dynamic open windows (sortable via taskbarOrder & drag-and-drop!)
   const allRawTaskbarApps: { id: DexWinId; label: string; icon: React.ReactNode; pinned: boolean }[] = [
     { id: 'explorer', label: t('explorer', 'Проводник'), icon: <FolderOpen className="w-5 h-5" />, pinned: true },
+    { id: 'luma_browser', label: 'Luma Browser', icon: <Globe className="w-5 h-5 text-blue-400" />, pinned: true },
     { id: 'app_store', label: 'Магазин Luma', icon: <ShoppingBag className="w-5 h-5 text-cyan-400" />, pinned: true },
     { id: 'broadcast_studio', label: 'Broadcast Studio', icon: <Radio className="w-5 h-5 text-rose-400" />, pinned: true },
     { id: 'apps', label: t('apps', 'Приложения'), icon: <AppWindow className="w-5 h-5" />, pinned: true },
@@ -8772,7 +8838,10 @@ export default function App() {
       }).catch(() => {});
     };
     sendLive();
-    const id = window.setInterval(sendLive, 1500);
+    const id = window.setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      sendLive();
+    }, 1500);
     return () => window.clearInterval(id);
   }, [
     dynamicIslandEnabled,
@@ -10559,7 +10628,7 @@ export default function App() {
           <DexWindow
             id="app_store"
             title="Магазин приложений Luma"
-            subtitle="21 автономное дополнение · Выборочное обновление 1–3 модулей без смены версии ОС"
+            subtitle="23 автономных дополнения · Выборочное обновление 1–3 модулей без смены версии ОС"
             icon={<ShoppingBag className="w-4 h-4 text-cyan-400" />}
             isDark={isDark}
             designStyle={designStyle}
@@ -10579,10 +10648,44 @@ export default function App() {
           >
             <LumaAppStoreWindow
               isDark={isDark}
-              osVersion={liveSystem?.version || '2.0.5'}
+              osVersion={liveSystem?.version || '2.1.0'}
               onLaunchApp={(appId) => openWindow(appId)}
               onUninstalledIdsChange={setUninstalledStoreApps}
               onPushToast={pushToast}
+            />
+          </DexWindow>
+        </div>
+      )}
+
+      {/* WINDOW: LUMA BROWSER (2.1.0 CHROMIUM WEBVIEW2 + TABS + LUMA SHIELD) */}
+      {windows.luma_browser.open && (
+        <div style={{ display: isWinVisible('luma_browser') ? 'contents' : 'none' }}>
+          <DexWindow
+            id="luma_browser"
+            title="Luma Browser"
+            subtitle="Собственный браузер Luma OS · Вкладки · Luma Shield · Chromium WebView2"
+            icon={<Globe className="w-4 h-4 text-blue-400" />}
+            isDark={isDark}
+            designStyle={designStyle}
+            windowControlsStyle={windowControlsStyle}
+            taskbarPosition={taskbarPosition}
+            taskbarSizePx={effectiveTaskbarSizePx}
+            topBarOffsetPx={dualTaskbarMode ? 46 : topStatusBarMode === 'always' ? 32 : 0}
+            snapCommand={snapCommands.luma_browser || null}
+            zIndex={getWinZ('luma_browser')}
+            alwaysOnTop={Boolean(windows.luma_browser.alwaysOnTop)}
+            onToggleAlwaysOnTop={() => toggleWindowAlwaysOnTop('luma_browser')}
+            initialWidth={1160}
+            initialHeight={740}
+            onFocus={() => focusWindow('luma_browser')}
+            onMinimize={() => minimizeWindow('luma_browser')}
+            onClose={() => closeWindow('luma_browser')}
+          >
+            <LumaBrowserWindow
+              isDark={isDark}
+              initialUrl={browserInitialUrl}
+              onPushToast={pushToast}
+              onOpenAutonomySettings={() => openWindow('settings', 'autonomy')}
             />
           </DexWindow>
         </div>
@@ -10776,7 +10879,7 @@ export default function App() {
                     </div>
                     <div className="min-w-0 flex-1">
                       <div className="text-[11px] font-bold truncate">{customDeviceName || liveSystem?.hostname || 'Luma PC'}</div>
-                      <div className={`text-[10px] truncate ${mutedCls}`}>Luma OS 2.0 · LumaCore 3.0</div>
+                      <div className={`text-[10px] truncate ${mutedCls}`}>Luma OS 2.1.0 · LumaCore-RS 4.0</div>
                     </div>
                   </button>
                 </div>
@@ -10808,6 +10911,7 @@ export default function App() {
                       group: 'Система и производительность',
                       items: [
                         ['system_20', 'Система и шрифты', <Sliders className="w-3.5 h-3.5 text-white" />, 'bg-teal-500', 'система язык регион дата время шрифты модели ии умное выделение резервное копирование сброс'],
+                        ['autonomy', 'Автономность · Браузеры', <Globe className="w-3.5 h-3.5 text-white" />, 'bg-cyan-600', 'автономность браузер файлы ассоциации chrome edge firefox luma browser приложения'],
                         ['power_battery', 'Питание и батарея', <BatteryCharging className="w-3.5 h-3.5 text-white" />, 'bg-emerald-600', 'питание батарея акб расход приложений энергосбережение производительность'],
                         ['storage', 'Память, RAM и диски', <HardDrive className="w-3.5 h-3.5 text-white" />, 'bg-slate-600', 'виртуальная память отключить озу ram оптимизация диски проводник'],
                         ['graphics', 'Графика и 2-й экран', <Monitor className="w-3.5 h-3.5 text-white" />, 'bg-blue-600', 'графика gpu miracast беспроводной 2-й экран fps'],
@@ -10882,6 +10986,15 @@ export default function App() {
 
             {/* Settings 2.0 Right Content Pane */}
             <div className="flex-1 min-w-0 overflow-y-auto p-5 space-y-4">
+              {settingsTab === 'autonomy' && (
+                <LumaAutonomyPanel
+                  isDark={isDark}
+                  onOpenStore={() => openWindow('app_store')}
+                  onOpenBrowser={(url) => openLumaBrowserUrl(url)}
+                  onPushToast={pushToast}
+                />
+              )}
+
               {settingsTab === 'display_brightness' && (
                 <LumaDisplayBrightnessPanel
                   isDark={isDark}
@@ -14592,13 +14705,13 @@ export default function App() {
                 const isRunningBeta = Boolean(liveSystem?.is_beta);
                 const activeBuildVer = isRunningBeta
                   ? (liveSystem?.version || 'H26.12.8')
-                  : (liveSystem?.version || '2.0.5');
+                  : (liveSystem?.version || '2.1.0');
                 const proDownloadHref = isRunningBeta
                   ? `/beta/LumaOS_${activeBuildVer}_Pro.exe`
-                  : '/LumaOS_2.0.5_Pro.exe';
+                  : '/LumaOS_2.1.0_Pro.exe';
                 const baseDownloadHref = isRunningBeta
                   ? `/beta/LumaOS_${activeBuildVer}_Base.exe`
-                  : '/LumaOS_2.0.5_Base.exe';
+                  : '/LumaOS_2.1.0_Base.exe';
                 const allVersionKeys = Object.keys(VERSION_HISTORY);
                 const filteredEntries = Object.entries(VERSION_HISTORY).filter(([ver]) => {
                   if (changelogFilter === 'all') return true;
@@ -14616,7 +14729,7 @@ export default function App() {
                           <span>
                             {isRunningBeta
                               ? `LUMA OS BETA ${activeBuildVer} · LUMACORE-RS 4.0`
-                              : `LUMA OS ${activeBuildVer} HORIZON · LUMACORE 3.0`}
+                              : `LUMA OS ${activeBuildVer} HORIZON · LUMACORE-RS 4.0`}
                           </span>
                           <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
                             editionInfo.is_pro ? 'bg-blue-600 text-white' : 'bg-white/10 text-white/75'
@@ -14630,7 +14743,7 @@ export default function App() {
                           )}
                         </div>
                         <div className={`text-xs mt-1 leading-relaxed ${mutedCls}`}>
-                          Гибридное Rust-ядро LumaCore-RS 4.0 · CircleX Search (Ctrl+Shift+C: Google Lens, Multi-QR, встроенный браузер) · Область скрытых значков в системном трее · Вечное сохранение всех настроек · Dynamic Island 2.0 · Bluetooth-менеджер и Монитор батарей 2.4GHz/BT · 21 автономное приложение
+                          Гибридное Rust-ядро LumaCore-RS 4.0 · Собственный Luma Browser (Chromium WebView2 + Luma Shield) · Полная автономность (браузеры, файлы, 23 модульных приложения) · Голосовой ассистент Luma Voice (Alt+V) · CircleX Search · Неразрушимое восстановление панели задач Windows
                         </div>
                       </div>
                       <div className="flex flex-wrap items-center gap-2">
@@ -14666,9 +14779,9 @@ export default function App() {
                         <div className="font-black text-xs mb-1">Luma OS {activeBuildVer} Base (Без UAC)</div>
                         <ul className={`space-y-1 ${mutedCls}`}>
                           <li>• Гибридное ядро Rust LumaCore-RS 4.0 + вечное сохранение всех настроек на диске</li>
-                          <li>• Dynamic Island 2.0 (поверх всех окон Windows, новый плеер, караоке, жесты)</li>
-                          <li>• Bluetooth-менеджер в Панели управления + Монитор батарей 2.4GHz/BT</li>
-                          <li>• Все 21 автономных приложения (обновление отдельно от ОС) без запроса UAC</li>
+                          <li>• Luma Browser (вкладки, Luma Shield, Chromium WebView2) + Luma Voice (Alt+V)</li>
+                          <li>• Центр автономности (смена браузера, обработчики файлов) + CircleX Search</li>
+                          <li>• Все 23 автономных приложения (обновление отдельно от ОС) без запроса UAC</li>
                         </ul>
                       </div>
                       <div className={`p-3 rounded-xl border ${editionInfo.is_pro ? 'border-blue-400/70 bg-blue-600/15' : 'border-white/10 bg-white/[0.03]'}`}>
@@ -14682,6 +14795,50 @@ export default function App() {
                           <li>• Расширенная защита LumaShield 2.0, Private Vault и мгновенный OTA-откат</li>
                         </ul>
                       </div>
+                    </div>
+                  </div>
+
+                  {/* Roadmap 2.1.0 → 2.5.0 */}
+                  <div className={`p-4 rounded-2xl border space-y-2.5 ${surfaceCls}`}>
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="text-xs font-black uppercase tracking-wider flex items-center gap-2">
+                        <Flag className="w-4 h-4 text-violet-400" /> Дорожная карта развития Luma OS (2.1.0 → 2.5.0)
+                      </div>
+                      <a
+                        href="https://github.com/Tveexty/L_H-3.0/blob/main/docs/ROADMAP_2.5.0.md"
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-[11px] font-bold text-sky-400 hover:underline inline-flex items-center gap-1"
+                      >
+                        ROADMAP_2.5.0.md <ExternalLink className="w-3 h-3" />
+                      </a>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-5 gap-2 text-[11px]">
+                      {[
+                        { ver: '2.1.0', title: 'Autonomy', desc: 'Luma Browser, Автономность, Luma Voice, Оптимизация', current: true },
+                        { ver: '2.2.0', title: 'Deep Web', desc: 'Загрузки, расширения MV3, профили, PiP и Tab Sleeping', current: false },
+                        { ver: '2.3.0', title: 'Voice AI 3', desc: 'Офлайн Whisper STT, нейро-TTS, голосовые макросы', current: false },
+                        { ver: '2.4.0', title: 'True Modular', desc: 'Подписанные .lapp-пакеты Ed25519 и SDK v5.0 WASM', current: false },
+                        { ver: '2.5.0', title: 'Pure Rust', desc: 'wgpu-композитор 240 Hz, <120 МБ RAM, E2EE синк', current: false },
+                      ].map((step) => (
+                        <div
+                          key={step.ver}
+                          className={`p-2.5 rounded-xl border ${
+                            step.current
+                              ? 'border-blue-400/70 bg-blue-500/15'
+                              : isDark
+                              ? 'border-white/10 bg-white/[0.02]'
+                              : 'border-slate-200 bg-slate-50'
+                          }`}
+                        >
+                          <div className="font-mono font-black text-xs flex items-center justify-between">
+                            <span>v{step.ver}</span>
+                            {step.current && <span className="text-[9px] px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300">СЕЙЧАС</span>}
+                          </div>
+                          <div className="font-bold text-[11px] mt-0.5">{step.title}</div>
+                          <div className={`text-[10px] leading-snug mt-0.5 ${mutedCls}`}>{step.desc}</div>
+                        </div>
+                      ))}
                     </div>
                   </div>
 
@@ -16893,6 +17050,27 @@ export default function App() {
             />
           )}
 
+          {/* Luma Voice Assistant Trigger (Alt+V) */}
+          {!uninstalledStoreApps.includes('luma_voice') && (
+            <button
+              type="button"
+              onClick={() => {
+                setVoiceAssistantOpen((v) => !v);
+                setStartMenuOpen(false);
+                setControlCenterOpen(false);
+                setCalendarNotifOpen(false);
+              }}
+              title="Luma Voice — голосовой ассистент (Alt+V)"
+              className={`h-9 w-9 rounded-full border flex items-center justify-center shrink-0 cursor-pointer transition-all hover:scale-105 active:scale-95 ${
+                voiceAssistantOpen
+                  ? 'border-cyan-400 bg-cyan-500/25 text-cyan-300 shadow-lg'
+                  : btnCls
+              }`}
+            >
+              <Mic className="w-4 h-4" />
+            </button>
+          )}
+
           {/* Absolute Far-Right Corner: Luma AI 2.0 3D Liquid Glass Orb */}
           <button
             type="button"
@@ -18358,6 +18536,7 @@ export default function App() {
         onOpenAllApps={() => setFolderLauncherOpen(true)}
         onOpenSettings={() => openWindow('settings', 'system_20')}
         onOpenWindow={(win) => openWindow(win as DexWinId)}
+        uninstalledAppIds={uninstalledStoreApps}
         onPowerAction={(act) => {
           setStartMenuOpen(false);
           if (act === 'lock') {
@@ -19092,7 +19271,26 @@ export default function App() {
             window.dispatchEvent(new CustomEvent('luma-ai-ask', { detail: { prompt } }));
           }, 120);
         }}
+        onOpenInLumaBrowser={(url) => openLumaBrowserUrl(url)}
         onNotify={(title, msg, level) => pushToast(title, msg, level || 'info')}
+      />
+
+      {/* ==================== LUMA OS 2.1.0 — LUMA VOICE ASSISTANT (ALT+V / «ПРИВЕТ, ЛУМА») ==================== */}
+      <LumaVoiceAssistant
+        open={voiceAssistantOpen}
+        isDark={isDark}
+        onClose={() => setVoiceAssistantOpen(false)}
+        onOpenWindow={(id) => openWindow(id)}
+        onOpenUrl={(url) => openLumaBrowserUrl(url)}
+        onOpenCircleX={() => setLensSearchOpen(true)}
+        onSetVolume={(pct) => {
+          setVolume(pct);
+          setIsMuted(pct === 0);
+        }}
+        onStartTimer={(sec) =>
+          pushToast('Таймер Luma Voice', `Таймер запущен на ${Math.max(1, Math.round(sec / 60))} мин`, 'success')
+        }
+        onPushToast={pushToast}
       />
 
       {/* ==================== LUMA OS 1.6.7 (NITROGEN) LUMA NOVA STYLE TOP-RIGHT PILL & COMPACT PANEL ==================== */}

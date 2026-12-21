@@ -142,6 +142,7 @@ interface LumaLensSearchOverlayProps {
   aiConfig?: CircleAiConfigOverride;
   onClose: () => void;
   onAskAI?: (prompt: string) => void;
+  onOpenInLumaBrowser?: (url: string) => void;
   onNotify?: (title: string, message: string, level?: 'info' | 'success' | 'warning') => void;
 }
 
@@ -271,6 +272,7 @@ export const LumaLensSearchOverlay: React.FC<LumaLensSearchOverlayProps> = ({
   aiConfig,
   onClose,
   onAskAI,
+  onOpenInLumaBrowser,
   onNotify,
 }) => {
   const [cfg, setCfg] = useState<CircleXConfigState>(() => loadLocalCircleXConfig());
@@ -668,11 +670,29 @@ export const LumaLensSearchOverlay: React.FC<LumaLensSearchOverlayProps> = ({
       } else if (data.type === 'circlex-loaded') {
         setIframeLoading(false);
         if (data.url) setAddressBarInput(data.url);
+      } else if (data.type === 'circlex-open-luma-browser' && data.url) {
+        if (onOpenInLumaBrowser) {
+          onOpenInLumaBrowser(data.url);
+        } else {
+          void openInNativeWebViewPanel(data.url);
+        }
+      } else if (data.type === 'circlex-open-external' && data.url) {
+        void fetch('/api/kernel/launch', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            id: `circlex_${Date.now()}`,
+            name: 'Браузер',
+            url: data.url,
+            target: data.url,
+            type: 'external_system',
+          }),
+        }).catch(() => {});
       }
     };
     window.addEventListener('message', onMsg);
     return () => window.removeEventListener('message', onMsg);
-  }, [open, navigatePanelTo]);
+  }, [open, navigatePanelTo, onOpenInLumaBrowser, openInNativeWebViewPanel]);
 
   // Keyboard shortcuts inside open CircleX overlay
   useEffect(() => {
@@ -1826,6 +1846,17 @@ export const LumaLensSearchOverlay: React.FC<LumaLensSearchOverlayProps> = ({
               >
                 <AppWindow className="w-3.5 h-3.5" />
                 <span className="hidden md:inline">Google Lens</span>
+              </button>
+            )}
+            {currentUrl && onOpenInLumaBrowser && (
+              <button
+                type="button"
+                onClick={() => onOpenInLumaBrowser(currentUrl)}
+                className="px-2.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                title="Открыть текущую страницу во вкладке Luma Browser"
+              >
+                <Globe className="w-3.5 h-3.5" />
+                <span className="hidden md:inline">Luma Browser</span>
               </button>
             )}
             <button
