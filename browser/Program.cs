@@ -134,14 +134,51 @@ static class Program
 sealed class Tab(int id)
 {
     public readonly int Id = id;
-    public string Url = "", Title = "";
+    public string Url = "", Title = "", GroupId = "";
     public WebView2? View;
     public bool Busy, Suspending, Audio, Muted, Asleep, Back, Forward;
-    public bool Parked, Keep, SafeGet, CanDrop;
-    public int ScrollY;
+    public bool Parked, Keep, SafeGet, CanDrop, Translated;
+    public string TranslatedTo = "";
+    public int ScrollY, BlockedCount;
     public string RestoreUrl = "";
     public double Zoom = 1;
     public DateTime Inactive = DateTime.UtcNow;
+}
+
+sealed class TabGroup
+{
+    public string id { get; set; } = "";
+    public string name { get; set; } = "Папка";
+    public string color { get; set; } = "#5ea8ff";
+    public bool collapsed { get; set; }
+
+    public TabGroup Clone() => new() { id = id, name = name, color = color, collapsed = collapsed };
+}
+
+sealed record SessionTab(string url, string groupId = "");
+
+sealed class TranslateConfig
+{
+    public bool enabled { get; set; } = true;
+    public bool auto { get; set; }
+    public string target { get; set; } = "ru";
+    public string source { get; set; } = "auto";
+    public string mode { get; set; } = "replace";
+    public List<string> neverLanguages { get; set; } = ["ru"];
+    public List<string> alwaysSites { get; set; } = [];
+    public List<string> neverSites { get; set; } = [];
+
+    public TranslateConfig Clone() => new()
+    {
+        enabled = enabled,
+        auto = auto,
+        target = target,
+        source = source,
+        mode = mode,
+        neverLanguages = [.. neverLanguages],
+        alwaysSites = [.. alwaysSites],
+        neverSites = [.. neverSites]
+    };
 }
 
 sealed record Visit(string url, string title, DateTime date);
@@ -149,13 +186,22 @@ sealed record Visit(string url, string title, DateTime date);
 sealed class Prefs
 {
     public bool blockAds { get; set; } = true;
+    public bool blockTrackers { get; set; } = true;
+    public bool blockAnnoyances { get; set; } = true;
+    public bool blockPopups { get; set; } = true;
     public List<string> allowedSites { get; set; } = [];
+    public List<string> customBlockedDomains { get; set; } = [];
+    public Dictionary<string, List<string>> customSelectors { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+    public long totalBlocked { get; set; }
     public string shieldRevision { get; set; } = "";
     public JsonElement? options { get; set; }
     public List<Visit> history { get; set; } = [];
     public List<AutofillEntry> autofill { get; set; } = [];
     public List<DownloadItem> transfers { get; set; } = [];
     public List<string> session { get; set; } = [];
+    public List<SessionTab> sessionTabs { get; set; } = [];
+    public List<TabGroup> groups { get; set; } = [];
+    public TranslateConfig translate { get; set; } = new();
     public int active { get; set; }
     public bool maximized { get; set; }
     public int width { get; set; }
@@ -188,6 +234,12 @@ sealed class Prefs
         copy.autofill = [.. autofill];
         copy.transfers = [.. transfers];
         copy.allowedSites = [.. allowedSites];
+        copy.customBlockedDomains = [.. customBlockedDomains];
+        copy.customSelectors = customSelectors.ToDictionary(kv => kv.Key, kv => kv.Value.ToList(), StringComparer.OrdinalIgnoreCase);
+        copy.session = [.. session];
+        copy.sessionTabs = [.. sessionTabs];
+        copy.groups = groups.Select(g => g.Clone()).ToList();
+        copy.translate = (translate ?? new()).Clone();
         return copy;
     }
 }

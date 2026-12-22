@@ -131,9 +131,13 @@ function allowedHere(){
 function updateShield(){
  if(!shieldState)return;
  const b=$("#shield"),on=shieldState.enabled&&!shieldState.error&&!allowedHere();
- const label=shieldState.error?"Фильтр недоступен":on?"Блокировка рекламы включена":"Блокировка рекламы выключена";
- if(b.title!==label){
-  b.title=label;b.innerHTML=icon(on?"guard":"unguard");
+ const count=Number(tab.blocked||shieldState.siteBlocked||0);
+ const label=shieldState.error?"AdBlock Pro недоступен":on?("AdBlock Pro включён"+(count?" · заблокировано "+count:"")):"AdBlock Pro выключен";
+ const badge=(on&&count>0)?'<span class="shieldBadge">'+(count>99?"99+":count)+'</span>':"";
+ const key=label+"|"+count+"|"+on;
+ if(b.key!==key){
+  b.key=key;
+  b.title=label;b.innerHTML=icon(on?"guard":"unguard")+badge;
   b.classList.toggle("on",on);
  }
 }
@@ -141,14 +145,31 @@ function renderShield(){
  const s=shieldState;if(!s)return;
  const domain=host(tab.url),exception=allowedHere(),on=s.enabled&&!exception&&!s.error;
  const sw=(action,label,checked,disabled=false)=>'<button class="row shieldToggle" data-shield="'+action+'" '+(s.installing||disabled?"disabled":"")+' role="switch" aria-checked="'+checked+'">'+label+'<i></i></button>';
- content.innerHTML='<div class="shieldHero">'+icon(on?"guard":"unguard")+'<strong>'+(s.installing?"Применяем правила…":s.error?"Ошибка фильтра":on?"Защита включена":exception&&s.enabled?"Сайт в исключениях":"Защита выключена")+'</strong><small>Сетевые правила и скрытие баннеров</small></div>'+
- '<div class="group">'+sw("global","Блокировать рекламу",s.enabled)+
- (domain&&s.enabled&&!domain.includes(":")&&!/^[\d.]+$/.test(domain)?sw("site",'<span class="trim">На '+esc(exception||domain)+'</span>',!exception):"")+'</div>'+
+ const excChips=(s.exceptions||[]).map(d=>'<span class="domainChip">'+esc(d)+'<button type="button" data-shield-rmsite="'+esc(d)+'" title="Убрать из исключений">×</button></span>').join("");
+ const customChips=(s.customDomains||[]).map(d=>'<span class="domainChip">'+esc(d)+'<button type="button" data-shield-rmdom="'+esc(d)+'" title="Удалить домен">×</button></span>').join("");
+ const selCount=(s.customSelectors||[]).length;
+ content.innerHTML='<div class="shieldHero">'+icon(on?"guard":"unguard")+'<strong>'+(s.installing?"Применяем правила…":s.error?"Ошибка фильтра":on?"AdBlock Pro активен":exception&&s.enabled?"Сайт в исключениях":"Защита выключена")+'</strong><small>Сетевые правила, трекеры, cookie-баннеры и выбор элементов</small></div>'+
+ '<div class="numbers"><div><strong>'+Number(tab.blocked||s.siteBlocked||0).toLocaleString("ru")+'</strong>на этом сайте</div><div><strong>'+Number(s.totalBlocked||0).toLocaleString("ru")+'</strong>всего</div></div>'+
+ '<div class="group">'+
+  sw("global","Блокировать рекламу",s.enabled)+
+  sw("trackers","Блокировать трекеры",s.trackers!==false,!s.enabled)+
+  sw("annoyances","Скрывать cookie-баннеры",s.annoyances!==false,!s.enabled)+
+  sw("popups","Блокировать всплывающие окна",s.popups!==false)+
+  (domain&&s.enabled&&!domain.includes(":")&&!/^[\d.]+$/.test(domain)?sw("site",'<span class="trim">Защита на '+esc(exception||domain)+'</span>',!exception):"")+
+ '</div>'+
+ (domain?'<button class="secondary shieldZapper'+(s.zapper?" active":"")+'" data-shield="startZapper">'+icon("target")+(s.zapper?"Отменить выбор элемента":"Скрыть элемент на странице (Zapper)")+'</button>':"")+
+ (selCount>0?'<div class="group"><div class="row"><span class="trim">Скрыто элементов на сайте: <b>'+selCount+'</b></span><button class="small warn" data-shield="clearCustomSelectors" title="Очистить скрытия">'+icon("trash")+'</button></div></div>':"")+
  (s.error?'<p class="warn">'+esc(s.error)+'</p><button class="secondary" data-shield="retry">Повторить</button>':"")+
  (domain?'<button class="secondary" data-go="reload">Обновить страницу</button>':"")+
- '<h3>Локальные фильтры</h3><div class="numbers"><div><strong>'+s.listInfo.domains.toLocaleString("ru")+'</strong>доменов</div><div><strong>'+s.listInfo.rules.toLocaleString("ru")+'</strong>сетевых правил</div></div>'+
- '<p class="muted">EasyList и RU AdList · 17.12.2026<br>Часть рекламы внутри видео и публикаций может оставаться.</p>'+
- (s.exceptions.length?'<h3>Исключения</h3><p class="muted">'+s.exceptions.map(esc).join(", ")+'</p><button data-shield="reset" class="secondary">Очистить исключения</button>':"");
+ '<h3>Свои заблокированные домены</h3>'+
+ '<div class="inlineAdd"><input id="shieldDomInput" class="field" placeholder="ads.example.com"><button class="secondary" data-shield-add="1">+</button></div>'+
+ '<div class="chipGrid">'+(customChips||'<span class="muted">Пользовательские домены не добавлены</span>')+'</div>'+
+ '<h3>Исключения (белый список)</h3>'+
+ '<div class="chipGrid">'+(excChips||'<span class="muted">Нет исключений</span>')+'</div>'+
+ (s.exceptions?.length?'<button data-shield="reset" class="secondary">Очистить все исключения</button>':"")+
+ '<h3>Базы фильтров</h3><div class="numbers"><div><strong>'+s.listInfo.domains.toLocaleString("ru")+'</strong>доменов</div><div><strong>'+s.listInfo.rules.toLocaleString("ru")+'</strong>правил</div></div>'+
+ '<p class="muted">EasyList, RU AdList и встроенный список трекеров · локальная фильтрация без отправки истории.</p>'+
+ '<button class="secondary" data-shield="resetStats">Сбросить статистику блокировок</button>';
 }
 function refreshMemoryControls(){
  const box=$("#memoryControls");if(!box)return;

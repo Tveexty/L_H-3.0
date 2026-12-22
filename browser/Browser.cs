@@ -103,7 +103,7 @@ sealed partial class Browser : Form
             sleeper.Stop();
             if (ready) Save();
         };
-        FormClosed += (_, _) => { sleeper.Dispose(); writer.Dispose(); titleTimer.Dispose(); downloadTimer.Dispose(); };
+        FormClosed += (_, _) => { zapperTimer?.Dispose(); sleeper.Dispose(); writer.Dispose(); titleTimer.Dispose(); downloadTimer.Dispose(); };
     }
 
     // Only the embedded script bundle gets this document's nonce. Preferences arrive later via IPC.
@@ -119,13 +119,13 @@ sealed partial class Browser : Form
             part.CopyTo(page);
         }
         Write(template[..head]);
-        foreach(string name in new[]{"ui","style","chrome","sites","design","widgets"}){
+        foreach(string name in new[]{"ui","style","chrome","sites","design","widgets","features"}){
             Append(name+".css");
             page.WriteByte(10);
         }
         Write(template[(head+style.Length)..body]);
         Write($"<script nonce=\"{nonce}\">");
-        foreach(string name in new[]{"ui","chrome","sites","design","widgets","style"}){
+        foreach(string name in new[]{"ui","chrome","sites","design","widgets","features","style"}){
             Append(name+".js");
             page.Write("\n;\n"u8);
         }
@@ -443,8 +443,21 @@ sealed partial class Browser : Form
             if (!ready)
             {
                 if (prefs.On("restore"))
-                    foreach (string url in prefs.session)
-                        tabs.Add(new(++next) { Url = Web(url) ? url : "" });
+                {
+                    if (prefs.sessionTabs.Count > 0)
+                    {
+                        foreach (var st in prefs.sessionTabs)
+                        {
+                            string gid = st.groupId.Length > 0 && prefs.groups.Any(g => g.id == st.groupId) ? st.groupId : "";
+                            tabs.Add(new(++next) { Url = Web(st.url) ? st.url : "", GroupId = gid });
+                        }
+                    }
+                    else
+                    {
+                        foreach (string url in prefs.session)
+                            tabs.Add(new(++next) { Url = Web(url) ? url : "" });
+                    }
+                }
                 if (startupUrl.Length > 0 && !tabs.Any(t => string.Equals(t.Url, startupUrl, StringComparison.OrdinalIgnoreCase)))
                     tabs.Add(new(++next) { Url = startupUrl });
                 if (tabs.Count == 0) tabs.Add(new(++next));
@@ -453,7 +466,7 @@ sealed partial class Browser : Form
                 sleeper.Start();
                 StartFilterWhenReady();
             }
-            Send(new { init = true, prefs.options, prefs.history, wallpaper = File.Exists(Wallpaper), maximized = cornerMode == 1, vault = VaultSnapshot() });
+            Send(new { init = true, prefs.options, prefs.history, wallpaper = File.Exists(Wallpaper), maximized = cornerMode == 1, vault = VaultSnapshot(), translate = prefs.translate, groups = prefs.groups });
             PublishDownloads();
             ShieldState();
             var initialTab = startupUrl.Length > 0
@@ -578,7 +591,66 @@ sealed partial class Browser : Form
             case "resetWallpaper":
                 File.Delete(Wallpaper);
                 Send(new { wallpaper = false }); break;
-            case "new": NewTab(); break;
+            case "new":
+                NewTab("", false, arg.ValueKind == JsonValueKind.String ? arg.GetString() ?? "" : "");
+                break;
+            case "duplicate":
+                if (Find(arg) is Tab dup) DuplicateTab(dup);
+                break;
+            case "groupCreate":
+            {
+                string gname = arg.TryGetProperty("name", out var gn) ? gn.GetString() ?? "Папка" : "Папка";
+                string gcol = arg.TryGetProperty("color", out var gc) ? gc.GetString() ?? "#5ea8ff" : "#5ea8ff";
+                int? gtab = arg.TryGetProperty("tabId", out var gt) && gt.ValueKind == JsonValueKind.Number ? gt.GetInt32() : null;
+                CreateGroup(gname, gcol, gtab);
+                break;
+            }
+            case "groupUpdate":
+            {
+                string gid = arg.TryGetProperty("id", out var gi) ? gi.GetString() ?? "" : "";
+                string? gname = arg.TryGetProperty("name", out var gn) ? gn.GetString() : null;
+                string? gcol = arg.TryGetProperty("color", out var gc) ? gc.GetString() : null;
+                UpdateGroup(gid, gname, gcol);
+                break;
+            }
+            case "groupToggle":
+                if (arg.ValueKind == JsonValueKind.String) ToggleGroup(arg.GetString() ?? "");
+                break;
+            case "groupDelete":
+            {
+                string gid = arg.TryGetProperty("id", out var gi) ? gi.GetString() ?? "" : "";
+                bool closeTabs = arg.TryGetProperty("closeTabs", out var ct) && ct.GetBoolean();
+                DeleteGroup(gid, closeTabs);
+                break;
+            }
+            case "tabGroup":
+            {
+                if (arg.TryGetProperty("tabId", out var tid) && Find(tid) is Tab tg)
+                    SetTabGroup(tg, arg.TryGetProperty("groupId", out var gid) ? gid.GetString() ?? "" : "");
+                break;
+            }
+            case "extensionsList": _ = PublishExtensionsAsync(); break;
+            case "extensionPickFolder": BeginInvoke(PickExtensionFolder); break;
+            case "extensionPickArchive": BeginInvoke(PickExtensionArchive); break;
+            case "extensionToggle":
+                if (arg.ValueKind == JsonValueKind.String) _ = ToggleExtensionAsync(arg.GetString() ?? "");
+                break;
+            case "extensionRemove":
+                if (arg.ValueKind == JsonValueKind.String) _ = RemoveExtensionAsync(arg.GetString() ?? "");
+                break;
+            case "cookiesList": _ = PublishCookiesAsync(); break;
+            case "cookieDelete": _ = DeleteSingleCookieAsync(arg.Clone()); break;
+            case "cookieDeleteDomain":
+                _ = DeleteDomainCookiesAsync(arg.ValueKind == JsonValueKind.String ? arg.GetString() ?? "" : "");
+                break;
+            case "cookieDeleteAll": _ = DeleteAllCookiesAsync(); break;
+            case "translatePage":
+                _ = TranslateTabAsync(selected, arg.ValueKind == JsonValueKind.String ? arg.GetString() : null);
+                break;
+            case "translateRestore": _ = RestoreOriginalTabAsync(selected); break;
+            case "translateSelection": _ = TranslateSelectionAsync(selected); break;
+            case "translateConfig": UpdateTranslateConfig(arg); break;
+            case "wipeDatabase": _ = WipeDatabase(); break;
             case "open": Navigate(selected, arg.GetString()!); break;
             case "newUrl": if (Web(arg.GetString())) NewTab(arg.GetString()!); break;
             case "select": if (Find(arg) is Tab t) SelectTab(t); break;
@@ -654,6 +726,7 @@ sealed partial class Browser : Form
     {
         writer.Stop();
         prefs.session = prefs.On("restore") ? tabs.Select(t => t.Url).ToList() : [];
+        prefs.sessionTabs = prefs.On("restore") ? tabs.Select(t => new SessionTab(t.Url, t.GroupId)).ToList() : [];
         prefs.active = tabs.IndexOf(selected);
         if (!full && WindowState != FormWindowState.Minimized)
         {
@@ -681,6 +754,97 @@ sealed partial class Browser : Form
             prefs.history.Clear(); Dirty(); Send(new { prefs.history }); Notify("Данные сайтов и история очищены");
         }
         catch (Exception ex) { Notify(ex.Message); }
+    }
+
+    async Task WipeDatabase()
+    {
+        try
+        {
+            StopZapper();
+            writer.Stop();
+            await pendingSave;
+
+            // Cancel active downloads and clear lists
+            foreach (var op in downloads.Values.ToList())
+            {
+                try { op.Cancel(); } catch (Exception) { }
+            }
+            downloads.Clear();
+
+            // Close & dispose all tabs
+            foreach (var t in tabs.ToList())
+            {
+                try { t.View?.Dispose(); } catch (Exception) { }
+                t.View = null;
+            }
+            tabs.Clear();
+            closed.Clear();
+
+            // Clear WebView2 profile data and cookies
+            await shell.CoreWebView2.Profile.ClearBrowsingDataAsync(CoreWebView2BrowsingDataKinds.AllProfile);
+            shell.CoreWebView2.CookieManager.DeleteAllCookies();
+
+            // Remove user extensions (keeps AdBlock Shield)
+            await WipeUserExtensionsAsync();
+
+            // Reset prefs completely
+            prefs.history.Clear();
+            prefs.autofill.Clear();
+            prefs.transfers.Clear();
+            prefs.session.Clear();
+            prefs.sessionTabs.Clear();
+            prefs.groups.Clear();
+            prefs.allowedSites.Clear();
+            prefs.customBlockedDomains.Clear();
+            prefs.customSelectors.Clear();
+            prefs.totalBlocked = 0;
+            prefs.options = null;
+            prefs.translate = new TranslateConfig();
+            prefs.shieldRevision = "";
+            prefs.active = 0;
+            prefs.blockAds = true;
+            prefs.blockTrackers = true;
+            prefs.blockAnnoyances = true;
+            prefs.blockPopups = true;
+
+            // Clear password vault and remove disk artifacts
+            vault.Clear();
+            string[] toDelete = [
+                Path.Combine(profile, "vault.bin"),
+                Path.Combine(profile, "vault.bin.tmp"),
+                Wallpaper,
+                Wallpaper + ".tmp",
+                file,
+                file + ".tmp"
+            ];
+            foreach (string f in toDelete)
+            {
+                try { if (File.Exists(f)) File.Delete(f); } catch (Exception) { }
+            }
+
+            // Fresh blank tab
+            var fresh = new Tab(++next);
+            tabs.Add(fresh);
+            SelectTab(fresh);
+
+            Send(new
+            {
+                wiped = true,
+                prefs.history,
+                vault = Array.Empty<object>(),
+                wallpaper = false,
+                translate = prefs.translate,
+                groups = prefs.groups
+            });
+            PublishDownloads();
+            _ = PublishExtensionsAsync();
+            await ApplyShield();
+            Notify("База данных браузера полностью удалена");
+        }
+        catch (Exception ex)
+        {
+            Notify("Ошибка очистки базы данных: " + ex.Message);
+        }
     }
 
     void Maximize()

@@ -43,7 +43,7 @@ const groups={
  menu:["Меню и панель","#tools [data-go=sidebar],#tools [data-go=menu]",true],
  window:["Кнопки окна","#windowKeys button",false],
  address:["Адресная строка","#addressForm",true],
- rail:["Боковая панель","#rail button:not(.brand):not([data-go=game])",false],
+ rail:["Боковая панель","#classicRail button:not(.brand):not([data-go=game])",false],
  search:["Поиск","#searchForm",true],
  tiles:["Быстрые ссылки",".tile i",true],
  settings:["Кнопка «Настроить»","#themeBtn",true]

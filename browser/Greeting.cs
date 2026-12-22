@@ -32,8 +32,8 @@ sealed partial class Browser
 // This surface exists before WebView2 starts. Cache the scenery, repaint just the mark.
 sealed class Greeting : Control
 {
-    static readonly string[] Art=["dusk","stag","bay","blossom","coast","midnight","aurora"];
-    static readonly string[] Accents=["#ffb797","#bae5ff","#98ffcd","#ffc4df","#ffbb78","#83bfff","#70ffcc"];
+    static readonly string[] Art=["dusk","stag","bay","blossom","coast","midnight","aurora","midnight","aurora","dusk"];
+    static readonly string[] Accents=["#ffb797","#bae5ff","#98ffcd","#ffc4df","#ffbb78","#83bfff","#70ffcc","#ff52e5","#3ef5a8","#9ab4ff"];
     readonly System.Windows.Forms.Timer tick=new(){Interval=16};
     readonly Stopwatch age=new();
     readonly int scene;
@@ -86,15 +86,15 @@ sealed class Greeting : Control
         g.DrawImage(photo,(Width-w)/2,(Height-h)/2,w,h);
         using var shade=new LinearGradientBrush(ClientRectangle,Color.FromArgb(133,3,10,26),Color.FromArgb(180,3,9,24),90f);
         g.FillRectangle(shade,ClientRectangle);
-        size=Math.Clamp(Height*.105f,49,116);
-        origin=new PointF(Width*.5f,Height*.5f-size*.88f);
-        using var name=new Font("Segoe UI",size*.72f,FontStyle.Bold,GraphicsUnit.Pixel);
-        using var label=new Font("Segoe UI",size*.226f,FontStyle.Regular,GraphicsUnit.Pixel);
+        size=Math.Clamp(Height*.12f,56,128);
+        origin=new PointF(Width*.5f,Height*.5f-size*.84f);
+        using var name=new Font("Segoe UI",size*.68f,FontStyle.Bold,GraphicsUnit.Pixel);
+        using var label=new Font("Segoe UI",size*.21f,FontStyle.Regular,GraphicsUnit.Pixel);
         using var center=new StringFormat{Alignment=StringAlignment.Center,LineAlignment=StringAlignment.Center};
         g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
-        g.DrawString("Luma Browser",name,Brushes.White,origin.X,origin.Y+size*1.17f,center);
+        g.DrawString("Luma Browser",name,Brushes.White,origin.X,origin.Y+size*1.12f,center);
         string greeting=DateTime.Now.Hour switch{<5=>"Доброй ночи",<12=>"Доброе утро",<18=>"Добрый день",<23=>"Добрый вечер",_=>"Доброй ночи"};
-        float line=origin.Y+size*1.88f;
+        float line=origin.Y+size*1.82f;
         g.DrawString(greeting,label,Brushes.White,origin.X,line,center);
         using var pen=new Pen(tint,1.5f);
         foreach(int sign in new[]{-1,1})g.DrawLine(pen,origin.X+sign*size*1.05f,line,origin.X+sign*size*1.52f,line);
@@ -111,10 +111,20 @@ sealed class Greeting : Control
         g.DrawImage(landscape!,clip,clip,GraphicsUnit.Pixel);
         g.SmoothingMode=SmoothingMode.AntiAlias;
         g.TranslateTransform(origin.X,origin.Y);g.ScaleTransform(size/100,size/100);
+        using (var haloPath = new GraphicsPath())
+        {
+            haloPath.AddEllipse(-58, -58, 116, 116);
+            using var halo = new PathGradientBrush(haloPath)
+            {
+                CenterColor = Color.FromArgb(95, tint),
+                SurroundColors = [Color.FromArgb(0, tint)]
+            };
+            g.FillPath(halo, haloPath);
+        }
         using var ray=new GraphicsPath();
-        ray.AddBezier(0,-48,7,-18,16,-9,0,0);
-        ray.AddBezier(0,0,-16,-9,-7,-18,0,-48);
-        using var color=new LinearGradientBrush(new Point(0,-48),new Point(0,0),Color.White,tint);
+        ray.AddBezier(0,-52,7,-19,17,-9,0,0);
+        ray.AddBezier(0,0,-17,-9,-7,-19,0,-52);
+        using var color=new LinearGradientBrush(new Point(0,-52),new Point(0,0),Color.White,tint);
         for(int i=0;i<4;i++){
             float t=motion&&!skipped?Math.Clamp((age.ElapsedMilliseconds-i*53)/465f,0,1):1;
             float k=1-(1-t)*(1-t)*(1-t);
@@ -124,8 +134,8 @@ sealed class Greeting : Control
             g.FillPath(color,ray);
             g.Restore(state);
         }
-        using var core=new SolidBrush(Color.FromArgb(230,255,255,255));
-        g.FillPolygon(core,[new PointF(0,-10),new PointF(10,0),new PointF(0,10),new PointF(-10,0)]);
+        using var core=new SolidBrush(Color.FromArgb(245,255,255,255));
+        g.FillPolygon(core,[new PointF(0,-12),new PointF(12,0),new PointF(0,12),new PointF(-12,0)]);
         frame.Render(e.Graphics);
         FirstFrame?.Invoke();
         FirstFrame=null;

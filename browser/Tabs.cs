@@ -26,25 +26,97 @@ sealed partial class Browser
         if (Text != title) Text = title;
         Send(new {
             tabs = tabs.Select(t => new { id = t.Id, title = t.Title, url = t.Url, busy = t.Busy,
-                audio = t.Audio, muted = t.Muted, asleep = t.Asleep, parked = t.Parked, keep = t.Keep }),
+                audio = t.Audio, muted = t.Muted, asleep = t.Asleep, parked = t.Parked, keep = t.Keep,
+                groupId = t.GroupId, blocked = t.BlockedCount, translated = t.Translated, translatedTo = t.TranslatedTo }),
+            groups = prefs.groups,
             id = selected.Id, back = selected.Back, forward = selected.Forward,
-            zoom = selected.Zoom, reopen = closed.Count > 0, focusNew
+            zoom = selected.Zoom, reopen = closed.Count > 0, focusNew,
+            siteBlocked = selected.BlockedCount, totalBlocked = prefs.totalBlocked
         });
         focusNew = false;
     }
 
-    void NewTab(string url = "", bool background = false)
+    void NewTab(string url = "", bool background = false, string groupId = "")
     {
-        var t = new Tab(++next) { Url = url };
+        string gid = groupId.Length > 0 && prefs.groups.Any(g => g.id == groupId) ? groupId : "";
+        var t = new Tab(++next) { Url = url, GroupId = gid };
         tabs.Add(t);
         if (!background) SelectTab(t);
         else { Sync(); Dirty(); }
         if (url == "" && !background) focusNew = true;
     }
 
+    void DuplicateTab(Tab src)
+    {
+        var t = new Tab(++next) { Url = src.Url, Title = src.Title, GroupId = src.GroupId };
+        int idx = tabs.IndexOf(src);
+        tabs.Insert(idx >= 0 ? idx + 1 : tabs.Count, t);
+        SelectTab(t);
+    }
+
+    string CreateGroup(string name, string color, int? tabId = null)
+    {
+        string id = "g-" + Guid.NewGuid().ToString("N")[..8];
+        string cleanName = string.IsNullOrWhiteSpace(name) ? "Папка" : name.Trim();
+        if (cleanName.Length > 36) cleanName = cleanName[..36];
+        string cleanColor = System.Text.RegularExpressions.Regex.IsMatch(color ?? "", "^#[0-9a-fA-F]{6}$") ? color! : "#5ea8ff";
+        prefs.groups.Add(new TabGroup { id = id, name = cleanName, color = cleanColor, collapsed = false });
+        if (tabId.HasValue && tabs.Find(t => t.Id == tabId.Value) is { } targetTab)
+            targetTab.GroupId = id;
+        Sync(); Dirty();
+        return id;
+    }
+
+    void UpdateGroup(string id, string? name, string? color)
+    {
+        var g = prefs.groups.Find(x => x.id == id);
+        if (g == null) return;
+        if (name != null)
+        {
+            string clean = name.Trim();
+            if (clean.Length > 0) g.name = clean[..Math.Min(clean.Length, 36)];
+        }
+        if (color != null && System.Text.RegularExpressions.Regex.IsMatch(color, "^#[0-9a-fA-F]{6}$"))
+            g.color = color;
+        Sync(); Dirty();
+    }
+
+    void ToggleGroup(string id)
+    {
+        var g = prefs.groups.Find(x => x.id == id);
+        if (g == null) return;
+        g.collapsed = !g.collapsed;
+        Sync(); Dirty();
+    }
+
+    void DeleteGroup(string id, bool closeTabs)
+    {
+        var g = prefs.groups.Find(x => x.id == id);
+        if (g == null) return;
+        if (closeTabs)
+        {
+            var members = tabs.Where(t => t.GroupId == id).ToList();
+            foreach (var m in members) CloseTab(m);
+        }
+        else
+        {
+            foreach (var t in tabs.Where(t => t.GroupId == id)) t.GroupId = "";
+        }
+        prefs.groups.Remove(g);
+        Sync(); Dirty();
+    }
+
+    void SetTabGroup(Tab t, string groupId)
+    {
+        if (groupId.Length > 0 && !prefs.groups.Any(g => g.id == groupId)) return;
+        t.GroupId = groupId;
+        Sync(); Dirty();
+    }
+
     void SelectTab(Tab t)
     {
         focusNew = false;
+        if (zapperActive && zapperTab != t) StopZapper();
         if (selected != null && selected != t)
         {
             if (full) Fullscreen(false);
@@ -70,6 +142,7 @@ sealed partial class Browser
 
     void CloseTab(Tab t)
     {
+        if (zapperTab == t) StopZapper();
         int i = tabs.IndexOf(t);
         if (i < 0) return;
         if (t.Url != "")
@@ -90,6 +163,9 @@ sealed partial class Browser
     async void Navigate(Tab t, string url)
     {
         if (!Web(url)) { Notify("Введите адрес сайта с http или https"); return; }
+        if (!string.Equals(HostOf(t.Url), HostOf(url), StringComparison.OrdinalIgnoreCase))
+            t.BlockedCount = 0;
+        t.Translated = false; t.TranslatedTo = "";
         t.Url = url;
         t.Busy = true;
         Sync();
@@ -114,6 +190,7 @@ sealed partial class Browser
             if (exiting || view.IsDisposed) return;
             var page = view.CoreWebView2;
             TrackTabState(t,page);
+            TrackTabShield(t,page);
             page.DownloadStarting += OnDownload;
             page.Settings.IsWebMessageEnabled = page.Settings.AreHostObjectsAllowed = false;
             page.Settings.IsStatusBarEnabled = true;
@@ -122,12 +199,15 @@ sealed partial class Browser
             page.NewWindowRequested += (_, e) => {
                 e.Handled = true;
                 string destination = e.Uri;
-                if (e.IsUserInitiated && Web(destination)) BeginInvoke(() => NewTab(destination));
+                if ((e.IsUserInitiated || !prefs.blockPopups) && Web(destination)) BeginInvoke(() => NewTab(destination, false, t.GroupId));
                 else if (selected == t) Notify("Всплывающее окно заблокировано");
             };
             page.LaunchingExternalUriScheme += (_, e) => e.Cancel = true;
             page.NavigationStarting += (_, e) => {
                 if (!Web(e.Uri)) { e.Cancel = true; if (selected == t) Notify("Этот тип ссылки не поддерживается"); return; }
+                if (!string.Equals(HostOf(t.Url), HostOf(e.Uri), StringComparison.OrdinalIgnoreCase))
+                    t.BlockedCount = 0;
+                t.Translated = false; t.TranslatedTo = "";
                 t.CanDrop = false;
                 t.Busy = true; Sync();
             };
@@ -153,13 +233,18 @@ sealed partial class Browser
                 if (e.IsSuccess && previousUrl == page.Source && t.ScrollY > 0)
                     _ = page.ExecuteScriptAsync("window.scrollTo(0," + t.ScrollY + ")");
                 Sync();
-                if (e.IsSuccess && previousUrl != t.Url && Web(t.Url) && prefs.On("remember", true))
+                if (e.IsSuccess && Web(t.Url))
                 {
-                    prefs.history.RemoveAll(v => v.url == t.Url);
-                    prefs.history.Insert(0, new(t.Url, t.Title, DateTime.Now));
-                    if (prefs.history.Count > 400) prefs.history.RemoveAt(400);
-                    Dirty();
-                    Send(new { visit = prefs.history[0] });
+                    _ = InjectCustomSelectorsAsync(t);
+                    _ = AutoTranslateIfNeededAsync(t);
+                    if (previousUrl != t.Url && prefs.On("remember", true))
+                    {
+                        prefs.history.RemoveAll(v => v.url == t.Url);
+                        prefs.history.Insert(0, new(t.Url, t.Title, DateTime.Now));
+                        if (prefs.history.Count > 400) prefs.history.RemoveAt(400);
+                        Dirty();
+                        Send(new { visit = prefs.history[0] });
+                    }
                 }
             };
             page.IsDocumentPlayingAudioChanged += (_, _) => { t.Audio = page.IsDocumentPlayingAudio; Sync(); };
@@ -222,6 +307,10 @@ sealed partial class Browser
                 Keys.Control | Keys.D => () => Ui("bookmark"),
                 Keys.Control | Keys.J => () => Ui("downloads"),
                 Keys.Control | Keys.Shift | Keys.P => () => Ui("passwords"),
+                Keys.Control | Keys.Shift | Keys.B => () => Ui("toggleVerticalTabs"),
+                Keys.Control | Keys.Shift | Keys.F => () => Ui("groups"),
+                Keys.Control | Keys.Shift | Keys.E => () => Ui("extensions"),
+                Keys.Control | Keys.Shift | Keys.L => () => _ = TranslateSelectionAsync(selected),
                 Keys.Control | Keys.Oemcomma => () => Ui("settings"),
                 Keys.Control | Keys.Shift | Keys.G => () => Ui("game"),
                 Keys.F11 => () => Fullscreen(!full),

@@ -1,0 +1,157 @@
+/* Luma Browser 2.2.0 — Vertical Tabs, Top Tray, Folders, Extensions, Cookies, Translator, Wipe DB */
+:root{--vtabs-w:252px;--rail-alpha:.94;--custom-bg:#0b1422;--addr-r:12px;--ui-scale:1;--ui-font:"Segoe UI Variable","Segoe UI",sans-serif}
+body{font-family:var(--ui-font);font-size:calc(14px * var(--ui-scale))}
+#addressForm{border-radius:var(--addr-r)}
+#status{width:28px;min-width:26px;height:28px;border-radius:7px;padding:0;margin-right:2px;color:#a5b1c0}
+#status:hover{background:#ffffff14;color:var(--accent)}
+#translateBtn{height:84%;min-width:28px;border-radius:8px;color:#a9b8cc;padding:0 5px}
+#translateBtn svg{width:17px;height:17px}
+#translateBtn.on{color:var(--accent);background:var(--sel)}
+#extBtn,#layoutToggleTools{height:32px;min-width:34px;background:#ffffff09;border:1px solid var(--line)}
+#extBtn svg,#layoutToggleTools svg{width:18px;height:18px}
+
+/* Larger, crisper brand mark */
+.brand svg,#rail .brand svg{width:31px;height:31px;border-radius:8px}
+.miniBrand{width:30px;height:30px;min-width:30px;padding:0;border-radius:8px;background:none;border:0}
+.miniBrand svg{width:26px;height:26px}
+.miniBrand.here{box-shadow:0 0 12px color-mix(in srgb,var(--accent) 42%,transparent)}
+
+/* Classic vs Vertical Tabs rail */
+#classicRail{display:flex;flex-direction:column;align-items:center;gap:10px;width:100%;height:100%;min-height:0}
+#vtabsWrap{display:none;flex-direction:column;width:100%;height:100%;min-height:0;padding:6px 8px 10px;gap:6px}
+#topTray{display:none;align-items:center;gap:4px;margin-right:6px;padding-right:8px;border-right:1px solid var(--line);app-region:no-drag}
+#trayBtn,#tabLayoutBtn{height:28px;min-width:28px;width:28px;padding:0;border-radius:8px;background:#ffffff09;color:#d6e0ee}
+#trayBtn:hover,#tabLayoutBtn:hover,#trayBtn.active{background:var(--sel);color:var(--accent)}
+#trayBtn svg,#tabLayoutBtn svg{width:16px;height:16px}
+#hGroupsBtn{display:none;height:28px;min-width:28px;width:28px;padding:0;margin-right:5px;border-radius:8px;background:#ffffff09;color:#d6e0ee;app-region:no-drag}
+#hGroups{display:none;align-items:center;gap:4px;margin-right:6px;app-region:no-drag;overflow-x:auto;scrollbar-width:none;max-width:32%}
+.hGroupPill{height:26px;min-width:0;padding:0 9px;gap:6px;border-radius:99px;font-size:12px;color:#edf2ff;background:color-mix(in srgb,var(--gc) 20%,#111927);border:1px solid color-mix(in srgb,var(--gc) 55%,transparent)}
+.hGroupPill i{width:7px;height:7px;border-radius:50%;background:var(--gc)}
+.hGroupPill b{font-size:11px;opacity:.75;font-weight:600}
+
+.hGroupPill.collapsed{opacity:.62;border-style:dashed}
+
+body:not(.vtabs) #hGroupsBtn,body:not(.vtabs) #hGroups{display:flex}
+body.vtabs #classicRail{display:none}
+body.vtabs #vtabsWrap{display:flex}
+body.vtabs #topTray{display:flex}
+body.vtabs #tabs,body.vtabs #addTab,body.vtabs #hGroups,body.vtabs #hGroupsBtn{display:none!important}
+body.vtabs #rail,body.vtabs[data-theme]:not(.game) #rail{--rail:var(--vtabs-w);width:var(--vtabs-w);padding:0;gap:0;align-items:stretch;background:color-mix(in srgb,var(--custom-bg) calc(var(--rail-alpha) * 100%),transparent);backdrop-filter:blur(12px)}
+body.vtabs header,body.vtabs main{left:var(--vtabs-w)}
+body.vtabs.vtabsCollapsed #rail,body.vtabs.vtabsCollapsed[data-theme]:not(.game) #rail{--rail:56px;width:56px}
+body.vtabs.vtabsCollapsed header,body.vtabs.vtabsCollapsed main{left:56px}
+body.vtabs.vtabsCollapsed .vtabsOnlyFull{display:none!important}
+body.vtabs.vtabsCollapsed #vtabsWrap{padding:6px 6px 10px;align-items:center}
+body.vtabs.vtabsCollapsed #vtabsHead{justify-content:center}
+body.vtabs.vtabsCollapsed .vtab{justify-content:center;padding:0;width:40px;height:38px}
+body.vtabs.vtabsCollapsed .vtabClose,body.vtabs.vtabsCollapsed .vtabAct,body.vtabs.vtabsCollapsed .vtabBadge{display:none!important}
+body.vtabs.vtabsCollapsed #rail #vtabsAdd{width:40px;min-width:40px;height:38px;padding:0;justify-content:center}
+body.vtabs.vtabsCollapsed .vgroupHead{justify-content:center;padding:4px 0}
+body.vtabs.vtabsCollapsed .vgroupBody{padding-left:0;border-left:0}
+body.vtabs.norail #rail{transform:translateX(-100%)}
+body.vtabs.norail header,body.vtabs.norail main{left:0}
+body.vtabs.full header,body.vtabs.full #rail{display:none}
+body.vtabs.full main{inset:0}
+body.vtabs #strip{padding-left:10px}
+
+/* Vertical tabs header, search & scrollable list */
+#rail #vtabsWrap .active:before{content:none;display:none}
+#vtabsHead{display:flex;align-items:center;gap:4px;height:36px;flex:none;app-region:no-drag}
+#rail #vtabsHead button{width:30px;height:30px;min-width:30px;padding:0;border-radius:9px;color:#c3cfde}
+#rail #vtabsHead button:hover{background:#ffffff14;color:#fff}
+#rail #vtabsHead button svg{width:17px;height:17px}
+#vtabsSearchBox{display:flex;align-items:center;gap:4px;height:32px;padding:0 4px 0 10px;border-radius:10px;background:#060b1499;border:1px solid var(--line);flex:none}
+#vtabsSearchBox input{font-size:12.5px;color:#fff}
+#rail #vtabsSearchBox button{width:24px;height:24px;min-width:24px;padding:0;border-radius:6px}
+#rail #vtabsSearchBox button svg{width:13px;height:13px}
+#vtabsList{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:3px;padding-right:2px;overscroll-behavior:contain}
+.vtab{display:flex;align-items:center;gap:9px;height:36px;padding:0 6px 0 9px;border-radius:10px;color:#c9d3e2;font-size:13px;cursor:pointer;flex:none;border:1px solid transparent;transition:background .14s,color .14s,border-color .14s}
+.vtab:hover{background:#ffffff10;color:#fff}
+.vtab.selected{background:linear-gradient(112deg,color-mix(in srgb,var(--a) 18%,#1b283a),color-mix(in srgb,var(--b) 14%,#172233));color:#fff;border-color:color-mix(in srgb,var(--accent) 32%,transparent)}
+.vtab.dormant .vtabGlyph{opacity:.52}
+.vtab.vdrop,.vgroupHead.vdrop,.vgroupSep.vdrop{outline:2px dashed var(--accent);outline-offset:-2px;background:var(--sel)}
+.vtabGlyph{width:18px;height:18px;flex:none;display:inline-flex;align-items:center;justify-content:center;pointer-events:none}
+#rail #vtabsList .vtabGlyph img,#rail #vtabsList .vtabGlyph svg{width:16px;height:16px;border-radius:4px;object-fit:contain}
+.vtabGlyph .mono{width:18px;height:18px;font-size:10px;border-radius:5px}
+.vtabTitle{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;pointer-events:none}
+.vtabBadge{font-size:9px;font-weight:700;padding:2px 4px;border-radius:4px;background:color-mix(in srgb,var(--accent) 22%,transparent);color:var(--accent);flex:none}
+#rail #vtabsList .vtabAct,#rail #vtabsList .vtabClose{width:22px;height:22px;min-width:22px;padding:0;border-radius:6px;border:0;background:transparent;flex:none;color:var(--dim)}
+#rail #vtabsList .vtabAct svg,#rail #vtabsList .vtabClose svg{width:12px;height:12px;stroke-width:2.2}
+#rail #vtabsList .vtabClose{opacity:0;transition:opacity .12s,background .12s,color .12s}
+.vtab:hover #vtabsList .vtabClose,.vtab:hover .vtabClose,.vtab.selected .vtabClose{opacity:.85}
+#rail #vtabsList .vtab:hover .vtabClose,#rail #vtabsList .vtab.selected .vtabClose{opacity:.85}
+#rail #vtabsList .vtabClose:hover{background:#ff5a7033;color:#ff9aa8;opacity:1}
+#rail #vtabsAdd{display:flex;align-items:center;justify-content:center;gap:8px;height:38px;width:100%;min-width:0;flex:none;border-radius:11px;background:#ffffff0d;border:1px solid var(--line);color:#edf3ff;font-size:13px;font-weight:550;margin-top:2px;padding:0 10px}
+#rail #vtabsAdd:hover{background:var(--sel);border-color:color-mix(in srgb,var(--accent) 45%,transparent);color:#fff}
+#rail #vtabsAdd svg{width:17px;height:17px}
+.vtabsEmpty{padding:18px 8px;text-align:center;color:var(--dim);font-size:12px}
+
+/* Folders / Groups inside vertical tabs */
+.vgroup{display:flex;flex-direction:column;gap:2px;margin:2px 0}
+.vgroupHead{display:flex;align-items:center;gap:6px;height:30px;padding:0 5px 0 8px;border-radius:9px;background:color-mix(in srgb,var(--gc) 14%,#101826);border:1px solid color-mix(in srgb,var(--gc) 36%,transparent);color:#f2f6ff;font-size:12px;font-weight:600;cursor:pointer}
+.vgroupHead:hover{background:color-mix(in srgb,var(--gc) 22%,#141f30)}
+.vgroupDot{width:9px;height:9px;border-radius:50%;background:var(--gc);flex:none;box-shadow:0 0 6px var(--gc)}
+#rail #vtabsList .vgroupChev svg{width:13px;height:13px;opacity:.75}
+.vgroupCount{font-size:11px;color:#cdd7e6;opacity:.8;padding:0 5px;border-radius:99px;background:#0004}
+#rail #vtabsList .vgroupBtn{width:20px;height:20px;min-width:20px;padding:0;border-radius:6px;border:0;background:transparent;color:#d6e0ee;opacity:0;transition:opacity .12s}
+.vgroupHead:hover .vgroupBtn,#rail #vtabsList .vgroupHead:hover .vgroupBtn{opacity:.9}
+#rail #vtabsList .vgroupBtn svg{width:12px;height:12px}
+.vgroupBody{display:flex;flex-direction:column;gap:2px;padding-left:8px;margin-left:8px;border-left:2px solid color-mix(in srgb,var(--gc) 55%,transparent)}
+.vgroupSep{font-size:10.5px;letter-spacing:.05em;text-transform:uppercase;color:var(--dim);padding:8px 8px 3px}
+
+/* Shield counter badge */
+#shield{position:relative;gap:3px}
+.shieldBadge{font-size:10px;font-weight:700;padding:1px 4px;border-radius:99px;background:color-mix(in srgb,var(--accent) 24%,#0b1525);color:var(--accent);line-height:1.2}
+
+/* Tray drawer */
+.trayAi{width:100%;height:56px;padding:0 12px;display:flex;align-items:center;gap:12px;text-align:left;border-radius:15px;background:linear-gradient(125deg,color-mix(in srgb,var(--a) 22%,#10192b),color-mix(in srgb,var(--b) 20%,#11192b));border:1px solid color-mix(in srgb,var(--accent) 42%,transparent);margin-bottom:12px;color:#fff}
+.trayAi:hover{border-color:var(--accent)}
+.trayAiIcon svg{width:32px;height:32px;border-radius:8px}
+.trayAi strong{display:block;font-size:14px;font-weight:700}
+.trayAi small{display:block;font-size:11px;color:var(--dim)}
+.trayGrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin-bottom:10px}
+.trayTile{height:68px;flex-direction:column;gap:6px;padding:6px 4px;border-radius:13px;background:#ffffff08;border:1px solid var(--line);font-size:11px;color:#e6edf8;text-align:center}
+.trayTile:hover{background:var(--sel);border-color:color-mix(in srgb,var(--accent) 45%,transparent);color:#fff}
+.trayTile svg{width:20px;height:20px;color:var(--accent)}
+.trayPins{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin-bottom:8px}
+.trayPin{height:40px;justify-content:flex-start;gap:8px;padding:0 10px;border-radius:11px;background:#ffffff07;border:1px solid var(--line);font-size:12.5px}
+.trayPin img,.trayPin svg,.trayPin .mono{width:19px;height:19px;border-radius:4px;object-fit:contain}
+
+/* Groups panel */
+.groupCard{background:#ffffff06;border:1px solid color-mix(in srgb,var(--gc) 40%,var(--line));border-radius:14px;padding:10px;margin:8px 0}
+.groupCardTop{display:flex;align-items:center;gap:8px;margin-bottom:8px}
+.groupNameInput{flex:1;background:#070c1488;border:1px solid var(--line);border-radius:8px;padding:5px 8px;color:#fff;font-size:13px;font-weight:600}
+.groupBadge{font-size:11px;padding:2px 7px;border-radius:99px;background:#ffffff12;color:#dbe4f2}
+.groupDots{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin:6px 0 8px}
+.colorDot,.miniDot{border-radius:50%;min-width:0;padding:0;background:var(--dc);border:2px solid transparent}
+.colorDot{width:22px;height:22px}
+.miniDot{width:17px;height:17px}
+.colorDot.active,.miniDot.active{border-color:#fff;box-shadow:0 0 8px var(--dc)}
+
+/* Extensions, Cookies, Translator, AdBlock Pro & Wipe */
+.extRow .extToggle{min-width:36px;width:36px;height:21px;padding:3px;border-radius:20px;background:#47515e;margin-right:4px}
+.extRow .extToggle i{display:block;width:15px;height:15px;border-radius:50%;background:#fff;transition:transform .16s}
+.extRow .extToggle[aria-checked=true]{background:var(--grad)}
+.extRow .extToggle[aria-checked=true] i{transform:translateX(15px);background:#0f172a}
+.cookieRow{padding:6px 9px}
+.ckDomains{max-height:240px;overflow-y:auto;padding-top:4px}
+.chipGrid{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 10px}
+.langChip{height:28px;min-width:0;padding:0 9px;border-radius:99px;font-size:11.5px;background:#ffffff08;border:1px solid var(--line);color:#cbd5e6}
+.langChip.active{background:var(--sel);border-color:var(--accent);color:#fff}
+.domainChip{display:inline-flex;align-items:center;gap:5px;padding:3px 4px 3px 9px;border-radius:99px;background:#ffffff0d;border:1px solid var(--line);font-size:12px}
+.domainChip button{min-width:18px;width:18px;height:18px;padding:0;border-radius:50%;font-size:13px;color:var(--dim)}
+.domainChip button:hover{background:#ff5a7033;color:#ff9aa8}
+.inlineAdd{display:flex;gap:6px;align-items:center;margin:4px 0 8px}
+.inlineAdd .field{margin:0;height:36px;flex:1}
+.inlineAdd .secondary{width:40px;min-width:40px;height:36px;margin:0;padding:0}
+.trResult{padding:10px 12px}
+.trOrig{margin:4px 0;font-size:12px;color:var(--dim);user-select:text}
+.trDone{margin:4px 0 0;font-size:13.5px;color:#fff;font-weight:500;user-select:text}
+.wipeHero{display:grid;justify-items:center;gap:7px;padding:20px 10px;border:1px solid #ff5a7066;border-radius:17px;background:radial-gradient(ellipse at 50% 0%,#ff3b5c33,transparent 88%);margin-bottom:12px}
+.wipeHero svg{width:38px;height:38px;color:#ff6b81}
+.wipeHero strong{font:750 18px Manrope,sans-serif;color:#ffd0d7}
+.wipeHero small{font-size:12px;color:#ffb4c0}
+.wipeList{margin:8px 0 14px;padding-left:18px;color:#e6edf8;font-size:12.5px;line-height:1.7}
+.dangerBtn{width:100%;height:42px;margin-top:8px;border-radius:11px;background:linear-gradient(125deg,#d92b4c,#ff4f6c);color:#fff;font-weight:650;border:1px solid #ff8aa088}
+.dangerBtn:hover{filter:brightness(1.08)}
+.shieldZapper.active{background:color-mix(in srgb,var(--accent) 26%,#0d1b2d);border:1px solid var(--accent);color:#fff}

@@ -91,12 +91,23 @@ function receiveDownloads(list){
 function renderMenu(){
  const jump=(id,glyph,label)=>'<button data-go="'+id+'">'+icon(glyph)+'<span>'+label+'</span></button>';
  const themeName=p.customColors?"Свои цвета":themes[p.theme][0];
- content.innerHTML='<button data-go="theme" class="themeHero" style="--thumb:url('+themes[p.theme][1]+'-sm.jpg)"><span><small>Оформление</small><strong>'+themeName+'</strong></span>'+icon("palette")+'</button>'+
+ content.innerHTML='<button data-go="theme" class="themeHero" style="--thumb:url('+themeArt(themes[p.theme][1])+'-sm.jpg)"><span><small>Оформление</small><strong>'+themeName+'</strong></span>'+icon("palette")+'</button>'+
  '<div class="jumps">'+jump("bookmarks","bookmark","Закладки")+jump("history","history","История")+jump("downloads","download","Загрузки")+'</div>'+
  '<div class="group">'+menu("new","plus","Новая вкладка","Ctrl+T")+(state.reopen?menu("restore","history","Вернуть вкладку","Ctrl+Shift+T"):"")+
+ menu("groups","folderPlus","Папки вкладок","Ctrl+Shift+F")+
+ menu("toggleVerticalTabs","vtabsToggle",p.verticalTabs!==false?"Горизонтальные вкладки":"Вертикальные вкладки","Ctrl+Shift+B")+
  (tab.url?'<div class="row menuitem">'+icon("search")+'Масштаб<div class="space"></div><button data-zoom="-1">−</button><button data-zoom="0" title="Сбросить">'+Math.round(state.zoom*100)+'%</button><button data-zoom="1">+</button></div>':"")+
- menu("full","full","На весь экран","F11")+'</div><div class="group">'+menu("game","game","Режим Game",p.game?"Включён":"Выключен")+
- menu("clockStyle","clock","Виджеты")+menu("passwords","key","Пароли и аккаунты","Ctrl+Shift+P")+menu("import","import","Импорт (Chrome / Яндекс)")+menu("settings","settings","Настройки","Ctrl+,")+'</div>';
+ menu("full","full","На весь экран","F11")+'</div><div class="group">'+
+ menu("extensions","puzzle","Расширения","Ctrl+Shift+E")+
+ menu("translate","translate","Переводчик страниц","Ctrl+Shift+L")+
+ menu("shield","guard","AdBlock Pro")+
+ menu("cookies","cookie","Cookie сайта")+
+ menu("game","game","Режим Game",p.game?"Включён":"Выключен")+
+ menu("clockStyle","clock","Виджеты")+
+ menu("passwords","key","Пароли и аккаунты","Ctrl+Shift+P")+
+ menu("import","import","Импорт (Chrome / Яндекс)")+
+ menu("settings","settings","Настройки","Ctrl+,")+
+ '<button class="row menuitem warn" data-go="wipeDb">'+icon("trash")+'Удалить базу данных</button></div>';
 }
 function renderLibrary(){
  visibleRows=40;listFilter="all";

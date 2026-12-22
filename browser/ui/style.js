@@ -7,8 +7,12 @@ const themes=[
  ["Сакура","blossom","#ffe0e4","#f69fbc","#ffd3df","#f58dae"],
  ["Маяк","coast","#ffe297","#ff826f","#ff3737","#ffb51e"],
  ["Полночь","midnight","#96ceff","#406aff","#65baff","#2956ff"],
- ["Сияние","aurora","#90ffb5","#20d9b4","#00ff91","#4b8aff"]
+ ["Сияние","aurora","#90ffb5","#20d9b4","#00ff91","#4b8aff"],
+ ["Неон","neon","#ff5fe2","#2fe6ff","#ff2cc4","#00f0ff"],
+ ["Изумруд","emerald","#3ef5a8","#0fa89a","#26ff9c","#00d4b8"],
+ ["Обсидиан","obsidian","#9ab4ff","#4d678f","#739bff","#3c5780"]
 ];
+const themeArt=file=>({neon:"midnight",emerald:"aurora",obsidian:"dusk"})[file]||file;
 let section="themes", photoUrl="", displayed="", pendingArt=0,artReady=Promise.resolve(),pendingReveal=false;
 function loadStyle(options){
  const data={...structuredClone(defaults),...options};
@@ -21,7 +25,7 @@ function loadStyle(options){
  if((options?.version||0)<3 && data.font==="system")data.font="manrope";
  if((options?.version||0)<4)data.labels=false;
  delete data.tabNames;
- data.version=6;
+ data.version=7;
  if(!options?.tileForm)data.tileForm=({circle:"pill",square:"square"})[data.shape]||(data.game?"cut":"soft");
  const paired=themes.findIndex(t=>t[1]===data.scene);
  if(data.linkPalette&&paired>=0&&!data.customColors){data.theme=paired;data.scene="auto"}
@@ -30,7 +34,7 @@ function loadStyle(options){
  return data;
 }
 function chooseArt(key){
- const url=key==="photo"?photoUrl:key==="gradient"?"":key+".jpg";
+ const url=key==="photo"?photoUrl:key==="gradient"?"":themeArt(key)+".jpg";
  if(displayed===url)return;
  const token=++pendingArt;
  displayed=url;
@@ -68,6 +72,7 @@ function appearance(){
  if(body.classList.contains("mounted")&&$("#rail").inert===p.sidebar)slideLayout();
  body.dataset.theme=p.customColors?"custom":t[1];
  $("#rail").inert=!p.sidebar;
+ if(typeof applyLayoutPrefs==="function")applyLayoutPrefs();
  layout();
  $("#clock").hidden=!p.clock;
  updateClockStyle();
@@ -79,8 +84,10 @@ function appearance(){
  }
  chooseArt(scene);
  const btn=$('[data-go="game"]');
- btn.setAttribute("aria-pressed",p.game);
- btn.title=(p.game?"Включить обычный режим":"Включить Game")+" · Ctrl+Shift+G";
+ if(btn){
+  btn.setAttribute("aria-pressed",p.game);
+  btn.title=(p.game?"Включить обычный режим":"Включить Game")+" · Ctrl+Shift+G";
+ }
  applyDesign();
 }
 const slider=(key,label,min,max)=>'<label class="row range">'+label+'<input type="range" min="'+min+'" max="'+max+'" data-key="'+key+'" value="'+p[key]+'"><output>'+p[key]+'</output></label>';
@@ -90,7 +97,7 @@ function catalog(asThemes){
   const [name,file]=t, [a,b]=pairColors(t);
   const chosen=asThemes?i===p.theme&&!p.customColors:file===p.scene||p.scene==="auto"&&i===p.theme;
   return pick(asThemes?"theme":"scene",asThemes?i:file,
-   '<img src="'+file+'-sm.jpg" alt="" decoding="async"><span>'+name+(asThemes?'<i style="background:linear-gradient(110deg,'+a+','+b+')"></i>':'')+'</span><b>'+icon("check")+'</b>',chosen);
+   '<img src="'+themeArt(file)+'-sm.jpg" alt="" decoding="async"><span>'+name+(asThemes?'<i style="background:linear-gradient(110deg,'+a+','+b+')"></i>':'')+'</span><b>'+icon("check")+'</b>',chosen);
  }).join("");
  const last=asThemes?pick("style","custom",'<div class="sample" style="background:linear-gradient(125deg,'+p.a+','+p.b+')">'+icon("tune")+'</div><span>Свои цвета</span><b>'+icon("check")+'</b>',p.customColors):
   pick("scene","gradient",'<div class="sample"></div><span>Градиент</span><b>'+icon("check")+'</b>',p.scene==="gradient");
@@ -111,7 +118,17 @@ function renderStyle(){
  }else if(section==="clock"){
   html+=clockPanel();
  }else{
-  html+=shapePanel()+toggle("welcome","Приветствие при запуске")+'<button class="secondary" data-style="welcome">Посмотреть приветствие</button>'+
+  html+='<h3>Вкладки и панель</h3>'+
+   toggle("verticalTabs","Вертикальные вкладки (слева)")+
+   slider("vtabsWidth","Ширина панели, px",190,320)+
+   slider("sidebarOpacity","Непрозрачность панели, %",60,100)+
+   '<div class="row colors">Фон боковой панели<input aria-label="Цвет фона" type="color" data-key="customBg" value="'+(p.customBg||"#0b1422")+'"></div>'+
+   slider("addrRadius","Скругление адреса, px",4,24)+
+   slider("uiScale","Масштаб интерфейса, %",90,115)+
+   select("uiFont","Шрифт интерфейса",{system:"Системный",manrope:"Manrope",tech:"Bahnschrift",classic:"Georgia"})+
+   toggle("showExtBtn","Кнопка расширений")+
+   toggle("showTranslateBtn","Кнопка переводчика")+
+   shapePanel()+toggle("welcome","Приветствие при запуске")+'<button class="secondary" data-style="welcome">Посмотреть приветствие</button>'+
    slider("opacity","Плотность фона",35,95)+slider("tileSize","Размер плиток",42,70)+
    select("font","Шрифт названия",{manrope:"Manrope",system:"Системный",tech:"Bahnschrift",classic:"Georgia"})+
    select("align","Блок поиска",{up:"Выше",center:"По центру",down:"Ниже"})+
@@ -149,6 +166,7 @@ function styleClick(d){
   for(const key of ["linkPalette","tileForm","widget","clockSkin","clockAnim","focusMinutes","zone"])p[key]=defaults[key];
   for(const key of ["theme","a","b","customColors","scene","game","dim","clock","links","sidebar","compact","motion","tileSize","labels","logo","opacity","glow","align","shape","font","hour12","eco"])p[key]=defaults[key];
   for(const key of ["clockType","clockSize","clockAlpha","clockDate","seconds"])p[key]=defaults[key];
+  for(const key of ["verticalTabs","vtabsCollapsed","vtabsWidth","customBg","uiFont","uiScale","addrRadius","sidebarOpacity","showExtBtn","showTranslateBtn"])p[key]=defaults[key];
   section="themes";content.scrollTop=0;
  }else return false;
  appearance();save();renderStyle();return true;
