@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.lumaos.connect"
-    android:versionCode="204"
-    android:versionName="2.0.4">
+    android:versionCode="205"
+    android:versionName="2.0.5-beta">
 
     <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="34" />
 
@@ -13,15 +13,18 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.VIBRATE" />
-    <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
 
+    <uses-permission android:name="android.permission.READ_PHONE_STATE" />
+    <uses-permission android:name="android.permission.ANSWER_PHONE_CALLS" />
+    <queries>
+        <intent><action android:name="android.intent.action.SENDTO" /><data android:scheme="smsto" /></intent>
+    </queries>
     <application
-        android:allowBackup="true"
+        android:allowBackup="false"
         android:icon="@drawable/ic_launcher"
-        android:label="Luma Connect 2.0"
+        android:label="Luma Connect β"
         android:theme="@android:style/Theme.DeviceDefault.NoActionBar"
         android:usesCleartextTraffic="true">
 
@@ -55,13 +58,18 @@
             android:exported="false"
             android:foregroundServiceType="dataSync" />
 
+        <service android:name=".SmsReplies" android:exported="false"
+            android:label="Luma Connect · Быстрые ответы"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter><action android:name="android.service.notification.NotificationListenerService" /></intent-filter>
+        </service>
         <receiver
             android:name=".UnlockActionReceiver"
             android:exported="false" />
 
         <provider
             android:name=".ApkFileProvider"
-            android:authorities="com.lumaos.connect.apkprovider"
+            android:authorities="com.lumaos.connect.beta.apkprovider"
             android:exported="false"
             android:grantUriPermissions="true" />
     </application>

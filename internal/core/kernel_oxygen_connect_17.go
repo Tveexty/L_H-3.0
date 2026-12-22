@@ -386,6 +386,7 @@ func registerOxygenConnectRoutes(mainMux *http.ServeMux, kernel *LumaKernel) {
 	oxyConnMu.Unlock()
 
 	lanMux := http.NewServeMux()
+	registerMobile(mainMux, lanMux)
 	lanMux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/manifest.json" {
 			w.Header().Set("Content-Type", "application/manifest+json; charset=utf-8")
@@ -506,14 +507,18 @@ func registerOxygenConnectRoutes(mainMux *http.ServeMux, kernel *LumaKernel) {
 				dstPath = filepath.Join(dir, fmt.Sprintf("%s_%d%s", stem, time.Now().Unix()%10000, ext))
 				cleanName = filepath.Base(dstPath)
 			}
-			dst, err := os.Create(dstPath)
+			dst, err := os.OpenFile(dstPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 			if err != nil {
 				_ = src.Close()
 				continue
 			}
-			n, _ := io.Copy(dst, src)
-			_ = dst.Close()
+			n, copyErr := io.Copy(dst, src)
+			closeErr := dst.Close()
 			_ = src.Close()
+			if copyErr != nil || closeErr != nil || n != hdr.Size {
+				_ = os.Remove(dstPath)
+				continue
+			}
 
 			extLow := strings.ToLower(filepath.Ext(cleanName))
 			isImg := extLow == ".jpg" || extLow == ".jpeg" || extLow == ".png" || extLow == ".webp" || extLow == ".gif"
@@ -563,6 +568,10 @@ func registerOxygenConnectRoutes(mainMux *http.ServeMux, kernel *LumaKernel) {
 			})
 
 			saved = append(saved, rec)
+		}
+		if len(saved) == 0 {
+			http.Error(w, "Не удалось сохранить файл", 500)
+			return
 		}
 		_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "saved": saved, "count": len(saved)})
 	})

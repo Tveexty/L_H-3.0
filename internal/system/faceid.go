@@ -77,7 +77,7 @@ func defaultFaceIDConfig() FaceIDConfig {
 		Enrolled:              false,
 		AlgorithmVersion:      currentFaceIDAlgoVersion,
 		Strictness:            "high",
-		AutoUnlockDesktop:     true,
+		AutoUnlockDesktop:     false,
 		UnlockPrivateDesktop:  true,
 		LowLightScreenBoost:   true,
 		RequireBlinkAndMotion: true,
@@ -126,7 +126,19 @@ func saveFaceVaultLocked() error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(faceVaultPath(), cipher, 0o600)
+	tmp, err := os.CreateTemp(filepath.Dir(faceVaultPath()), ".face-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name())
+	_, err = tmp.Write(cipher)
+	if e := tmp.Close(); err == nil {
+		err = e
+	}
+	if err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), faceVaultPath())
 }
 
 // ProtectSecretBytes protects sensitive key material with Windows DPAPI (or user-scoped local protection on Unix).
@@ -319,6 +331,53 @@ func verifyServerSideLiveness(samples [][]float64, probe []float64, requireMotio
 	return true, ""
 }
 
+// V3 descriptors use the original neural network distance, never the v2 HOG normalization.
+func neuralBatch(samples [][]float64) bool {
+	if len(samples) != 4 {
+		return false
+	}
+	for i, s := range samples {
+		if len(s) != 128 {
+			return false
+		}
+		var energy float64
+		for _, x := range s {
+			energy += x * x
+		}
+		if energy < 0.1 || energy > 10 {
+			return false
+		}
+		for _, prev := range samples[:i] {
+			d := euclideanDistance(s, prev)
+			if d < 0.002 || d > 0.54 {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func neuralMatch(samples, templates [][]float64, strictness string) (float64, bool) {
+	if !neuralBatch(samples) || !neuralBatch(templates) {
+		return 0, false
+	}
+	limit := 0.45
+	if strictness == "strict" {
+		limit = .39
+	} else if strictness == "standard" {
+		limit = .5
+	}
+	worst := 0.0
+	for _, s := range samples {
+		var avg float64
+		for _, t := range templates {
+			avg += euclideanDistance(s, t) / float64(len(templates))
+		}
+		worst = max(worst, avg)
+	}
+	return 1 - worst, worst <= limit
+}
+
 // RegisterFaceIDRoutes mounts strict Luma Face ID biometric enrollment, anti-occlusion verification, and DPAPI storage routes.
 func RegisterFaceIDRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/kernel/faceid/status", func(w http.ResponseWriter, r *http.Request) {
@@ -345,6 +404,7 @@ func RegisterFaceIDRoutes(mux *http.ServeMux) {
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, 4<<20)
 		var req struct {
+			Version    int             `json:"version"`
 			Embeddings [][]float64     `json:"embeddings"`
 			Liveness   LivenessMetrics `json:"liveness"`
 		}
@@ -353,55 +413,26 @@ func RegisterFaceIDRoutes(mux *http.ServeMux) {
 			_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": err.Error()})
 			return
 		}
-		if len(req.Embeddings) < 2 || len(req.Embeddings) > 32 {
-			w.WriteHeader(http.StatusBadRequest)
-			_ = json.NewEncoder(w).Encode(map[string]interface{}{
-				"ok":    false,
-				"error": "Нужно от 2 до 32 чётких кадров лица с разных ракурсов для надёжной регистрации",
-			})
-			return
-		}
-		if okFace, msg := validateFacePresence(req.Liveness); !okFace {
-			_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": msg})
-			return
-		}
-		if req.Liveness.SkinTextureScore < 0.25 {
-			_ = json.NewEncoder(w).Encode(map[string]interface{}{
-				"ok":    false,
-				"error": "Низкая детализация черт лица — проверьте фокус камеры или освещение",
-			})
-			return
-		}
-
-		normalized := make([][]float64, 0, len(req.Embeddings))
-		for _, emb := range req.Embeddings {
-			if n, ok := normalizeEmbeddingZeroMean(emb); ok {
-				normalized = append(normalized, n)
-			}
-		}
-		if len(normalized) < 2 {
-			w.WriteHeader(http.StatusBadRequest)
-			_ = json.NewEncoder(w).Encode(map[string]interface{}{
-				"ok":    false,
-				"error": "Кадры лица неинформативны (равномерный фон или закрытая камера)",
-			})
-			return
-		}
-		if okLive, msg := verifyServerSideLiveness(normalized, nil, true); !okLive {
-			_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": msg})
+		normalized := req.Embeddings
+		if req.Version != 3 || !neuralBatch(normalized) {
+			_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error": "Нужны четыре разных кадра одного лица"})
 			return
 		}
 		centroid := computeCentroid(normalized)
 
 		faceMu.Lock()
 		v := loadFaceVaultLocked()
+		before := *v
 		v.Templates = normalized
 		v.Centroid = centroid
 		v.Config.Enrolled = true
-		v.Config.AlgorithmVersion = currentFaceIDAlgoVersion
+		v.Config.AlgorithmVersion = 3
 		v.Config.EnrolledAt = time.Now().Format("02.01.2006 15:04")
 		v.Config.SamplesCount = len(normalized)
 		err := saveFaceVaultLocked()
+		if err != nil {
+			*v = before
+		}
 		cfg := v.Config
 		faceMu.Unlock()
 
@@ -413,7 +444,7 @@ func RegisterFaceIDRoutes(mux *http.ServeMux) {
 		_ = json.NewEncoder(w).Encode(map[string]interface{}{
 			"ok":      true,
 			"faceid":  cfg,
-			"message": "Биометрический шаблон Luma Face ID v2 (HOG+LBP+DoG) зашифрован через " + cfg.EncryptionBackend,
+			"message": "Биометрический шаблон Luma Face ID v3 (128-D) зашифрован через " + cfg.EncryptionBackend,
 		})
 	})
 
@@ -425,6 +456,7 @@ func RegisterFaceIDRoutes(mux *http.ServeMux) {
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, 2<<20)
 		var req struct {
+			Samples   [][]float64     `json:"samples"`
 			Embedding []float64       `json:"embedding"`
 			Liveness  LivenessMetrics `json:"liveness"`
 		}
@@ -451,6 +483,14 @@ func RegisterFaceIDRoutes(mux *http.ServeMux) {
 			return
 		}
 
+		if cfg.AlgorithmVersion == 3 {
+			score, ok := neuralMatch(req.Samples, templates, cfg.Strictness)
+			if ok {
+				ok, _ = verifyServerSideLiveness(nil, req.Samples[0], true)
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "verified": ok, "similarity": score, "reason": "Повтор кадра или лицо не совпадает"})
+			return
+		}
 		if okFace, msg := validateFacePresence(req.Liveness); !okFace {
 			_ = json.NewEncoder(w).Encode(map[string]interface{}{
 				"ok":         true,
@@ -577,6 +617,7 @@ func RegisterFaceIDRoutes(mux *http.ServeMux) {
 		}
 		faceMu.Lock()
 		v := loadFaceVaultLocked()
+		before := v.Config
 		if req.Strictness != "" {
 			v.Config.Strictness = req.Strictness
 		}
@@ -592,7 +633,12 @@ func RegisterFaceIDRoutes(mux *http.ServeMux) {
 		if req.RequireBlinkAndMotion != nil {
 			v.Config.RequireBlinkAndMotion = *req.RequireBlinkAndMotion
 		}
-		_ = saveFaceVaultLocked()
+		if err := saveFaceVaultLocked(); err != nil {
+			v.Config = before
+			faceMu.Unlock()
+			http.Error(w, "Ошибка записи", 500)
+			return
+		}
 		cfg := v.Config
 		faceMu.Unlock()
 		_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "faceid": cfg})
@@ -610,12 +656,17 @@ func RegisterFaceIDRoutes(mux *http.ServeMux) {
 			return
 		}
 		faceMu.Lock()
+		if err := os.Remove(faceVaultPath()); err != nil && !os.IsNotExist(err) {
+			faceMu.Unlock()
+			http.Error(w, "Ошибка удаления", 500)
+			return
+		}
 		faceVault = &faceIDVaultData{
 			Config:    defaultFaceIDConfig(),
 			Templates: [][]float64{},
 			Centroid:  nil,
 		}
-		_ = os.Remove(faceVaultPath())
+
 		cfg := faceVault.Config
 		faceMu.Unlock()
 		_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "faceid": cfg})

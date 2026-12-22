@@ -1,16 +1,47 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import path from 'path';
-import {fileURLToPath} from 'url';
-import {defineConfig} from 'vite';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'url';
+import { defineConfig } from 'vite';
 
-const rootDir = typeof import.meta.dirname === 'string'
-  ? import.meta.dirname
-  : path.dirname(fileURLToPath(import.meta.url));
+const rootDir =
+  typeof import.meta.dirname === 'string' ? import.meta.dirname : path.dirname(fileURLToPath(import.meta.url));
+
+const faceRoot = path.join(rootDir, 'node_modules/@vladmandic/face-api');
+const offlineAssets = new Map<string, string>();
+for (const model of ['tiny_face_detector_model', 'face_landmark_68_tiny_model', 'face_recognition_model']) {
+  for (const suffix of ['.bin', '-weights_manifest.json']) {
+    offlineAssets.set('face/' + model + suffix, path.join(faceRoot, 'model', model + suffix));
+  }
+}
+offlineAssets.set('face/LICENSE.txt', path.join(faceRoot, 'LICENSE'));
+const companion = 'LumaConnect_H26.12.9.apk';
+offlineAssets.set(companion, path.join(rootDir, 'LumaConnect_Android', companion));
 
 export default defineConfig(() => {
   return {
-    plugins: [react(), tailwindcss()],
+    plugins: [
+      react(),
+      tailwindcss(),
+      {
+        name: 'offline-assets',
+        configureServer(server) {
+          server.middlewares.use((req, res, next) => {
+            const key = req.url?.split('?')[0].slice(1) || '';
+            const file = offlineAssets.get(key);
+            if (!file) return next();
+            res.setHeader('Content-Type', key.endsWith('.json') ? 'application/json' : 'application/octet-stream');
+            res.end(readFileSync(file));
+          });
+        },
+        generateBundle() {
+          for (const [fileName, file] of offlineAssets) {
+            this.emitFile({ type: 'asset', fileName, source: readFileSync(file) });
+          }
+        },
+      },
+    ],
     resolve: {
       alias: {
         '@': path.resolve(rootDir, '.'),

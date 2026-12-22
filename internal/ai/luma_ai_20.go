@@ -2,6 +2,7 @@ package ai
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -26,25 +27,25 @@ type SourceLink struct {
 }
 
 type AI20Permissions struct {
-	NetworkControl  bool `json:"network_control"`  // Wi-Fi
-	EthernetControl bool `json:"ethernet_control"` // Wired Ethernet
+	NetworkControl   bool `json:"network_control"`   // Wi-Fi
+	EthernetControl  bool `json:"ethernet_control"`  // Wired Ethernet
 	BluetoothControl bool `json:"bluetooth_control"` // Bluetooth
-	VPNControl      bool `json:"vpn_control"`      // Luma VPN
-	PowerDisplay    bool `json:"power_display"`    // Hardware Brightness, Volume, Battery, Eye Care
-	PowerActions    bool `json:"power_actions"`    // Lock, Sleep, Restart (guarded)
-	AppLaunch       bool `json:"app_launch"`       // Open installed Windows & Luma apps
-	SystemCleanup   bool `json:"system_cleanup"`   // RAM & cache optimization
-	ScreenAnalysis  bool `json:"screen_analysis"`  // Analyze captured screen region / files
-	PrivateDesktop  bool `json:"private_desktop"`  // Switch to / launch Private Desktop
-	CalculatorFX    bool `json:"calculator_fx"`    // Instant math, currency, units
-	FileSearch      bool `json:"file_search"`      // Search recent/local files
+	VPNControl       bool `json:"vpn_control"`       // Luma VPN
+	PowerDisplay     bool `json:"power_display"`     // Hardware Brightness, Volume, Battery, Eye Care
+	PowerActions     bool `json:"power_actions"`     // Lock, Sleep, Restart (guarded)
+	AppLaunch        bool `json:"app_launch"`        // Open installed Windows & Luma apps
+	SystemCleanup    bool `json:"system_cleanup"`    // RAM & cache optimization
+	ScreenAnalysis   bool `json:"screen_analysis"`   // Analyze captured screen region / files
+	PrivateDesktop   bool `json:"private_desktop"`   // Switch to / launch Private Desktop
+	CalculatorFX     bool `json:"calculator_fx"`     // Instant math, currency, units
+	FileSearch       bool `json:"file_search"`       // Search recent/local files
 }
 
 type AI20Config struct {
 	// Engine & Model
-	ActiveModel   string   `json:"active_model"`  // luma-2.0-core | luma-2.0-pro | luma-2.0-vision | custom
-	Provider      string   `json:"provider"`      // luma_builtin | ollama | openai_compat
-	EndpointURL   string   `json:"endpoint_url"`  // e.g. http://127.0.0.1:11434/v1
+	ActiveModel   string   `json:"active_model"` // luma-2.0-core | luma-2.0-pro | luma-2.0-vision | custom
+	Provider      string   `json:"provider"`     // luma_builtin | ollama | openai_compat
+	EndpointURL   string   `json:"endpoint_url"` // e.g. http://127.0.0.1:11434/v1
 	OllamaBaseURL string   `json:"ollama_base_url"`
 	APIKey        string   `json:"api_key"`
 	CustomModel   string   `json:"custom_model"` // e.g. qwen2.5:7b
@@ -414,7 +415,7 @@ func RunAI20Chat(req AI20ChatRequest, ratesFn func() map[string]float64) AI20Cha
 	}
 	incognito := cfg.IncognitoMode
 	if req.Incognito != nil {
-		incognito = *req.Incognito
+		incognito = incognito || *req.Incognito
 	}
 
 	prompt := strings.TrimSpace(req.Message)
@@ -439,7 +440,7 @@ func RunAI20Chat(req AI20ChatRequest, ratesFn func() map[string]float64) AI20Cha
 	ai20Mu.RUnlock()
 
 	// 0. Built-in quick memory command: "запомни ..."
-	if cfg.MemoryEnabled && (strings.HasPrefix(low, "запомни ") || strings.HasPrefix(low, "remember ")) {
+	if !incognito && cfg.MemoryEnabled && (strings.HasPrefix(low, "запомни ") || strings.HasPrefix(low, "remember ")) {
 		fact := strings.TrimSpace(prompt[strings.Index(prompt, " ")+1:])
 		if fact != "" {
 			cfg.MemoryFacts = append(cfg.MemoryFacts, fact)
@@ -449,247 +450,256 @@ func RunAI20Chat(req AI20ChatRequest, ratesFn func() map[string]float64) AI20Cha
 		}
 	}
 
-	// 1. Real System Command Detection & Execution
-	wantEnable := containsAny(low, "включ", "вкл ", "активир", "запуст", "enable", "turn on", "connect", "подключ")
-	wantDisable := containsAny(low, "выключ", "отключ", "выкл", "disable", "turn off", "disconnect", "стоп")
+	if mode == "system" {
+		// 1. Real System Command Detection & Execution
+		wantEnable := containsAny(low, "включ", "вкл ", "активир", "запуст", "enable", "turn on", "connect", "подключ")
+		wantDisable := containsAny(low, "выключ", "отключ", "выкл", "disable", "turn off", "disconnect", "стоп")
 
-	// Wired Ethernet control (never touches Wi-Fi!)
-	if cfg.Permissions.EthernetControl && containsAny(low, "ethernet", "эзернет", "проводной интернет", "по проводу", "кабель") && (wantEnable || wantDisable) {
-		en := wantEnable && !wantDisable
-		ok, detail := true, "Команда Ethernet передана системе"
-		if bridge.ToggleEthernet != nil {
-			ok, detail = bridge.ToggleEthernet(en)
-		}
-		lbl := "Выключить Ethernet (кабель)"
-		if en {
-			lbl = "Включить Ethernet (кабель)"
-		}
-		actions = append(actions, AI20Action{Kind: "ethernet", Label: lbl, Success: ok, Detail: detail})
-		replyParts = append(replyParts, fmt.Sprintf("• **%s** — %s.", lbl, detail))
-	}
-
-	// Wi-Fi control
-	if cfg.Permissions.NetworkControl && containsAny(low, "wi-fi", "wifi", "вайфай", "вай-фай") && (wantEnable || wantDisable) {
-		en := wantEnable && !wantDisable
-		ok, detail := true, "Команда Wi-Fi передана системе"
-		if bridge.ToggleWifi != nil {
-			ok, detail = bridge.ToggleWifi(en)
-		}
-		lbl := "Выключить Wi-Fi"
-		if en {
-			lbl = "Включить Wi-Fi"
-		}
-		actions = append(actions, AI20Action{Kind: "wifi", Label: lbl, Success: ok, Detail: detail})
-		replyParts = append(replyParts, fmt.Sprintf("• **%s** — %s.", lbl, detail))
-	}
-
-	// Bluetooth control
-	if cfg.Permissions.BluetoothControl && containsAny(low, "bluetooth", "блютуз", "блютус") && (wantEnable || wantDisable) {
-		en := wantEnable && !wantDisable
-		ok, detail := true, "Команда Bluetooth передана системе"
-		if bridge.ToggleBluetooth != nil {
-			ok, detail = bridge.ToggleBluetooth(en)
-		}
-		lbl := "Выключить Bluetooth"
-		if en {
-			lbl = "Включить Bluetooth"
-		}
-		actions = append(actions, AI20Action{Kind: "bluetooth", Label: lbl, Success: ok, Detail: detail})
-		replyParts = append(replyParts, fmt.Sprintf("• **%s** — %s.", lbl, detail))
-	}
-
-	// Luma VPN control
-	if cfg.Permissions.VPNControl && containsAny(low, "vpn", "впн", "luma vpn") {
-		if wantEnable || wantDisable {
+		// Wired Ethernet control (never touches Wi-Fi!)
+		if cfg.Permissions.EthernetControl && containsAny(low, "ethernet", "эзернет", "проводной интернет", "по проводу", "кабель") && (wantEnable || wantDisable) {
 			en := wantEnable && !wantDisable
-			ok, detail := true, "Статус Luma VPN обновлён"
-			if bridge.ToggleVPN != nil {
-				ok, detail = bridge.ToggleVPN(en)
+			ok, detail := true, "Команда Ethernet передана системе"
+			if bridge.ToggleEthernet != nil {
+				ok, detail = bridge.ToggleEthernet(en)
 			}
-			lbl := "Отключить Luma VPN"
+			lbl := "Выключить Ethernet (кабель)"
 			if en {
-				lbl = "Подключить Luma VPN"
+				lbl = "Включить Ethernet (кабель)"
 			}
-			actions = append(actions, AI20Action{Kind: "vpn", Label: lbl, Success: ok, Detail: detail})
-			uiCmds = append(uiCmds, UICommand{Type: "toggle_vpn", Value: en})
+			actions = append(actions, AI20Action{Kind: "ethernet", Label: lbl, Success: ok, Detail: detail})
 			replyParts = append(replyParts, fmt.Sprintf("• **%s** — %s.", lbl, detail))
-		} else {
-			uiCmds = append(uiCmds, UICommand{Type: "open_settings", Target: "vpn"})
-			replyParts = append(replyParts, "• Открываю настройки **Luma VPN и защищённого соединения**.")
 		}
-	}
 
-	// Real Hardware Brightness control
-	if cfg.Permissions.PowerDisplay && containsAny(low, "яркость", "brightness") {
-		val := extractClampedPercent(low, -1)
-		if val < 0 {
-			if containsAny(low, "максим", "100", "ярче", "выше") {
-				val = 100
-			} else if containsAny(low, "миним", "тише", "ниже", "темнее", "ноч") {
-				val = 30
-			} else {
-				val = 70
+		// Wi-Fi control
+		if cfg.Permissions.NetworkControl && containsAny(low, "wi-fi", "wifi", "вайфай", "вай-фай") && (wantEnable || wantDisable) {
+			en := wantEnable && !wantDisable
+			ok, detail := true, "Команда Wi-Fi передана системе"
+			if bridge.ToggleWifi != nil {
+				ok, detail = bridge.ToggleWifi(en)
 			}
-		}
-		ok, detail := true, fmt.Sprintf("Аппаратная яркость дисплея: %d%%", val)
-		if bridge.SetBrightness != nil {
-			ok, detail = bridge.SetBrightness(val)
-		}
-		actions = append(actions, AI20Action{Kind: "brightness", Label: fmt.Sprintf("Яркость %d%%", val), Success: ok, Detail: detail})
-		uiCmds = append(uiCmds, UICommand{Type: "set_brightness", Value: val})
-		replyParts = append(replyParts, fmt.Sprintf("• **Яркость устройства:** %d%% (%s).", val, detail))
-	}
-
-	// Volume control
-	if cfg.Permissions.PowerDisplay && containsAny(low, "громкост", "звук", "volume", "тише", "без звука", "mute") {
-		val := extractClampedPercent(low, -1)
-		if val < 0 {
-			if containsAny(low, "без звука", "выкл", "mute", "0") {
-				val = 0
-			} else if containsAny(low, "максим", "громче") {
-				val = 85
-			} else {
-				val = 50
+			lbl := "Выключить Wi-Fi"
+			if en {
+				lbl = "Включить Wi-Fi"
 			}
+			actions = append(actions, AI20Action{Kind: "wifi", Label: lbl, Success: ok, Detail: detail})
+			replyParts = append(replyParts, fmt.Sprintf("• **%s** — %s.", lbl, detail))
 		}
-		ok, detail := true, fmt.Sprintf("Громкость установлена на %d%%", val)
-		if bridge.SetVolume != nil {
-			ok, detail = bridge.SetVolume(val)
+
+		// Bluetooth control
+		if cfg.Permissions.BluetoothControl && containsAny(low, "bluetooth", "блютуз", "блютус") && (wantEnable || wantDisable) {
+			en := wantEnable && !wantDisable
+			ok, detail := true, "Команда Bluetooth передана системе"
+			if bridge.ToggleBluetooth != nil {
+				ok, detail = bridge.ToggleBluetooth(en)
+			}
+			lbl := "Выключить Bluetooth"
+			if en {
+				lbl = "Включить Bluetooth"
+			}
+			actions = append(actions, AI20Action{Kind: "bluetooth", Label: lbl, Success: ok, Detail: detail})
+			replyParts = append(replyParts, fmt.Sprintf("• **%s** — %s.", lbl, detail))
 		}
-		actions = append(actions, AI20Action{Kind: "volume", Label: fmt.Sprintf("Громкость %d%%", val), Success: ok, Detail: detail})
-		uiCmds = append(uiCmds, UICommand{Type: "set_volume", Value: val})
-		replyParts = append(replyParts, fmt.Sprintf("• **Громкость устройства:** %d%%.", val))
-	}
 
-	// System RAM & Cache cleanup
-	if cfg.Permissions.SystemCleanup && containsAny(low, "очист", "ускор", "оптимиз", "кэш", "озу", "clean ram", "boost") {
-		ok, detail := true, "Память и системные кэши успешно очищены"
-		if bridge.RunCleanup != nil {
-			ok, detail = bridge.RunCleanup("turbo")
-		}
-		actions = append(actions, AI20Action{Kind: "cleanup", Label: "Очистка ОЗУ и кэша", Success: ok, Detail: detail})
-		replyParts = append(replyParts, fmt.Sprintf("• **Оптимизация LumaCore 3.0:** %s.", detail))
-	}
-
-	// Power actions (Lock / Sleep)
-	if cfg.Permissions.PowerActions && containsAny(low, "заблокируй", "блокировка экрана", "lock pc") {
-		actions = append(actions, AI20Action{Kind: "power_lock", Label: "Блокировка экрана", Success: true, Detail: "Активирован экран блокировки Luma OS"})
-		uiCmds = append(uiCmds, UICommand{Type: "power_action", Target: "lock"})
-		replyParts = append(replyParts, "• Блокирую компьютер — активирован экран блокировки **Luma OS**.")
-	} else if cfg.Permissions.PowerActions && !cfg.ConfirmDestructive && containsAny(low, "в сон", "спящий режим", "sleep pc") {
-		if bridge.ExecutePower != nil {
-			ok, detail := bridge.ExecutePower("sleep")
-			actions = append(actions, AI20Action{Kind: "power_sleep", Label: "Спящий режим", Success: ok, Detail: detail})
-			replyParts = append(replyParts, "• Перевожу ПК в **спящий режим**.")
-		}
-	}
-
-	// Private Desktop
-	if cfg.Permissions.PrivateDesktop && containsAny(low, "приватный стол", "приватный рабочий", "private desktop", "скрытый стол") {
-		actions = append(actions, AI20Action{Kind: "private_desktop", Label: "Приватный рабочий стол", Success: true, Detail: "Активирован изолированный контур"})
-		uiCmds = append(uiCmds, UICommand{Type: "private_desktop", Value: true})
-		replyParts = append(replyParts, "• Переключаю рабочее пространство на **Приватный рабочий стол Luma OS**.")
-	}
-
-	// Screen region analysis trigger
-	if cfg.Permissions.ScreenAnalysis && req.ImageData == "" && containsAny(low, "анализ экрана", "что на экране", "захват экрана", "область экрана", "скриншот", "analyze screen") {
-		actions = append(actions, AI20Action{Kind: "screen_capture", Label: "Захват области экрана", Success: true, Detail: "Запущен выбор области для анализа"})
-		uiCmds = append(uiCmds, UICommand{Type: "capture_screen"})
-		replyParts = append(replyParts, "• Запускаю **Luma Screen Analysis** — выделите нужную область на экране, и я сразу разберу содержимое.")
-	}
-
-	// Battery & Power status / health
-	if containsAny(low, "батаре", "аккумулятор", "заряд", "battery", "питани") {
-		if bridge.GetTelemetry != nil {
-			t := bridge.GetTelemetry()
-			battPct, _ := t["battery_percent"]
-			charging, _ := t["battery_charging"]
-			present, _ := t["battery_present"]
-			if pr, ok := present.(bool); ok && !pr {
-				replyParts = append(replyParts, "• **Питание:** Настольный ПК (работа от сети, встроенный аккумулятор отсутствует). Вы можете выбрать профиль производительности в разделе «Питание и батарея».")
-			} else {
-				st := "от аккумулятора"
-				if b, ok := charging.(bool); ok && b {
-					st = "идёт зарядка"
+		// Luma VPN control
+		if cfg.Permissions.VPNControl && containsAny(low, "vpn", "впн", "luma vpn") {
+			if wantEnable || wantDisable {
+				en := wantEnable && !wantDisable
+				ok, detail := true, "Статус Luma VPN обновлён"
+				if bridge.ToggleVPN != nil {
+					ok, detail = bridge.ToggleVPN(en)
 				}
-				replyParts = append(replyParts, fmt.Sprintf("• **Состояние батареи:** заряд **%v%%** (%s). Открываю раздел «Питание и батарея» с точной телеметрией Win32.", battPct, st))
-			}
-		} else {
-			replyParts = append(replyParts, "• Открываю раздел **Питание и батарея** для контроля здоровья аккумулятора и профиля производительности.")
-		}
-		uiCmds = append(uiCmds, UICommand{Type: "open_settings", Target: "power_battery"})
-	}
-
-	// eBook / Monochrome reading mode
-	if containsAny(low, "электронной книги", "ebook", "ч/б", "монохром") {
-		uiCmds = append(uiCmds, UICommand{Type: "toggle_ebook"})
-		actions = append(actions, AI20Action{Kind: "ebook", Label: "Режим электронной книги", Success: true, Detail: "Переключён монохромный режим чтения"})
-		replyParts = append(replyParts, "• Переключил **Режим электронной книги** для комфортного чтения без утомления глаз.")
-	}
-
-	// Launch application command
-	if cfg.Permissions.AppLaunch && len(actions) == 0 && (strings.HasPrefix(low, "открой ") || strings.HasPrefix(low, "запусти ") || strings.HasPrefix(low, "open ") || strings.HasPrefix(low, "launch ")) {
-		parts := strings.SplitN(prompt, " ", 2)
-		if len(parts) == 2 {
-			targetApp := strings.TrimSpace(parts[1])
-			lowTarget := strings.ToLower(targetApp)
-			switch {
-			case containsAny(lowTarget, "проводник", "файл", "explorer"):
-				uiCmds = append(uiCmds, UICommand{Type: "open_window", Target: "explorer"})
-				actions = append(actions, AI20Action{Kind: "open_window", Label: "Открыть Проводник", Success: true, Detail: "Luma Explorer"})
-				replyParts = append(replyParts, "• Открываю **Проводник Luma Explorer**.")
-			case containsAny(lowTarget, "заметк", "блокнот", "notes"):
-				uiCmds = append(uiCmds, UICommand{Type: "open_window", Target: "notes"})
-				actions = append(actions, AI20Action{Kind: "open_window", Label: "Открыть Заметки", Success: true, Detail: "Luma Notes & Canvas"})
-				replyParts = append(replyParts, "• Открываю **Luma Notes & Canvas** (заметки и холст рисования).")
-			case containsAny(lowTarget, "настройк", "settings"):
-				uiCmds = append(uiCmds, UICommand{Type: "open_window", Target: "settings"})
-				actions = append(actions, AI20Action{Kind: "open_window", Label: "Открыть Настройки", Success: true, Detail: "Настройки Luma OS 2.0"})
-				replyParts = append(replyParts, "• Открываю **Настройки Luma OS 2.0**.")
-			case containsAny(lowTarget, "суперустройств", "телефон", "смартфон", "connect"):
-				uiCmds = append(uiCmds, UICommand{Type: "open_window", Target: "connect20"})
-				actions = append(actions, AI20Action{Kind: "open_window", Label: "Открыть Luma Connect", Success: true, Detail: "Luma Connect"})
-				replyParts = append(replyParts, "• Открываю **Luma Connect** (смартфон, QR и экран).")
-			case containsAny(lowTarget, "студи", "обс", "obs", "стрим", "broadcast", "запис"):
-				uiCmds = append(uiCmds, UICommand{Type: "open_window", Target: "broadcast_studio"})
-				actions = append(actions, AI20Action{Kind: "open_window", Label: "Открыть Luma Broadcast Studio", Success: true, Detail: "Студия записи и трансляций"})
-				replyParts = append(replyParts, "• Открываю **Luma Broadcast Studio** (студия записи и стриминга со всеми кодеками).")
-			case containsAny(lowTarget, "магазин", "store", "маркет"):
-				uiCmds = append(uiCmds, UICommand{Type: "open_window", Target: "app_store"})
-				actions = append(actions, AI20Action{Kind: "open_window", Label: "Открыть Магазин приложений", Success: true, Detail: "Luma Store"})
-				replyParts = append(replyParts, "• Открываю **Магазин приложений Luma** (версии, удаление и обновления через GitHub).")
-			case bridge.LaunchApp != nil:
-				ok, detail := bridge.LaunchApp(targetApp)
-				actions = append(actions, AI20Action{Kind: "launch_app", Label: "Запуск: " + targetApp, Success: ok, Detail: detail})
-				replyParts = append(replyParts, fmt.Sprintf("• **Запуск «%s»:** %s.", targetApp, detail))
+				lbl := "Отключить Luma VPN"
+				if en {
+					lbl = "Подключить Luma VPN"
+				}
+				actions = append(actions, AI20Action{Kind: "vpn", Label: lbl, Success: ok, Detail: detail})
+				uiCmds = append(uiCmds, UICommand{Type: "toggle_vpn", Value: en})
+				replyParts = append(replyParts, fmt.Sprintf("• **%s** — %s.", lbl, detail))
+			} else {
+				uiCmds = append(uiCmds, UICommand{Type: "open_settings", Target: "vpn"})
+				replyParts = append(replyParts, "• Открываю настройки **Luma VPN и защищённого соединения**.")
 			}
 		}
-	}
 
-	// 2. Instant Math / Arithmetic / Currency / Units evaluation inside Luma AI
-	if cfg.Permissions.CalculatorFX && len(replyParts) == 0 && prompt != "" {
-		if exprAns, ok := TryEvalSimpleMath(prompt); ok {
-			replyParts = append(replyParts, fmt.Sprintf("**Результат вычисления:** %s", exprAns))
-		} else {
-			eval := EvaluateSpotlightQuery(prompt, ratesFn)
-			if eval.Matched && eval.Kind != "ai_prefix" {
-				replyParts = append(replyParts, fmt.Sprintf("**%s**\n_%s_", eval.Formatted, eval.Detail))
+		// Real Hardware Brightness control
+		if cfg.Permissions.PowerDisplay && containsAny(low, "яркость", "brightness") {
+			val := extractClampedPercent(low, -1)
+			if val < 0 {
+				if containsAny(low, "максим", "100", "ярче", "выше") {
+					val = 100
+				} else if containsAny(low, "миним", "тише", "ниже", "темнее", "ноч") {
+					val = 30
+				} else {
+					val = 70
+				}
+			}
+			ok, detail := true, fmt.Sprintf("Аппаратная яркость дисплея: %d%%", val)
+			if bridge.SetBrightness != nil {
+				ok, detail = bridge.SetBrightness(val)
+			}
+			actions = append(actions, AI20Action{Kind: "brightness", Label: fmt.Sprintf("Яркость %d%%", val), Success: ok, Detail: detail})
+			uiCmds = append(uiCmds, UICommand{Type: "set_brightness", Value: val})
+			replyParts = append(replyParts, fmt.Sprintf("• **Яркость устройства:** %d%% (%s).", val, detail))
+		}
+
+		// Volume control
+		if cfg.Permissions.PowerDisplay && containsAny(low, "громкост", "звук", "volume", "тише", "без звука", "mute") {
+			val := extractClampedPercent(low, -1)
+			if val < 0 {
+				if containsAny(low, "без звука", "выкл", "mute", "0") {
+					val = 0
+				} else if containsAny(low, "максим", "громче") {
+					val = 85
+				} else {
+					val = 50
+				}
+			}
+			ok, detail := true, fmt.Sprintf("Громкость установлена на %d%%", val)
+			if bridge.SetVolume != nil {
+				ok, detail = bridge.SetVolume(val)
+			}
+			actions = append(actions, AI20Action{Kind: "volume", Label: fmt.Sprintf("Громкость %d%%", val), Success: ok, Detail: detail})
+			uiCmds = append(uiCmds, UICommand{Type: "set_volume", Value: val})
+			replyParts = append(replyParts, fmt.Sprintf("• **Громкость устройства:** %d%%.", val))
+		}
+
+		// System RAM & Cache cleanup
+		if cfg.Permissions.SystemCleanup && containsAny(low, "очист", "ускор", "оптимиз", "кэш", "озу", "clean ram", "boost") {
+			ok, detail := true, "Память и системные кэши успешно очищены"
+			if bridge.RunCleanup != nil {
+				ok, detail = bridge.RunCleanup("turbo")
+			}
+			actions = append(actions, AI20Action{Kind: "cleanup", Label: "Очистка ОЗУ и кэша", Success: ok, Detail: detail})
+			replyParts = append(replyParts, fmt.Sprintf("• **Оптимизация LumaCore 3.0:** %s.", detail))
+		}
+
+		// Power actions (Lock / Sleep)
+		if cfg.Permissions.PowerActions && containsAny(low, "заблокируй", "блокировка экрана", "lock pc") {
+			actions = append(actions, AI20Action{Kind: "power_lock", Label: "Блокировка экрана", Success: true, Detail: "Активирован экран блокировки Luma OS"})
+			uiCmds = append(uiCmds, UICommand{Type: "power_action", Target: "lock"})
+			replyParts = append(replyParts, "• Блокирую компьютер — активирован экран блокировки **Luma OS**.")
+		} else if cfg.Permissions.PowerActions && !cfg.ConfirmDestructive && containsAny(low, "в сон", "спящий режим", "sleep pc") {
+			if bridge.ExecutePower != nil {
+				ok, detail := bridge.ExecutePower("sleep")
+				actions = append(actions, AI20Action{Kind: "power_sleep", Label: "Спящий режим", Success: ok, Detail: detail})
+				replyParts = append(replyParts, "• Перевожу ПК в **спящий режим**.")
 			}
 		}
-	}
 
+		// Private Desktop
+		if cfg.Permissions.PrivateDesktop && containsAny(low, "приватный стол", "приватный рабочий", "private desktop", "скрытый стол") {
+			actions = append(actions, AI20Action{Kind: "private_desktop", Label: "Приватный рабочий стол", Success: true, Detail: "Активирован изолированный контур"})
+			uiCmds = append(uiCmds, UICommand{Type: "private_desktop", Value: true})
+			replyParts = append(replyParts, "• Переключаю рабочее пространство на **Приватный рабочий стол Luma OS**.")
+		}
+
+		// Screen region analysis trigger
+		if cfg.Permissions.ScreenAnalysis && req.ImageData == "" && containsAny(low, "анализ экрана", "что на экране", "захват экрана", "область экрана", "скриншот", "analyze screen") {
+			actions = append(actions, AI20Action{Kind: "screen_capture", Label: "Захват области экрана", Success: true, Detail: "Запущен выбор области для анализа"})
+			uiCmds = append(uiCmds, UICommand{Type: "capture_screen"})
+			replyParts = append(replyParts, "• Запускаю **Luma Screen Analysis** — выделите нужную область на экране, и я сразу разберу содержимое.")
+		}
+
+		// Battery & Power status / health
+		if containsAny(low, "батаре", "аккумулятор", "заряд", "battery", "питани") {
+			if bridge.GetTelemetry != nil {
+				t := bridge.GetTelemetry()
+				battPct, _ := t["battery_percent"]
+				charging, _ := t["battery_charging"]
+				present, _ := t["battery_present"]
+				if pr, ok := present.(bool); ok && !pr {
+					replyParts = append(replyParts, "• **Питание:** Настольный ПК (работа от сети, встроенный аккумулятор отсутствует). Вы можете выбрать профиль производительности в разделе «Питание и батарея».")
+				} else {
+					st := "от аккумулятора"
+					if b, ok := charging.(bool); ok && b {
+						st = "идёт зарядка"
+					}
+					replyParts = append(replyParts, fmt.Sprintf("• **Состояние батареи:** заряд **%v%%** (%s). Открываю раздел «Питание и батарея» с точной телеметрией Win32.", battPct, st))
+				}
+			} else {
+				replyParts = append(replyParts, "• Открываю раздел **Питание и батарея** для контроля здоровья аккумулятора и профиля производительности.")
+			}
+			uiCmds = append(uiCmds, UICommand{Type: "open_settings", Target: "power_battery"})
+		}
+
+		// eBook / Monochrome reading mode
+		if containsAny(low, "электронной книги", "ebook", "ч/б", "монохром") {
+			uiCmds = append(uiCmds, UICommand{Type: "toggle_ebook"})
+			actions = append(actions, AI20Action{Kind: "ebook", Label: "Режим электронной книги", Success: true, Detail: "Переключён монохромный режим чтения"})
+			replyParts = append(replyParts, "• Переключил **Режим электронной книги** для комфортного чтения без утомления глаз.")
+		}
+
+		// Launch application command
+		if cfg.Permissions.AppLaunch && len(actions) == 0 && (strings.HasPrefix(low, "открой ") || strings.HasPrefix(low, "запусти ") || strings.HasPrefix(low, "open ") || strings.HasPrefix(low, "launch ")) {
+			parts := strings.SplitN(prompt, " ", 2)
+			if len(parts) == 2 {
+				targetApp := strings.TrimSpace(parts[1])
+				lowTarget := strings.ToLower(targetApp)
+				switch {
+				case containsAny(lowTarget, "проводник", "файл", "explorer"):
+					uiCmds = append(uiCmds, UICommand{Type: "open_window", Target: "explorer"})
+					actions = append(actions, AI20Action{Kind: "open_window", Label: "Открыть Проводник", Success: true, Detail: "Luma Explorer"})
+					replyParts = append(replyParts, "• Открываю **Проводник Luma Explorer**.")
+				case containsAny(lowTarget, "заметк", "блокнот", "notes"):
+					uiCmds = append(uiCmds, UICommand{Type: "open_window", Target: "notes"})
+					actions = append(actions, AI20Action{Kind: "open_window", Label: "Открыть Заметки", Success: true, Detail: "Luma Notes & Canvas"})
+					replyParts = append(replyParts, "• Открываю **Luma Notes & Canvas** (заметки и холст рисования).")
+				case containsAny(lowTarget, "настройк", "settings"):
+					uiCmds = append(uiCmds, UICommand{Type: "open_window", Target: "settings"})
+					actions = append(actions, AI20Action{Kind: "open_window", Label: "Открыть Настройки", Success: true, Detail: "Настройки Luma OS 2.0"})
+					replyParts = append(replyParts, "• Открываю **Настройки Luma OS 2.0**.")
+				case containsAny(lowTarget, "суперустройств", "телефон", "смартфон", "connect"):
+					uiCmds = append(uiCmds, UICommand{Type: "open_window", Target: "connect20"})
+					actions = append(actions, AI20Action{Kind: "open_window", Label: "Открыть Luma Connect", Success: true, Detail: "Luma Connect"})
+					replyParts = append(replyParts, "• Открываю **Luma Connect** (смартфон, QR и экран).")
+				case containsAny(lowTarget, "студи", "обс", "obs", "стрим", "broadcast", "запис"):
+					uiCmds = append(uiCmds, UICommand{Type: "open_window", Target: "broadcast_studio"})
+					actions = append(actions, AI20Action{Kind: "open_window", Label: "Открыть Luma Broadcast Studio", Success: true, Detail: "Студия записи и трансляций"})
+					replyParts = append(replyParts, "• Открываю **Luma Broadcast Studio** (студия записи и стриминга со всеми кодеками).")
+				case containsAny(lowTarget, "магазин", "store", "маркет"):
+					uiCmds = append(uiCmds, UICommand{Type: "open_window", Target: "app_store"})
+					actions = append(actions, AI20Action{Kind: "open_window", Label: "Открыть Магазин приложений", Success: true, Detail: "Luma Store"})
+					replyParts = append(replyParts, "• Открываю **Магазин приложений Luma** (версии, удаление и обновления через GitHub).")
+				case bridge.LaunchApp != nil:
+					ok, detail := bridge.LaunchApp(targetApp)
+					actions = append(actions, AI20Action{Kind: "launch_app", Label: "Запуск: " + targetApp, Success: ok, Detail: detail})
+					replyParts = append(replyParts, fmt.Sprintf("• **Запуск «%s»:** %s.", targetApp, detail))
+				}
+			}
+		}
+
+		// 2. Instant Math / Arithmetic / Currency / Units evaluation inside Luma AI
+		if cfg.Permissions.CalculatorFX && len(replyParts) == 0 && prompt != "" {
+			if exprAns, ok := TryEvalSimpleMath(prompt); ok {
+				replyParts = append(replyParts, fmt.Sprintf("**Результат вычисления:** %s", exprAns))
+			} else {
+				eval := EvaluateSpotlightQuery(prompt, ratesFn)
+				if eval.Matched && eval.Kind != "ai_prefix" {
+					replyParts = append(replyParts, fmt.Sprintf("**%s**\n_%s_", eval.Formatted, eval.Detail))
+				}
+			}
+		}
+
+	}
 	// 3. External OpenAI-Compatible / Ollama completion with FULL parameters & history context!
 	if len(replyParts) == 0 && (cfg.Provider == "ollama" || cfg.Provider == "openai_compat") && cfg.EndpointURL != "" {
-		ai20Mu.RLock()
-		loadAI20HistoryLocked()
-		histCopy := make([]AI20ChatMessage, len(ai20History))
-		copy(histCopy, ai20History)
-		ai20Mu.RUnlock()
+		histCopy := req.History
+		if incognito {
+			cfg.MemoryEnabled = false
+			cfg.AutoContext = false
+		} else if histCopy == nil {
+			ai20Mu.Lock()
+			loadAI20HistoryLocked()
+			histCopy = append([]AI20ChatMessage(nil), ai20History...)
+			ai20Mu.Unlock()
+		}
 		if extReply, extModel, ok := tryExternalLLM(cfg, prompt, req.ImageData, histCopy, bridge); ok {
 			replyParts = append(replyParts, extReply)
 			if extModel != "" {
 				modelLabel = extModel
 			}
+		} else {
+			return AI20ChatResponse{OK: false, Reply: "Модель недоступна. Проверьте провайдера и имя модели в настройках AI."}
 		}
 	}
 
@@ -806,6 +816,10 @@ func RunAI20Chat(req AI20ChatRequest, ratesFn func() map[string]float64) AI20Cha
 }
 
 func tryExternalLLM(cfg AI20Config, prompt, imageData string, history []AI20ChatMessage, bridge SystemBridge) (string, string, bool) {
+	if cfg.Provider == "ollama" {
+		reply, err := ollamaChat(context.Background(), cfg, AI20ChatRequest{Message: prompt, ImageData: imageData, History: history}, bridge, func(string) error { return nil })
+		return reply, cfg.CustomModel, err == nil
+	}
 	endpoint := strings.TrimRight(cfg.EndpointURL, "/")
 	if !strings.HasSuffix(endpoint, "/chat/completions") {
 		endpoint += "/chat/completions"
@@ -853,16 +867,6 @@ func tryExternalLLM(cfg AI20Config, prompt, imageData string, history []AI20Chat
 	if cfg.Seed >= 0 {
 		bodyObj["seed"] = cfg.Seed
 	}
-	if cfg.Provider == "ollama" {
-		bodyObj["options"] = map[string]interface{}{
-			"temperature":    cfg.Temperature,
-			"top_p":          cfg.TopP,
-			"top_k":          cfg.TopK,
-			"repeat_penalty": cfg.RepeatPenalty,
-			"num_predict":    cfg.MaxTokens,
-		}
-	}
-
 	rawBody, err := json.Marshal(bodyObj)
 	if err != nil {
 		return "", "", false
@@ -1037,9 +1041,9 @@ func RegisterLumaAI20Routes(mux *http.ServeMux, ratesFn func() map[string]float6
 		models, err := discoverOllamaModels(base)
 		if err != nil {
 			_ = json.NewEncoder(w).Encode(map[string]interface{}{
-				"ok":      false,
-				"models":  []string{},
-				"error":   "Ollama не запущен на " + base + " (" + err.Error() + ")",
+				"ok":     false,
+				"models": []string{},
+				"error":  "Ollama не запущен на " + base + " (" + err.Error() + ")",
 			})
 			return
 		}
@@ -1071,6 +1075,8 @@ func RegisterLumaAI20Routes(mux *http.ServeMux, ratesFn func() map[string]float6
 		})
 	})
 
+	mux.HandleFunc("/api/kernel/ai2/pull-stream", pullNeuralModel)
+	mux.HandleFunc("/api/kernel/ai2/stream", streamNeural)
 	mux.HandleFunc("/api/kernel/ai2/chat", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		if r.Method != http.MethodPost {

@@ -1,3 +1,4 @@
+import { mobile } from './utils/mobile';
 /**
  * @license
  * SPDX-License-Identifier: Apache-2.0
@@ -1765,11 +1766,11 @@ export default function App() {
     paired: boolean;
     deviceName: string;
     battery: number;
-    incomingCall: { contact: string; phone: string } | null;
+    incomingCall: { contact: string; phone: string; id: string } | null;
   }>({
     paired: false,
     deviceName: 'Смартфон Luma',
-    battery: 88,
+    battery: 0,
     incomingCall: null,
   });
   const [ebookMode, setEbookMode] = useState<boolean>(() => {
@@ -1886,21 +1887,31 @@ export default function App() {
         if (Array.isArray(d?.bindings)) setCustomHotkeys(d.bindings);
       })
       .catch(() => {});
-    fetch('/api/kernel/connect2/status')
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => {
-        if (d?.connect) {
-          const ac = d.connect.active_call;
-          setPhoneSync({
-            paired: Boolean(d.connect.paired),
-            deviceName: d.connect.device_name || 'Смартфон Luma',
-            battery: Number(d.connect.battery_pct || 88),
-            incomingCall: ac && ac.status === 'ringing' ? { contact: ac.contact, phone: ac.phone } : null,
-          });
-        }
-      })
-      .catch(() => {});
   }, []);
+
+  useEffect(()=>{
+    let disposed=false, timer=0;
+    async function poll(){
+      let delay=5000;
+      try{
+        const {online,phone,paired}=await mobile();
+        if(disposed)return;
+        if(paired)delay=1800;
+        const call=online&&phone.Call==='ringing'?{id:phone.CallID,contact:'Входящий звонок',phone:phone.Device}:null;
+        setPhoneSync(old=>old.paired===online && old.incomingCall?.id===call?.id && old.battery===phone.Battery && old.deviceName===phone.Device?old:{
+          paired:online,deviceName:phone.Device,battery:phone.Battery,incomingCall:call
+        });
+      }catch{if(!disposed)setPhoneSync(old=>old.paired?{...old,paired:false,incomingCall:null}:old)}
+      finally{if(!disposed)timer=window.setTimeout(poll,delay)}
+    }
+    void poll();
+    return ()=>{disposed=true;window.clearTimeout(timer)};
+  },[]);
+  const controlCall=async(kind:string)=>{
+    if(!phoneSync.incomingCall)return;
+    try{await mobile(kind,phoneSync.incomingCall.id);pushToast('Luma Connect','Запрос передан телефону','info')}
+    catch(e){pushToast('Luma Connect',String(e),'warning')}
+  };
 
   // --- Lithium 1.2 Easter Egg & Power Confirmation Modal ---
   const [easterEggOpen, setEasterEggOpen] = useState<boolean>(false);
@@ -3267,19 +3278,18 @@ export default function App() {
     return () => window.removeEventListener('message', onAppApiMsg);
   }, []);
 
-  const handleTogglePrivateDesktop = () => {
-    setPrivateDesktopActive((prev) => {
-      const next = !prev;
-      pushToast(
-        'Приватный рабочий стол',
-        next
-          ? 'Активирован изолированный приватный контур (защита Luma Face ID)'
-          : 'Возврат на основной рабочий стол',
-        next ? 'success' : 'info'
-      );
-      return next;
-    });
+  const [faceGate,setFaceGate]=useState(false);
+  const enterVault=()=>{setFaceGate(false); setPrivateDesktopActive(true); setVaultOpen(true)};
+  const requestVault=async()=>{
+    try {
+      const r=await fetch('/api/kernel/faceid/status',{cache:'no-store'});
+      const d=await r.json();
+      if(!r.ok||!d.faceid)throw new Error();
+      if(d.faceid.enrolled && d.faceid.unlock_private_desktop)setFaceGate(true);
+      else enterVault();
+    }catch{pushToast('Face ID','Не удалось проверить настройки доступа','warning')}
   };
+  const handleTogglePrivateDesktop=()=>{void requestVault()};
 
   const handleToggleVpnQuick = async () => {
     try {
@@ -5919,7 +5929,7 @@ export default function App() {
       } else if (action === 'open_hub') {
         setControlCenterOpen((v) => !v);
       } else if (action === 'open_vault') {
-        setVaultOpen(true);
+        void requestVault();
       } else if (action === 'open_spotlight') {
         setSpotlightOpen(true);
       }
@@ -9217,25 +9227,8 @@ export default function App() {
             pushToast('Запись экрана', 'Запись экрана остановлена и сохранена', 'success');
           }}
           onOpenMonitorSettings={() => openWindow('settings', 'display_brightness')}
-          onAnswerCall={() => {
-            void fetch('/api/kernel/connect2/call', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ action: 'answer' }),
-            }).catch(() => {});
-            setPhoneSync((prev) => ({ ...prev, incomingCall: null }));
-            openWindow('superdevice');
-            pushToast('Luma Connect', 'Вызов принят через гарнитуру ПК', 'success');
-          }}
-          onRejectCall={() => {
-            void fetch('/api/kernel/connect2/call', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ action: 'reject' }),
-            }).catch(() => {});
-            setPhoneSync((prev) => ({ ...prev, incomingCall: null }));
-            pushToast('Luma Connect', 'Входящий вызов отклонён', 'info');
-          }}
+          onAnswerCall={()=>void controlCall('answer')}
+          onRejectCall={()=>void controlCall('reject')}
           onOpenPrivateDesktop={handleTogglePrivateDesktop}
           privateDesktopActive={privateDesktopActive}
         />
@@ -10871,7 +10864,7 @@ export default function App() {
             <LumaModularAppHost appId="connect20">
             <LumaConnect20Window
               isDark={isDark}
-              onStatusSync={setPhoneSync}
+
               onPushToast={pushToast}
             />
           </LumaModularAppHost>
@@ -11374,7 +11367,7 @@ export default function App() {
               {settingsTab === 'superdevice_settings' && (
                 <LumaConnect20Window
                   isDark={isDark}
-                  onStatusSync={setPhoneSync}
+
                   onPushToast={pushToast}
                 />
               )}
@@ -13292,14 +13285,14 @@ export default function App() {
                         id: `notif_${Date.now()}`,
                         app: 'LumaCore',
                         icon: 'Bell',
-                        title: `Проверка уведомлений Luma OS ${liveSystem?.version || 'H26.12.8'}`,
-                        message: `Система оповещений Luma OS ${liveSystem?.version || 'H26.12.8'} работает штатно.`,
+                        title: `Проверка уведомлений Luma OS ${liveSystem?.version || 'H26.12.9'}`,
+                        message: `Система оповещений Luma OS ${liveSystem?.version || 'H26.12.9'} работает штатно.`,
                         time: tStr,
                         unread: true,
                       },
                       ...prev,
                     ]);
-                    pushToast(`Luma OS ${liveSystem?.version || 'H26.12.8'}`, 'Тестовое уведомление доставлено', 'success');
+                    pushToast(`Luma OS ${liveSystem?.version || 'H26.12.9'}`, 'Тестовое уведомление доставлено', 'success');
                   }}
                   surfaceCls={surfaceCls}
                   btnCls={btnCls}
@@ -14684,7 +14677,7 @@ export default function App() {
                           <StatusPill active={updateChannel === 'beta'} />
                         </div>
                         <div className={`text-[11px] mt-1 ${mutedCls}`}>
-                          Тестовые сборки H26.12.x (актуальная H26.12.8) сразу из GitHub (beta_manifest.json).
+                          Тестовые сборки H26.12.x (актуальная H26.12.9) сразу из GitHub (beta_manifest.json).
                         </div>
                       </button>
                     </div>
@@ -14695,7 +14688,7 @@ export default function App() {
                           <div>
                             <div className="font-extrabold flex items-center gap-2 flex-wrap">
                               <span className="text-fuchsia-300">
-                                Доступная бета-сборка: {betaInfo.latest_beta_version || 'H26.12.8'}
+                                Доступная бета-сборка: {betaInfo.latest_beta_version || 'H26.12.9'}
                               </span>
                               {betaInfo.build_date && (
                                 <span className="text-[10px] font-mono opacity-65">{betaInfo.build_date}</span>
@@ -14713,7 +14706,7 @@ export default function App() {
                                 onClick={() =>
                                   void handleStartGitHubUpdate(
                                     betaInfo.download_url,
-                                    betaInfo.latest_beta_version || 'H26.12.8'
+                                    betaInfo.latest_beta_version || 'H26.12.9'
                                   )
                                 }
                                 className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-fuchsia-600 to-violet-600 hover:brightness-110 text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
@@ -14721,7 +14714,7 @@ export default function App() {
                                 <Download className="w-3.5 h-3.5" />
                                 {liveSystem?.is_beta && liveSystem.version === betaInfo.latest_beta_version
                                   ? `Переустановить ${betaInfo.latest_beta_version}`
-                                  : `Установить Бета-клиент ${betaInfo.latest_beta_version || 'H26.12.8'}`}
+                                  : `Установить Бета-клиент ${betaInfo.latest_beta_version || 'H26.12.9'}`}
                               </button>
                             )}
                             {liveSystem?.is_beta && (
@@ -15062,7 +15055,7 @@ export default function App() {
               {settingsTab === 'about' && (() => {
                 const isRunningBeta = Boolean(liveSystem?.is_beta);
                 const activeBuildVer = isRunningBeta
-                  ? (liveSystem?.version || 'H26.12.8')
+                  ? (liveSystem?.version || 'H26.12.9')
                   : (liveSystem?.version || '2.1.2');
                 const proDownloadHref = isRunningBeta
                   ? `/beta/LumaOS_${activeBuildVer}_Pro.exe`
@@ -16324,7 +16317,7 @@ export default function App() {
               </button>
             )}
 
-            {/* Luma OS H26.12.8: System Tray Hidden Icons Overflow Chevron (^) */}
+            {/* Luma OS H26.12.9: System Tray Hidden Icons Overflow Chevron (^) */}
             <TrayOverflowChevronButton
               open={trayOverflowOpen}
               isDark={isDark}
@@ -17433,7 +17426,7 @@ export default function App() {
             if (elId === 'tray_cc') {
               return (
                 <React.Fragment key={elId}>
-                  {/* Luma OS H26.12.8: Small Compact Hidden Tray Icons Overflow Chevron Button (^) */}
+                  {/* Luma OS H26.12.9: Small Compact Hidden Tray Icons Overflow Chevron Button (^) */}
                   <TrayOverflowChevronButton
                     open={trayOverflowOpen}
                     isDark={isDark}
@@ -17719,7 +17712,7 @@ export default function App() {
             </button>
             {enabledFeatures.privateVault && (
               <button
-                onClick={() => setVaultOpen(true)}
+                onClick={() => void requestVault()}
                 title="Суперконфиденциальность (Приватный стол AES-256)"
                 className="h-8 px-2.5 rounded-xl border border-emerald-400/30 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20 flex items-center gap-1.5 text-[11px] font-semibold cursor-pointer"
               >
@@ -19220,14 +19213,6 @@ export default function App() {
           fromPhone: /телефон|sms|звонок|connect|смартфон/i.test(`${n.appName || ''} ${n.title}`),
         }))}
         onClearAll={() => setHubNotifications([])}
-        onQuickReply={(notif, text) => {
-          void fetch('/api/kernel/connect2/sms', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ phone: notif.phoneNumber || '+7 916 555-82-19', text, sim: 1 }),
-          }).catch(() => {});
-          pushToast('Быстрый ответ отправлен', `${notif.title}: ${text}`, 'success');
-        }}
         onOpenNotificationSettings={() => openWindow('settings', 'notifications')}
         onOpenDateTimeSettings={() => openWindow('settings', 'system_20')}
       />
@@ -19304,6 +19289,7 @@ export default function App() {
         open={ai20Open}
         onClose={() => setAi20Open(false)}
         isDark={isDark}
+        onModels={()=>{setAi20Open(false);openWindow('settings','ai_settings')}}
         onExecuteUICommand={handleAI20UICommand}
         onTriggerScreenCapture={() => setLensSearchOpen(true)}
         onPushToast={pushToast}
@@ -19651,7 +19637,7 @@ export default function App() {
         }}
         onOpenWindow={(w) => openWindow(w as DexWinId)}
         onOpenSettingsTab={(tab) => openWindow('settings', tab as SettingsTabId)}
-        onOpenVault={() => setVaultOpen(true)}
+        onOpenVault={() => void requestVault()}
         onOpenControlHub={() => setControlCenterOpen(true)}
         onOpenCustomWidgetBuilder={() => setCustomWidgetModal({ open: true, spec: null })}
         onRunCommand={handleRunTerminalCommand}
@@ -19819,9 +19805,15 @@ export default function App() {
       {/* Hardware Eye Care warmth / color profile is now applied OS-wide via Win32 SetDeviceGammaRamp */}
 
       {/* ==================== SUPER-CONFIDENTIALITY AES-256-GCM ISOLATED PRIVATE DESKTOP ==================== */}
+      {faceGate && <div className="fixed inset-0 z-[999999] grid place-items-center bg-black/75 p-4">
+        <div role="dialog" aria-label="Проверка лица" className="bg-zinc-950 text-white rounded-3xl p-5 max-w-xl max-h-full overflow-auto">
+          <button className="mb-3 text-sky-300" onClick={()=>setFaceGate(false)}>Отмена</button>
+          <LumaFaceIDPanel isDark onPushToast={pushToast} onVerified={enterVault}/>
+        </div>
+      </div>}
       <LumaPrivateVaultOverlay
         open={vaultOpen}
-        onClose={() => setVaultOpen(false)}
+        onClose={() => {setVaultOpen(false);setPrivateDesktopActive(false)}}
         onLaunchTarget={(target) => {
           void fetch('/api/kernel/launch', {
             method: 'POST',
@@ -20546,7 +20538,7 @@ export default function App() {
         onPushToast={pushToast}
       />
 
-      {/* ==================== LUMA OS BETA H26.12.8: SYSTEM TRAY HIDDEN ICONS OVERFLOW FLYOUT ==================== */}
+      {/* ==================== LUMA OS BETA H26.12.9: SYSTEM TRAY HIDDEN ICONS OVERFLOW FLYOUT ==================== */}
       <LumaTrayOverflowFlyout
         open={trayOverflowOpen}
         onClose={() => setTrayOverflowOpen(false)}
@@ -20830,7 +20822,7 @@ export default function App() {
             <div className={`p-3 rounded-xl border border-emerald-500/35 bg-emerald-500/10 text-[11px] flex items-start gap-2`}>
               <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
               <span>
-                Текущая сборка <b>{liveSystem?.version || 'H26.12.8'}</b> будет автоматически сохранена в <code>%APPDATA%/LumaOS/versions</code>, а все ваши виджеты, папки, обои и настройки останутся на месте.
+                Текущая сборка <b>{liveSystem?.version || 'H26.12.9'}</b> будет автоматически сохранена в <code>%APPDATA%/LumaOS/versions</code>, а все ваши виджеты, папки, обои и настройки останутся на месте.
               </span>
             </div>
 

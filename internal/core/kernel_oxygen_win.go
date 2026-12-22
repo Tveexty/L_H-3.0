@@ -142,18 +142,18 @@ func applyWindowRulesOS(rules []WindowRule) (int, []string, bool, bool, map[stri
 	activeNoComp := false
 
 	const (
-		gwlStyle         = ^uintptr(15) // -16
-		gwlExStyle       = ^uintptr(19) // -20
-		wsCaption        = 0x00C00000
-		wsThickFrame     = 0x00040000
-		wsExLayered      = 0x00080000
-		lwaAlpha         = 0x00000002
-		hwndTopMost      = ^uintptr(0)
-		swpNoActivate    = 0x0010
-		swpNoMove        = 0x0002
-		swpNoSize        = 0x0001
-		swpFrameChanged  = 0x0020
-		swMaximize       = 3
+		gwlStyle        = ^uintptr(15) // -16
+		gwlExStyle      = ^uintptr(19) // -20
+		wsCaption       = 0x00C00000
+		wsThickFrame    = 0x00040000
+		wsExLayered     = 0x00080000
+		lwaAlpha        = 0x00000002
+		hwndTopMost     = ^uintptr(0)
+		swpNoActivate   = 0x0010
+		swpNoMove       = 0x0002
+		swpNoSize       = 0x0001
+		swpFrameChanged = 0x0020
+		swMaximize      = 3
 	)
 
 	nowSec := time.Now().Unix()
@@ -572,6 +572,16 @@ func oxygenRemoteInputOS(action string, dx, dy int, text string) {
 		var pt struct{ X, Y int32 }
 		_, _, _ = procOxyGetCursorPos.Call(uintptr(unsafe.Pointer(&pt)))
 		_, _, _ = procOxySetCursorPos.Call(uintptr(int(pt.X)+dx), uintptr(int(pt.Y)+dy))
+	case "tap":
+		w, _, _ := lensProcGetSystemMet.Call(0)
+		h, _, _ := lensProcGetSystemMet.Call(1)
+		if dx < 0 || dy < 0 || dx > 10000 || dy > 10000 || w == 0 || h == 0 {
+			return
+		}
+		if ret, _, _ := procOxySetCursorPos.Call(uintptr(dx)*(w-1)/10000, uintptr(dy)*(h-1)/10000); ret == 0 {
+			return
+		}
+		fallthrough
 	case "click", "lclick":
 		_, _, _ = procOxyMouseEvent.Call(mouseLeftDown, 0, 0, 0, 0)
 		_, _, _ = procOxyMouseEvent.Call(mouseLeftUp, 0, 0, 0, 0)

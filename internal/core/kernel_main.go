@@ -881,7 +881,7 @@ func lumaSecurityMiddleware(next http.Handler) http.Handler {
 					requiresToken = true
 				}
 			}
-			if p == "/api/kernel/exec" || p == "/api/kernel/launch" || p == "/api/kernel/power" ||
+			if p == "/api/kernel/mobile" || p == "/api/kernel/exec" || p == "/api/kernel/launch" || p == "/api/kernel/power" ||
 				p == "/api/kernel/vfs" || strings.HasPrefix(p, "/api/kernel/fs") ||
 				strings.HasPrefix(p, "/api/kernel/vault/") {
 				requiresToken = true
@@ -903,7 +903,7 @@ func lumaSecurityMiddleware(next http.Handler) http.Handler {
 				strings.Contains(p, "/circle-search") || strings.Contains(p, "/lens/") ||
 				strings.Contains(p, "/vault/items") || strings.Contains(p, "/phone-frame") ||
 				strings.Contains(p, "/faceid/") || strings.Contains(p, "/settings/import") ||
-				strings.Contains(p, "/fs") {
+				strings.Contains(p, "/ai2/") || p == "/api/kernel/oxygen-connect/upload" || strings.Contains(p, "/fs") {
 				maxBytes = 32 << 20
 			}
 			r.Body = http.MaxBytesReader(w, r.Body, maxBytes)
@@ -4211,6 +4211,7 @@ func Run(edition string, distFS fs.FS, srcFS fs.FS) {
 	registerLumaBrowserRoutes(mux)
 	registerLumaVoiceRoutes(mux, kernel)
 	mux.HandleFunc("/LumaConnect_2.0.apk", serveLumaConnectAPK)
+	mux.HandleFunc("/"+system.CompanionAPK, serveBetaCompanion)
 	mux.HandleFunc("/api/kernel/connect2/apk", serveLumaConnectAPK)
 	RegisterLumaCore30PreloadRoutes(mux)
 	StartLumaCore30Warmup(kernel)
@@ -4282,6 +4283,10 @@ func Run(edition string, distFS fs.FS, srcFS fs.FS) {
 	mux.HandleFunc("/LumaOS_2.1.0_Base.exe", serveNamedExe("LumaOS_2.1.0_Base.exe"))
 	mux.HandleFunc("/LumaOS_2.0.5_Pro.exe", serveNamedExe("LumaOS_2.0.5_Pro.exe"))
 	mux.HandleFunc("/LumaOS_2.0.5_Base.exe", serveNamedExe("LumaOS_2.0.5_Base.exe"))
+	mux.HandleFunc("/beta/LumaOS_H26.12.9_Pro.exe", serveNamedExe("LumaOS_H26.12.9_Pro.exe"))
+	mux.HandleFunc("/beta/LumaOS_H26.12.9_Base.exe", serveNamedExe("LumaOS_H26.12.9_Base.exe"))
+	mux.HandleFunc("/LumaOS_H26.12.9_Pro.exe", serveNamedExe("LumaOS_H26.12.9_Pro.exe"))
+	mux.HandleFunc("/LumaOS_H26.12.9_Base.exe", serveNamedExe("LumaOS_H26.12.9_Base.exe"))
 	mux.HandleFunc("/beta/LumaOS_H26.12.8_Pro.exe", serveNamedExe("LumaOS_H26.12.8_Pro.exe"))
 	mux.HandleFunc("/beta/LumaOS_H26.12.8_Base.exe", serveNamedExe("LumaOS_H26.12.8_Base.exe"))
 	mux.HandleFunc("/LumaOS_H26.12.8_Pro.exe", serveNamedExe("LumaOS_H26.12.8_Pro.exe"))
@@ -4517,7 +4522,24 @@ func Run(edition string, distFS fs.FS, srcFS fs.FS) {
 	}
 }
 
+func serveBetaCompanion(w http.ResponseWriter, r *http.Request) {
+	if embeddedDist != nil {
+		if data, err := fs.ReadFile(embeddedDist, "dist/"+system.CompanionAPK); err == nil && len(data) > 0 {
+			w.Header().Set("Content-Type", "application/vnd.android.package-archive")
+			w.Header().Set("Content-Disposition", "attachment; filename="+system.CompanionAPK)
+			w.Header().Set("Content-Length", strconv.Itoa(len(data)))
+			_, _ = w.Write(data)
+			return
+		}
+	}
+	http.Redirect(w, r, system.CompanionURL, http.StatusFound)
+}
+
 func serveLumaConnectAPK(w http.ResponseWriter, r *http.Request) {
+	if isBetaChannel() {
+		serveBetaCompanion(w, r)
+		return
+	}
 	candidates := []string{
 		"LumaConnect_2.0.apk",
 		filepath.Join("LumaConnect_Android", "LumaConnect_2.0.apk"),

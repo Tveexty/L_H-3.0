@@ -84,7 +84,7 @@ public class ScreenMirrorService extends Service {
 
         startMirrorForeground();
         startProjection(resultCode, resultData);
-        return START_STICKY;
+        return START_NOT_STICKY;
     }
 
     private void startMirrorForeground() {
@@ -279,9 +279,10 @@ public class ScreenMirrorService extends Service {
     private void uploadFrame(byte[] jpg) {
         HttpURLConnection conn = null;
         try {
+            if(MobileLink.current==null){stopSelf();return;}
             String currentBase = baseUrl;
             String currentPin = pin;
-            conn = (HttpURLConnection) new URL(currentBase + "/api/connect2/phone-frame?pin=" + currentPin).openConnection();
+            conn = MobileLink.open(currentBase + "/api/connect2/phone-frame");
             conn.setRequestMethod("POST");
             conn.setDoOutput(true);
             conn.setConnectTimeout(1500);
@@ -295,7 +296,7 @@ public class ScreenMirrorService extends Service {
                 os.write(jpg);
                 os.flush();
             }
-            conn.getResponseCode();
+            if(conn.getResponseCode()==401)stopSelf();
         } catch (Throwable ignored) {
         } finally {
             if (conn != null) {

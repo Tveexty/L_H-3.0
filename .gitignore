@@ -11,3 +11,6 @@ coverage/
 rust_kernel/target/
 browser/bin/
 browser/obj/
+
+*.apk.idsig
+LumaConnect_Android/build_native/
