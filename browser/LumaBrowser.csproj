@@ -3,10 +3,10 @@
     <OutputType>WinExe</OutputType>
     <TargetFramework>net10.0-windows</TargetFramework>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
-    <Version>2.1.1</Version>
+    <Version>2.1.2</Version>
     <Product>Luma Browser</Product>
     <Company>Luma OS</Company>
-    <Description>Luma Browser 2.1.1 — автономный настраиваемый браузер экосистемы Luma OS</Description>
+    <Description>Luma Browser 2.1.2 — автономный настраиваемый браузер экосистемы Luma OS</Description>
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
     <UseWindowsForms>true</UseWindowsForms>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>

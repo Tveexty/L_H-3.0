@@ -20,6 +20,7 @@ svg{width:18px;height:18px;flex-shrink:0;display:block}
 #rail button:hover{color:white}
 #rail svg{width:20px;height:20px}
 #rail .brand svg{width:27px;height:27px;transition:transform .5s}
+#rail .brand.here{background:var(--sel);box-shadow:0 0 14px color-mix(in srgb,var(--accent) 32%,transparent)}
 
 .line{height:1px;width:26px;background:#ffffff1a;margin:1px 0 5px}
 #rail .active,button.active,#tools button.active{background:var(--sel);color:var(--accent)}
@@ -29,7 +30,7 @@ header{position:absolute;inset:0 0 auto var(--rail);background:var(--bar);height
 #strip{height:var(--tabs);background:linear-gradient(108deg,color-mix(in srgb,var(--a) 4%,#0c111a),#0b101a 60%,color-mix(in srgb,var(--b) 6%,#0b101a));padding-left:8px;gap:0;app-region:drag}
 #strip button,#tabs{app-region:no-drag}
 #tabs{min-width:0;gap:4px;overflow-x:auto;scrollbar-width:none}
-.tab{width:222px;min-width:96px;height:calc(var(--tabs) - 8px);padding:0 6px 0 12px;gap:9px;font-size:13px;border-radius:10px;color:var(--dim);cursor:default}
+.tab{width:222px;min-width:96px;height:calc(var(--tabs) - 8px);padding:0 5px 0 10px;gap:7px;font-size:13px;border-radius:10px;color:var(--dim);cursor:default}
 .tab:hover{background:#ffffff09}
 .tab.selected{color:white;background:linear-gradient(112deg,color-mix(in srgb,var(--a) 12%,#17232d),color-mix(in srgb,var(--b) 7%,#17212b));box-shadow:inset 0 0 0 1px #ffffff0d}
 .tab.new{animation:appear .24s both}
@@ -37,6 +38,11 @@ header{position:absolute;inset:0 0 auto var(--rail);background:var(--bar);height
 .tab span,.trim{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:0}
 .tab button,.small{min-width:21px;height:22px;border-radius:6px;padding:0}
 .tab button svg,.sys svg{width:14px;height:14px}
+.tab .tabClose{min-width:20px;width:20px;height:20px;border-radius:6px;padding:0;margin-left:2px;flex-shrink:0;opacity:.45;color:var(--dim);transition:opacity .14s,background .14s,color .14s}
+.tab .tabClose svg{width:12px;height:12px;stroke-width:2.2}
+.tab.selected .tabClose{opacity:.82;color:#d6e0ee}
+.tab:hover .tabClose,.tab .tabClose:focus-visible{opacity:1}
+.tab .tabClose:hover{background:#ff5a702e;color:#ff9ba8}
 #addTab{margin:0 6px;min-width:30px;height:30px;padding:0}
 #drag{min-width:36px;height:100%}
 .sys{border-radius:0;width:45px;height:100%}

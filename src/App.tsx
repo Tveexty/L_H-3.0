@@ -1136,9 +1136,69 @@ export default function App() {
     Array.isArray(savedState?.hostWinOrder) ? savedState.hostWinOrder : []
   );
   const [draggedHostWinKey, setDraggedHostWinKey] = useState<string | null>(null);
-  const [taskbarCollapseSysFolder, setTaskbarCollapseSysFolder] = useState<boolean>(
-    savedState?.taskbarCollapseSysFolder ?? false
-  );
+  const [dragOverHostWin, setDragOverHostWin] = useState<{ key: string; side: 'left' | 'right' } | null>(null);
+  const taskbarCollapseSysFolder = true;
+  type PinnedTaskbarSlot = {
+    id: string;
+    kind: 'app' | 'host';
+    appId?: string;
+    exeKey: string;
+    name: string;
+    execPath?: string;
+    iconUrl?: string;
+  };
+  const normalizeExeToken = (raw?: string): string => {
+    const cleaned = (raw || '').trim().toLowerCase().replace(/\\/g, '/').split('/').pop() || '';
+    const base = cleaned.replace(/\.exe$/i, '').trim();
+    if (!base) return '';
+    if (base === 'luma_browser' || base === 'lumabrowser' || base === 'luma browser') return 'lumabrowser';
+    if (base === 'vscode' || base === 'visual studio code' || base === 'code') return 'code';
+    if (base === 'google chrome' || base === 'chrome') return 'chrome';
+    if (base === 'яндекс браузер' || base === 'yandex browser' || base === 'yandex' || base === 'browser') return 'browser';
+    if (base === 'telegram desktop' || base === 'telegram') return 'telegram';
+    if (base === 'discord') return 'discord';
+    if (base === 'steam' || base === 'steamwebhelper') return 'steam';
+    return base;
+  };
+  const buildDefaultPinnedSlots = (): PinnedTaskbarSlot[] => {
+    let rawIds: string[] = ['luma_browser', 'steam', 'discord', 'vscode'];
+    try {
+      const stored = JSON.parse(localStorage.getItem('luma_direct_apps_v15') || 'null');
+      if (Array.isArray(stored) && stored.length > 0) {
+        rawIds = stored.filter((x): x is string => typeof x === 'string' && x.trim().length > 0);
+        if (!rawIds.includes('luma_browser')) rawIds = ['luma_browser', ...rawIds];
+      }
+    } catch { /* ignore */ }
+    const labelMap: Record<string, string> = {
+      luma_browser: 'Luma Browser',
+      steam: 'Steam',
+      discord: 'Discord',
+      vscode: 'VS Code',
+      chrome: 'Google Chrome',
+      telegram: 'Telegram',
+      spotify: 'Spotify',
+    };
+    return rawIds.map((aid) => ({
+      id: `pin_app_${aid}`,
+      kind: 'app' as const,
+      appId: aid,
+      exeKey: normalizeExeToken(aid),
+      name: labelMap[aid] || aid,
+    }));
+  };
+  const [pinnedTaskbarSlots, setPinnedTaskbarSlots] = useState<PinnedTaskbarSlot[]>(() => {
+    try {
+      const fromLs = JSON.parse(localStorage.getItem('luma_pinned_taskbar_v212') || 'null');
+      if (Array.isArray(fromLs) && fromLs.length > 0) return fromLs;
+    } catch { /* ignore */ }
+    if (Array.isArray(savedState?.pinnedTaskbarSlots) && savedState.pinnedTaskbarSlots.length > 0) {
+      return savedState.pinnedTaskbarSlots;
+    }
+    return buildDefaultPinnedSlots();
+  });
+  const [draggedPinnedSlotId, setDraggedPinnedSlotId] = useState<string | null>(null);
+  const [dragOverPinnedSlot, setDragOverPinnedSlot] = useState<{ id: string; side: 'left' | 'right' } | null>(null);
+  const [pinnedSlotCtxMenu, setPinnedSlotCtxMenu] = useState<{ x: number; y: number; slot: PinnedTaskbarSlot } | null>(null);
   const [sysFolderOpen, setSysFolderOpen] = useState<boolean>(false);
   const [showLumaSysFolder, setShowLumaSysFolder] = useState<boolean>(() => {
     try {
@@ -2510,6 +2570,9 @@ export default function App() {
     try { localStorage.setItem('luma_direct_apps_v15', JSON.stringify(taskbarDirectAppIds)); } catch { /* ignore */ }
   }, [taskbarDirectAppIds]);
   useEffect(() => {
+    try { localStorage.setItem('luma_pinned_taskbar_v212', JSON.stringify(pinnedTaskbarSlots)); } catch { /* ignore */ }
+  }, [pinnedTaskbarSlots]);
+  useEffect(() => {
     try { localStorage.setItem('luma_delete_anim_v15', deleteAnimStyle); } catch { /* ignore */ }
   }, [deleteAnimStyle]);
   useEffect(() => {
@@ -3113,7 +3176,7 @@ export default function App() {
           });
           const d = await r.json().catch(() => null);
           if (d?.launched) {
-            pushToast('Luma Browser 2.1.1', 'Открыт как отдельное приложение', 'success');
+            pushToast('Luma Browser 2.1.2', 'Открыт как отдельное приложение', 'success');
             return;
           }
         } catch {
@@ -3166,7 +3229,7 @@ export default function App() {
         });
         const d = await r.json().catch(() => null);
         if (d?.launched) {
-          pushToast('Luma Browser 2.1.1', 'Ссылка открыта в отдельном окне Luma Browser', 'success');
+          pushToast('Luma Browser 2.1.2', 'Ссылка открыта в отдельном окне Luma Browser', 'success');
           return;
         }
       } catch {
@@ -4531,10 +4594,11 @@ export default function App() {
       hostWinLabelMode,
       taskbarOrder,
       hostWinOrder,
+      pinnedTaskbarSlots,
       taskbarElementsOrder,
       taskbarHiddenElements,
       desktopTaskbarTools,
-      taskbarCollapseSysFolder,
+      taskbarCollapseSysFolder: true,
       taskbarShowTelemetry,
       taskbarShowClipboardBtn,
       taskbarShowFullscreenBtn,
@@ -4657,10 +4721,10 @@ export default function App() {
     hostWinLabelMode,
     taskbarOrder,
     hostWinOrder,
+    pinnedTaskbarSlots,
     taskbarElementsOrder,
     taskbarHiddenElements,
     desktopTaskbarTools,
-    taskbarCollapseSysFolder,
     wallpaperImageUrl,
     wallpaperBlur,
     wallpaperDim,
@@ -4831,7 +4895,9 @@ export default function App() {
           if (Array.isArray(st.desktopTaskbarTools)) {
             setDesktopTaskbarTools(st.desktopTaskbarTools);
           }
-          if (typeof st.taskbarCollapseSysFolder === 'boolean') setTaskbarCollapseSysFolder(st.taskbarCollapseSysFolder);
+          if (Array.isArray(st.pinnedTaskbarSlots) && st.pinnedTaskbarSlots.length > 0) {
+            setPinnedTaskbarSlots(st.pinnedTaskbarSlots);
+          }
           if (typeof st.taskbarAutoHide === 'boolean') setTaskbarAutoHide(st.taskbarAutoHide);
           if (typeof st.showFloatingBluetoothOsd === 'boolean') setShowFloatingBluetoothOsd(st.showFloatingBluetoothOsd);
           if (st.wallpaperClock && typeof st.wallpaperClock === 'object') setWallpaperClock(st.wallpaperClock);
@@ -4949,6 +5015,7 @@ export default function App() {
         else if (multitaskingOpen) setMultitaskingOpen(false);
         else if (taskbarCtxMenu) setTaskbarCtxMenu(null);
         else if (hostWinCtxMenu) setHostWinCtxMenu(null);
+        else if (pinnedSlotCtxMenu) setPinnedSlotCtxMenu(null);
         else if (editingApp) setEditingApp(null);
         else if (propertiesTarget) setPropertiesTarget(null);
         else if (spotlightOpen) setSpotlightOpen(false);
@@ -4981,6 +5048,7 @@ export default function App() {
     multitaskingOpen,
     taskbarCtxMenu,
     hostWinCtxMenu,
+    pinnedSlotCtxMenu,
     editingApp,
     propertiesTarget,
     spotlightOpen,
@@ -7733,12 +7801,12 @@ export default function App() {
     });
   };
 
-  // --- Open Windows Host Apps Reorder Helpers (Drag-and-Drop on Taskbar + Settings ▲/▼) ---
+  // --- Open Windows Host Apps Stable Order Helpers (Immune to Z-order focus shifts + Drag-and-Drop + Settings ▲/▼) ---
   const getHostWinKey = (hw: HostWindowInfo): string =>
-    `${(hw.name || hw.friendly_name || String(hw.pid)).toLowerCase()}::${hw.pid}`;
+    `${normalizeExeToken(hw.name || hw.friendly_name) || String(hw.pid)}::${hw.hwnd || hw.pid}`;
 
-  const orderedHostWindows = useMemo(() => {
-    const clean = hostWindows.filter((w) => {
+  const cleanHostWindows = useMemo(() => {
+    return hostWindows.filter((w) => {
       if (w.is_self) return false;
       const pname = (w.name || '').toLowerCase().trim();
       const title = (w.title || '').toLowerCase().trim();
@@ -7746,17 +7814,38 @@ export default function App() {
       if (title.startsWith('luma os')) return false;
       return true;
     });
-    if (hostWinOrder.length === 0) return clean;
-    return [...clean].sort((a, b) => {
+  }, [hostWindows]);
+
+  // Append newly launched Windows apps to the end of hostWinOrder; keep existing slots stationary on focus change.
+  useEffect(() => {
+    const openKeys = cleanHostWindows.map(getHostWinKey);
+    if (openKeys.length === 0) return;
+    setHostWinOrder((prev) => {
+      const openSet = new Set(openKeys);
+      const kept = prev.filter((k) => openSet.has(k));
+      const keptSet = new Set(kept);
+      const added = openKeys.filter((k) => !keptSet.has(k));
+      const next = [...kept, ...added];
+      if (next.length === prev.length && next.every((v, i) => v === prev[i])) return prev;
+      return next;
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cleanHostWindows]);
+
+  const orderedHostWindows = useMemo(() => {
+    if (hostWinOrder.length === 0) return cleanHostWindows;
+    return [...cleanHostWindows].sort((a, b) => {
       const ka = getHostWinKey(a);
       const kb = getHostWinKey(b);
       const ia = hostWinOrder.indexOf(ka);
       const ib = hostWinOrder.indexOf(kb);
-      const aKeyFallback = ia !== -1 ? ia : hostWinOrder.findIndex((x) => x.startsWith(`${(a.name || '').toLowerCase()}::`));
-      const bKeyFallback = ib !== -1 ? ib : hostWinOrder.findIndex((x) => x.startsWith(`${(b.name || '').toLowerCase()}::`));
+      const tokA = `${normalizeExeToken(a.name || a.friendly_name)}::`;
+      const tokB = `${normalizeExeToken(b.name || b.friendly_name)}::`;
+      const aKeyFallback = ia !== -1 ? ia : hostWinOrder.findIndex((x) => x.startsWith(tokA));
+      const bKeyFallback = ib !== -1 ? ib : hostWinOrder.findIndex((x) => x.startsWith(tokB));
       return (aKeyFallback === -1 ? 9999 : aKeyFallback) - (bKeyFallback === -1 ? 9999 : bKeyFallback);
     });
-  }, [hostWindows, hostWinOrder]);
+  }, [cleanHostWindows, hostWinOrder]);
 
   const moveHostWinOrder = (key: string, delta: -1 | 1) => {
     const currentKeys = orderedHostWindows.map(getHostWinKey);
@@ -7770,15 +7859,16 @@ export default function App() {
     setHostWinOrder(copy);
   };
 
-  const reorderHostWinByDrag = (srcKey: string, dstKey: string) => {
+  const reorderHostWinByDrag = (srcKey: string, dstKey: string, side: 'left' | 'right' = 'left') => {
     if (srcKey === dstKey) return;
     const currentKeys = orderedHostWindows.map(getHostWinKey);
     if (!currentKeys.includes(srcKey)) currentKeys.push(srcKey);
     if (!currentKeys.includes(dstKey)) currentKeys.push(dstKey);
     const fromIdx = currentKeys.indexOf(srcKey);
-    const toIdx = currentKeys.indexOf(dstKey);
-    const [moved] = currentKeys.splice(fromIdx, 1);
-    currentKeys.splice(toIdx, 0, moved);
+    currentKeys.splice(fromIdx, 1);
+    let toIdx = currentKeys.indexOf(dstKey);
+    if (side === 'right') toIdx += 1;
+    currentKeys.splice(Math.max(0, Math.min(currentKeys.length, toIdx)), 0, srcKey);
     setHostWinOrder(currentKeys);
   };
 
@@ -8251,13 +8341,156 @@ export default function App() {
 
   const favoriteApps = useMemo(() => filteredApps.filter((a) => a.favorite), [filteredApps]);
   const runningApps = useMemo(() => apps.filter((a) => a.isRunning), [apps]);
-  // Deduplicate Luma catalog runningApps against live real Windows hostWindows so Steam/Chrome/Telegram NEVER appear twice on the taskbar!
+
+  // Unified static pinned slots matching running hostWindows & Luma catalog apps without duplicating or reshuffling.
+  const { resolvedPinnedSlots, unpinnedHostWindows, matchedPinnedExeKeys } = useMemo(() => {
+    const usedHwKeys = new Set<string>();
+    const exeKeys = new Set<string>();
+    const resolved = pinnedTaskbarSlots.map((slot) => {
+      const appItem = slot.appId ? combinedApps.find((a) => a.id === slot.appId) : undefined;
+      const slotExe = slot.exeKey || normalizeExeToken(appItem?.package || appItem?.name || slot.name);
+      if (slotExe) exeKeys.add(slotExe);
+      const matchedHw = orderedHostWindows.find((hw) => {
+        const hk = getHostWinKey(hw);
+        if (usedHwKeys.has(hk)) return false;
+        const hwTok = normalizeExeToken(hw.name);
+        const hwFriendly = normalizeExeToken(hw.friendly_name);
+        return Boolean(slotExe && (hwTok === slotExe || hwFriendly === slotExe));
+      });
+      if (matchedHw) usedHwKeys.add(getHostWinKey(matchedHw));
+      return { slot, appItem, matchedHw, exeKey: slotExe };
+    });
+    const unpinned = orderedHostWindows.filter((hw) => !usedHwKeys.has(getHostWinKey(hw)));
+    return { resolvedPinnedSlots: resolved, unpinnedHostWindows: unpinned, matchedPinnedExeKeys: exeKeys };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pinnedTaskbarSlots, combinedApps, orderedHostWindows]);
+
+  const isHostWindowPinned = (hw: HostWindowInfo): boolean => {
+    const t1 = normalizeExeToken(hw.name);
+    const t2 = normalizeExeToken(hw.friendly_name);
+    return pinnedTaskbarSlots.some((s) => s.exeKey && (s.exeKey === t1 || s.exeKey === t2));
+  };
+
+  const pinHostWindowToTaskbar = (hw: HostWindowInfo) => {
+    const exeKey = normalizeExeToken(hw.name || hw.friendly_name);
+    if (!exeKey) return;
+    if (pinnedTaskbarSlots.some((s) => s.exeKey === exeKey)) {
+      pushToast('Панель задач', `${hw.friendly_name || hw.name} уже закреплено`, 'info');
+      return;
+    }
+    const nextSlot: PinnedTaskbarSlot = {
+      id: `pin_host_${exeKey}`,
+      kind: 'host',
+      exeKey,
+      name: hw.friendly_name || hw.name || exeKey,
+      execPath: hw.exe_path || hw.name,
+      iconUrl: hw.icon_url,
+    };
+    setPinnedTaskbarSlots((prev) => [...prev, nextSlot]);
+    pushToast('Панель задач', `Закреплено: ${nextSlot.name}`, 'success');
+  };
+
+  const unpinTaskbarSlot = (slotId: string) => {
+    const found = pinnedTaskbarSlots.find((s) => s.id === slotId);
+    setPinnedTaskbarSlots((prev) => prev.filter((s) => s.id !== slotId));
+    if (found?.appId) {
+      setTaskbarDirectAppIds((prev) => prev.filter((x) => x !== found.appId));
+    }
+    if (found) pushToast('Панель задач', `Откреплено: ${found.name}`, 'info');
+  };
+
+  const togglePinAppToTaskbar = (app: AppItem) => {
+    const exeKey = normalizeExeToken(app.id === 'luma_browser' ? 'lumabrowser' : app.package || app.name || app.id);
+    const existing = pinnedTaskbarSlots.find((s) => s.appId === app.id || (exeKey && s.exeKey === exeKey));
+    if (existing) {
+      unpinTaskbarSlot(existing.id);
+      return;
+    }
+    setPinnedTaskbarSlots((prev) => [
+      ...prev,
+      {
+        id: `pin_app_${app.id}`,
+        kind: 'app',
+        appId: app.id,
+        exeKey,
+        name: app.name,
+        execPath: app.url,
+        iconUrl: app.iconUrl,
+      },
+    ]);
+    setTaskbarDirectAppIds((prev) => (prev.includes(app.id) ? prev : [...prev, app.id]));
+    pushToast('Панель задач', `Закреплено: ${app.name}`, 'success');
+  };
+
+  const reorderPinnedSlotByDrag = (srcId: string, dstId: string, side: 'left' | 'right' = 'left') => {
+    if (srcId === dstId) return;
+    setPinnedTaskbarSlots((prev) => {
+      const fromIdx = prev.findIndex((s) => s.id === srcId);
+      const dstIdxRaw = prev.findIndex((s) => s.id === dstId);
+      if (fromIdx < 0 || dstIdxRaw < 0) return prev;
+      const copy = [...prev];
+      const [moved] = copy.splice(fromIdx, 1);
+      let toIdx = copy.findIndex((s) => s.id === dstId);
+      if (side === 'right') toIdx += 1;
+      copy.splice(Math.max(0, Math.min(copy.length, toIdx)), 0, moved);
+      return copy;
+    });
+  };
+
+  const movePinnedSlotOrder = (slotId: string, delta: -1 | 1) => {
+    setPinnedTaskbarSlots((prev) => {
+      const idx = prev.findIndex((s) => s.id === slotId);
+      if (idx < 0) return prev;
+      const target = idx + delta;
+      if (target < 0 || target >= prev.length) return prev;
+      const copy = [...prev];
+      const [moved] = copy.splice(idx, 1);
+      copy.splice(target, 0, moved);
+      return copy;
+    });
+  };
+
+  const handlePinnedSlotClick = (slot: PinnedTaskbarSlot, appItem?: AppItem, matchedHw?: HostWindowInfo) => {
+    setPinnedSlotCtxMenu(null);
+    setHostWinCtxMenu(null);
+    setTaskbarAppMenuId(null);
+    setTaskbarHostWinPid(null);
+    setStartMenuOpen(false);
+    setControlCenterOpen(false);
+    setSysFolderOpen(false);
+    setKbdPopoverOpen(false);
+    setTaskListOpen(false);
+    if (matchedHw) {
+      void handleFocusHostWindow(matchedHw.pid, matchedHw.hwnd);
+      return;
+    }
+    if (slot.appId === 'luma_browser' || slot.exeKey === 'lumabrowser') {
+      openWindow('luma_browser');
+      return;
+    }
+    if (appItem) {
+      handleLaunchApp(appItem);
+      return;
+    }
+    const launchTarget = slot.execPath || slot.exeKey;
+    if (launchTarget) {
+      fetch('/api/kernel/launch', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: slot.id, name: slot.name, url: launchTarget, type: 'exe' }),
+      }).catch(() => {});
+      pushToast('Запуск', slot.name, 'info');
+    }
+  };
+
+  // Deduplicate Luma catalog runningApps against both live Windows hostWindows AND static pinned slots!
   const taskbarRunningApps = useMemo(() => {
-    if (!taskbarShowHostWindows || orderedHostWindows.length === 0) return runningApps;
-    const hostTokens = orderedHostWindows.map((hw) =>
+    const hostTokens = (taskbarShowHostWindows ? orderedHostWindows : []).map((hw) =>
       `${hw.friendly_name || ''} ${hw.name || ''} ${hw.title || ''}`.toLowerCase()
     );
     return runningApps.filter((app) => {
+      const appTok = normalizeExeToken(app.id === 'luma_browser' ? 'lumabrowser' : app.package || app.name || app.id);
+      if (appTok && matchedPinnedExeKeys.has(appTok)) return false;
       const appName = app.name.trim().toLowerCase();
       const appPkg = (app.package || app.id || '').trim().toLowerCase();
       return !hostTokens.some(
@@ -8266,7 +8499,7 @@ export default function App() {
           (appPkg.length >= 3 && tok.includes(appPkg))
       );
     });
-  }, [runningApps, orderedHostWindows, taskbarShowHostWindows]);
+  }, [runningApps, orderedHostWindows, taskbarShowHostWindows, matchedPinnedExeKeys]);
   const runningAppsCount = runningApps.length;
   const unreadNotifCount = useMemo(() => notifications.filter((n) => n.unread).length, [notifications]);
 
@@ -8513,6 +8746,7 @@ export default function App() {
     kbdPopoverOpen ||
     Boolean(taskbarCtxMenu) ||
     Boolean(hostWinCtxMenu) ||
+    Boolean(pinnedSlotCtxMenu) ||
     Boolean(barElementCtxMenu) ||
     Boolean(taskbarAppMenuId) ||
     taskbarHostWinPid !== null;
@@ -8949,6 +9183,7 @@ export default function App() {
         if (taskbarHostWinPid !== null) setTaskbarHostWinPid(null);
         if (taskbarCtxMenu) setTaskbarCtxMenu(null);
         if (hostWinCtxMenu) setHostWinCtxMenu(null);
+        if (pinnedSlotCtxMenu) setPinnedSlotCtxMenu(null);
         if (barElementCtxMenu) setBarElementCtxMenu(null);
         if (trayItemCtxMenu) setTrayItemCtxMenu(null);
       }}
@@ -10704,7 +10939,7 @@ export default function App() {
           >
             <LumaAppStoreWindow
               isDark={isDark}
-              osVersion={liveSystem?.version || '2.1.1'}
+              osVersion={liveSystem?.version || '2.1.2'}
               onLaunchApp={(appId) => openWindow(appId)}
               onUninstalledIdsChange={setUninstalledStoreApps}
               onPushToast={pushToast}
@@ -10713,13 +10948,13 @@ export default function App() {
         </div>
       )}
 
-      {/* WINDOW: LUMA BROWSER 2.1.1 (COMPANION + STANDALONE LUMABROWSER.EXE + CHROME IMPORT) */}
+      {/* WINDOW: LUMA BROWSER 2.1.2 (COMPANION + STANDALONE LUMABROWSER.EXE + CHROME/YANDEX IMPORT) */}
       {windows.luma_browser.open && (
         <div style={{ display: isWinVisible('luma_browser') ? 'contents' : 'none' }}>
           <DexWindow
             id="luma_browser"
-            title="Luma Browser 2.1.1"
-            subtitle="Отдельный браузер LumaBrowser.exe · Импорт из Chrome · 7 тем + Game Mode · Luma Shield MV3"
+            title="Luma Browser 2.1.2"
+            subtitle="Отдельный браузер LumaBrowser.exe · Вкладки × · Импорт Chrome/Яндекс · Пароли DPAPI · AI-звезда Gemini"
             icon={<Globe className="w-4 h-4 text-blue-400" />}
             isDark={isDark}
             designStyle={designStyle}
@@ -12339,31 +12574,13 @@ export default function App() {
                       },
                       {
                         label: 'Показывать папку «Luma» на панели задач',
-                        sub: 'Добавляет или убирает папку «Luma» (слева по умолчанию, перетаскивается мышью)',
-                        active: showLumaSysFolder || taskbarCollapseSysFolder,
+                        sub: 'Системные приложения всегда сгруппированы в папке «Luma» — можно скрыть иконку или перетащить мышью',
+                        active: showLumaSysFolder,
                         toggle: () => {
-                          const next = !(showLumaSysFolder || taskbarCollapseSysFolder);
+                          const next = !showLumaSysFolder;
                           toggleHideTaskbarElement('luma_folder', !next);
-                          if (!next) {
-                            setTaskbarCollapseSysFolder(false);
-                            setSysFolderOpen(false);
-                          }
+                          if (!next) setSysFolderOpen(false);
                           pushToast('Папка «Luma»', next ? 'Папка «Luma» добавлена на панель задач' : 'Папка «Luma» убрана с панели задач', 'info');
-                        },
-                      },
-                      {
-                        label: 'Сжать системные приложения в папку',
-                        sub: 'Объединяет Проводник, ИИ, Терминал, Настройки и др. в 1 папку «Luma Система»',
-                        active: taskbarCollapseSysFolder,
-                        toggle: () => {
-                          setTaskbarCollapseSysFolder((v) => {
-                            const next = !v;
-                            if (next) toggleHideTaskbarElement('luma_folder', false);
-                            setSysFolderOpen(false);
-                            pushToast('Панель задач', next ? 'Системные приложения сжаты в папку «Luma Система»' : 'Системные приложения развёрнуты на панели', 'info');
-                            triggerIslandPulse('Панель задач', next ? 'Папка «Luma Система» ВКЛ' : 'Развёрнутый вид', 'info');
-                            return next;
-                          });
                         },
                       },
                       {
@@ -12592,28 +12809,81 @@ export default function App() {
                     </div>
                   </div>
 
-                  {/* Luma OS 1.5 Carbon: Direct Launch Quick App Pinner */}
-                  {taskbarDirectLaunch && (
-                    <div className={`p-4 rounded-xl border space-y-2.5 ${surfaceCls}`}>
-                      <div className="flex items-center justify-between gap-2">
-                        <div>
-                          <div className="font-bold">Приложения для прямого запуска с панели задач ({taskbarDirectAppIds.length})</div>
-                          <div className={`text-[11px] ${mutedCls}`}>
-                            Нажмите на любое приложение ниже — оно появится на панели задач для мгновенного открытия в 1 клик
-                          </div>
+                  {/* Luma OS 2.1.2: Static Pinned & User-Reorderable Taskbar Apps */}
+                  <div className={`p-4 rounded-xl border space-y-3 ${surfaceCls}`}>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <div className="font-bold flex items-center gap-2">
+                          <Pin className="w-4 h-4 text-[var(--luma-accent)]" />
+                          Закреплённые приложения на панели задач ({pinnedTaskbarSlots.length})
+                        </div>
+                        <div className={`text-[11px] ${mutedCls}`}>
+                          Закреплённые приложения стоят на своих статичных местах и не прыгают при запуске. Перетаскивайте их мышью прямо на панели задач или меняйте порядок здесь кнопками ▲/▼
                         </div>
                       </div>
+                    </div>
+                    {pinnedTaskbarSlots.length > 0 && (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                        {resolvedPinnedSlots.map(({ slot, appItem, matchedHw }, idx) => (
+                          <div
+                            key={slot.id}
+                            className={`px-3 py-2 rounded-xl border flex items-center justify-between gap-2 ${btnCls}`}
+                          >
+                            <div className="flex items-center gap-2 min-w-0">
+                              <span className={`text-[10px] font-mono w-4 text-center ${mutedCls}`}>{idx + 1}</span>
+                              {matchedHw?.icon_url || slot.iconUrl ? (
+                                <img src={matchedHw?.icon_url || slot.iconUrl} alt="" className="w-4 h-4 object-contain shrink-0 rounded-[2px]" />
+                              ) : appItem ? (
+                                renderAppVisual(appItem, 'w-4 h-4 shrink-0')
+                              ) : (
+                                <AppWindow className="w-4 h-4 text-[var(--luma-accent)] shrink-0" />
+                              )}
+                              <div className="min-w-0">
+                                <div className="font-semibold text-[11px] truncate">{matchedHw?.friendly_name || appItem?.name || slot.name}</div>
+                                <div className={`text-[9px] font-mono truncate ${mutedCls}`}>
+                                  {matchedHw ? 'Запущено' : 'Закреплено'}
+                                </div>
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-1 shrink-0">
+                              <button
+                                disabled={idx === 0}
+                                onClick={() => movePinnedSlotOrder(slot.id, -1)}
+                                title="Переместить левее / выше"
+                                className={`w-6 h-6 rounded-lg border text-[10px] font-bold flex items-center justify-center cursor-pointer disabled:opacity-35 ${surfaceCls}`}
+                              >
+                                ▲
+                              </button>
+                              <button
+                                disabled={idx === resolvedPinnedSlots.length - 1}
+                                onClick={() => movePinnedSlotOrder(slot.id, 1)}
+                                title="Переместить правее / ниже"
+                                className={`w-6 h-6 rounded-lg border text-[10px] font-bold flex items-center justify-center cursor-pointer disabled:opacity-35 ${surfaceCls}`}
+                              >
+                                ▼
+                              </button>
+                              <button
+                                onClick={() => unpinTaskbarSlot(slot.id)}
+                                title="Открепить с панели задач"
+                                className="w-6 h-6 rounded-lg border border-rose-400/30 text-rose-400 hover:bg-rose-500/15 text-[10px] font-bold flex items-center justify-center cursor-pointer"
+                              >
+                                ×
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                    <div className="space-y-1.5 pt-2 border-t border-white/10">
+                      <div className={`text-[10px] font-bold uppercase tracking-wider ${mutedCls}`}>Добавить или убрать приложение:</div>
                       <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 max-h-40 overflow-y-auto pr-1">
                         {combinedApps.slice(0, 24).map((app) => {
-                          const pinned = taskbarDirectAppIds.includes(app.id);
+                          const exeKey = normalizeExeToken(app.id === 'luma_browser' ? 'lumabrowser' : app.package || app.name || app.id);
+                          const pinned = pinnedTaskbarSlots.some((s) => s.appId === app.id || (exeKey && s.exeKey === exeKey));
                           return (
                             <button
                               key={app.id}
-                              onClick={() => {
-                                setTaskbarDirectAppIds((prev) =>
-                                  prev.includes(app.id) ? prev.filter((x) => x !== app.id) : [...prev, app.id]
-                                );
-                              }}
+                              onClick={() => togglePinAppToTaskbar(app)}
                               className={`px-2.5 py-1.5 rounded-xl border flex items-center gap-2 text-left transition cursor-pointer ${
                                 pinned
                                   ? 'border-[var(--luma-accent)] bg-[var(--luma-accent-soft)] font-semibold'
@@ -12626,9 +12896,41 @@ export default function App() {
                             </button>
                           );
                         })}
+                        {orderedHostWindows.map((hw) => {
+                          const pinned = isHostWindowPinned(hw);
+                          const friendly = hw.friendly_name || hw.name;
+                          return (
+                            <button
+                              key={`pinpick_${getHostWinKey(hw)}`}
+                              onClick={() => {
+                                if (pinned) {
+                                  const t1 = normalizeExeToken(hw.name);
+                                  const t2 = normalizeExeToken(hw.friendly_name);
+                                  const hit = pinnedTaskbarSlots.find((s) => s.exeKey === t1 || s.exeKey === t2);
+                                  if (hit) unpinTaskbarSlot(hit.id);
+                                } else {
+                                  pinHostWindowToTaskbar(hw);
+                                }
+                              }}
+                              className={`px-2.5 py-1.5 rounded-xl border flex items-center gap-2 text-left transition cursor-pointer ${
+                                pinned
+                                  ? 'border-[var(--luma-accent)] bg-[var(--luma-accent-soft)] font-semibold'
+                                  : btnCls
+                              }`}
+                            >
+                              {hw.icon_url ? (
+                                <img src={hw.icon_url} alt="" className="w-4 h-4 object-contain shrink-0 rounded-[2px]" />
+                              ) : (
+                                <Monitor className="w-4 h-4 text-sky-400 shrink-0" />
+                              )}
+                              <span className="text-[11px] truncate flex-1">{friendly}</span>
+                              {pinned && <Check className="w-3 h-3 text-[var(--luma-accent)] shrink-0" />}
+                            </button>
+                          );
+                        })}
                       </div>
                     </div>
-                  )}
+                  </div>
 
                   {/* Open PC Applications Naming Mode Selector */}
                   <div className={`p-4 rounded-xl border space-y-2.5 ${surfaceCls}`}>
@@ -14761,13 +15063,13 @@ export default function App() {
                 const isRunningBeta = Boolean(liveSystem?.is_beta);
                 const activeBuildVer = isRunningBeta
                   ? (liveSystem?.version || 'H26.12.8')
-                  : (liveSystem?.version || '2.1.1');
+                  : (liveSystem?.version || '2.1.2');
                 const proDownloadHref = isRunningBeta
                   ? `/beta/LumaOS_${activeBuildVer}_Pro.exe`
-                  : '/LumaOS_2.1.1_Pro.exe';
+                  : '/LumaOS_2.1.2_Pro.exe';
                 const baseDownloadHref = isRunningBeta
                   ? `/beta/LumaOS_${activeBuildVer}_Base.exe`
-                  : '/LumaOS_2.1.1_Base.exe';
+                  : '/LumaOS_2.1.2_Base.exe';
                 const allVersionKeys = Object.keys(VERSION_HISTORY);
                 const filteredEntries = Object.entries(VERSION_HISTORY).filter(([ver]) => {
                   if (changelogFilter === 'all') return true;
@@ -14799,7 +15101,7 @@ export default function App() {
                           )}
                         </div>
                         <div className={`text-xs mt-1 leading-relaxed ${mutedCls}`}>
-                          Гибридное Rust-ядро LumaCore-RS 4.0 · Отдельный Luma Browser 2.1.1 (Chromium WebView2, импорт из Google Chrome, 7 тем + Game Mode, Luma Shield MV3) · Полная автономность (браузеры, файлы, 23 модульных приложения) · Голосовой ассистент Luma Voice (Alt+V) · CircleX Search
+                          Гибридное Rust-ядро LumaCore-RS 4.0 · Luma Browser 2.1.2 (вкладки ×, импорт Chrome и Яндекс, хранилище паролей DPAPI/CSV, AI-звезда Gemini) · Всегда сгруппированная папка «Luma» и статичные перетаскиваемые приложения на панели задач · Luma Voice (Alt+V) · CircleX Search
                         </div>
                       </div>
                       <div className="flex flex-wrap items-center gap-2">
@@ -14842,7 +15144,7 @@ export default function App() {
                         <div className="font-black text-xs mb-1">Luma OS {activeBuildVer} Base (Без UAC)</div>
                         <ul className={`space-y-1 ${mutedCls}`}>
                           <li>• Гибридное ядро Rust LumaCore-RS 4.0 + вечное сохранение всех настроек на диске</li>
-                          <li>• Отдельный Luma Browser 2.1.1 (импорт Chrome, Game Mode, Luma Shield MV3) + Luma Voice</li>
+                          <li>• Luma Browser 2.1.2 (вкладки ×, импорт Chrome/Яндекс, пароли DPAPI/CSV, AI-звезда Gemini)</li>
                           <li>• Центр автономности (смена браузера, обработчики файлов) + CircleX Search</li>
                           <li>• Все 23 автономных приложения (обновление отдельно от ОС) без запроса UAC</li>
                         </ul>
@@ -14861,11 +15163,11 @@ export default function App() {
                     </div>
                   </div>
 
-                  {/* Roadmap 2.1.1 → 2.5.0 */}
+                  {/* Roadmap 2.1.2 → 2.5.0 */}
                   <div className={`p-4 rounded-2xl border space-y-2.5 ${surfaceCls}`}>
                     <div className="flex items-center justify-between gap-2">
                       <div className="text-xs font-black uppercase tracking-wider flex items-center gap-2">
-                        <Flag className="w-4 h-4 text-violet-400" /> Дорожная карта развития Luma OS (2.1.1 → 2.5.0)
+                        <Flag className="w-4 h-4 text-violet-400" /> Дорожная карта развития Luma OS (2.1.2 → 2.5.0)
                       </div>
                       <a
                         href="https://github.com/Tveexty/L_H-3.0/blob/main/docs/ROADMAP_2.5.0.md"
@@ -14878,7 +15180,7 @@ export default function App() {
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-5 gap-2 text-[11px]">
                       {[
-                        { ver: '2.1.1', title: 'Browser Pro', desc: 'Отдельный LumaBrowser.exe, импорт Chrome, Shield MV3', current: true },
+                        { ver: '2.1.2', title: 'Browser + Dock', desc: 'Вкладки ×, Chrome/Яндекс, AI-звезда, статичный Dock', current: true },
                         { ver: '2.2.0', title: 'Deep Web', desc: 'Расширения MV3, профили, PiP и облачный синк', current: false },
                         { ver: '2.3.0', title: 'Voice AI 3', desc: 'Офлайн Whisper STT, нейро-TTS, голосовые макросы', current: false },
                         { ver: '2.4.0', title: 'True Modular', desc: 'Подписанные .lapp-пакеты Ed25519 и SDK v5.0 WASM', current: false },
@@ -15697,6 +15999,108 @@ export default function App() {
                 })
             )}
 
+            {/* Static Pinned & User-Draggable Apps on Vertical Taskbar */}
+            {resolvedPinnedSlots.length > 0 && (
+              <>
+                <div className={`w-6 h-px my-1 ${isDark ? 'bg-white/15' : 'bg-zinc-900/15'}`} />
+                {resolvedPinnedSlots.map(({ slot, appItem, matchedHw }) => {
+                  const isRunning = Boolean(matchedHw || appItem?.isRunning);
+                  const isDragged = draggedPinnedSlotId === slot.id;
+                  const dropTop = dragOverPinnedSlot?.id === slot.id && dragOverPinnedSlot.side === 'left';
+                  const dropBot = dragOverPinnedSlot?.id === slot.id && dragOverPinnedSlot.side === 'right';
+                  const isMenuActive =
+                    (matchedHw && (taskbarHostWinPid === matchedHw.pid || hostWinCtxMenu?.hw.pid === matchedHw.pid)) ||
+                    pinnedSlotCtxMenu?.slot.id === slot.id;
+                  const displayName = matchedHw?.friendly_name || appItem?.name || slot.name;
+                  return (
+                    <button
+                      key={`vpin_${slot.id}`}
+                      draggable
+                      onDragStart={(e) => {
+                        e.stopPropagation();
+                        e.dataTransfer.setData('application/x-luma-pinned', slot.id);
+                        setDraggedPinnedSlotId(slot.id);
+                      }}
+                      onDragOver={(e) => {
+                        if (!draggedPinnedSlotId || draggedPinnedSlotId === slot.id) return;
+                        e.preventDefault();
+                        e.stopPropagation();
+                        const rect = e.currentTarget.getBoundingClientRect();
+                        const side: 'left' | 'right' = e.clientY < rect.top + rect.height / 2 ? 'left' : 'right';
+                        setDragOverPinnedSlot((prev) =>
+                          prev && prev.id === slot.id && prev.side === side ? prev : { id: slot.id, side }
+                        );
+                      }}
+                      onDrop={(e) => {
+                        if (!draggedPinnedSlotId || draggedPinnedSlotId === slot.id) return;
+                        e.preventDefault();
+                        e.stopPropagation();
+                        const rect = e.currentTarget.getBoundingClientRect();
+                        const side: 'left' | 'right' = e.clientY < rect.top + rect.height / 2 ? 'left' : 'right';
+                        reorderPinnedSlotByDrag(draggedPinnedSlotId, slot.id, side);
+                        setDraggedPinnedSlotId(null);
+                        setDragOverPinnedSlot(null);
+                      }}
+                      onDragEnd={() => {
+                        setDraggedPinnedSlotId(null);
+                        setDragOverPinnedSlot(null);
+                      }}
+                      onClick={() => handlePinnedSlotClick(slot, appItem, matchedHw)}
+                      onContextMenu={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        setTaskbarCtxMenu(null);
+                        setBarElementCtxMenu(null);
+                        setTrayItemCtxMenu(null);
+                        setTaskbarHostWinPid(null);
+                        if (matchedHw) {
+                          setPinnedSlotCtxMenu(null);
+                          setHostWinCtxMenu({ x: e.clientX, y: e.clientY, hw: matchedHw });
+                        } else {
+                          setHostWinCtxMenu(null);
+                          setPinnedSlotCtxMenu({ x: e.clientX, y: e.clientY, slot });
+                        }
+                      }}
+                      title={`${displayName}${isRunning ? ' · Запущено' : ' · Закреплено'}\nПеретащите для изменения порядка · ПКМ — меню`}
+                      className={`relative w-10 h-10 ${isPixel ? 'rounded-full' : 'rounded-[6px]'} border flex items-center justify-center transition-all duration-150 cursor-pointer ${
+                        isDragged ? 'opacity-50 ring-2 ring-[var(--luma-accent)]' : ''
+                      } ${dropTop ? 'border-t-2 border-t-sky-400' : ''} ${dropBot ? 'border-b-2 border-b-sky-400' : ''} ${
+                        isMenuActive || isRunning
+                          ? isDark
+                            ? 'border-white/[0.09] bg-white/[0.11] text-white'
+                            : 'border-black/[0.09] bg-black/[0.08] text-zinc-950'
+                          : isDark
+                          ? 'border-transparent bg-transparent text-zinc-200 hover:bg-white/[0.08]'
+                          : 'border-transparent bg-transparent text-zinc-800 hover:bg-black/[0.06]'
+                      }`}
+                    >
+                      {matchedHw?.icon_url || slot.iconUrl ? (
+                        <img
+                          src={matchedHw?.icon_url || slot.iconUrl}
+                          alt={displayName}
+                          className="w-6 h-6 rounded-[3px] object-contain"
+                          onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = 'none'; }}
+                        />
+                      ) : appItem ? (
+                        renderAppVisual(appItem, 'w-5 h-5')
+                      ) : (
+                        <AppWindow className="w-5 h-5 text-[var(--luma-accent)]" />
+                      )}
+                      {isRunning && (
+                        <span
+                          className={`absolute ${
+                            taskbarPosition === 'right' ? 'right-[2px]' : 'left-[2px]'
+                          } top-1/2 -translate-y-1/2 w-[3px] rounded-full transition-all duration-150 ${
+                            isMenuActive ? 'h-4 bg-[var(--luma-accent)]' : 'h-2.5 bg-[var(--luma-accent)]/85'
+                          }`}
+                        />
+                      )}
+                    </button>
+                  );
+                })}
+              </>
+            )}
+
             {taskbarRunningApps.length > 0 && (
               <>
                 <div className={`w-6 h-px my-1 ${isDark ? 'bg-white/15' : 'bg-zinc-900/15'}`} />
@@ -15740,35 +16144,56 @@ export default function App() {
               </>
             )}
 
-            {/* REAL Host OS Running Applications on Vertical Taskbar (Native PNG Icons + Drag-and-Drop Reorderable!) */}
-            {taskbarShowHostWindows && orderedHostWindows.length > 0 && (
+            {/* REAL Host OS Unpinned Running Applications on Vertical Taskbar (Stable Order + Drag-and-Drop Reorderable!) */}
+            {taskbarShowHostWindows && unpinnedHostWindows.length > 0 && (
               <>
-                {((!taskbarCollapseSysFolder && visiblePinnedOrOpenWins.length > 0) || taskbarRunningApps.length > 0) && (
+                {(resolvedPinnedSlots.length > 0 || taskbarRunningApps.length > 0) && (
                   <div className={`w-6 h-px my-1 ${isDark ? 'bg-white/10' : 'bg-black/10'}`} />
                 )}
-                {orderedHostWindows.map((hw) => {
+                {unpinnedHostWindows.map((hw) => {
                   const key = getHostWinKey(hw);
                   const isDragged = draggedHostWinKey === key;
+                  const dropTop = dragOverHostWin?.key === key && dragOverHostWin.side === 'left';
+                  const dropBot = dragOverHostWin?.key === key && dragOverHostWin.side === 'right';
                   const isMenuActive = taskbarHostWinPid === hw.pid || hostWinCtxMenu?.hw.pid === hw.pid;
                   const friendly = hw.friendly_name || hw.name;
                   const hoverLabel = hostWinLabelMode === 'window_title' ? hw.title || friendly : friendly;
                   return (
                     <button
-                      key={`host_v_${hw.pid}`}
+                      key={`host_v_${key}`}
                       draggable
-                      onDragStart={() => setDraggedHostWinKey(key)}
-                      onDragOver={(e) => e.preventDefault()}
+                      onDragStart={(e) => {
+                        e.stopPropagation();
+                        setDraggedHostWinKey(key);
+                      }}
+                      onDragOver={(e) => {
+                        if (!draggedHostWinKey || draggedHostWinKey === key) return;
+                        e.preventDefault();
+                        e.stopPropagation();
+                        const rect = e.currentTarget.getBoundingClientRect();
+                        const side: 'left' | 'right' = e.clientY < rect.top + rect.height / 2 ? 'left' : 'right';
+                        setDragOverHostWin((prev) =>
+                          prev && prev.key === key && prev.side === side ? prev : { key, side }
+                        );
+                      }}
                       onDrop={(e) => {
                         e.preventDefault();
                         if (draggedHostWinKey && draggedHostWinKey !== key) {
-                          reorderHostWinByDrag(draggedHostWinKey, key);
+                          const rect = e.currentTarget.getBoundingClientRect();
+                          const side: 'left' | 'right' = e.clientY < rect.top + rect.height / 2 ? 'left' : 'right';
+                          reorderHostWinByDrag(draggedHostWinKey, key, side);
                         }
                         setDraggedHostWinKey(null);
+                        setDragOverHostWin(null);
                       }}
-                      onDragEnd={() => setDraggedHostWinKey(null)}
+                      onDragEnd={() => {
+                        setDraggedHostWinKey(null);
+                        setDragOverHostWin(null);
+                      }}
                       onClick={() => {
                         setTaskbarHostWinPid(null);
                         setHostWinCtxMenu(null);
+                        setPinnedSlotCtxMenu(null);
                         setTaskbarAppMenuId(null);
                         setStartMenuOpen(false);
                         setControlCenterOpen(false);
@@ -15783,13 +16208,14 @@ export default function App() {
                         setTaskbarCtxMenu(null);
                         setBarElementCtxMenu(null);
                         setTrayItemCtxMenu(null);
+                        setPinnedSlotCtxMenu(null);
                         setTaskbarHostWinPid(null);
                         setHostWinCtxMenu({ x: e.clientX, y: e.clientY, hw });
                       }}
-                      title={`${hoverLabel}${hw.title && hw.title !== hoverLabel ? ` — ${hw.title}` : ''}\nЛКМ — переключиться · ПКМ — меню окна`}
+                      title={`${hoverLabel}${hw.title && hw.title !== hoverLabel ? ` — ${hw.title}` : ''}\nЛКМ — переключиться · ПКМ — закрепить / меню окна`}
                       className={`relative w-10 h-10 ${isPixel ? 'rounded-full' : 'rounded-[6px]'} border flex items-center justify-center transition-all duration-150 cursor-pointer ${
                         isDragged ? 'opacity-50 ring-2 ring-[var(--luma-accent)]' : ''
-                      } ${
+                      } ${dropTop ? 'border-t-2 border-t-sky-400' : ''} ${dropBot ? 'border-b-2 border-b-sky-400' : ''} ${
                         isMenuActive
                           ? isDark
                             ? 'border-white/[0.09] bg-white/[0.11] text-white'
@@ -16107,7 +16533,7 @@ export default function App() {
           {(dualTaskbarMode ? (['windows_strip'] as TaskbarElementId[]) : taskbarElementsOrder).map((elId) => {
             if (!dualTaskbarMode && taskbarHiddenElements.includes(elId)) return null;
             if (elId === 'start' && isNova) return null;
-            if (elId === 'luma_folder' && !(showLumaSysFolder || taskbarCollapseSysFolder)) return null;
+            if (elId === 'luma_folder' && !showLumaSysFolder) return null;
             if (elId === 'telemetry' && !taskbarShowTelemetry) return null;
             if (elId === 'clipboard' && !taskbarShowClipboardBtn) return null;
             if (elId === 'fullscreen' && !taskbarShowFullscreenBtn) return null;
@@ -16274,15 +16700,10 @@ export default function App() {
             }
 
             if (elId === 'windows_strip') {
-              const directAppsList = taskbarDirectLaunch
-                ? taskbarDirectAppIds
-                    .map((aid) => combinedApps.find((a) => a.id === aid))
-                    .filter((a): a is AppItem => Boolean(a))
-                : [];
-              const hasDirectSection = directAppsList.length > 0;
-              const hasSysSection = !taskbarCollapseSysFolder && visiblePinnedOrOpenWins.length > 0;
+              const hasDirectSection = resolvedPinnedSlots.length > 0;
+              const hasSysSection = false;
               const hasRunningSection = taskbarRunningApps.length > 0;
-              const hasHostSection = taskbarShowHostWindows && orderedHostWindows.length > 0;
+              const hasHostSection = taskbarShowHostWindows && unpinnedHostWindows.length > 0;
               const isWinBar = designStyle === 'matrix';
               const winTileRadius = isPixel ? 'rounded-full' : 'rounded-[6px]';
               const winIdleBtnCls = isDark
@@ -16429,33 +16850,100 @@ export default function App() {
                       </button>
                     )}
 
-                    {/* Direct 1-Click Pinned Apps Launcher */}
+                    {/* Static Pinned & User-Draggable Applications (Windows 11-style stationary slots) */}
                     {hasDirectSection && (
                       <>
-                        {directAppsList.map((app) => {
-                          const badgeCount = matchMessengerBadgeForApp(smartDock.badges, app.name);
-                          const dlTask = matchDockTaskForApp(effectiveDockTasks, app.name);
+                        {resolvedPinnedSlots.map(({ slot, appItem, matchedHw }) => {
+                          const displayName = matchedHw?.friendly_name || appItem?.name || slot.name;
+                          const badgeCount = matchMessengerBadgeForApp(smartDock.badges, displayName);
+                          const dlTask = matchDockTaskForApp(effectiveDockTasks, displayName);
+                          const isRunning = Boolean(matchedHw || appItem?.isRunning);
+                          const isFocused = Boolean(
+                            matchedHw && (taskbarHostWinPid === matchedHw.pid || hostWinCtxMenu?.hw.pid === matchedHw.pid)
+                          );
+                          const isDragged = draggedPinnedSlotId === slot.id;
+                          const dropLeft = dragOverPinnedSlot?.id === slot.id && dragOverPinnedSlot.side === 'left';
+                          const dropRight = dragOverPinnedSlot?.id === slot.id && dragOverPinnedSlot.side === 'right';
                           const showDirectLbl = dualTaskbarMode;
                           return (
                             <button
-                              key={`direct_${app.id}`}
+                              key={`pin_${slot.id}`}
                               data-dock-item="1"
-                              onClick={() => handleLaunchApp(app)}
-                              title={`Открыть: ${app.name}${dlTask ? ` · ${Math.round(dlTask.percent)}% (${dlTask.title})` : ''}${badgeCount > 0 ? ` · ${badgeCount} новых` : ''}`}
-                              className={`luma-dock-magnetic-item ${bouncingDockIds[app.id] ? 'luma-dock-bounce' : ''} relative ${
+                              draggable
+                              onDragStart={(e) => {
+                                e.stopPropagation();
+                                e.dataTransfer.setData('application/x-luma-pinned', slot.id);
+                                e.dataTransfer.effectAllowed = 'move';
+                                setDraggedPinnedSlotId(slot.id);
+                              }}
+                              onDragOver={(e) => {
+                                if (!draggedPinnedSlotId || draggedPinnedSlotId === slot.id) return;
+                                e.preventDefault();
+                                e.stopPropagation();
+                                const rect = e.currentTarget.getBoundingClientRect();
+                                const side: 'left' | 'right' = e.clientX < rect.left + rect.width / 2 ? 'left' : 'right';
+                                setDragOverPinnedSlot((prev) =>
+                                  prev && prev.id === slot.id && prev.side === side ? prev : { id: slot.id, side }
+                                );
+                              }}
+                              onDrop={(e) => {
+                                if (!draggedPinnedSlotId || draggedPinnedSlotId === slot.id) return;
+                                e.preventDefault();
+                                e.stopPropagation();
+                                const rect = e.currentTarget.getBoundingClientRect();
+                                const side: 'left' | 'right' = e.clientX < rect.left + rect.width / 2 ? 'left' : 'right';
+                                reorderPinnedSlotByDrag(draggedPinnedSlotId, slot.id, side);
+                                setDraggedPinnedSlotId(null);
+                                setDragOverPinnedSlot(null);
+                              }}
+                              onDragEnd={() => {
+                                setDraggedPinnedSlotId(null);
+                                setDragOverPinnedSlot(null);
+                              }}
+                              onClick={() => handlePinnedSlotClick(slot, appItem, matchedHw)}
+                              onContextMenu={(e) => {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                setTaskbarCtxMenu(null);
+                                setBarElementCtxMenu(null);
+                                setTrayItemCtxMenu(null);
+                                setTaskbarHostWinPid(null);
+                                if (matchedHw) {
+                                  setPinnedSlotCtxMenu(null);
+                                  setHostWinCtxMenu({ x: e.clientX, y: e.clientY, hw: matchedHw });
+                                } else {
+                                  setHostWinCtxMenu(null);
+                                  setPinnedSlotCtxMenu({ x: e.clientX, y: e.clientY, slot });
+                                }
+                              }}
+                              title={`${displayName}${isRunning ? ' · Запущено' : ' · Закреплено'}${dlTask ? ` · ${Math.round(dlTask.percent)}%` : ''}${badgeCount > 0 ? ` · ${badgeCount} новых` : ''}\nПеретащите мышью для изменения порядка · ПКМ — меню`}
+                              className={`luma-dock-magnetic-item ${appItem && bouncingDockIds[appItem.id] ? 'luma-dock-bounce' : ''} relative ${
                                 showDirectLbl ? 'h-9 px-2.5' : 'w-10 h-10 justify-center'
                               } ${winTileRadius} flex items-center gap-2 text-xs cursor-pointer shrink-0 transition-all duration-150 active:scale-95 ${
-                                app.isRunning ? winActiveBtnCls : winIdleBtnCls
+                                isDragged ? 'opacity-50 ring-2 ring-[var(--luma-accent)]' : ''
+                              } ${dropLeft ? 'border-l-2 border-l-sky-400' : ''} ${dropRight ? 'border-r-2 border-r-sky-400' : ''} ${
+                                isRunning ? winActiveBtnCls : winIdleBtnCls
                               }`}
                             >
-                              {renderAppVisual(app, showDirectLbl ? 'w-5 h-5 shrink-0' : 'w-6 h-6 shrink-0')}
-                              {showDirectLbl && <span className="hidden md:inline max-w-[96px] truncate font-medium">{app.name}</span>}
+                              {matchedHw?.icon_url || slot.iconUrl ? (
+                                <img
+                                  src={matchedHw?.icon_url || slot.iconUrl}
+                                  alt={displayName}
+                                  className={`${showDirectLbl ? 'w-5 h-5' : 'w-6 h-6'} rounded-[3px] object-contain shrink-0`}
+                                  onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = 'none'; }}
+                                />
+                              ) : appItem ? (
+                                renderAppVisual(appItem, showDirectLbl ? 'w-5 h-5 shrink-0' : 'w-6 h-6 shrink-0')
+                              ) : (
+                                <AppWindow className={`${showDirectLbl ? 'w-5 h-5' : 'w-6 h-6'} text-[var(--luma-accent)] shrink-0`} />
+                              )}
+                              {showDirectLbl && <span className="hidden md:inline max-w-[96px] truncate font-medium">{displayName}</span>}
                               <DockMessengerBadge count={badgeCount} />
                               <DockIconProgressBar task={dlTask} />
-                              {app.isRunning && !dlTask && (
+                              {isRunning && !dlTask && (
                                 <span
                                   className={`absolute bottom-[2px] left-1/2 -translate-x-1/2 rounded-full transition-all duration-150 ${
-                                    'w-3 h-[3px] bg-[var(--luma-accent)]'
+                                    isFocused ? 'w-4 h-[3px] bg-[var(--luma-accent)]' : 'w-2.5 h-[3px] bg-[var(--luma-accent)]/85'
                                   }`}
                                 />
                               )}
@@ -16616,9 +17104,11 @@ export default function App() {
                         {(hasDirectSection || hasSysSection || hasRunningSection) && (
                           <span className={`w-px h-5 mx-1 shrink-0 ${isDark ? 'bg-white/10' : 'bg-black/10'}`} />
                         )}
-                        {orderedHostWindows.map((hw) => {
+                        {unpinnedHostWindows.map((hw) => {
                           const key = getHostWinKey(hw);
                           const isDragged = draggedHostWinKey === key;
+                          const dropLeft = dragOverHostWin?.key === key && dragOverHostWin.side === 'left';
+                          const dropRight = dragOverHostWin?.key === key && dragOverHostWin.side === 'right';
                           const isMenuActive =
                             taskbarHostWinPid === hw.pid || hostWinCtxMenu?.hw.pid === hw.pid;
                           const friendlyName = hw.friendly_name || hw.name;
@@ -16631,26 +17121,42 @@ export default function App() {
                           const dlTask = matchDockTaskForApp(effectiveDockTasks, `${friendlyName} ${hw.name}`);
                           return (
                             <button
-                              key={`host_${hw.pid}`}
+                              key={`host_${key}`}
                               data-dock-item="1"
                               draggable
                               onDragStart={(e) => {
                                 e.stopPropagation();
                                 setDraggedHostWinKey(key);
                               }}
-                              onDragOver={(e) => e.preventDefault()}
+                              onDragOver={(e) => {
+                                if (!draggedHostWinKey || draggedHostWinKey === key) return;
+                                e.preventDefault();
+                                e.stopPropagation();
+                                const rect = e.currentTarget.getBoundingClientRect();
+                                const side: 'left' | 'right' = e.clientX < rect.left + rect.width / 2 ? 'left' : 'right';
+                                setDragOverHostWin((prev) =>
+                                  prev && prev.key === key && prev.side === side ? prev : { key, side }
+                                );
+                              }}
                               onDrop={(e) => {
                                 if (draggedHostWinKey && draggedHostWinKey !== key) {
                                   e.preventDefault();
                                   e.stopPropagation();
-                                  reorderHostWinByDrag(draggedHostWinKey, key);
+                                  const rect = e.currentTarget.getBoundingClientRect();
+                                  const side: 'left' | 'right' = e.clientX < rect.left + rect.width / 2 ? 'left' : 'right';
+                                  reorderHostWinByDrag(draggedHostWinKey, key, side);
                                   setDraggedHostWinKey(null);
+                                  setDragOverHostWin(null);
                                 }
                               }}
-                              onDragEnd={() => setDraggedHostWinKey(null)}
+                              onDragEnd={() => {
+                                setDraggedHostWinKey(null);
+                                setDragOverHostWin(null);
+                              }}
                               onClick={() => {
                                 setTaskbarHostWinPid(null);
                                 setHostWinCtxMenu(null);
+                                setPinnedSlotCtxMenu(null);
                                 setTaskbarAppMenuId(null);
                                 setStartMenuOpen(false);
                                 setControlCenterOpen(false);
@@ -16665,10 +17171,11 @@ export default function App() {
                                 setTaskbarCtxMenu(null);
                                 setBarElementCtxMenu(null);
                                 setTrayItemCtxMenu(null);
+                                setPinnedSlotCtxMenu(null);
                                 setTaskbarHostWinPid(null);
                                 setHostWinCtxMenu({ x: e.clientX, y: e.clientY, hw });
                               }}
-                              title={`${friendlyName}${hw.topmost ? ' [📌 Поверх всех окон]' : ''}${hw.title && hw.title !== friendlyName ? ` — ${hw.title}` : ''}\nЛКМ — переключиться на окно · ПКМ — меню окна`}
+                              title={`${friendlyName}${hw.topmost ? ' [📌 Поверх всех окон]' : ''}${hw.title && hw.title !== friendlyName ? ` — ${hw.title}` : ''}\nЛКМ — переключиться · ПКМ — закрепить на панели задач / меню окна`}
                               className={`luma-dock-magnetic-item relative ${
                                 showLbl
                                   ? hostWinLabelMode === 'window_title'
@@ -16679,7 +17186,7 @@ export default function App() {
                                   : 'w-10 h-10 justify-center shrink-0'
                               } ${winTileRadius} flex items-center gap-2 text-xs cursor-pointer whitespace-nowrap transition-all duration-150 active:scale-95 ${
                                 isDragged ? 'opacity-50 ring-2 ring-[var(--luma-accent)]' : ''
-                              } ${
+                              } ${dropLeft ? 'border-l-2 border-l-sky-400' : ''} ${dropRight ? 'border-r-2 border-r-sky-400' : ''} ${
                                 hw.topmost ? 'ring-1 ring-amber-400/60' : ''
                               } ${
                                 isMenuActive ? winActiveBtnCls : winIdleBtnCls
@@ -17598,6 +18105,26 @@ export default function App() {
             </button>
             <button
               onClick={() => {
+                const pinnedNow = isHostWindowPinned(hw);
+                setHostWinCtxMenu(null);
+                if (pinnedNow) {
+                  const t1 = normalizeExeToken(hw.name);
+                  const t2 = normalizeExeToken(hw.friendly_name);
+                  const hit = pinnedTaskbarSlots.find((s) => s.exeKey === t1 || s.exeKey === t2);
+                  if (hit) unpinTaskbarSlot(hit.id);
+                } else {
+                  pinHostWindowToTaskbar(hw);
+                }
+              }}
+              className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-left font-semibold cursor-pointer ${
+                isDark ? 'hover:bg-white/10' : 'hover:bg-zinc-900/10'
+              }`}
+            >
+              <Pin className={`w-3.5 h-3.5 ${isHostWindowPinned(hw) ? 'text-rose-400' : 'text-emerald-400'}`} />
+              <span>{isHostWindowPinned(hw) ? 'Открепить с панели задач' : 'Закрепить на панели задач'}</span>
+            </button>
+            <button
+              onClick={() => {
                 setHostWinCtxMenu(null);
                 void handleToggleHostTopmost(hw.pid, hw.hwnd);
               }}
@@ -17654,6 +18181,73 @@ export default function App() {
             >
               <X className="w-3.5 h-3.5" />
               <span>Закрыть окно</span>
+            </button>
+          </SmartContextMenu>
+        );
+      })()}
+
+      {/* ==================== PINNED TASKBAR SLOT CONTEXT MENU (2.1.2) ==================== */}
+      {pinnedSlotCtxMenu && (() => {
+        const slot = pinnedSlotCtxMenu.slot;
+        const resolved = resolvedPinnedSlots.find((r) => r.slot.id === slot.id);
+        const idx = pinnedTaskbarSlots.findIndex((s) => s.id === slot.id);
+        return (
+          <SmartContextMenu
+            x={pinnedSlotCtxMenu.x}
+            y={pinnedSlotCtxMenu.y}
+            zIndex={9612}
+            onClick={(e) => e.stopPropagation()}
+            className={`luma-animate-in w-60 border p-1.5 shadow-2xl text-xs ${popoverShellCls}`}
+          >
+            <div className="px-2.5 py-1.5 border-b border-white/10 mb-1">
+              <div className="font-bold truncate">{resolved?.appItem?.name || slot.name}</div>
+              <div className={`text-[10px] truncate ${mutedCls}`}>Закреплённое приложение</div>
+            </div>
+            <button
+              onClick={() => handlePinnedSlotClick(slot, resolved?.appItem, resolved?.matchedHw)}
+              className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-left font-semibold cursor-pointer ${
+                isDark ? 'hover:bg-white/10' : 'hover:bg-zinc-900/10'
+              }`}
+            >
+              <ExternalLink className="w-3.5 h-3.5 text-[var(--luma-accent)]" />
+              <span>Запустить</span>
+            </button>
+            <div className="grid grid-cols-2 gap-1 px-1 py-1">
+              <button
+                disabled={idx <= 0}
+                onClick={() => {
+                  movePinnedSlotOrder(slot.id, -1);
+                  setPinnedSlotCtxMenu(null);
+                }}
+                className={`py-1.5 px-2 rounded-lg text-[11px] font-semibold cursor-pointer disabled:opacity-35 ${
+                  isDark ? 'bg-white/[0.06] hover:bg-white/[0.14]' : 'bg-zinc-900/[0.06] hover:bg-zinc-900/[0.12]'
+                }`}
+              >
+                ← Влево
+              </button>
+              <button
+                disabled={idx < 0 || idx >= pinnedTaskbarSlots.length - 1}
+                onClick={() => {
+                  movePinnedSlotOrder(slot.id, 1);
+                  setPinnedSlotCtxMenu(null);
+                }}
+                className={`py-1.5 px-2 rounded-lg text-[11px] font-semibold cursor-pointer disabled:opacity-35 ${
+                  isDark ? 'bg-white/[0.06] hover:bg-white/[0.14]' : 'bg-zinc-900/[0.06] hover:bg-zinc-900/[0.12]'
+                }`}
+              >
+                Вправо →
+              </button>
+            </div>
+            <div className={`my-1 border-t ${isDark ? 'border-white/10' : 'border-zinc-900/10'}`} />
+            <button
+              onClick={() => {
+                unpinTaskbarSlot(slot.id);
+                setPinnedSlotCtxMenu(null);
+              }}
+              className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-left font-semibold text-rose-400 hover:bg-rose-500/15 cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+              <span>Открепить с панели задач</span>
             </button>
           </SmartContextMenu>
         );
@@ -17844,19 +18438,6 @@ export default function App() {
               {springAnimationsEnabled ? 'ВКЛ' : 'ВЫКЛ'}
             </span>
           </button>
-          <button
-            onClick={() => {
-              setTaskbarCollapseSysFolder((v) => !v);
-              setSysFolderOpen(false);
-              setTaskbarCtxMenu(null);
-            }}
-            className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-left font-semibold cursor-pointer ${
-              isDark ? 'hover:bg-white/10' : 'hover:bg-zinc-900/10'
-            }`}
-          >
-            <Folder className="w-3.5 h-3.5 text-[var(--luma-accent)]" />
-            <span>{taskbarCollapseSysFolder ? 'Развернуть системные приложения' : 'Сжать системные в папку'}</span>
-          </button>
           <div className={`my-1 border-t ${isDark ? 'border-white/10' : 'border-zinc-900/10'}`} />
           <div className="px-2 py-1 space-y-1">
             <div className={`text-[10px] font-mono uppercase ${mutedCls}`}>Стиль панели</div>
@@ -17985,22 +18566,9 @@ export default function App() {
               </div>
             </div>
             <div className="flex items-center gap-1">
-              {taskbarCollapseSysFolder && (
-                <button
-                  onClick={() => {
-                    setTaskbarCollapseSysFolder(false);
-                    setSysFolderOpen(false);
-                  }}
-                  title="Развернуть системные иконки обратно на панель задач"
-                  className={`px-2 py-1 rounded-lg border text-[10px] font-semibold cursor-pointer ${btnCls}`}
-                >
-                  Развернуть
-                </button>
-              )}
               <button
                 onClick={() => {
                   setShowLumaSysFolder(false);
-                  setTaskbarCollapseSysFolder(false);
                   setSysFolderOpen(false);
                   pushToast('Папка «Luma»', 'Скрыта с панели задач (вернуть: Настройки → Панель задач)', 'info');
                 }}

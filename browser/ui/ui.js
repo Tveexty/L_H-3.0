@@ -23,7 +23,11 @@ const paths={
  audio:"M3 9H7L12 4V20L7 15H3ZM16 9Q19 12 16 15M19 6Q25 12 19 18",
  mute:"M3 9H7L12 4V20L7 15H3ZM16 9L22 15M22 9L16 15",
  full:"M3 9V3H9M15 3H21V9M3 15V21H9M15 21H21V15",
- edit:"M4 16 16 4 20 8 8 20 3 21Z"
+ edit:"M4 16 16 4 20 8 8 20 3 21Z",
+ key:"M7.5 14.5A4.5 4.5 0 1 1 11.7 10H21V14H18V17H15V14H11.7A4.5 4.5 0 0 1 7.5 14.5Z",
+ eye:"M2 12S5.5 6 12 6s10 6 10 6-3.5 6-10 6S2 12 2 12ZM15 12A3 3 0 1 1 9 12 3 3 0 1 1 15 12",
+ copy:"M9 9H20V20H9ZM5 15H4Q3 15 3 14V4Q3 3 4 3H14Q15 3 15 4V5",
+ upload:"M12 15V3M8 7 12 3 16 7M4 17V19Q4 21 6 21H18Q20 21 20 19V17"
 };
 const icon=k=>'<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="'+paths[k]+'"/></svg>';
 const logo='<svg><use href="#luma"/></svg>';
@@ -39,8 +43,18 @@ const art={
 };
 const brand=name=>'<svg viewBox="0 0 24 24">'+art[name]+'</svg>';
 const engines={Google:"https://www.google.com/search?q=",Яндекс:"https://yandex.ru/search/?text=",DuckDuckGo:"https://duckduckgo.com/?q="};
+const aiProviders={
+ gemini:{name:"Google Gemini",url:"https://gemini.google.com/"},
+ chatgpt:{name:"ChatGPT",url:"https://chatgpt.com/"},
+ claude:{name:"Claude",url:"https://claude.ai/"},
+ perplexity:{name:"Perplexity",url:"https://www.perplexity.ai/"},
+ deepseek:{name:"DeepSeek",url:"https://chat.deepseek.com/"},
+ grok:{name:"Grok",url:"https://grok.com/"},
+ alice:{name:"Алиса (YandexGPT)",url:"https://alice.yandex.ru/"},
+ custom:{name:"Свой сайт нейросети",url:""}
+};
 const defaults={
- version:6,theme:0,a:"#ff4678",b:"#9a6aff",customColors:false,scene:"auto",game:false,dim:9,engine:"Google",clock:true,links:true,sidebar:true,compact:false,motion:true,
+ version:6,theme:0,a:"#ff4678",b:"#9a6aff",customColors:false,scene:"auto",game:false,dim:9,engine:"Google",aiProvider:"gemini",aiCustomUrl:"",clock:true,links:true,sidebar:true,compact:false,motion:true,
  pins:[],limit:4,welcome:true,tabForm:"cut",buttonForm:"cut",outlines:{},linkPalette:true,
  widget:"time",clockSkin:"theme",clockAnim:"rise",focusMinutes:25,note:"",zone:"Europe/Moscow",tileForm:"soft",
  clockType:"glass",clockSize:100,clockAlpha:52,clockDate:true,seconds:false,
@@ -131,8 +145,34 @@ document.addEventListener("pointerdown",e=>{
  if(panel&&e.target.closest("main")&&!e.target.closest("#themeBtn"))show("");
 });
 
+function currentAi(){
+ const key=aiProviders[p.aiProvider]?p.aiProvider:"gemini";
+ if(key==="custom"){
+  const u=urlOf(p.aiCustomUrl||"",true);
+  return {key,name:host(u)||"Своя нейросеть",url:u};
+ }
+ return {key,...aiProviders[key]};
+}
+function openAi(){
+ const ai=currentAi();
+ if(!ai.url){show("settings");toast("Укажите адрес нейросети в настройках");return}
+ const match=(state.tabs||[]).find(t=>t.url&&host(t.url)===host(ai.url));
+ show("");
+ if(match)send("select",match.id);
+ else if(!tab.url)openUrl(ai.url);
+ else send("newUrl",ai.url);
+}
+const brandBtn=$(".brand");
+if(brandBtn)brandBtn.oncontextmenu=e=>{e.preventDefault();show("settings")};
+
 function activeButtons(){
  $$("nav [data-go],#tools [data-go]").forEach(b=>b.classList.toggle("active",b.dataset.go===(panel||(!tab.url?"home":""))));
+ const ai=currentAi(), aiBtn=$(".brand");
+ if(aiBtn){
+  aiBtn.title=ai.name+" · Нажмите, чтобы открыть · ПКМ — выбрать нейросеть";
+  aiBtn.setAttribute("aria-label",ai.name);
+  aiBtn.classList.toggle("here",!!(ai.url&&tab.url&&host(tab.url)===host(ai.url)));
+ }
  const star=$('[data-go="bookmark"]');
  star.disabled=!tab.url;
  const saved=p.bookmarks.some(x=>x.url===tab.url);
@@ -159,8 +199,9 @@ function redraw(){
    b.setAttribute("role","tab");b.tabIndex=0;
    b.onkeydown=e=>{if(e.target===b&&e.key==="Enter")send("select",t.id)};
    b.onclick=e=>{
-    if(e.target.closest("button"))send(e.target.closest("button").dataset.act,t.id);
-    else if(e.detail<2){show("");if(t.id!==state.id)send("select",t.id)}
+    const btn=e.target.closest("button");
+    if(btn){e.stopPropagation();send(btn.dataset.act,t.id);return}
+    if(e.detail<2){show("");if(t.id!==state.id)send("select",t.id)}
    };
   }
   if(b!==list.children[i])list.insertBefore(b,list.children[i]||null);
@@ -172,12 +213,13 @@ function redraw(){
   if(cached && cached.title===t.title && cached.url===t.url && cached.asleep===t.asleep && cached.parked===t.parked && cached.keep===t.keep &&
      cached.muted===t.muted && cached.audio===t.audio && cached.busy===t.busy && b.favicon===icons.get(t.id))continue;
   b.snapshot=t;b.favicon=icons.get(t.id);
-  const hint=title+(t.parked?" · Выгружена":t.asleep?" · Спит":t.keep?" · Оставлена в памяти":"")+"\nДвойной щелчок — закрыть";
+  const hint=title+(t.parked?" · Выгружена":t.asleep?" · Спит":t.keep?" · Оставлена в памяти":"")+"\nНажмите ×, колёсико или дважды кликните — закрыть";
   b.setAttribute("aria-label",title);
   if(b.title!==hint)b.title=hint;
   const glyph=t.busy?'<i class="spin">'+icon("refresh")+'</i>':t.url?(icons.get(t.id)||siteGlyph(t)):logo;
   const audio=t.audio||t.muted?'<button data-act="mute" title="Звук вкладки">'+icon(t.muted?"mute":"audio")+'</button>':"";
-  const html=glyph+'<span>'+esc(title)+'</span>'+audio;
+  const closeBtn='<button class="tabClose" data-act="close" title="Закрыть вкладку · Ctrl+W" aria-label="Закрыть вкладку">'+icon("x")+'</button>';
+  const html=glyph+'<span>'+esc(title)+'</span>'+audio+closeBtn;
   if(b.markup!==html){b.innerHTML=html;b.markup=html}
  }
  if(prevId!==tab.id){
@@ -217,13 +259,14 @@ function bookmark(){
  rememberCurrent();save();activeButtons();toast(i<0?"Добавлено в закладки":"Закладка удалена");
  if(panel==="bookmarks")render();
 }
-const titles={theme:"Оформление",settings:"Настройки",menu:"Меню",history:"История",downloads:"Загрузки",bookmarks:"Закладки",edit:"Быстрая ссылка",clear:"Удалить данные?",about:"О Luma Browser",import:"Импорт из Chrome"};
+const titles={theme:"Оформление",settings:"Настройки",menu:"Меню",history:"История",downloads:"Загрузки",bookmarks:"Закладки",passwords:"Пароли и аккаунты",edit:"Быстрая ссылка",clear:"Удалить данные?",about:"О Luma Browser",import:"Импорт (Chrome / Яндекс)"};
 const toggle=(key,name)=>'<label class="row">'+name+'<input type="checkbox" data-key="'+key+'" '+(p[key]?'checked':'')+'></label>';
 const select=(key,name,values)=>'<label class="row">'+name+'<select data-key="'+key+'">'+Object.entries(values).map(([v,n])=>'<option value="'+v+'" '+(v==p[key]?'selected':'')+'>'+n+'</option>').join("")+'</select></label>';
 const menu=(key,glyph,name,hint="")=>'<button class="row menuitem" data-go="'+key+'">'+icon(glyph)+name+'<small>'+hint+'</small></button>';
 function show(name){
  if(panel===name)return;
  if(name==="import"){chromeImportSummary=null;chromeProfilesCache=null}
+ if(name==="passwords"){editingVaultOpen=false;revealedPasswords.clear();send("vaultList")}
  panel=name;movePanel(name);
  if(name){render();content.scrollTop=0}
  activeButtons();layout();
@@ -237,6 +280,7 @@ function render(){
  case "pin":renderPin();break;
  case "shield":renderShield();break;
  case "import":renderChromeImport();break;
+ case "passwords":renderPasswords();break;
  case "menu":
   renderMenu();
   break;
@@ -245,11 +289,15 @@ function render(){
   break;
  case "settings":
   content.innerHTML='<h3>Основные</h3>'+select("engine","Поисковик",Object.fromEntries(Object.keys(engines).map(n=>[n,n])))+
+   select("aiProvider","Нейросеть (кнопка звезды)",Object.fromEntries(Object.entries(aiProviders).map(([k,v])=>[k,v.name])))+
+   (p.aiProvider==="custom"?'<label>Адрес своей нейросети<input id="aiCustomUrl" class="field" data-key="aiCustomUrl" placeholder="https://gemini.google.com/" value="'+esc(p.aiCustomUrl||"")+'"></label>':"")+
+   '<button class="secondary" data-go="ai">Открыть нейросеть: '+esc(currentAi().name)+'</button>'+
    toggle("restore","Открывать прошлые вкладки")+toggle("welcome","Приветствие при запуске")+menu("theme","palette","Оформление")+menu("addPin","plus","Сайт на боковую панель")+menu("shield","guard","Блокировка рекламы")+
    '<h3>Производительность</h3>'+toggle("eco","Лёгкий интерфейс")+'<div class="muted">Убирает размытие, свечение и анимации. Сохранённые настройки остаются на месте.</div>'+select("sleep","Сон вкладок",{0:"Никогда",1:"Через 1 мин",5:"Через 5 мин",15:"Через 15 мин",30:"Через 30 мин"})+
    '<div id="memoryControls"></div>'+toggle("motion","Анимации")+
    '<h3>Данные на этом ПК</h3>'+toggle("remember","Запоминать историю Luma")+
-   menu("import","import","Импорт из Google Chrome")+
+   menu("import","import","Импорт из Chrome и Яндекс")+
+   menu("passwords","key","Пароли и аккаунты","Ctrl+Shift+P")+
    '<button class="secondary" data-go="clear">Очистить данные сайтов</button><h3>Быстрые ссылки</h3>'+
    p.tiles.map((t,i)=>'<button class="row" data-edit="'+i+'">'+icon("edit")+'<span class="trim">'+esc(t.title)+'</span></button>').join("")+
    '<button class="secondary" data-edit="-1">Добавить ссылку</button>'+menu("about","globe","Версия и лицензии");
@@ -276,6 +324,8 @@ content.oninput=e=>{
   if(index>=0){p.theme=index;p.customColors=false;p.scene="auto"}
  }
  if(k==="linkPalette")renderStyle();
+ if(k==="aiProvider"){render();activeButtons();save();return}
+ if(k==="aiCustomUrl"){activeButtons();save();return}
  if(k==="note"){updateClockStyle();save();return}
  if(el.type==="color"&&(k==="a"||k==="b"))p.customColors=true;
  if(el.type==="range")el.nextElementSibling.textContent=el.value;
@@ -292,6 +342,7 @@ function action(cmd){
  if(!cmd)return;
  if(Object.hasOwn(titles,cmd)){show(panel===cmd?"":cmd);return}
  switch(cmd){
+ case "ai":openAi();return;
  case "addPin":editPin(-1);return;
  case "savePin":savePin();return;
  case "deletePin":p.pins.splice(editingPin,1);pins();save();show("");return;
@@ -316,18 +367,35 @@ function action(cmd){
   chromeImportSummary=null;chromeProfilesCache=null;renderChromeImport();return;
  case "runChromeImport":{
   const sel=$("#chromeProfile");
-  if(!sel||!sel.value){toast("Выберите профиль Chrome");return}
+  if(!sel||!sel.value){toast("Выберите профиль браузера");return}
   chromeImporting=true;
   const req={
    profilePath:sel.value,
+   openTabs:!!$("#impTabs")?.checked,
    bookmarks:!!$("#impBookmarks")?.checked,
    history:!!$("#impHistory")?.checked,
    tiles:!!$("#impTiles")?.checked,
+   autofill:!!$("#impAutofill")?.checked,
+   accounts:!!$("#impAccounts")?.checked,
    pinBar:!!$("#impPinBar")?.checked,
    searchEngine:!!$("#impEngine")?.checked
   };
   renderChromeImport();
   send("importChrome",req);
+  return;
+ }
+ case "vaultImportCsv":send("vaultImportCsv");return;
+ case "vaultExportCsv":send("vaultExportCsv");return;
+ case "vaultNew":editingVaultOpen=!editingVaultOpen;renderPasswords();return;
+ case "vaultSaveNew":{
+  const url=$("#vUrl")?.value.trim()||"";
+  const name=$("#vName")?.value.trim()||"";
+  const username=$("#vUser")?.value.trim()||"";
+  const password=$("#vPass")?.value||"";
+  const note=$("#vNote")?.value.trim()||"";
+  if(!url&&!name){toast("Укажите сайт или название");return}
+  send("vaultSave",{name,url,username,password,note});
+  editingVaultOpen=false;
   return;
  }
  case "clearHistory":{
@@ -342,6 +410,7 @@ function action(cmd){
 document.onclick=e=>{
  const b=e.target.closest("button");if(!b)return;
  const d=b.dataset;
+ if(d.vaultAct){vaultClick(d);return}
  if(d.shield){send("shield",d.shield);return}
  if(d.pinmark!=null){const item=p.bookmarks[+d.pinmark];if(item)appendPin(item);return}
  if(d.pinpick!=null){const item=p.bookmarks[+d.pinpick];$("#pinTitle").value=item.title;$("#pinUrl").value=item.url;$("#pinUrl").preview();return}
@@ -365,6 +434,9 @@ document.onkeydown=e=>{
 chrome.webview.addEventListener("message",({data:m})=>{
  if(m.chromeProfiles){chromeProfilesCache=m.chromeProfiles;if(panel==="import")renderChromeImport()}
  if(m.chromeImportResult){applyChromeImportResult(m.chromeImportResult)}
+ if(Array.isArray(m.vault)){vaultItems=m.vault;if(panel==="passwords")renderPasswords()}
+ if(m.vaultRevealed){revealedPasswords.set(m.vaultRevealed.id,m.vaultRevealed.password||"");if(panel==="passwords")renderPasswords()}
+ if(m.csvImportResult){csvSummary=m.csvImportResult;if(panel==="passwords")renderPasswords();if(panel==="import")renderChromeImport()}
  if(m.about&&panel==="about"){
   content.innerHTML='<h3>Luma Browser '+esc(m.about)+'</h3><p class="muted">Windows x64 · WebView2 '+esc(m.runtime)+'</p>'+
    '<h3>Лицензии компонентов</h3>'+Object.entries(m.notices).map(([name,value])=>

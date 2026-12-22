@@ -221,6 +221,7 @@ sealed partial class Browser
                 Keys.Control | Keys.Shift | Keys.O => () => Ui("bookmarks"),
                 Keys.Control | Keys.D => () => Ui("bookmark"),
                 Keys.Control | Keys.J => () => Ui("downloads"),
+                Keys.Control | Keys.Shift | Keys.P => () => Ui("passwords"),
                 Keys.Control | Keys.Oemcomma => () => Ui("settings"),
                 Keys.Control | Keys.Shift | Keys.G => () => Ui("game"),
                 Keys.F11 => () => Fullscreen(!full),

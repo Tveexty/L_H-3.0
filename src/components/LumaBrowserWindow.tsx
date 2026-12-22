@@ -150,7 +150,7 @@ export const LumaBrowserWindow: React.FC<LumaBrowserWindowProps> = ({
   }>({ installed: false, supported: false, downloading: false, progress_pct: 0, error: '', path: '' });
   const [chromeModalOpen, setChromeModalOpen] = useState(false);
   const [chromeProfiles, setChromeProfiles] = useState<
-    { id: string; name: string; path: string; browser_name: string; has_bookmarks: boolean; has_history: boolean }[]
+    { id: string; name: string; path: string; browser_name: string; has_bookmarks: boolean; has_history: boolean; has_sessions?: boolean; has_autofill?: boolean; has_logins?: boolean }[]
   >([]);
   const [chromeSelectedPath, setChromeSelectedPath] = useState('');
   const [chromeImporting, setChromeImporting] = useState(false);
@@ -211,7 +211,7 @@ export const LumaBrowserWindow: React.FC<LumaBrowserWindowProps> = ({
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ action: 'launch' }),
         });
-        onPushToast('Luma Browser 2.1.1', 'Скачивание завершено — запускаем отдельное приложение!', 'success');
+        onPushToast('Luma Browser 2.1.2', 'Скачивание завершено — запускаем отдельное приложение!', 'success');
       }
       if (d.downloading) wasDownloadingRef.current = true;
     } catch {
@@ -253,12 +253,12 @@ export const LumaBrowserWindow: React.FC<LumaBrowserWindowProps> = ({
       });
       const d = await r.json();
       if (d?.launched) {
-        onPushToast('Luma Browser 2.1.1', openImport ? 'Открыт мастер импорта из Chrome' : 'Запущен как отдельное приложение Windows', 'success');
+        onPushToast('Luma Browser 2.1.2', openImport ? 'Открыт мастер импорта (Chrome / Яндекс)' : 'Запущен как отдельное приложение Windows', 'success');
       } else {
-        onPushToast('Luma Browser 2.1.1', d?.error || 'Отдельное окно LumaBrowser.exe доступно на Windows', 'info');
+        onPushToast('Luma Browser 2.1.2', d?.error || 'Отдельное окно LumaBrowser.exe доступно на Windows', 'info');
       }
     } catch {
-      onPushToast('Luma Browser 2.1.1', 'Не удалось запустить LumaBrowser.exe', 'warning');
+      onPushToast('Luma Browser 2.1.2', 'Не удалось запустить LumaBrowser.exe', 'warning');
     }
   };
 
@@ -271,10 +271,10 @@ export const LumaBrowserWindow: React.FC<LumaBrowserWindowProps> = ({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'install' }),
       });
-      onPushToast('Luma Browser 2.1.1', 'Начато скачивание отдельного приложения (54 МБ)...', 'info');
+      onPushToast('Luma Browser 2.1.2', 'Начато скачивание отдельного приложения (55 МБ)...', 'info');
     } catch {
       wasDownloadingRef.current = false;
-      onPushToast('Luma Browser 2.1.1', 'Ошибка запуска скачивания', 'warning');
+      onPushToast('Luma Browser 2.1.2', 'Ошибка запуска скачивания', 'warning');
     }
   };
 
@@ -300,14 +300,30 @@ export const LumaBrowserWindow: React.FC<LumaBrowserWindowProps> = ({
       const r = await fetch('/api/kernel/browser/import-chrome', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ profile_path: chromeSelectedPath, bookmarks: true, search_engine: true }),
+        body: JSON.stringify({ profile_path: chromeSelectedPath, bookmarks: true, tabs: true, search_engine: true }),
       });
       const d = await r.json();
       if (d?.ok) {
         if (Array.isArray(d.bookmarks)) setBookmarks(d.bookmarks);
         if (d.settings) setSettings({ ...DEFAULT_SETTINGS, ...d.settings });
-        setChromeSummary(`Импортировано закладок: +${d.bookmarks_added || 0}${d.detected_engine ? ` · Поисковик: ${d.detected_engine}` : ''}`);
-        onPushToast('Импорт из Chrome', `Закладки обновлены (+${d.bookmarks_added || 0})`, 'success');
+        let tabsAdded = 0;
+        if (Array.isArray(d.imported_tabs) && d.imported_tabs.length > 0) {
+          setTabs((prev) => {
+            const seen = new Set(prev.map((t) => t.url.toLowerCase()));
+            const extra: BrowserTab[] = [];
+            for (const it of d.imported_tabs as { title: string; url: string }[]) {
+              if (!it?.url || seen.has(it.url.toLowerCase()) || extra.length >= 12) continue;
+              seen.add(it.url.toLowerCase());
+              const t = makeTab(it.url, false);
+              t.title = it.title || titleFromUrl(it.url);
+              extra.push(t);
+            }
+            tabsAdded = extra.length;
+            return extra.length ? [...prev, ...extra] : prev;
+          });
+        }
+        setChromeSummary(`Импортировано: вкладок +${tabsAdded || d.tabs_found || 0}, закладок +${d.bookmarks_added || 0}${d.detected_engine ? ` · Поисковик: ${d.detected_engine}` : ''}`);
+        onPushToast('Импорт (Chrome / Яндекс)', `Закладки +${d.bookmarks_added || 0}, вкладки +${tabsAdded || d.tabs_found || 0}`, 'success');
       } else {
         setChromeSummary(d?.error || 'Не удалось выполнить импорт');
       }
@@ -577,7 +593,7 @@ export const LumaBrowserWindow: React.FC<LumaBrowserWindowProps> = ({
 
   return (
     <div className={`relative w-full h-full flex flex-col overflow-hidden ${shellBg}`}>
-      {/* Standalone Luma Browser 2.1.1 Bar */}
+      {/* Standalone Luma Browser 2.1.2 Bar */}
       <div
         className={`flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 border-b text-[11px] ${
           isDark
@@ -593,10 +609,10 @@ export const LumaBrowserWindow: React.FC<LumaBrowserWindowProps> = ({
           />
           <span className="font-bold truncate">
             {standaloneStatus.installed
-              ? 'Luma Browser 2.1.1 — отдельное приложение готово к запуску'
+              ? 'Luma Browser 2.1.2 — отдельное приложение готово к запуску'
               : standaloneStatus.downloading
               ? `Скачивание LumaBrowser.exe… ${standaloneStatus.progress_pct}%`
-              : 'Luma Browser 2.1.1 — скачайте отдельное окно Windows (.exe)'}
+              : 'Luma Browser 2.1.2 — скачайте отдельное окно Windows (.exe)'}
           </span>
           {standaloneStatus.error && <span className="text-rose-400 truncate">({standaloneStatus.error})</span>}
         </div>
@@ -1115,7 +1131,7 @@ export const LumaBrowserWindow: React.FC<LumaBrowserWindowProps> = ({
         )}
       </div>
 
-      {/* Chrome Data Import Modal */}
+      {/* Chrome & Yandex Browser Data Import Modal */}
       {chromeModalOpen && (
         <div className="absolute inset-0 z-50 bg-black/65 backdrop-blur-sm flex items-center justify-center p-4">
           <div
@@ -1125,7 +1141,7 @@ export const LumaBrowserWindow: React.FC<LumaBrowserWindowProps> = ({
           >
             <div className="flex items-center justify-between gap-2">
               <div className="text-sm font-black flex items-center gap-2">
-                <Download className="w-4 h-4 text-sky-400" /> Импорт данных из Google Chrome
+                <Download className="w-4 h-4 text-sky-400" /> Импорт из Chrome и Яндекс Браузера
               </div>
               <button
                 type="button"
@@ -1139,7 +1155,7 @@ export const LumaBrowserWindow: React.FC<LumaBrowserWindowProps> = ({
             {chromeProfiles.length > 0 ? (
               <div className="space-y-3 text-xs">
                 <div>
-                  <label className={`block text-[11px] font-semibold mb-1 ${mutedCls}`}>Найденный профиль Chrome</label>
+                  <label className={`block text-[11px] font-semibold mb-1 ${mutedCls}`}>Найденный профиль браузера</label>
                   <select
                     value={chromeSelectedPath}
                     onChange={(e) => setChromeSelectedPath(e.target.value)}
@@ -1147,15 +1163,26 @@ export const LumaBrowserWindow: React.FC<LumaBrowserWindowProps> = ({
                       isDark ? 'bg-slate-900 border-white/15 text-white' : 'bg-slate-50 border-slate-300 text-slate-900'
                     }`}
                   >
-                    {chromeProfiles.map((pr) => (
-                      <option key={pr.id} value={pr.path}>
-                        {pr.browser_name} · {pr.name}
-                      </option>
-                    ))}
+                    {chromeProfiles.map((pr) => {
+                      const tags = [
+                        pr.has_sessions ? 'вкладки' : '',
+                        pr.has_bookmarks ? 'закладки' : '',
+                        pr.has_history ? 'история' : '',
+                        pr.has_autofill ? 'автозап.' : '',
+                        pr.has_logins ? 'аккаунты' : '',
+                      ]
+                        .filter(Boolean)
+                        .join(', ');
+                      return (
+                        <option key={pr.id} value={pr.path}>
+                          {pr.browser_name} · {pr.name}{tags ? ` (${tags})` : ''}
+                        </option>
+                      );
+                    })}
                   </select>
                 </div>
                 <p className={`text-[11px] leading-relaxed ${mutedCls}`}>
-                  Быстрый импорт перенесёт закладки и поисковую систему в Companion и профиль Luma Browser. Для полного переноса SQLite-истории (до 400 записей) и Top Sites откройте мастер прямо в отдельном окне <b>LumaBrowser.exe</b>.
+                  Быстрый импорт перенесёт открытые вкладки (SNSS), закладки и поисковую систему в Companion и профиль Luma Browser. Для полного переноса истории, автозаполнения, сайтов аккаунтов и CSV-паролей (DPAPI-хранилище) откройте мастер в отдельном окне <b>LumaBrowser.exe</b>.
                 </p>
                 {chromeSummary && (
                   <div className="p-2.5 rounded-xl bg-emerald-500/15 border border-emerald-400/30 text-emerald-300 text-[11px] font-semibold">
@@ -1169,7 +1196,7 @@ export const LumaBrowserWindow: React.FC<LumaBrowserWindowProps> = ({
                     onClick={() => void runQuickChromeImport()}
                     className="flex-1 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white font-bold cursor-pointer"
                   >
-                    {chromeImporting ? 'Импортируем…' : 'Импортировать закладки'}
+                    {chromeImporting ? 'Импортируем…' : 'Импортировать вкладки и данные'}
                   </button>
                   {standaloneStatus.installed && (
                     <button
@@ -1188,7 +1215,7 @@ export const LumaBrowserWindow: React.FC<LumaBrowserWindowProps> = ({
             ) : (
               <div className="space-y-3 text-xs">
                 <p className={mutedCls}>
-                  Профили Google Chrome не обнаружены на этом компьютере. Вы также можете запустить мастер импорта напрямую в отдельном приложении Luma Browser.
+                  Профили Google Chrome и Яндекс Браузера не обнаружены на этом компьютере. Вы также можете запустить мастер импорта и хранилище паролей (CSV/DPAPI) напрямую в отдельном приложении Luma Browser.
                 </p>
                 {standaloneStatus.installed && (
                   <button

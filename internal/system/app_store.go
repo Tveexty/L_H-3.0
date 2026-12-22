@@ -171,12 +171,12 @@ func loadBuiltinStoreCatalogLocked() []StoreAppManifestEntry {
 func defaultBuiltinStoreCatalog() []StoreAppManifestEntry {
 	return []StoreAppManifestEntry{
 		{
-			ID: "luma_browser", Name: "Luma Browser", Category: "Интернет и Автономность", Version: "2.1.1",
+			ID: "luma_browser", Name: "Luma Browser", Category: "Интернет и Автономность", Version: "2.1.2",
 			MinOSVersion: "2.1.0", SizeMB: 56.0, Icon: "Globe", Color: "from-blue-600 to-indigo-600",
 			Author: "Luma OS Core", Removable: true, Core: false, Standalone: true,
-			Summary:     "Отдельный нативный браузер Luma Browser 2.1.1 (Chromium WebView2) с импортом из Chrome, 7 темами, Game Mode, Luma Shield и умным сном вкладок",
-			Description: "Полноценное отдельное приложение Windows на Chromium WebView2: 7 встроенных тем с живыми обоями + режим Game, 12 форм вкладок/кнопок/плиток, настраиваемые контуры («Поток», градиент, сплошной цвет), 4 виджета на стартовой странице (Часы, Таймер Фокус, Неделя, Заметка), боковая панель с закреплёнными сайтами, менеджер загрузок, блокировщик рекламы Luma Shield (MV3, 50 300 доменов / 18 211 правил), умный сон и выгрузка фоновых вкладок, а также импорт закладок, истории, Top Sites и поисковика из Google Chrome.",
-			Changelog:   "v2.1.1: Полный перезапуск как отдельное приложение Windows (LumaBrowser.exe), импорт данных из Google Chrome, 7 тем + Game Mode, 12 форм и анимированные контуры, 4 виджета, Luma Shield MV3 (50 300 доменов), менеджер загрузок и умный сон вкладок.",
+			Summary:     "Отдельный нативный браузер Luma Browser 2.1.2 (Chromium WebView2) с закрытием вкладок ×, импортом Chrome/Яндекс, хранилищем паролей DPAPI и AI-звездой Gemini",
+			Description: "Полноценное отдельное приложение Windows на Chromium WebView2: закрытие вкладок через крестик (×), импорт открытых вкладок (SNSS), закладок, истории, Top Sites, автозаполнения и списков аккаунтов из Google Chrome и Яндекс Браузера, локальное хранилище паролей с шифрованием Windows DPAPI (импорт/экспорт CSV и автоподстановка на сайтах), кнопка-звезда в левом верхнем углу для запуска Google Gemini или выбранной нейросети, 7 тем + Game Mode, Luma Shield MV3 (50 300 доменов) и умный сон вкладок.",
+			Changelog:   "v2.1.2: Кнопка закрытия (×) на каждой вкладке, полный импорт данных и вкладок из Chrome и Яндекс Браузера, встроенное DPAPI-хранилище паролей с CSV-импортом и автоподстановкой, кнопка-звезда с запуском Google Gemini / выбранной нейросети.",
 			ModuleURL:   DefaultAppStoreManifestURL,
 		},
 		{

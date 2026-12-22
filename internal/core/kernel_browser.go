@@ -145,7 +145,7 @@ func fetchBrowserSuggestions(query string) []string {
 	if err != nil {
 		return []string{}
 	}
-	req.Header.Set("User-Agent", "LumaBrowser/2.1.1")
+	req.Header.Set("User-Agent", "LumaBrowser/2.1.2")
 	resp, err := client.Do(req)
 	if err != nil {
 		return []string{}
@@ -522,7 +522,7 @@ func getStandaloneLumaBrowserStatus() map[string]interface{} {
 		"installed":        exe != "",
 		"path":             exe,
 		"supported":        isLumaBrowserNativeSupported(),
-		"version":          "2.1.1",
+		"version":          "2.1.2",
 		"download_url":     lumaBrowserDownloadURL,
 		"downloading":      downloading,
 		"bytes_downloaded": dlBytes,

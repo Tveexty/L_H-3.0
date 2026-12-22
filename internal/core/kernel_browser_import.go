@@ -1,6 +1,7 @@
 package core
 
 import (
+	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -12,12 +13,14 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode/utf16"
 )
 
-// ==================== LUMA OS 2.1.1: GOOGLE CHROME DATA IMPORTER ====================
-// Pure-Go cross-platform importer for Google Chrome / Chromium profiles:
-// discovers profiles via Local State, parses Bookmarks JSON & Preferences search engine,
-// updates Luma Browser Companion state and syncs bookmarks into standalone LumaBrowser profile if present.
+// ==================== LUMA OS 2.1.2: CHROME & YANDEX BROWSER DATA IMPORTER ====================
+// Pure-Go cross-platform importer for Google Chrome, Yandex Browser, Chrome Beta & Chromium profiles:
+// discovers profiles via Local State, parses SNSS session/open tabs, Bookmarks JSON & Preferences
+// search engine, updates Luma Browser Companion state and syncs bookmarks into standalone LumaBrowser profile.
+// NOTE: Never decrypts other browsers' os_crypt DPAPI/ABE password or cookie blobs.
 
 type ChromeProfileSummary struct {
 	ID             string `json:"id"`
@@ -28,6 +31,9 @@ type ChromeProfileSummary struct {
 	HasHistory     bool   `json:"has_history"`
 	HasTopSites    bool   `json:"has_top_sites"`
 	HasPreferences bool   `json:"has_preferences"`
+	HasSessions    bool   `json:"has_sessions"`
+	HasAutofill    bool   `json:"has_autofill"`
+	HasLogins      bool   `json:"has_logins"`
 }
 
 type chromeBookmarkParsed struct {
@@ -36,16 +42,26 @@ type chromeBookmarkParsed struct {
 	FromBar bool
 }
 
+type chromeTabParsed struct {
+	Title string `json:"title"`
+	URL   string `json:"url"`
+}
+
 func chromeCandidateRoots(customDir string) []struct {
 	label string
 	root  string
 } {
 	if strings.TrimSpace(customDir) != "" {
 		clean := filepath.Clean(strings.TrimSpace(customDir))
+		label := "Google Chrome"
+		low := strings.ToLower(clean)
+		if strings.Contains(low, "yandex") {
+			label = "Яндекс Браузер"
+		}
 		return []struct {
 			label string
 			root  string
-		}{{label: "Google Chrome", root: clean}}
+		}{{label: label, root: clean}}
 	}
 	if runtime.GOOS == "windows" {
 		local := os.Getenv("LOCALAPPDATA")
@@ -59,6 +75,7 @@ func chromeCandidateRoots(customDir string) []struct {
 			root  string
 		}{
 			{label: "Google Chrome", root: filepath.Join(local, "Google", "Chrome", "User Data")},
+			{label: "Яндекс Браузер", root: filepath.Join(local, "Yandex", "YandexBrowser", "User Data")},
 			{label: "Chrome Beta", root: filepath.Join(local, "Google", "Chrome Beta", "User Data")},
 			{label: "Chromium", root: filepath.Join(local, "Chromium", "User Data")},
 		}
@@ -69,6 +86,7 @@ func chromeCandidateRoots(customDir string) []struct {
 		root  string
 	}{
 		{label: "Google Chrome", root: filepath.Join(home, ".config", "google-chrome")},
+		{label: "Яндекс Браузер", root: filepath.Join(home, ".config", "yandex-browser")},
 		{label: "Chromium", root: filepath.Join(home, ".config", "chromium")},
 	}
 }
@@ -111,6 +129,27 @@ func fileExistsNonDir(path string) bool {
 	return err == nil && !st.IsDir()
 }
 
+func hasChromiumSessionFiles(profileDir string) bool {
+	sessionsDir := filepath.Join(profileDir, "Sessions")
+	if entries, err := os.ReadDir(sessionsDir); err == nil {
+		for _, ent := range entries {
+			if ent.IsDir() {
+				continue
+			}
+			low := strings.ToLower(ent.Name())
+			if strings.HasPrefix(low, "session_") || strings.HasPrefix(low, "tabs_") {
+				return true
+			}
+		}
+	}
+	for _, legacy := range []string{"Current Tabs", "Last Tabs", "Current Session", "Last Session"} {
+		if fileExistsNonDir(filepath.Join(profileDir, legacy)) {
+			return true
+		}
+	}
+	return false
+}
+
 func discoverChromeProfiles(customDir string) []ChromeProfileSummary {
 	out := []ChromeProfileSummary{}
 	for _, cand := range chromeCandidateRoots(customDir) {
@@ -140,7 +179,10 @@ func discoverChromeProfiles(customDir string) []ChromeProfileSummary {
 			hasHist := fileExistsNonDir(filepath.Join(dir, "History"))
 			hasTop := fileExistsNonDir(filepath.Join(dir, "Top Sites"))
 			hasPrefs := fileExistsNonDir(filepath.Join(dir, "Preferences"))
-			if !hasBm && !hasHist && !hasTop && !hasPrefs {
+			hasSessions := hasChromiumSessionFiles(dir)
+			hasAutofill := fileExistsNonDir(filepath.Join(dir, "Web Data"))
+			hasLogins := fileExistsNonDir(filepath.Join(dir, "Login Data")) || fileExistsNonDir(filepath.Join(dir, "Ya Passman Data"))
+			if !hasBm && !hasHist && !hasTop && !hasPrefs && !hasSessions && !hasAutofill && !hasLogins {
 				continue
 			}
 			label := names[low]
@@ -160,6 +202,9 @@ func discoverChromeProfiles(customDir string) []ChromeProfileSummary {
 				HasHistory:     hasHist,
 				HasTopSites:    hasTop,
 				HasPreferences: hasPrefs,
+				HasSessions:    hasSessions,
+				HasAutofill:    hasAutofill,
+				HasLogins:      hasLogins,
 			})
 		}
 	}
@@ -181,6 +226,181 @@ func shortHostLabel(raw string) string {
 		return raw
 	}
 	return strings.TrimPrefix(u.Hostname(), "www.")
+}
+
+func alignPickle4(n int) int {
+	return (n + 3) &^ 3
+}
+
+func decodeSNSSUTF16LE(b []byte) string {
+	if len(b) < 2 {
+		return ""
+	}
+	units := make([]uint16, len(b)/2)
+	for i := range units {
+		units[i] = binary.LittleEndian.Uint16(b[i*2 : i*2+2])
+	}
+	return strings.TrimSpace(string(utf16.Decode(units)))
+}
+
+func parseSNSSBytes(buf []byte, navByTab map[int32]struct {
+	index int32
+	tab   chromeTabParsed
+}, order *[]int32) {
+	if len(buf) < 8 || string(buf[:4]) != "SNSS" {
+		return
+	}
+	ver := int32(binary.LittleEndian.Uint32(buf[4:8]))
+	if ver != 1 && ver != 3 {
+		return
+	}
+	pos := 8
+	for pos+2 <= len(buf) {
+		recLen := int(binary.LittleEndian.Uint16(buf[pos : pos+2]))
+		pos += 2
+		if recLen < 1 || pos+recLen > len(buf) {
+			break
+		}
+		cmdID := buf[pos]
+		payloadStart := pos + 1
+		payloadLen := recLen - 1
+		pos += recLen
+
+		if cmdID != 6 && cmdID != 1 {
+			continue
+		}
+		if payloadLen < 16 {
+			continue
+		}
+		pickleSize := int(binary.LittleEndian.Uint32(buf[payloadStart : payloadStart+4]))
+		pStart := payloadStart + 4
+		pEnd := payloadStart + payloadLen
+		if pickleSize > 0 && pStart+pickleSize < pEnd {
+			pEnd = pStart + pickleSize
+		}
+		if pStart+12 > pEnd {
+			continue
+		}
+		tabID := int32(binary.LittleEndian.Uint32(buf[pStart : pStart+4]))
+		navIdx := int32(binary.LittleEndian.Uint32(buf[pStart+4 : pStart+8]))
+		urlLen := int(int32(binary.LittleEndian.Uint32(buf[pStart+8 : pStart+12])))
+		cursor := pStart + 12
+		if urlLen <= 0 || urlLen > 8192 || cursor+urlLen > pEnd {
+			continue
+		}
+		rawURL := strings.TrimSpace(string(buf[cursor : cursor+urlLen]))
+		cursor += alignPickle4(urlLen)
+		if !isValidHttpURL(rawURL) {
+			continue
+		}
+		title := ""
+		if cursor+4 <= pEnd {
+			titleChars := int(int32(binary.LittleEndian.Uint32(buf[cursor : cursor+4])))
+			cursor += 4
+			if titleChars > 0 && titleChars <= 1024 && cursor+titleChars*2 <= pEnd {
+				title = decodeSNSSUTF16LE(buf[cursor : cursor+titleChars*2])
+			}
+		}
+		if title == "" {
+			title = shortHostLabel(rawURL)
+		}
+		runes := []rune(title)
+		if len(runes) > 140 {
+			title = string(runes[:140])
+		}
+		if prev, ok := navByTab[tabID]; !ok {
+			navByTab[tabID] = struct {
+				index int32
+				tab   chromeTabParsed
+			}{index: navIdx, tab: chromeTabParsed{Title: title, URL: rawURL}}
+			*order = append(*order, tabID)
+		} else if navIdx >= prev.index {
+			navByTab[tabID] = struct {
+				index int32
+				tab   chromeTabParsed
+			}{index: navIdx, tab: chromeTabParsed{Title: title, URL: rawURL}}
+		}
+	}
+}
+
+func parseChromiumSessionTabs(profileDir string) []chromeTabParsed {
+	const maxBytes = 16 * 1024 * 1024
+	const maxTabs = 35
+	var candidates []string
+
+	sessionsDir := filepath.Join(profileDir, "Sessions")
+	if entries, err := os.ReadDir(sessionsDir); err == nil {
+		type fileEntry struct {
+			path string
+			mod  time.Time
+		}
+		var sessFiles, tabFiles []fileEntry
+		for _, ent := range entries {
+			if ent.IsDir() {
+				continue
+			}
+			info, err := ent.Info()
+			if err != nil {
+				continue
+			}
+			low := strings.ToLower(ent.Name())
+			full := filepath.Join(sessionsDir, ent.Name())
+			if strings.HasPrefix(low, "session_") {
+				sessFiles = append(sessFiles, fileEntry{path: full, mod: info.ModTime()})
+			} else if strings.HasPrefix(low, "tabs_") {
+				tabFiles = append(tabFiles, fileEntry{path: full, mod: info.ModTime()})
+			}
+		}
+		sort.Slice(sessFiles, func(i, j int) bool { return sessFiles[i].mod.After(sessFiles[j].mod) })
+		sort.Slice(tabFiles, func(i, j int) bool { return tabFiles[i].mod.After(tabFiles[j].mod) })
+		for i := 0; i < len(sessFiles) && i < 2; i++ {
+			candidates = append(candidates, sessFiles[i].path)
+		}
+		for i := 0; i < len(tabFiles) && i < 2; i++ {
+			candidates = append(candidates, tabFiles[i].path)
+		}
+	}
+	for _, legacy := range []string{"Current Tabs", "Last Tabs", "Current Session", "Last Session"} {
+		full := filepath.Join(profileDir, legacy)
+		if fileExistsNonDir(full) {
+			candidates = append(candidates, full)
+		}
+	}
+
+	out := []chromeTabParsed{}
+	seenURLs := map[string]bool{}
+	for _, path := range candidates {
+		if len(out) >= maxTabs {
+			break
+		}
+		f, err := os.Open(path)
+		if err != nil {
+			continue
+		}
+		buf, err := io.ReadAll(io.LimitReader(f, maxBytes))
+		_ = f.Close()
+		if err != nil || len(buf) < 8 {
+			continue
+		}
+		navByTab := map[int32]struct {
+			index int32
+			tab   chromeTabParsed
+		}{}
+		var order []int32
+		parseSNSSBytes(buf, navByTab, &order)
+		for _, id := range order {
+			if len(out) >= maxTabs {
+				break
+			}
+			item := navByTab[id].tab
+			key := strings.ToLower(strings.TrimRight(item.URL, "/"))
+			if !seenURLs[key] {
+				seenURLs[key] = true
+				out = append(out, item)
+			}
+		}
+	}
+	return out
 }
 
 func parseChromeBookmarksFile(path string) ([]chromeBookmarkParsed, error) {
@@ -270,7 +490,7 @@ func detectChromeSearchEngine(prefsPath string) string {
 	}
 }
 
-func syncBookmarksToStandaloneProfile(bookmarks []chromeBookmarkParsed, engine string) int {
+func syncBookmarksToStandaloneProfile(bookmarks []chromeBookmarkParsed, tabs []chromeTabParsed, engine string) int {
 	if runtime.GOOS != "windows" {
 		return 0
 	}
@@ -314,6 +534,24 @@ func syncBookmarksToStandaloneProfile(bookmarks []chromeBookmarkParsed, engine s
 		added++
 	}
 	opts["bookmarks"] = existingArr
+	if len(tabs) > 0 {
+		sessArr, _ := doc["session"].([]interface{})
+		seenSess := map[string]bool{}
+		for _, s := range sessArr {
+			if u, ok := s.(string); ok {
+				seenSess[strings.ToLower(strings.TrimRight(u, "/"))] = true
+			}
+		}
+		for _, t := range tabs {
+			key := strings.ToLower(strings.TrimRight(t.URL, "/"))
+			if seenSess[key] {
+				continue
+			}
+			seenSess[key] = true
+			sessArr = append(sessArr, t.URL)
+		}
+		doc["session"] = sessArr
+	}
 	if engine != "" {
 		switch engine {
 		case "yandex":
@@ -355,6 +593,7 @@ func registerLumaBrowserImportRoutes(mux *http.ServeMux) {
 			ProfilePath        string `json:"profile_path"`
 			CustomDir          string `json:"custom_dir"`
 			Bookmarks          *bool  `json:"bookmarks"`
+			Tabs               *bool  `json:"tabs"`
 			SearchEngine       *bool  `json:"search_engine"`
 			LaunchFullImporter bool   `json:"launch_full_importer"`
 		}
@@ -384,13 +623,12 @@ func registerLumaBrowserImportRoutes(mux *http.ServeMux) {
 				w.WriteHeader(http.StatusNotFound)
 				_ = json.NewEncoder(w).Encode(map[string]interface{}{
 					"ok":    false,
-					"error": "Профили Google Chrome не найдены на этом ПК",
+					"error": "Профили Google Chrome и Яндекс Браузер не найдены на этом ПК",
 				})
 				return
 			}
 			profileDir = profiles[0].Path
 		}
-		// Ensure selected directory exists and is a directory (basic path safety: must match discovered profile when no custom_dir provided).
 		cleanDir := filepath.Clean(profileDir)
 		allowed := false
 		for _, p := range discoverChromeProfiles(req.CustomDir) {
@@ -403,12 +641,13 @@ func registerLumaBrowserImportRoutes(mux *http.ServeMux) {
 			w.WriteHeader(http.StatusForbidden)
 			_ = json.NewEncoder(w).Encode(map[string]interface{}{
 				"ok":    false,
-				"error": "Указанный путь не является обнаруженным профилем Chrome",
+				"error": "Указанный путь не является обнаруженным профилем браузера",
 			})
 			return
 		}
 
 		importBm := req.Bookmarks == nil || *req.Bookmarks
+		importTabs := req.Tabs == nil || *req.Tabs
 		importEngine := req.SearchEngine == nil || *req.SearchEngine
 
 		var parsed []chromeBookmarkParsed
@@ -419,6 +658,10 @@ func registerLumaBrowserImportRoutes(mux *http.ServeMux) {
 					parsed = list
 				}
 			}
+		}
+		var importedTabs []chromeTabParsed
+		if importTabs {
+			importedTabs = parseChromiumSessionTabs(cleanDir)
 		}
 		detectedEngine := ""
 		if importEngine {
@@ -456,18 +699,20 @@ func registerLumaBrowserImportRoutes(mux *http.ServeMux) {
 		settingsCopy := lumaBrowserState.Settings
 		lumaBrowserMu.Unlock()
 
-		syncedStandalone := syncBookmarksToStandaloneProfile(parsed, detectedEngine)
+		syncedStandalone := syncBookmarksToStandaloneProfile(parsed, importedTabs, detectedEngine)
 
 		_ = json.NewEncoder(w).Encode(map[string]interface{}{
 			"ok":                true,
 			"profile_path":      cleanDir,
 			"bookmarks_added":   added,
 			"bookmarks_found":   len(parsed),
+			"tabs_found":        len(importedTabs),
+			"imported_tabs":     importedTabs,
 			"synced_standalone": syncedStandalone,
 			"detected_engine":   detectedEngine,
 			"bookmarks":         bookmarksCopy,
 			"settings":          settingsCopy,
-			"history_note":      "Полный импорт SQLite-истории и Top Sites доступен в отдельном приложении Luma Browser",
+			"history_note":      "Полный импорт истории, автозаполнения, сайтов аккаунтов и CSV-паролей (DPAPI) доступен в отдельном приложении Luma Browser",
 		})
 	})
 }

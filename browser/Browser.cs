@@ -14,6 +14,7 @@ sealed partial class Browser : Form
     readonly Timer sleeper = new() { Interval = 15000 }, writer = new() { Interval = 650 };
     readonly Timer titleTimer = new() { Interval = 100 };
     readonly Prefs prefs;
+    readonly List<VaultEntry> vault;
     readonly string file, profile, startupUrl;
     readonly bool startupImport;
     Task pendingSave = Task.CompletedTask;
@@ -72,6 +73,7 @@ sealed partial class Browser : Form
         startupImport = openImportOnStart;
         profile = folder;
         prefs = Prefs.Load(file = Path.Combine(profile, "browser.json"));
+        vault = PasswordVault.Load(profile);
         InitDownloads();
         Text = "Luma Browser";
         Icon = new Icon(Program.Resource("luma.ico"));
@@ -212,6 +214,114 @@ sealed partial class Browser : Form
         catch (Exception) when (exiting) { }
     }
 
+    object VaultSnapshot() => vault.Select(v => new
+    {
+        v.id,
+        v.name,
+        v.url,
+        v.username,
+        hasPassword = !string.IsNullOrEmpty(v.password),
+        v.note,
+        v.source
+    }).ToList();
+
+    void SendVaultList() => Send(new { vault = VaultSnapshot() });
+
+    async void PickAndImportPasswordsCsv()
+    {
+        using var dialog = new OpenFileDialog
+        {
+            Title = "Импорт паролей из Chrome / Яндекс / Edge / Firefox (CSV)",
+            Filter = "CSV-файлы паролей (*.csv)|*.csv|Все файлы|*.*"
+        };
+        if (dialog.ShowDialog(this) != DialogResult.OK) return;
+        string path = dialog.FileName;
+        var summary = PasswordVault.ImportFromCsv(path, vault);
+        if (summary.ok)
+        {
+            try
+            {
+                PasswordVault.Save(profile, vault);
+                SendVaultList();
+                Notify($"Импортировано паролей: +{summary.added}, обновлено: {summary.updated}");
+            }
+            catch (Exception ex)
+            {
+                summary = new CsvImportSummary(false, ex.Message, 0, 0, vault.Count);
+                Notify("Ошибка сохранения хранилища: " + ex.Message);
+            }
+        }
+        else Notify(summary.error);
+        Send(new { csvImportResult = summary });
+        await Task.CompletedTask;
+    }
+
+    void PickAndExportPasswordsCsv()
+    {
+        using var dialog = new SaveFileDialog
+        {
+            Title = "Экспорт паролей Luma Browser (CSV)",
+            Filter = "CSV-файлы (*.csv)|*.csv",
+            FileName = "luma-passwords.csv"
+        };
+        if (dialog.ShowDialog(this) != DialogResult.OK) return;
+        try
+        {
+            PasswordVault.ExportToCsv(dialog.FileName, vault);
+            Notify($"Экспортировано записей: {vault.Count}");
+        }
+        catch (Exception ex)
+        {
+            Notify("Ошибка экспорта CSV: " + ex.Message);
+        }
+    }
+
+    async Task AutofillFromVault(string id)
+    {
+        var entry = vault.Find(v => v.id == id);
+        if (entry == null) { Notify("Запись не найдена"); return; }
+        var page = selected.View?.CoreWebView2;
+        if (page == null || !Web(selected.Url))
+        {
+            if (Web(entry.url)) NewTab(entry.url);
+            Notify("Сначала откройте страницу входа сайта");
+            return;
+        }
+        string userJson = JsonSerializer.Serialize(entry.username ?? "");
+        string passJson = JsonSerializer.Serialize(entry.password ?? "");
+        string script = $$"""
+            (() => {
+              const userVal = {{userJson}};
+              const passVal = {{passJson}};
+              const setVal = (el, val) => {
+                if (!el || !val) return false;
+                const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set;
+                if (setter) setter.call(el, val); else el.value = val;
+                el.dispatchEvent(new Event('input', { bubbles: true }));
+                el.dispatchEvent(new Event('change', { bubbles: true }));
+                return true;
+              };
+              const visible = el => el && el.offsetParent !== null && !el.disabled && !el.readOnly;
+              let filled = 0;
+              const passInput = [...document.querySelectorAll('input[type="password"]')].find(visible);
+              if (passInput && passVal) { if (setVal(passInput, passVal)) filled++; }
+              const userSelectors = 'input[type="email"],input[name*="email" i],input[name*="user" i],input[name*="login" i],input[autocomplete="username"],input[type="text"]';
+              const userInput = [...document.querySelectorAll(userSelectors)].find(el => visible(el) && el !== passInput);
+              if (userInput && userVal) { if (setVal(userInput, userVal)) filled++; }
+              return filled;
+            })();
+            """;
+        try
+        {
+            string res = await page.ExecuteScriptAsync(script);
+            Notify(res is "1" or "2" ? "Данные входа подставлены" : "Поля входа на странице не найдены");
+        }
+        catch (Exception ex)
+        {
+            Notify("Не удалось заполнить форму: " + ex.Message);
+        }
+    }
+
     async Task RunChromeImport(JsonElement arg)
     {
         if (importingChrome) return;
@@ -224,11 +334,33 @@ sealed partial class Browser : Form
                 history: !arg.TryGetProperty("history", out var hi) || hi.GetBoolean(),
                 tiles: !arg.TryGetProperty("tiles", out var tl) || tl.GetBoolean(),
                 pinBar: arg.TryGetProperty("pinBar", out var pb) && pb.GetBoolean(),
-                searchEngine: !arg.TryGetProperty("searchEngine", out var se) || se.GetBoolean()
+                searchEngine: !arg.TryGetProperty("searchEngine", out var se) || se.GetBoolean(),
+                openTabs: !arg.TryGetProperty("openTabs", out var ot) || ot.GetBoolean(),
+                autofill: !arg.TryGetProperty("autofill", out var af) || af.GetBoolean(),
+                accounts: !arg.TryGetProperty("accounts", out var ac) || ac.GetBoolean()
             );
             var existing = prefs.history.ToList();
             var result = await Task.Run(() => ChromeImporter.ExecuteImport(req, existing));
             if (exiting) return;
+
+            int tabsOpened = 0;
+            if (result.ok && req.openTabs && result.importedTabs.Count > 0)
+            {
+                var existingTabUrls = new HashSet<string>(tabs.Select(t => t.Url), StringComparer.OrdinalIgnoreCase);
+                foreach (var item in result.importedTabs)
+                {
+                    if (tabsOpened >= 25) break;
+                    if (!Web(item.url) || !existingTabUrls.Add(item.url)) continue;
+                    tabs.Add(new(++next) { Url = item.url, Title = item.title, Parked = true });
+                    tabsOpened++;
+                }
+                if (tabsOpened > 0)
+                {
+                    Sync();
+                    Dirty();
+                }
+            }
+
             if (result.ok && result.importedHistory.Count > 0)
             {
                 var merged = new List<Visit>(result.importedHistory);
@@ -241,6 +373,36 @@ sealed partial class Browser : Form
                 Dirty();
                 Send(new { prefs.history });
             }
+
+            int autofillAdded = 0;
+            if (result.ok && req.autofill && result.importedAutofill.Count > 0)
+            {
+                var seenAf = new HashSet<string>(prefs.autofill.Select(a => a.field + "\0" + a.value), StringComparer.OrdinalIgnoreCase);
+                foreach (var afItem in result.importedAutofill)
+                {
+                    if (prefs.autofill.Count >= 200) break;
+                    if (seenAf.Add(afItem.field + "\0" + afItem.value))
+                    {
+                        prefs.autofill.Add(afItem);
+                        autofillAdded++;
+                    }
+                }
+                if (autofillAdded > 0) Dirty();
+            }
+
+            int accountsAdded = 0;
+            if (result.ok && req.accounts && result.importedAccounts.Count > 0)
+            {
+                var (added, _) = PasswordVault.MergeAccountSites(vault, result.importedAccounts, result.profileName);
+                accountsAdded = added;
+                try
+                {
+                    PasswordVault.Save(profile, vault);
+                    SendVaultList();
+                }
+                catch (Exception) { }
+            }
+
             Send(new {
                 chromeImportResult = new {
                     result.ok,
@@ -250,6 +412,9 @@ sealed partial class Browser : Form
                     result.historyAdded,
                     result.tilesAdded,
                     result.pinsAdded,
+                    tabsOpened,
+                    autofillAdded,
+                    accountsAdded,
                     result.detectedEngine,
                     result.importedBookmarks,
                     result.importedTiles,
@@ -288,7 +453,7 @@ sealed partial class Browser : Form
                 sleeper.Start();
                 StartFilterWhenReady();
             }
-            Send(new { init = true, prefs.options, prefs.history, wallpaper = File.Exists(Wallpaper), maximized = cornerMode == 1 });
+            Send(new { init = true, prefs.options, prefs.history, wallpaper = File.Exists(Wallpaper), maximized = cornerMode == 1, vault = VaultSnapshot() });
             PublishDownloads();
             ShieldState();
             var initialTab = startupUrl.Length > 0
@@ -320,6 +485,68 @@ sealed partial class Browser : Form
                 break;
             case "importChrome":
                 _ = RunChromeImport(arg.Clone());
+                break;
+            case "vaultList":
+                SendVaultList();
+                break;
+            case "vaultReveal":
+                if (arg.ValueKind == JsonValueKind.String)
+                {
+                    var found = vault.Find(v => v.id == arg.GetString());
+                    if (found != null) Send(new { vaultRevealed = new { found.id, found.password } });
+                }
+                break;
+            case "vaultSave":
+                try
+                {
+                    string? vid = arg.TryGetProperty("id", out var idEl) ? idEl.GetString() : null;
+                    string vname = arg.TryGetProperty("name", out var nEl) ? nEl.GetString() ?? "" : "";
+                    string vurl = arg.TryGetProperty("url", out var uEl) ? uEl.GetString() ?? "" : "";
+                    string vuser = arg.TryGetProperty("username", out var usEl) ? usEl.GetString() ?? "" : "";
+                    string vpass = arg.TryGetProperty("password", out var pwEl) ? pwEl.GetString() ?? "" : "";
+                    string vnote = arg.TryGetProperty("note", out var ntEl) ? ntEl.GetString() ?? "" : "";
+                    PasswordVault.Upsert(vault, vid, vname, vurl, vuser, vpass, vnote, "Luma");
+                    PasswordVault.Save(profile, vault);
+                    SendVaultList();
+                    Notify("Сохранено в хранилище паролей");
+                }
+                catch (Exception ex) { Notify("Ошибка сохранения: " + ex.Message); }
+                break;
+            case "vaultDelete":
+                if (arg.ValueKind == JsonValueKind.String && PasswordVault.Delete(vault, arg.GetString() ?? ""))
+                {
+                    try { PasswordVault.Save(profile, vault); } catch (Exception) { }
+                    SendVaultList();
+                    Notify("Запись удалена");
+                }
+                break;
+            case "vaultImportCsv":
+                BeginInvoke(PickAndImportPasswordsCsv);
+                break;
+            case "vaultExportCsv":
+                BeginInvoke(PickAndExportPasswordsCsv);
+                break;
+            case "vaultFill":
+                if (arg.ValueKind == JsonValueKind.String) _ = AutofillFromVault(arg.GetString() ?? "");
+                break;
+            case "vaultCopy":
+                try
+                {
+                    string vid = arg.TryGetProperty("id", out var cidEl) ? cidEl.GetString() ?? "" : "";
+                    string kind = arg.TryGetProperty("kind", out var kEl) ? kEl.GetString() ?? "password" : "password";
+                    var found = vault.Find(v => v.id == vid);
+                    if (found != null)
+                    {
+                        string val = kind == "username" ? found.username : found.password;
+                        if (!string.IsNullOrEmpty(val))
+                        {
+                            Clipboard.SetText(val);
+                            Notify(kind == "username" ? "Логин скопирован" : "Пароль скопирован");
+                        }
+                        else Notify(kind == "username" ? "Логин не указан" : "Пароль не указан — добавьте его или импортируйте CSV");
+                    }
+                }
+                catch (Exception ex) { Notify("Ошибка буфера обмена: " + ex.Message); }
                 break;
             case "welcome": ShowGreeting(true);break;
             case "painted": StartupLog("page painted");cover?.Ready();break;

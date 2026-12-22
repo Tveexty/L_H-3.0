@@ -153,6 +153,7 @@ sealed class Prefs
     public string shieldRevision { get; set; } = "";
     public JsonElement? options { get; set; }
     public List<Visit> history { get; set; } = [];
+    public List<AutofillEntry> autofill { get; set; } = [];
     public List<DownloadItem> transfers { get; set; } = [];
     public List<string> session { get; set; } = [];
     public int active { get; set; }
@@ -184,6 +185,7 @@ sealed class Prefs
     {
         var copy = (Prefs)MemberwiseClone();
         copy.history = [.. history];
+        copy.autofill = [.. autofill];
         copy.transfers = [.. transfers];
         copy.allowedSites = [.. allowedSites];
         return copy;

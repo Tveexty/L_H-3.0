@@ -118,7 +118,7 @@ func detectInstalledBrowsers() []DetectedBrowser {
 	lumaExe = firstExistingFile(lumaCandidates)
 
 	out := []DetectedBrowser{
-		{ID: "luma_browser", Name: "Luma Browser 2.1.1 (Отдельное приложение)", ExecPath: lumaExe, Installed: true, IsBuiltin: true, Icon: "Globe"},
+		{ID: "luma_browser", Name: "Luma Browser 2.1.2 (Отдельное приложение)", ExecPath: lumaExe, Installed: true, IsBuiltin: true, Icon: "Globe"},
 		{ID: "system_default", Name: "Браузер Windows по умолчанию", ExecPath: "", Installed: true, IsBuiltin: false, Icon: "ExternalLink"},
 	}
 	for _, d := range defs {

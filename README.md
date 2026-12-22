@@ -1,30 +1,30 @@
 <div align="center">
 
-<img src="public/luma-horizon-blue.jpg" alt="Luma OS 2.1.1 (Horizon Autonomy · LumaCore-RS 4.0 · Base & Pro)" width="100%" style="border-radius: 18px;" />
+<img src="public/luma-horizon-blue.jpg" alt="Luma OS 2.1.2 (Horizon Autonomy · LumaCore-RS 4.0 · Base & Pro)" width="100%" style="border-radius: 18px;" />
 
 <br />
 
-# Luma OS 2.1.1 — **Horizon Autonomy · `LumaCore-RS 4.0` (`Base` & `Pro`)**
+# Luma OS 2.1.2 — **Horizon Autonomy · `LumaCore-RS 4.0` (`Base` & `Pro`)**
 
-**Новый отдельный нативный браузер Luma Browser 2.1.1 (`LumaBrowser.exe` — Chromium WebView2, импорт из Google Chrome, 7 тем + Game Mode, 12 форм и контуры «Поток», 4 виджета, Luma Shield MV3 на 50 300 доменов, умный сон вкладок и менеджер загрузок), полная автономность, Luma Voice (`Alt+V`), CircleX Search и дорожная карта до `2.5.0`.**
+**Обновлённый отдельный браузер Luma Browser 2.1.2 (`LumaBrowser.exe` — закрытие вкладок через `×`, полный импорт вкладок/данных из Google Chrome и Яндекс Браузера, встроенное DPAPI-хранилище паролей с импортом/экспортом CSV и автоподстановкой, кнопка-звезда для запуска Google Gemini или выбранной нейросети), всегда сгруппированная папка «Luma» и статичные перетаскиваемые закреплённые приложения на панели задач.**
 
 <p>
-  <a href="https://github.com/Tveexty/L_H-3.0/releases/tag/v2.1.1"><img src="https://img.shields.io/badge/Stable-v2.1.1%20Horizon%20Autonomy-2563eb?style=for-the-badge" alt="Release v2.1.1" /></a>
-  <a href="docs/ROADMAP_2.5.0.md"><img src="https://img.shields.io/badge/Roadmap-2.1.1%20%E2%86%92%202.5.0-7c3aed?style=for-the-badge" alt="Roadmap 2.5.0" /></a>
-  <img src="https://img.shields.io/badge/Browser-LumaBrowser%202.1.1%20Standalone-06b6d4?style=for-the-badge" alt="Luma Browser 2.1.1" />
+  <a href="https://github.com/Tveexty/L_H-3.0/releases/tag/v2.1.2"><img src="https://img.shields.io/badge/Stable-v2.1.2%20Horizon%20Autonomy-2563eb?style=for-the-badge" alt="Release v2.1.2" /></a>
+  <a href="docs/ROADMAP_2.5.0.md"><img src="https://img.shields.io/badge/Roadmap-2.1.2%20%E2%86%92%202.5.0-7c3aed?style=for-the-badge" alt="Roadmap 2.5.0" /></a>
+  <img src="https://img.shields.io/badge/Browser-LumaBrowser%202.1.2%20Standalone-06b6d4?style=for-the-badge" alt="Luma Browser 2.1.2" />
   <img src="https://img.shields.io/badge/Kernel-LumaCore--RS%204.0%20(Rust)-0ea5e9?style=for-the-badge" alt="LumaCore-RS 4.0" />
 </p>
 
 <h3>
-  <a href="https://github.com/Tveexty/L_H-3.0/raw/main/LumaOS_2.1.1_Pro.exe">👑 Скачать LumaOS_2.1.1_Pro.exe (Pro · Стабильная)</a>
+  <a href="https://github.com/Tveexty/L_H-3.0/raw/main/LumaOS_2.1.2_Pro.exe">👑 Скачать LumaOS_2.1.2_Pro.exe (Pro · Стабильная)</a>
   &nbsp;&nbsp;·&nbsp;&nbsp;
-  <a href="https://github.com/Tveexty/L_H-3.0/raw/main/LumaOS_2.1.1_Base.exe">⬇️ Скачать LumaOS_2.1.1_Base.exe (Base)</a>
+  <a href="https://github.com/Tveexty/L_H-3.0/raw/main/LumaOS_2.1.2_Base.exe">⬇️ Скачать LumaOS_2.1.2_Base.exe (Base)</a>
   &nbsp;&nbsp;·&nbsp;&nbsp;
-  <a href="https://github.com/Tveexty/L_H-3.0/raw/main/LumaBrowser.exe">🌐 LumaBrowser.exe (2.1.1)</a>
+  <a href="https://github.com/Tveexty/L_H-3.0/raw/main/LumaBrowser.exe">🌐 LumaBrowser.exe (2.1.2)</a>
   <br />
-  <a href="https://github.com/Tveexty/L_H-3.0/releases/tag/v2.1.1">📦 Релиз v2.1.1</a>
+  <a href="https://github.com/Tveexty/L_H-3.0/releases/tag/v2.1.2">📦 Релиз v2.1.2</a>
   &nbsp;&nbsp;·&nbsp;&nbsp;
-  <a href="docs/patch_notes/PATCH_NOTES_2.1.1.md">📝 Патч-ноут 2.1.1</a>
+  <a href="docs/patch_notes/PATCH_NOTES_2.1.2.md">📝 Патч-ноут 2.1.2</a>
   &nbsp;&nbsp;·&nbsp;&nbsp;
   <a href="docs/ROADMAP_2.5.0.md">🗺️ Roadmap до 2.5.0</a>
   &nbsp;&nbsp;·&nbsp;&nbsp;
@@ -35,17 +35,19 @@
 
 > [!WARNING]
 > **⚠️ Нестабильные старые сборки `1.6.4` – `1.6.6b`:**
-> Старые сборки ветки `1.6.4`–`1.6.6b` помечены как нестабильные (подробности в [`builds/1.6_Nitrogen/WARNING.md`](builds/1.6_Nitrogen/WARNING.md)). Рекомендуем использовать актуальную **[Luma OS 2.1.1 Pro / Base](https://github.com/Tveexty/L_H-3.0/releases/tag/v2.1.1)**. Предыдущие стабильные `2.1.0` и `2.0.5` сохранены в [`builds/2.1_Horizon/`](builds/2.1_Horizon/) и [`builds/2.0_Horizon/`](builds/2.0_Horizon/).
+> Старые сборки ветки `1.6.4`–`1.6.6b` помечены как нестабильные (подробности в [`builds/1.6_Nitrogen/WARNING.md`](builds/1.6_Nitrogen/WARNING.md)). Рекомендуем использовать актуальную **[Luma OS 2.1.2 Pro / Base](https://github.com/Tveexty/L_H-3.0/releases/tag/v2.1.2)**. Предыдущие стабильные `2.1.1`, `2.1.0` и `2.0.5` сохранены в [`builds/2.1_Horizon/`](builds/2.1_Horizon/) и [`builds/2.0_Horizon/`](builds/2.0_Horizon/) (всего в архиве **82** сборки).
 
 ---
 
-## Что нового в **Luma OS 2.1.1 — Horizon Autonomy**
+## Что нового в **Luma OS 2.1.2 — Horizon Autonomy**
 
 | Функция | Описание |
 | :--- | :--- |
-| **🌐 Отдельный Luma Browser 2.1.1 (`LumaBrowser.exe`)** | Самостоятельное безрамочное приложение Windows на **Chromium WebView2** с единым экземпляром (Named Pipe IPC), 7 темами + Game Mode, 12 формами элементов и анимированными контурами «Поток», 4 виджетами, боковой панелью закреплённых сайтов, менеджером загрузок (`Ctrl+J`), **Luma Shield MV3** (50 300 доменов / 18 211 правил) и умным сном/выгрузкой фоновых вкладок. |
-| **📥 Импорт из Google Chrome** | Автопоиск профилей Chrome / Chrome Beta / Chromium, перенос закладок, истории SQLite (безопасное копирование с `-wal`/`-shm` даже при открытом Chrome), быстрых ссылок Top Sites, панели закладок и поисковика по умолчанию. |
-| **🧭 Центр автономности Luma OS** | Автопоиск браузеров Windows (включая `LumaBrowser.exe`), быстрый запуск и импорт из Chrome, маршрутизация ссылок `/api/kernel/launch`, настройка обработчиков файлов и свободное удаление/установка 23 автономных модулей. |
+| **❌ Закрытие вкладок через `×`** | В `LumaBrowser.exe` на каждой вкладке появилась кнопка закрытия `×` (всегда видна на активной, мягко появляется при наведении на фоновых; плюс колёсико, двойной клик и `Ctrl+W`). |
+| **📥 Импорт Chrome & Яндекс + Пароли (DPAPI/CSV)** | Полный перенос данных из **Google Chrome**, **Яндекс Браузера**, Chrome Beta и Chromium: открытые/последние вкладки (`SNSS`), закладки, история SQLite (`-wal`/`-shm`), Top Sites, автозаполнение (`Web Data`), сайты/логины аккаунтов (`Login Data`) и поисковик. Плюс встроенное хранилище **«Пароли и аккаунты» (`Ctrl+Shift+P`)** с шифрованием **Windows DPAPI**, импортом/экспортом CSV и автоподстановкой в 1 клик. |
+| **✨ Кнопка-звезда → Gemini / любая нейросеть** | Нажатие на сияющую звезду в левом верхнем углу браузера открывает **Google Gemini** (или ChatGPT, Claude, Perplexity, DeepSeek, Grok, Алису или свой URL из **Настройки → Основные → Нейросеть**). ПКМ открывает выбор нейросети. |
+| **📁 Всегда сгруппированная папка «Luma»** | Переключатель «Сжать системные приложения в папку» удалён из Настроек, меню ПКМ и самой папки — системные окна всегда аккуратно собраны в «Luma». |
+| **📌 Статичная перетаскиваемая панель задач** | Закреплённые приложения стоят на фиксированных местах, не дублируются при запуске и не прыгают при смене фокуса. Поддерживается перетаскивание мышью на горизонтальной и вертикальной панелях, кнопки `▲`/`▼` в Настройках и ПКМ «Закрепить / Открепить на панели задач». |
 | **🎙 Luma Voice (голосовой ассистент)** | Глобальный хоткей **`Alt+V`** (Rust Win32) и кнопка микрофона рядом со сферой Luma AI: 60 FPS звуковая волна, STT (`SpeechRecognition`), TTS (Web Speech + Windows SAPI5), фраза «Привет, Лума», текстовый ввод и реальные команды ОС + **Luma AI 2.0 (2 100+ параметров)**. |
 | **🛡️ Неразрушимое восстановление панели задач Windows** | Полностью устранено исчезновение панели задач при выходе: флаг `shellShuttingDown` блокирует keeper-горутину, безусловное восстановление `Shell_TrayWnd`/`Shell_SecondaryTrayWnd` через `ShowWindow(SW_SHOW)` + `SetWindowPos(SWP_SHOWWINDOW)` + `WM_SETTINGCHANGE` + `SPI_SETWORKAREA`, Rust fail-safe (`SetConsoleCtrlHandler`) и `POST /api/kernel/taskbar/restore`. |
 | **🔍 Стабильный CircleX Search** | Изолированный профиль `WebView2_Browser`, честная детекция защищённых сайтов и антибот-страниц (без обхода) с кнопками быстрого перехода в **Luma Browser (Chromium)** или выбранный браузер. |
@@ -53,37 +55,43 @@
 
 ---
 
-## Сравнение редакций **Luma OS `2.1.0`**
+## Сравнение редакций **Luma OS `2.1.2`**
 
-| Возможности | `Luma OS 2.1.0 Base` | `Luma OS 2.1.0 Pro` | `Beta H26.12.8 (Архив)` |
+| Возможности | `Luma OS 2.1.2 Base` | `Luma OS 2.1.2 Pro` | `Beta H26.12.8 (Архив)` |
 | :--- | :---: | :---: | :---: |
 | **Цикл обновлений** | Стабильный `2.x.x` | Стабильный `2.x.x` | Архивная бета `H26.12.x` |
 | **Rust-ядро `LumaCore-RS 4.0` + Оболочка WebView2 + CircleX + Трей + DI 2.0** | ✅ Полностью | ✅ Полностью | ✅ |
-| **Luma Browser + Центр автономности + Luma Voice + Фикс панели задач** | **✅ Полностью** | **✅ Полностью** | — |
+| **Luma Browser 2.1.2 (вкладки ×, Chrome/Яндекс, DPAPI/CSV, AI-звезда) + Статичная панель задач** | **✅ Полностью** | **✅ Полностью** | — |
 | **23 автономных приложения (обновляются без ОС)** | ✅ Полностью | ✅ Полностью | 21 модуль |
 | **Права в Windows** | Пользователь (без UAC) | **Полные права Администратора (UAC)** | Base или Pro |
 
 ---
 
-## Скачать актуальную версию (`2.0.5`) и Бета-клиент (`H26.12.8`)
+## Скачать актуальную версию (`2.1.2`) и `Luma Browser 2.1.2`
 
 Файлы полностью автономны (установка не требуется — просто скачайте и запустите):
 
 | Сборка | Описание | Прямая ссылка |
 | :--- | :--- | :--- |
-| **👑 Luma OS 2.0.5 Pro (Стабильная · Рекомендуем)** | Полные права Администратора (UAC), 21 автономный модуль, Бета-переключатель | [**LumaOS_2.0.5_Pro.exe**](https://github.com/Tveexty/L_H-3.0/raw/main/LumaOS_2.0.5_Pro.exe) |
-| **⬇️ Luma OS 2.0.5 Base (Стабильная)** | Версия без окна UAC при старте со всеми возможностями `2.0.5` | [**LumaOS_2.0.5_Base.exe**](https://github.com/Tveexty/L_H-3.0/raw/main/LumaOS_2.0.5_Base.exe) |
-| **🦀 Beta H26.12.8 Pro (Оболочка поверх Windows + CircleX WebView2 + Rust)** | Актуальный бета-клиент с полным режимом оболочки поверх Windows, AlwaysOnTop, 100% рабочим CircleX Search WebView2, скрытыми значками трея и UAC | [**beta/LumaOS_H26.12.8_Pro.exe**](https://github.com/Tveexty/L_H-3.0/raw/main/beta/LumaOS_H26.12.8_Pro.exe) |
-| **🦀 Beta H26.12.8 Base (Оболочка поверх Windows + CircleX WebView2 + Rust)** | Актуальный бета-клиент с полным режимом оболочки поверх Windows, AlwaysOnTop, 100% рабочим CircleX Search WebView2 и скрытыми значками трея без UAC | [**beta/LumaOS_H26.12.8_Base.exe**](https://github.com/Tveexty/L_H-3.0/raw/main/beta/LumaOS_H26.12.8_Base.exe) |
+| **👑 Luma OS 2.1.2 Pro (Стабильная · Рекомендуем)** | Полные права Администратора (UAC), статичная панель задач, всегда сгруппированная папка «Luma», Luma Browser 2.1.2 | [**LumaOS_2.1.2_Pro.exe**](https://github.com/Tveexty/L_H-3.0/raw/main/LumaOS_2.1.2_Pro.exe) |
+| **⬇️ Luma OS 2.1.2 Base (Стабильная)** | Версия без окна UAC при старте со всеми возможностями `2.1.2` | [**LumaOS_2.1.2_Base.exe**](https://github.com/Tveexty/L_H-3.0/raw/main/LumaOS_2.1.2_Base.exe) |
+| **🌐 Luma Browser 2.1.2 (Отдельное окно)** | Вкладки с `×`, импорт Chrome/Яндекс (SNSS, закладки, история, автозаполнение), DPAPI-хранилище паролей (CSV) и AI-звезда Gemini | [**LumaBrowser.exe**](https://github.com/Tveexty/L_H-3.0/raw/main/LumaBrowser.exe) |
+| **🦀 Beta H26.12.8 Pro (Архив Beta)** | Архивный бета-клиент `H26.12.x` с полным режимом оболочки поверх Windows и CircleX Search WebView2 | [**beta/LumaOS_H26.12.8_Pro.exe**](https://github.com/Tveexty/L_H-3.0/raw/main/beta/LumaOS_H26.12.8_Pro.exe) |
+| **🦀 Beta H26.12.8 Base (Архив Beta)** | Архивный бета-клиент `H26.12.x` без UAC | [**beta/LumaOS_H26.12.8_Base.exe**](https://github.com/Tveexty/L_H-3.0/raw/main/beta/LumaOS_H26.12.8_Base.exe) |
 
 <details>
-<summary><strong>Архив версий для отката (все 76 прошлых сборок сохранены в <code>builds/</code>)</strong></summary>
+<summary><strong>Архив версий для отката (все 82 прошлых сборки сохранены в <code>builds/</code>)</strong></summary>
 
 <br />
 
 > Все прошлые сборки сохранены без удалений — вы можете в любой момент скачать нужную версию или откатиться внутри самой Luma OS через **Настройки → Обновления и откат**.
 
-### Ветка `2.0_Horizon` (`builds/2.0_Horizon/` — 12 сборок)
+### Ветка `2.1_Horizon` (`builds/2.1_Horizon/` — 4 сборки)
+- **2.1.1:** [Pro](https://github.com/Tveexty/L_H-3.0/raw/main/builds/2.1_Horizon/LumaOS_2.1.1_Pro.exe) · [Base](https://github.com/Tveexty/L_H-3.0/raw/main/builds/2.1_Horizon/LumaOS_2.1.1_Base.exe) ([Патч-ноут](docs/patch_notes/PATCH_NOTES_2.1.1.md))
+- **2.1.0:** [Pro](https://github.com/Tveexty/L_H-3.0/raw/main/builds/2.1_Horizon/LumaOS_2.1.0_Pro.exe) · [Base](https://github.com/Tveexty/L_H-3.0/raw/main/builds/2.1_Horizon/LumaOS_2.1.0_Base.exe) ([Патч-ноут](docs/patch_notes/PATCH_NOTES_2.1.0.md))
+
+### Ветка `2.0_Horizon` (`builds/2.0_Horizon/` — 14 сборок)
+- **2.0.5:** [Pro](https://github.com/Tveexty/L_H-3.0/raw/main/builds/2.0_Horizon/LumaOS_2.0.5_Pro.exe) · [Base](https://github.com/Tveexty/L_H-3.0/raw/main/builds/2.0_Horizon/LumaOS_2.0.5_Base.exe) ([Патч-ноут](docs/patch_notes/PATCH_NOTES_2.0.5.md))
 - **2.0.4b:** [Pro](https://github.com/Tveexty/L_H-3.0/raw/main/builds/2.0_Horizon/LumaOS_2.0.4b_Pro.exe) · [Base](https://github.com/Tveexty/L_H-3.0/raw/main/builds/2.0_Horizon/LumaOS_2.0.4b_Base.exe) ([Патч-ноут](docs/patch_notes/PATCH_NOTES_2.0.4b.md))
 - **2.0.4:** [Pro](https://github.com/Tveexty/L_H-3.0/raw/main/builds/2.0_Horizon/LumaOS_2.0.4_Pro.exe) · [Base](https://github.com/Tveexty/L_H-3.0/raw/main/builds/2.0_Horizon/LumaOS_2.0.4_Base.exe) ([Патч-ноут](docs/patch_notes/PATCH_NOTES_2.0.4.md))
 - **2.0.3:** [Pro](https://github.com/Tveexty/L_H-3.0/raw/main/builds/2.0_Horizon/LumaOS_2.0.3_Pro.exe) · [Base](https://github.com/Tveexty/L_H-3.0/raw/main/builds/2.0_Horizon/LumaOS_2.0.3_Base.exe) ([Патч-ноут](docs/patch_notes/PATCH_NOTES_2.0.3.md))

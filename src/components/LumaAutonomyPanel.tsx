@@ -196,7 +196,7 @@ export const LumaAutonomyPanel: React.FC<LumaAutonomyPanelProps> = ({
                 });
                 const d = await r.json();
                 if (d?.launched) {
-                  onPushToast('Luma Browser 2.1.1', 'Запущен как отдельное приложение', 'success');
+                  onPushToast('Luma Browser 2.1.2', 'Запущен как отдельное приложение', 'success');
                 } else {
                   onOpenBrowser();
                 }

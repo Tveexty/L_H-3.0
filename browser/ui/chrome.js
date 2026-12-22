@@ -96,7 +96,7 @@ function renderMenu(){
  '<div class="group">'+menu("new","plus","Новая вкладка","Ctrl+T")+(state.reopen?menu("restore","history","Вернуть вкладку","Ctrl+Shift+T"):"")+
  (tab.url?'<div class="row menuitem">'+icon("search")+'Масштаб<div class="space"></div><button data-zoom="-1">−</button><button data-zoom="0" title="Сбросить">'+Math.round(state.zoom*100)+'%</button><button data-zoom="1">+</button></div>':"")+
  menu("full","full","На весь экран","F11")+'</div><div class="group">'+menu("game","game","Режим Game",p.game?"Включён":"Выключен")+
- menu("clockStyle","clock","Виджеты")+menu("import","import","Импорт из Chrome")+menu("settings","settings","Настройки","Ctrl+,")+'</div>';
+ menu("clockStyle","clock","Виджеты")+menu("passwords","key","Пароли и аккаунты","Ctrl+Shift+P")+menu("import","import","Импорт (Chrome / Яндекс)")+menu("settings","settings","Настройки","Ctrl+,")+'</div>';
 }
 function renderLibrary(){
  visibleRows=40;listFilter="all";
@@ -105,54 +105,132 @@ function renderLibrary(){
  content.innerHTML='<label class="find">'+icon("search")+'<input id="filter" type="search" placeholder="'+placeholder+'"></label>'+
  (files?'<div class="fileTabs">'+pick("filter","all","Все",true)+pick("filter","active","Активные",false)+pick("filter","done","Готовые",false)+'</div>':"")+
  '<div id="entries"></div><div class="listFoot">'+(files?'<button data-go="archive">Архив WebView2</button><button data-clean="files">Очистить список</button>':
- panel==="history"?'<button data-go="import">Импорт из Chrome</button><button data-go="clearHistory" class="warn">Очистить историю Luma</button>':
- panel==="bookmarks"?'<button data-go="import">Импорт из Google Chrome</button>':"")+'</div>';
+ panel==="history"?'<button data-go="import">Импорт (Chrome / Яндекс)</button><button data-go="clearHistory" class="warn">Очистить историю Luma</button>':
+ panel==="bookmarks"?'<button data-go="import">Импорт (Chrome / Яндекс)</button>':"")+'</div>';
  $("#filter").oninput=()=>{visibleRows=40;entries()};entries();
 }
 let chromeProfilesCache=null,chromeImporting=false,chromeImportSummary=null;
+let vaultItems=[],revealedPasswords=new Map(),editingVaultOpen=false,csvSummary=null,vaultQuery="";
+function vaultClick(d){
+ const act=d.vaultAct,id=d.id||"";
+ if(act==="open"&&d.url){send("newUrl",d.url);show("");return}
+ if(act==="fill"){send("vaultFill",id);return}
+ if(act==="copyUser"){send("vaultCopy",{id,kind:"username"});return}
+ if(act==="copyPass"){send("vaultCopy",{id,kind:"password"});return}
+ if(act==="reveal"){
+  if(revealedPasswords.has(id)){revealedPasswords.delete(id);renderPasswords()}
+  else send("vaultReveal",id);
+  return;
+ }
+ if(act==="delete"){send("vaultDelete",id);return}
+}
+function renderPasswords(){
+ const curHost=host(tab.url).replace(/^www\./,"").toLowerCase();
+ const q=(vaultQuery||"").trim().toLowerCase();
+ const filtered=vaultItems.filter(v=>!q||((v.name+" "+v.url+" "+v.username+" "+(v.note||"")).toLowerCase().includes(q)));
+ const sorted=[...filtered].sort((a,b)=>{
+  const ah=curHost&&host(a.url).replace(/^www\./,"").toLowerCase()===curHost?0:1;
+  const bh=curHost&&host(b.url).replace(/^www\./,"").toLowerCase()===curHost?0:1;
+  return ah-bh;
+ });
+ const csvBanner=csvSummary?(csvSummary.ok
+  ?'<div class="group"><div class="muted">Импорт CSV завершён: <b>+'+csvSummary.added+'</b> новых, обновлено: <b>'+csvSummary.updated+'</b> (всего: '+csvSummary.total+').</div></div>'
+  :'<p class="warn">'+esc(csvSummary.error||"Ошибка импорта CSV")+'</p>'):"";
+ const addForm=editingVaultOpen?'<div class="group"><h3>Новый аккаунт</h3>'+
+  '<label>Сайт (URL)<input id="vUrl" class="field" placeholder="https://example.com" value="'+esc(tab.url||"")+'"></label>'+
+  '<label>Название<input id="vName" class="field" placeholder="Example" value="'+esc(host(tab.url)||"")+'"></label>'+
+  '<label>Логин / Email<input id="vUser" class="field" placeholder="name@example.com"></label>'+
+  '<label>Пароль<input id="vPass" type="password" class="field" placeholder="Пароль"></label>'+
+  '<label>Заметка<input id="vNote" class="field" placeholder="Необязательно"></label>'+
+  '<button class="primary" data-go="vaultSaveNew">Сохранить в хранилище</button></div>':"";
+ const rows=sorted.map(v=>{
+  const vh=host(v.url).replace(/^www\./,"").toLowerCase();
+  const isHere=!!(curHost&&vh===curHost);
+  const shown=revealedPasswords.has(v.id)?revealedPasswords.get(v.id):null;
+  return '<div class="record vaultRow">'+
+   '<div class="vaultTop"><i>'+esc((v.name||vh||"?")[0].toUpperCase())+'</i><div class="trim"><b>'+esc(v.name||vh)+
+   (isHere?'<span class="vaultBadge">Текущий сайт</span>':"")+'</b><small>'+esc(v.username||"Без логина")+(v.source?' · '+esc(v.source):"")+'</small></div></div>'+
+   (shown!==null?'<div class="vaultSecret">'+esc(shown||"(пароль не сохранён)")+'</div>':"")+
+   (!v.hasPassword?'<small class="muted">Без пароля — нажмите «Импорт CSV» или добавьте вручную</small>':"")+
+   '<div class="vaultTools">'+
+   (v.url?'<button data-vault-act="open" data-url="'+esc(v.url)+'" title="Открыть сайт">'+icon("arrow")+'Открыть</button>':"")+
+   (v.hasPassword||v.username?'<button data-vault-act="fill" data-id="'+esc(v.id)+'" title="Подставить на текущей вкладке">'+icon("check")+'Заполнить</button>':"")+
+   (v.username?'<button data-vault-act="copyUser" data-id="'+esc(v.id)+'" title="Копировать логин">'+icon("copy")+'Логин</button>':"")+
+   (v.hasPassword?'<button data-vault-act="copyPass" data-id="'+esc(v.id)+'" title="Копировать пароль">'+icon("key")+'Пароль</button><button data-vault-act="reveal" data-id="'+esc(v.id)+'" title="Показать/скрыть">'+icon("eye")+'</button>':"")+
+   '<button class="warn" data-vault-act="delete" data-id="'+esc(v.id)+'" title="Удалить">'+icon("x")+'</button>'+
+   '</div></div>';
+ }).join("");
+ content.innerHTML='<p class="muted">Локальное хранилище зашифровано средствами Windows DPAPI (только для вашего профиля Windows).</p>'+
+  '<label class="find">'+icon("search")+'<input id="vaultFilter" type="search" placeholder="Поиск сайта или логина" value="'+esc(vaultQuery)+'"></label>'+
+  '<div class="vaultActions">'+
+  '<button class="secondary" data-go="vaultNew">'+icon("plus")+'Добавить</button>'+
+  '<button class="secondary" data-go="vaultImportCsv">'+icon("import")+'Импорт CSV</button>'+
+  '<button class="secondary" data-go="vaultExportCsv">'+icon("upload")+'Экспорт</button>'+
+  '</div>'+csvBanner+addForm+
+  (rows||'<div class="empty">'+icon("key")+'<strong>'+(q?"Ничего не найдено":"Хранилище пусто")+'</strong><p>Импортируйте пароли из Chrome или Яндекс Браузера через CSV либо добавьте аккаунт вручную.</p></div>')+
+  '<div class="group"><div class="muted"><b>Как перенести пароли:</b><br>• Chrome: <b>chrome://password-manager/settings</b> → Экспорт паролей<br>• Яндекс: <b>browser://passwords</b> → Экспорт в CSV</div><button class="secondary" data-go="import">Перейти к импорту вкладок и данных</button></div>';
+ const filterEl=$("#vaultFilter");
+ if(filterEl)filterEl.oninput=()=>{vaultQuery=filterEl.value;renderPasswords()};
+}
 function renderChromeImport(){
+ const csvCard='<div class="group"><h3>Пароли из Chrome / Яндекс (CSV)</h3>'+
+  '<p class="muted">Значения паролей в Chrome и Яндекс защищены системным шифрованием этих браузеров. Экспортируйте их в CSV в настройках браузера и импортируйте в зашифрованное хранилище Luma (DPAPI):</p>'+
+  '<p class="muted">• Chrome: <b>chrome://password-manager/settings</b> → Экспорт паролей<br>• Яндекс: <b>browser://passwords</b> → Экспорт в CSV</p>'+
+  (csvSummary?(csvSummary.ok?'<p class="muted">Добавлено паролей: <b>+'+csvSummary.added+'</b>, обновлено: <b>'+csvSummary.updated+'</b></p>':'<p class="warn">'+esc(csvSummary.error||"")+'</p>'):"")+
+  '<button class="secondary" data-go="vaultImportCsv">Импортировать пароли (.csv)</button>'+
+  '<button class="secondary" data-go="passwords">Открыть хранилище паролей ('+vaultItems.length+')</button></div>';
  if(chromeImportSummary){
   const r=chromeImportSummary;
   if(!r.ok){
-   content.innerHTML='<p class="warn">'+esc(r.error||"Не удалось выполнить импорт")+'</p><button class="secondary" data-go="refreshChromeProfiles">Повторить поиск профилей</button>';
+   content.innerHTML='<p class="warn">'+esc(r.error||"Не удалось выполнить импорт")+'</p><button class="secondary" data-go="refreshChromeProfiles">Повторить поиск профилей</button>'+csvCard;
    return;
   }
-  content.innerHTML='<div class="group"><h3>Импорт завершён</h3><p class="muted">Профиль: '+esc(r.profileName||"Chrome")+'</p>'+
-   '<div class="numbers"><div><strong>+'+(r.bookmarksAdded||0)+'</strong>закладок</div><div><strong>+'+(r.historyAdded||0)+'</strong>истории</div></div>'+
-   '<div class="numbers"><div><strong>+'+(r.tilesAdded||0)+'</strong>плиток</div><div><strong>+'+(r.pinsAdded||0)+'</strong>на панели</div></div>'+
+  content.innerHTML='<div class="group"><h3>Импорт завершён</h3><p class="muted">Профиль: '+esc(r.profileName||"Браузер")+'</p>'+
+   '<div class="importStats">'+
+   '<div><strong>+'+(r.tabsOpened||0)+'</strong>вкладок</div>'+
+   '<div><strong>+'+(r.bookmarksAdded||0)+'</strong>закладок</div>'+
+   '<div><strong>+'+(r.historyAdded||0)+'</strong>истории</div>'+
+   '<div><strong>+'+(r.accountsAdded||0)+'</strong>аккаунтов</div>'+
+   '<div><strong>+'+(r.autofillAdded||0)+'</strong>автозап.</div>'+
+   '<div><strong>+'+(r.tilesAdded||0)+'</strong>плиток</div>'+
+   '</div>'+
    (r.detectedEngine?'<p class="muted">Поисковик по умолчанию: '+esc(r.detectedEngine)+'</p>':"")+
-   '</div><button class="primary" data-go="bookmarks">Открыть закладки</button><button class="secondary" data-go="refreshChromeProfiles">Импортировать ещё</button>';
+   '</div><button class="primary" data-go="bookmarks">Открыть закладки</button><button class="secondary" data-go="refreshChromeProfiles">Импортировать ещё</button>'+csvCard;
   return;
  }
  if(chromeImporting){
-  content.innerHTML='<div class="empty">'+icon("import")+'<strong>Импортируем данные…</strong><p>Читаем закладки, историю и топ-сайты Google Chrome.</p></div>';
+  content.innerHTML='<div class="empty">'+icon("import")+'<strong>Импортируем данные…</strong><p>Переносим вкладки, закладки, историю, автозаполнение и сайты аккаунтов.</p></div>';
   return;
  }
  if(chromeProfilesCache===null){
-  content.innerHTML='<div class="empty">'+icon("import")+'<strong>Поиск профилей Chrome…</strong><p>Проверяем установленные профили на этом ПК.</p></div>';
+  content.innerHTML='<div class="empty">'+icon("import")+'<strong>Поиск профилей Chrome и Яндекс…</strong><p>Проверяем установленные профили на этом ПК.</p></div>';
   send("chromeProfiles");
   return;
  }
  if(!chromeProfilesCache.length){
-  content.innerHTML='<div class="empty">'+icon("globe")+'<strong>Профили Chrome не найдены</strong><p>Убедитесь, что Google Chrome установлен и в нём есть профиль с закладками или историей.</p></div>'+
-   '<button class="secondary" data-go="refreshChromeProfiles">Обновить список</button>';
+  content.innerHTML='<div class="empty">'+icon("globe")+'<strong>Профили не найдены</strong><p>Убедитесь, что Google Chrome или Яндекс Браузер установлен на этом ПК.</p></div>'+
+   '<button class="secondary" data-go="refreshChromeProfiles">Обновить список</button>'+csvCard;
   return;
  }
  const opts=chromeProfilesCache.map((pr,i)=>{
-  const tags=[pr.hasBookmarks?"закладки":"",pr.hasHistory?"история":"",pr.hasTopSites?"топ-сайты":""].filter(Boolean).join(", ");
-  return '<option value="'+esc(pr.path)+'"'+(i===0?" selected":"")+'>'+esc(pr.browserName+" · "+pr.name+(tags?" ("+tags+")":""))+'</option>';
+  const tags=[pr.hasSessions?"вкладки":"",pr.hasBookmarks?"закладки":"",pr.hasHistory?"история":"",pr.hasAutofill?"автозаполнение":"",pr.hasLogins?"аккаунты":""].filter(Boolean).join(", ");
+  const mail=pr.accountEmail?" · "+pr.accountEmail:"";
+  return '<option value="'+esc(pr.path)+'"'+(i===0?" selected":"")+'>'+esc(pr.browserName+" · "+pr.name+mail+(tags?" ("+tags+")":""))+'</option>';
  }).join("");
- content.innerHTML='<p class="muted">Можно импортировать данные даже когда Google Chrome открыт — база истории безопасно копируется во временный каталог.</p>'+
+ content.innerHTML='<p class="muted">Поддерживаются Google Chrome, Яндекс Браузер, Chrome Beta и Chromium. Импорт работает даже при открытом браузере.</p>'+
   '<label class="row">Профиль</label><select id="chromeProfile" class="field">'+opts+'</select>'+
   '<div class="group">'+
+  '<label class="row">Открытые / последние вкладки<input type="checkbox" id="impTabs" checked></label>'+
   '<label class="row">Закладки<input type="checkbox" id="impBookmarks" checked></label>'+
   '<label class="row">История посещений (до 400)<input type="checkbox" id="impHistory" checked></label>'+
   '<label class="row">Быстрые ссылки (Top Sites)<input type="checkbox" id="impTiles" checked></label>'+
+  '<label class="row">Автозаполнение форм<input type="checkbox" id="impAutofill" checked></label>'+
+  '<label class="row">Сайты и логины аккаунтов<input type="checkbox" id="impAccounts" checked></label>'+
   '<label class="row">Панель закладок → боковая панель<input type="checkbox" id="impPinBar"></label>'+
   '<label class="row">Поисковая система<input type="checkbox" id="impEngine" checked></label>'+
   '</div>'+
-  '<button class="primary" data-go="runChromeImport">Импортировать из Chrome</button>'+
-  '<button class="secondary" data-go="refreshChromeProfiles">Обновить список профилей</button>';
+  '<button class="primary" data-go="runChromeImport">Импортировать данные</button>'+
+  '<button class="secondary" data-go="refreshChromeProfiles">Обновить список профилей</button>'+csvCard;
 }
 function applyChromeImportResult(r){
  chromeImporting=false;
@@ -188,9 +266,9 @@ function applyChromeImportResult(r){
   }
   if(r.detectedEngine&&engines[r.detectedEngine]){p.engine=r.detectedEngine}
   save();tiles();pins();appearance();activeButtons();
-  toast("Импорт из Chrome завершён");
+  toast("Импорт завершён: +"+(r.tabsOpened||0)+" вкладок");
  }else{
-  toast(r.error||"Ошибка импорта из Chrome");
+  toast(r.error||"Ошибка импорта");
  }
  if(panel==="import")renderChromeImport();
 }
