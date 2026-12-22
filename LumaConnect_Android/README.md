@@ -1,3 +1,19 @@
+# Luma Connect β 2.0.5 для H26.12.9
+
+[APK](https://github.com/Tveexty/L_H-3.0/raw/main/LumaConnect_Android/LumaConnect_H26.12.9.apk) · [Инструкция по функциям и ограничениям](../docs/patch_notes/PATCH_NOTES_H26.12.9.md) · [SHA-256](../beta/SHA256SUMS_H26.12.9.txt)
+
+Для теста откройте Luma Connect на ПК, начните сопряжение и введите IP и 8 цифр на телефоне. Сверьте отпечаток на обоих устройствах. Доступ к звонкам, уведомлениям SMS и трансляции включается отдельно. Завершите соединение после использования. Клиент ставится отдельно от стабильной версии.
+
+## Сборка беты
+
+Используйте ветку [beta/H26.12.9](https://github.com/Tveexty/L_H-3.0/tree/beta/H26.12.9/LumaConnect_Android), JDK 17, Android SDK 34, Build Tools 35.0.0 и zip. Укажите каталог SDK в `ANDROID_HOME`. Вне репозитория подготовьте свой ключ подписи и задайте переменные `LUMA_KEYSTORE_PATH`, `LUMA_KEYSTORE_PASS`, `LUMA_KEY_ALIAS` и `LUMA_KEY_PASS` в окружении сборки. Из корня выполните `bash LumaConnect_Android/build_apk.sh`. Ключи и пароли не входят в Git.
+
+Скрипт компилирует Java, упаковывает ресурсы, подписывает и проверяет `LumaConnect_H26.12.9.apk`. Минимальная версия Android 7.0, целевой API 34. Для обновления уже установленной беты требуется та же подпись.
+
+---
+
+## Архивная инструкция для старого клиента
+
 # Luma Connect 1.7.1 — Android Companion App (Luma OSWave & 1-Tap UI)
 
 Официальное мобильное приложение-компаньон **Luma Connect** для **Luma OS 1.7.1 (Oxygen · O-8)** в стиле Cryo-Glass Oxygen.

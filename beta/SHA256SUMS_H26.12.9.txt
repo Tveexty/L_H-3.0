@@ -1,0 +1,3 @@
+5f8407cc911b0c2fb8b2c13eaf147ed363c51a8a8e30dc412bcef59e8c9b5962  beta/LumaOS_H26.12.9_Base.exe
+4622e0f3bd8d9e2b93e86f341d1e07ff74dd32488cb227072794bb33b47a5090  beta/LumaOS_H26.12.9_Pro.exe
+feec50d9511ad54b39167e6011547461655ca5bae605e00e1d6f73b565e0a384  LumaConnect_Android/LumaConnect_H26.12.9.apk

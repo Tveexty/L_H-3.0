@@ -6,6 +6,10 @@
 
 # Luma OS 2.1.2 — **Horizon Autonomy · `LumaCore-RS 4.0` (`Base` & `Pro`)**
 
+**Бета H26.12.9 для будущей Luma OS 2.2** · Luma AI с Ollama, Face ID v3 и Luma Connect для Android
+
+[Base x64](https://github.com/Tveexty/L_H-3.0/raw/main/beta/LumaOS_H26.12.9_Base.exe) · [Pro x64](https://github.com/Tveexty/L_H-3.0/raw/main/beta/LumaOS_H26.12.9_Pro.exe) · [Android](https://github.com/Tveexty/L_H-3.0/raw/main/LumaConnect_Android/LumaConnect_H26.12.9.apk) · [Патч-ноут](docs/patch_notes/PATCH_NOTES_H26.12.9.md) · [SHA-256](beta/SHA256SUMS_H26.12.9.txt) · [Исходники беты](https://github.com/Tveexty/L_H-3.0/tree/beta/H26.12.9)
+
 **Обновлённый отдельный браузер Luma Browser `2.2.0` (`LumaBrowser.exe` — вертикальные вкладки слева, единая кнопка трея сверху, папки вкладок, менеджер расширений `.zip`/`.crx`, удаление базы данных, 10 тем и кастомизация, AdBlock Pro + Element Zapper, управление Cookie, автопереводчик страниц на 14 языков и крупная обновлённая иконка), работающий независимо от Luma OS `2.1.2` (всегда сгруппированная папка «Luma» и статичные перетаскиваемые закреплённые приложения на панели задач).**
 
 <p>
@@ -78,6 +82,7 @@
 | **👑 Luma OS 2.1.2 Pro (Стабильная · Рекомендуем)** | Полные права Администратора (UAC), статичная панель задач, всегда сгруппированная папка «Luma» | [**LumaOS_2.1.2_Pro.exe**](https://github.com/Tveexty/L_H-3.0/raw/main/LumaOS_2.1.2_Pro.exe) |
 | **⬇️ Luma OS 2.1.2 Base (Стабильная)** | Версия без окна UAC при старте со всеми возможностями `2.1.2` | [**LumaOS_2.1.2_Base.exe**](https://github.com/Tveexty/L_H-3.0/raw/main/LumaOS_2.1.2_Base.exe) |
 | **🌐 Luma Browser 2.2.0 (Отдельное обновление)** | Вертикальные вкладки, единый трей, папки, расширения (`.zip`/`.crx`), удаление БД, 10 тем, AdBlock Pro + Element Zapper, Cookie, автопереводчик и новая иконка ([Патч-ноут](docs/patch_notes/PATCH_NOTES_BROWSER_2.2.0.md)) | [**LumaBrowser.exe**](https://github.com/Tveexty/L_H-3.0/raw/main/LumaBrowser.exe) |
+| **Beta H26.12.9** | Тест функций Luma OS 2.2 · [Патч-ноут](docs/patch_notes/PATCH_NOTES_H26.12.9.md) | [Base x64](https://github.com/Tveexty/L_H-3.0/raw/main/beta/LumaOS_H26.12.9_Base.exe) · [Pro x64](https://github.com/Tveexty/L_H-3.0/raw/main/beta/LumaOS_H26.12.9_Pro.exe) · [Android](https://github.com/Tveexty/L_H-3.0/raw/main/LumaConnect_Android/LumaConnect_H26.12.9.apk) |
 | **🦀 Beta H26.12.8 Pro (Архив Beta)** | Архивный бета-клиент `H26.12.x` с полным режимом оболочки поверх Windows и CircleX Search WebView2 | [**beta/LumaOS_H26.12.8_Pro.exe**](https://github.com/Tveexty/L_H-3.0/raw/main/beta/LumaOS_H26.12.8_Pro.exe) |
 | **🦀 Beta H26.12.8 Base (Архив Beta)** | Архивный бета-клиент `H26.12.x` без UAC | [**beta/LumaOS_H26.12.8_Base.exe**](https://github.com/Tveexty/L_H-3.0/raw/main/beta/LumaOS_H26.12.8_Base.exe) |
 
@@ -134,13 +139,13 @@
 
 ---
 
-## Структура репозитория (`2.0.5` + Beta `H26.12.8`)
+## Структура репозитория (`2.1.2` + Beta `H26.12.9`)
 
 ```text
 L_H-3.0/
 ├── LumaOS_2.0.5_Pro.exe      # Актуальная стабильная Pro-сборка (полные права)
 ├── LumaOS_2.0.5_Base.exe     # Актуальная стабильная Base-сборка (без UAC)
-├── beta/                     # Бета-тест сборки канала H26.12.x (H26.12.1 – H26.12.8)
+├── beta/                     # Бета-тест сборки канала H26.12.x (H26.12.1 – H26.12.9)
 ├── rust_kernel/              # Гибридное Rust-ядро LumaCore-RS 4.0 (Security Gateway, Watchdog, Win32 Dynamic Island 2.0, Global Hotkeys)
 ├── apps/                     # 21 автономный модуль приложений с независимым GitHub OTA-обновлением
 ├── main.go                   # Точка входа подсистем LumaCore 3.0 (embed dist + sources)
@@ -152,7 +157,7 @@ L_H-3.0/
 ├── src/                      # Интерфейс React + TypeScript + Tailwind (Luma Glass UI, CircleX Search, Dynamic Island 2.0)
 ├── public/                   # 4K-обои Luma Horizon и системные ресурсы
 ├── builds/                   # Архив всех 76 прошлых .exe по веткам (для мгновенного отката)
-├── docs/patch_notes/         # Все патч-ноуты (1.6.1 – 2.0.5 и H26.12.1 – H26.12.8)
+├── docs/patch_notes/         # Все патч-ноуты (1.6.1 – 2.0.5 и H26.12.1 – H26.12.9)
 ├── LumaConnect_Android/      # Мобильный компаньон Luma Connect для Android
 ├── beta_manifest.json        # Манифест бета-канала H26.12.x
 ├── CHANGELOG.md              # Единый журнал изменений с навигацией
