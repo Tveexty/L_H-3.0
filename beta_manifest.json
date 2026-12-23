@@ -1,22 +1,30 @@
 {
   "schema_version": 1,
   "channel": "beta",
-  "latest_version": "H26.12.10",
-  "tag": "vH26.12.10",
+  "latest_version": "H26.12.11",
+  "tag": "vH26.12.11",
   "base_os_version": "2.1.2",
-  "title": "Luma OS Beta H26.12.10 · System Stability",
-  "published_at": "2026-12-23T06:00:00Z",
-  "pro_url": "https://github.com/Tveexty/L_H-3.0/raw/main/beta/LumaOS_H26.12.10_Pro.exe",
-  "base_url": "https://github.com/Tveexty/L_H-3.0/raw/main/beta/LumaOS_H26.12.10_Base.exe",
-  "notes_url": "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/docs/patch_notes/PATCH_NOTES_H26.12.10.md",
+  "title": "Luma OS Beta H26.12.11 · Luma Connect",
+  "published_at": "2026-12-23T06:18:38Z",
+  "pro_url": "https://github.com/Tveexty/L_H-3.0/raw/main/beta/LumaOS_H26.12.11_Pro.exe",
+  "base_url": "https://github.com/Tveexty/L_H-3.0/raw/main/beta/LumaOS_H26.12.11_Base.exe",
+  "notes_url": "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/docs/patch_notes/PATCH_NOTES_H26.12.11.md",
   "changelog": [
-    "Закреплённая панель задач остаётся на экране при просмотре видео и в режиме F11. Исправлено пересечение верхней панели с Dynamic Island.",
-    "Калькулятор, терминал и пользовательские веб-приложения сохраняют сеанс при сворачивании. Меню «Пуск» учитывает положение панели.",
-    "Заметки автоматически сохраняют текст. Календарь записывает события в профиль Luma OS, включая удаление последнего события.",
-    "Магазин проверяет содержимое пакета. В Smart Dock исправлен перенос файлов из Проводника. Система показывает результат команд Windows и драйвера геймпада.",
-    "Отдельный Luma Browser 2.2.1-beta сохраняет группу и место закрытой вкладки, улучшает поиск по папкам и перевод длинного текста."
+    "В Luma Connect 2.0.6 β можно выбрать SMS, Telegram, WhatsApp, Discord, VK и Signal для текущего подключения.",
+    "В центре уведомлений Luma появился фильтр Android. Сообщения можно искать по приложению, отправителю и тексту.",
+    "Быстрый ответ доступен с разрешения владельца телефона и при наличии действия ответа в уведомлении. Подтверждение Android показывается отдельно от ожидания.",
+    "При блокировке телефона передача сообщений приостанавливается. В баннере Luma для Android скрыты имя и текст.",
+    "В подсказке центра уведомлений можно проверить доступ Windows. Скрытие всех карточек в Luma больше не очищает центр уведомлений Windows."
   ],
   "builds": [
+    {
+      "version": "H26.12.11",
+      "tag": "vH26.12.11",
+      "date": "2026-12-23",
+      "pro_url": "https://github.com/Tveexty/L_H-3.0/raw/main/beta/LumaOS_H26.12.11_Pro.exe",
+      "base_url": "https://github.com/Tveexty/L_H-3.0/raw/main/beta/LumaOS_H26.12.11_Base.exe",
+      "summary": "Уведомления Android в Luma OS · выбор приложений, быстрые ответы и проверка доступа Windows"
+    },
     {
       "version": "H26.12.10",
       "tag": "vH26.12.10",

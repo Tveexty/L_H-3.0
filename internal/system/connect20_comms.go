@@ -18,7 +18,7 @@ import (
 )
 
 // ==================== LUMA OS 2.0: LUMA CONNECT 2.0 ECOSYSTEM ====================
-const CompanionAPK = "LumaConnect_H26.12.9.apk"
+const CompanionAPK = "LumaConnect_H26.12.11.apk"
 const CompanionURL = "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/LumaConnect_Android/" + CompanionAPK
 
 type PhoneContact struct {
@@ -201,7 +201,7 @@ func loadConnect20Locked() *Connect20State {
 	if b, err := os.ReadFile(connect20Path()); err == nil {
 		_ = json.Unmarshal(b, st)
 	}
-	st.APKVersion = "2.0.5-beta"
+	st.APKVersion = "2.0.6-beta"
 	st.APKGitHubURL = CompanionURL
 	c20State = st
 	return c20State
@@ -630,7 +630,7 @@ func RegisterConnect20Routes(mux *http.ServeMux) {
 	// Legacy simulations must never be reported as completed Android operations.
 	for _, route := range []string{"call", "sms", "pair"} {
 		mux.HandleFunc("/api/kernel/connect2/"+route, func(w http.ResponseWriter, r *http.Request) {
-			http.Error(w, "Откройте Luma Connect H26.12.9", http.StatusGone)
+			http.Error(w, "Откройте Luma Connect H26.12.11", http.StatusGone)
 		})
 	}
 }

@@ -16,7 +16,7 @@ for (const model of ['tiny_face_detector_model', 'face_landmark_68_tiny_model', 
   }
 }
 offlineAssets.set('face/LICENSE.txt', path.join(faceRoot, 'LICENSE'));
-const companion = 'LumaConnect_H26.12.9.apk';
+const companion = 'LumaConnect_H26.12.11.apk';
 offlineAssets.set(companion, path.join(rootDir, 'LumaConnect_Android', companion));
 
 export default defineConfig(() => {

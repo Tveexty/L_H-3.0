@@ -38,7 +38,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import org.json.JSONObject;
 
 /**
- * Luma Connect β — Native Android Ecosystem Application for Luma OS H26.12.9 (Horizon). Features:
+ * Luma Connect β — Native Android Ecosystem Application for Luma OS H26.12.11 (Horizon). Features:
  * 1. Live PC Screen Viewer + Touch/Click/Keyboard/Volume/Media Control 2. Real Phone -> PC Screen
  * Mirroring via Android MediaProjection (ScreenMirrorService) 3. Background Phone Unlock Guard
  * ("Это вы? Да / Нет") via UnlockGuardService
@@ -52,7 +52,8 @@ public class MainActivity extends Activity {
   private EditText pinEdit;
   private Button btnStartPcView;
   private JSONObject saving;
-  private Switch smsSwitch, callSwitch;
+  private Switch callSwitch;
+  private Button sourcesButton;
   private final Runnable refresh =
       new Runnable() {
         public void run() {
@@ -61,12 +62,19 @@ public class MainActivity extends Activity {
             statusTxt.setText((link.online() ? "Подключено · " : "Ожидание ПК · ") + link.base);
           else if (statusTxt.getText().toString().contains("https://")) {
             statusTxt.setText("Сеанс завершён");
-            smsSwitch.setChecked(false);
+
             callSwitch.setChecked(false);
             stopPcScreenLoop();
             pcScreenView.setImageDrawable(null);
             btnStartPcView.setText("Смотреть экран ПК");
           }
+          int selected = link == null ? 0 : Integer.bitCount(link.sources);
+          sourcesButton.setText(
+              selected == 0
+                  ? "Уведомления на ПК · Выбрать приложения"
+                  : "Уведомления на ПК · "
+                      + selected
+                      + (link.allowReply ? " · С ответами" : " · Только чтение"));
           boolean active = ScreenMirrorService.isRunning;
           mirrorStatusTxt.setText(active ? "Захват экрана активен" : "Захват экрана выключен");
           mirrorToggleBtn.setText(active ? "Остановить трансляцию" : "Транслировать экран на ПК");
@@ -120,7 +128,7 @@ public class MainActivity extends Activity {
     root.addView(hdr);
 
     TextView sub = new TextView(this);
-    sub.setText("Экосистема Luma OS H26.12.9 · Экран ПК · Трансляция · Защита входа");
+    sub.setText("Экосистема Luma OS H26.12.11 · Экран ПК · Трансляция · Защита входа");
     sub.setTextColor(Color.parseColor("#7DD3FC"));
     sub.setTextSize(12f);
     sub.setPadding(0, 2 * dp, 0, 14 * dp);
@@ -161,7 +169,7 @@ public class MainActivity extends Activity {
           stopService(new Intent(this, ScreenMirrorService.class));
           stopService(new Intent(this, UnlockGuardService.class));
           if (MobileLink.current != null) MobileLink.current.disconnect();
-          smsSwitch.setChecked(false);
+
           callSwitch.setChecked(false);
           statusTxt.setText("Отключено");
         });
@@ -186,31 +194,16 @@ public class MainActivity extends Activity {
               3010);
         });
     connCard.addView(callSwitch);
-    smsSwitch = new Switch(this);
-    smsSwitch.setTextColor(Color.WHITE);
-    smsSwitch.setText("SMS · Показывать текст и разрешить ответы");
-    smsSwitch.setChecked(MobileLink.messages);
-    smsSwitch.setOnCheckedChangeListener(
-        (v, on) -> {
-          MobileLink.messages = on && SmsReplies.listener != null;
-          if (on && SmsReplies.listener == null) {
-            v.setChecked(false);
-            new android.app.AlertDialog.Builder(this)
-                .setTitle("Доступ к уведомлениям")
-                .setMessage(
-                    "Android выдаёт доступ ко всем уведомлениям. Luma передаёт на ваш ПК только"
-                        + " уведомления приложения SMS с быстрым ответом. После выдачи доступа"
-                        + " включите переключатель снова.")
-                .setNegativeButton("Отмена", null)
-                .setPositiveButton(
-                    "Настройки",
-                    (d, i) ->
-                        startActivity(
-                            new Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS")))
-                .show();
-          }
-        });
-    connCard.addView(smsSwitch);
+    sourcesButton = makeSmallBtn("Уведомления на ПК · Выбрать приложения");
+    sourcesButton.setOnClickListener(v -> configureNotifications());
+    connCard.addView(sourcesButton);
+    TextView privacy = new TextView(this);
+    privacy.setText(
+        "Только для текущего подключения. При блокировке телефона передача сообщений"
+            + " приостанавливается.");
+    privacy.setTextColor(Color.parseColor("#94A3B8"));
+    privacy.setTextSize(12f);
+    connCard.addView(privacy);
     root.addView(connCard);
 
     // CARD 2: Live PC Screen Viewer & Remote Control
@@ -371,7 +364,7 @@ public class MainActivity extends Activity {
           pick.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
           pick.addCategory(Intent.CATEGORY_OPENABLE);
           startActivityForResult(
-              Intent.createChooser(pick, "Отправить в Luma OS H26.12.9"), REQ_PICK_FILE);
+              Intent.createChooser(pick, "Отправить в Luma OS H26.12.11"), REQ_PICK_FILE);
         });
     guardCard.addView(sendFileBtn);
     Button receive = makeSmallBtn("Получить файл с ПК");
@@ -430,6 +423,53 @@ public class MainActivity extends Activity {
 
   private String getPin() {
     return MobileLink.current == null ? "" : "paired";
+  }
+
+  private void configureNotifications() {
+    MobileLink link = MobileLink.current;
+    if (link == null) {
+      notice("Сначала подключитесь к своему ПК");
+      return;
+    }
+    if (SmsReplies.listener == null) {
+      new android.app.AlertDialog.Builder(this)
+          .setTitle("Доступ к уведомлениям")
+          .setMessage(
+              "Android предоставляет доступ ко всем уведомлениям. После выдачи доступа вернитесь"
+                  + " сюда и выберите приложения. На сопряжённый ПК будут переданы имена и тексты"
+                  + " их активных уведомлений.")
+          .setNegativeButton("Отмена", null)
+          .setPositiveButton(
+              "Настройки",
+              (d, i) ->
+                  startActivity(
+                      new Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS")))
+          .show();
+      return;
+    }
+    String[] choices = java.util.Arrays.copyOf(MessagePolicy.NAMES, MessagePolicy.NAMES.length + 1);
+    int last = choices.length - 1;
+    choices[last] = "Разрешить быстрые ответы с ПК";
+    boolean[] flags = new boolean[choices.length];
+    for (int i = 0; i < last; i++) flags[i] = (link.sources & (1 << i)) != 0;
+    flags[last] = link.allowReply;
+    new android.app.AlertDialog.Builder(this)
+        .setTitle("Показывать имя и текст на ПК")
+        .setMultiChoiceItems(choices, flags, (d, i, checked) -> flags[i] = checked)
+        .setNegativeButton("Отмена", null)
+        .setNeutralButton("Отключить все", (d, i) -> link.selectSources(0, false))
+        .setPositiveButton(
+            "Применить",
+            (d, which) -> {
+              if (link != MobileLink.current || SmsReplies.listener == null) {
+                notice("Подключитесь заново и проверьте доступ");
+                return;
+              }
+              int mask = 0;
+              for (int i = 0; i < last; i++) if (flags[i]) mask |= 1 << i;
+              link.selectSources(mask, flags[last]);
+            })
+        .show();
   }
 
   private void saveAndConnect() {

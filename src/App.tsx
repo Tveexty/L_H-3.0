@@ -1,4 +1,5 @@
 import { mobile } from './utils/mobile';
+import { usePhoneFeed } from './utils/phoneFeed';
 /**
  * @license
  * SPDX-License-Identifier: Apache-2.0
@@ -1770,6 +1771,8 @@ export default function App() {
   const [recordingActive, setRecordingActive] = useState<boolean>(false);
   const [recordingSeconds, setRecordingSeconds] = useState<number>(0);
   const [monitorModeLabel, setMonitorModeLabel] = useState<string>('Экран 1 · Luma OS');
+  const phoneFeed = usePhoneFeed();
+  const [windowsAccess, setWindowsAccess] = useState('');
   const [phoneSync, setPhoneSync] = useState<{
     paired: boolean;
     deviceName: string;
@@ -1902,15 +1905,30 @@ export default function App() {
     async function poll(){
       let delay=5000;
       try{
-        const {online,phone,paired}=await mobile();
+        const link = await mobile();
+        const {online,phone,paired}=link;
         if (!phone || typeof online !== "boolean") throw new Error("Luma Connect недоступен");
         if(disposed)return;
-        if(paired)delay=1800;
+        if (paired) delay = 1500;
+        const fresh = phoneFeed.sync(link);
+        if (fresh && notificationAlerts.current && !dndEnabledNotifRef.current) {
+          // Keep personal text out of transient banners and the native overlay.
+          setIncomingBanner({
+            id: fresh.id, source: 'system', sender: fresh.appName + ' · Android',
+            title: 'Luma Connect', body: 'Новое сообщение на телефоне', time: fresh.time,
+          });
+          if (incomingBannerTimerRef.current) window.clearTimeout(incomingBannerTimerRef.current);
+          incomingBannerTimerRef.current = window.setTimeout(() => setIncomingBanner(null), 5000);
+        }
         const call=online&&phone.Call==='ringing'?{id:phone.CallID,contact:'Входящий звонок',phone:phone.Device}:null;
         setPhoneSync(old=>old.paired===online && old.incomingCall?.id===call?.id && old.battery===phone.Battery && old.deviceName===phone.Device?old:{
           paired:online,deviceName:phone.Device,battery:phone.Battery,incomingCall:call
         });
-      }catch{if(!disposed)setPhoneSync(old=>old.paired?{...old,paired:false,incomingCall:null}:old)}
+      } catch {
+        if (disposed) return;
+        phoneFeed.sync();
+        setPhoneSync(old => old.paired ? { ...old, paired:false, incomingCall:null } : old);
+      }
       finally{if(!disposed)timer=window.setTimeout(poll,delay)}
     }
     void poll();
@@ -2335,20 +2353,14 @@ export default function App() {
       privateVault: true,
     };
   });
-  const [hubNotifications, setHubNotifications] = useState<ShadeNotificationItem[]>([
-    {
-      id: 'notif_oxygen_welcome_175',
-      source: 'system',
-      appName: 'Luma OS 1.9',
-      sender: 'Luma OS 2.0 Horizon',
-      title: 'Добро пожаловать в Luma OS 2.0 (Horizon · LumaCore 3.0)!',
-      body: 'Аппаратное управление экраном, защищённый Ethernet без влияния на Wi-Fi, обновлённый Luma Face ID v2, студия Luma AI 2.0 и мгновенная навигация ПКМ = Назад.',
-      time: new Date().toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' }),
-      dateLabel: 'Сегодня',
-      timestamp: Date.now(),
-      unread: true,
-    },
-  ]);
+  const [localNotifications, setHubNotifications] = useState<ShadeNotificationItem[]>([]);
+  const hubNotifications = useMemo(() => [...phoneFeed.cards, ...localNotifications]
+    .sort((a,b) => (b.timestamp || 0) - (a.timestamp || 0)), [phoneFeed.cards,localNotifications]);
+  const hideAllCards = () => {
+    phoneFeed.hide();
+    setHubNotifications([]);
+    setIncomingBanner(null);
+  };
   const [nightLightLevel, setNightLightLevel] = useState<number>(() => {
     try {
       const n = Number(localStorage.getItem('luma_night_light_v151') || '0');
@@ -3053,6 +3065,7 @@ export default function App() {
     logKernelEvent(title, message, type === 'warning' ? 'warn' : type === 'success' ? 'success' : 'info');
     setHubNotifications((prev) => [
       {
+        timestamp: Date.now(),
         id: `hn_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
         source: title.toLowerCase().includes('telegram') ? 'telegram' : 'system',
         sender: title,
@@ -5805,12 +5818,35 @@ export default function App() {
     }
   }, [dynamicIslandEnabled, islandPinOverAllWindows, islandShowNotifications]);
 
+  const notificationAlerts = useRef(notificationsEnabled);
+  notificationAlerts.current = notificationsEnabled;
+  useEffect(() => {
+    if (dndEnabled || !notificationsEnabled ||
+        (incomingBanner?.id.startsWith('phone-') && !phoneFeed.cards.some(item => item.id === incomingBanner.id))) {
+      setIncomingBanner(null);
+    }
+  }, [phoneFeed.cards, dndEnabled, notificationsEnabled, incomingBanner]);
   const dndEnabledNotifRef = useRef(dndEnabled);
   const isMutedNotifRef = useRef(isMuted);
   const triggerIslandPulseNotifRef = useRef(triggerIslandPulse);
   dndEnabledNotifRef.current = dndEnabled;
   isMutedNotifRef.current = isMuted;
   triggerIslandPulseNotifRef.current = triggerIslandPulse;
+
+  const focusNotification = async (item: ShadeNotificationItem) => {
+    if (!item.windows) return;
+    try {
+      const r = await fetch('/api/kernel/notifications/focus', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...item.windows, id: item.id, app: item.appName, title: item.title }),
+      });
+      if (r.ok && (await r.json()).focused) {
+        setNotifShadeOpen(false);
+        return;
+      }
+    } catch { /* The card stays available when Windows cannot focus its source. */ }
+    pushToast('Уведомления', 'Не удалось открыть окно приложения. Проверьте, запущено ли оно.', 'info');
+  };
 
   // --- Clean Zero-Spam Messenger Notification Poller (1.5.4: WHO, WHAT & WHEN — No Muted Channel "+4"!) ---
   useEffect(() => {
@@ -5848,13 +5884,18 @@ export default function App() {
       return 'system';
     };
 
+    let polling = false;
     const pollOsNotifications = async () => {
+      if (polling) return;
+      polling = true;
       try {
         const since = osNotifSinceRef.current;
         const querySince = since > 4000 ? since - 4000 : 0;
-        const r = await fetch(`/api/kernel/notifications/os${querySince > 0 ? `?since=${querySince}` : ''}`);
+        const r = await fetch(`/api/kernel/notifications/os${querySince > 0 ? `?since=${querySince}` : ''}`, { cache: 'no-store', signal: AbortSignal.timeout(5000) });
         if (!r.ok || !active) return;
         const d = await r.json();
+        if (!active) return;
+        setWindowsAccess(String(d?.diagnostics?.winrt_access_status || ''));
         const list = Array.isArray(d?.notifications) ? d.notifications : [];
         if (list.length === 0) {
           osNotifBootedRef.current = true;
@@ -5874,6 +5915,9 @@ export default function App() {
             id,
             source: mapAppKeyToSource(item.app_key || item.app || ''),
             appName: item.app || undefined,
+            windows: item.source === 'manual' ? undefined : {
+              app_key: String(item.app_key || ''), app_aumid: String(item.app_aumid || ''),
+            },
             sender: item.sender || item.title || item.app || 'Сообщение',
             chat: item.chat || undefined,
             title: item.title || item.app || 'Новое сообщение',
@@ -5894,7 +5938,7 @@ export default function App() {
           setHubNotifications((prev) => [...fresh, ...prev].slice(0, 120));
           const latest = fresh[0];
           const isBrandNew = wasBooted || Date.now() - maxCursor < 30000;
-          if (!dndEnabledNotifRef.current && isBrandNew) {
+          if (notificationAlerts.current && !dndEnabledNotifRef.current && isBrandNew) {
             // 1. Elastic rubber-band Luma Capsule alert
             triggerIslandPulseNotifRef.current(
               latest.chat && latest.chat !== latest.sender ? `${latest.sender} → ${latest.chat}` : latest.sender,
@@ -5914,6 +5958,8 @@ export default function App() {
         }
       } catch {
         // kernel offline / standalone preview
+      } finally {
+        polling = false;
       }
     };
 
@@ -13320,14 +13366,14 @@ export default function App() {
                         id: `notif_${Date.now()}`,
                         app: 'LumaCore',
                         icon: 'Bell',
-                        title: `Проверка уведомлений Luma OS ${liveSystem?.version || 'H26.12.10'}`,
-                        message: `Система оповещений Luma OS ${liveSystem?.version || 'H26.12.10'} работает штатно.`,
+                        title: `Проверка уведомлений Luma OS ${liveSystem?.version || 'H26.12.11'}`,
+                        message: `Система оповещений Luma OS ${liveSystem?.version || 'H26.12.11'} работает штатно.`,
                         time: tStr,
                         unread: true,
                       },
                       ...prev,
                     ]);
-                    pushToast(`Luma OS ${liveSystem?.version || 'H26.12.10'}`, 'Тестовое уведомление доставлено', 'success');
+                    pushToast(`Luma OS ${liveSystem?.version || 'H26.12.11'}`, 'Тестовое уведомление доставлено', 'success');
                   }}
                   surfaceCls={surfaceCls}
                   btnCls={btnCls}
@@ -14712,7 +14758,7 @@ export default function App() {
                           <StatusPill active={updateChannel === 'beta'} />
                         </div>
                         <div className={`text-[11px] mt-1 ${mutedCls}`}>
-                          Тестовые сборки H26.12.x (актуальная H26.12.10) сразу из GitHub (beta_manifest.json).
+                          Тестовые сборки H26.12.x (актуальная H26.12.11) сразу из GitHub (beta_manifest.json).
                         </div>
                       </button>
                     </div>
@@ -14723,7 +14769,7 @@ export default function App() {
                           <div>
                             <div className="font-extrabold flex items-center gap-2 flex-wrap">
                               <span className="text-fuchsia-300">
-                                Доступная бета-сборка: {betaInfo.latest_beta_version || 'H26.12.10'}
+                                Доступная бета-сборка: {betaInfo.latest_beta_version || 'H26.12.11'}
                               </span>
                               {betaInfo.build_date && (
                                 <span className="text-[10px] font-mono opacity-65">{betaInfo.build_date}</span>
@@ -14741,7 +14787,7 @@ export default function App() {
                                 onClick={() =>
                                   void handleStartGitHubUpdate(
                                     betaInfo.download_url,
-                                    betaInfo.latest_beta_version || 'H26.12.10'
+                                    betaInfo.latest_beta_version || 'H26.12.11'
                                   )
                                 }
                                 className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-fuchsia-600 to-violet-600 hover:brightness-110 text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
@@ -14749,7 +14795,7 @@ export default function App() {
                                 <Download className="w-3.5 h-3.5" />
                                 {liveSystem?.is_beta && liveSystem.version === betaInfo.latest_beta_version
                                   ? `Переустановить ${betaInfo.latest_beta_version}`
-                                  : `Установить Бета-клиент ${betaInfo.latest_beta_version || 'H26.12.10'}`}
+                                  : `Установить Бета-клиент ${betaInfo.latest_beta_version || 'H26.12.11'}`}
                               </button>
                             )}
                             {liveSystem?.is_beta && (
@@ -15090,7 +15136,7 @@ export default function App() {
               {settingsTab === 'about' && (() => {
                 const isRunningBeta = Boolean(liveSystem?.is_beta);
                 const activeBuildVer = isRunningBeta
-                  ? (liveSystem?.version || 'H26.12.10')
+                  ? (liveSystem?.version || 'H26.12.11')
                   : (liveSystem?.version || '2.1.2');
                 const proDownloadHref = isRunningBeta
                   ? `/beta/LumaOS_${activeBuildVer}_Pro.exe`
@@ -19250,9 +19296,9 @@ export default function App() {
           title: n.title,
           body: n.body,
           time: n.time,
-          fromPhone: /телефон|sms|звонок|connect|смартфон/i.test(`${n.appName || ''} ${n.title}`),
+          fromPhone: Boolean(n.phone) || /телефон|sms|звонок|connect|смартфон/i.test(`${n.appName || ''} ${n.title}`),
         }))}
-        onClearAll={() => setHubNotifications([])}
+        onClearAll={hideAllCards}
         onOpenNotificationSettings={() => openWindow('settings', 'notifications')}
         onOpenDateTimeSettings={() => openWindow('settings', 'system_20')}
       />
@@ -19711,46 +19757,34 @@ export default function App() {
         dndEnabled={dndEnabled}
         onToggleDnd={() => setDndEnabled((v) => !v)}
         onClose={() => setNotifShadeOpen(false)}
-        onClearAll={() => {
-          setHubNotifications([]);
-          void fetch('/api/kernel/notifications/os', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ action: 'clear' }),
-          }).catch(() => {});
-        }}
+        windowsAccess={windowsAccess}
+        onClearAll={hideAllCards}
         onMarkAllRead={() => {
+          phoneFeed.mark();
           setHubNotifications((prev) => prev.map((n) => ({ ...n, unread: false })));
         }}
         onDismiss={(id) => {
+          if (id.startsWith('phone-')) phoneFeed.hide(id);
+          if (incomingBanner?.id === id) setIncomingBanner(null);
           setHubNotifications((prev) => prev.filter((n) => n.id !== id));
         }}
         onOpenMessenger={(item) => {
-          setHubNotifications((prev) => prev.map((n) => (n.id === item.id ? { ...n, unread: false } : n)));
-          setNotifShadeOpen(false);
-          const src = item.source;
-          const match = hostWindows.find((hw) => {
-            const txt = `${hw.name} ${hw.title} ${hw.friendly_name || ''}`.toLowerCase();
-            if (src === 'telegram') return txt.includes('telegram') || txt.includes('ayugram');
-            if (src === 'whatsapp') return txt.includes('whatsapp');
-            if (src === 'discord') return txt.includes('discord');
-            if (src === 'browser') return txt.includes('chrome') || txt.includes('edge') || txt.includes('yandex') || txt.includes('firefox') || txt.includes('opera');
-            return false;
-          });
-          if (match?.pid) {
-            void handleFocusHostWindow(match.pid);
+          if (item.phone) {
+            phoneFeed.mark(item.id);
+            return;
           }
+          setHubNotifications((prev) => prev.map((n) => (n.id === item.id ? { ...n, unread: false } : n)));
+          void focusNotification(item);
         }}
         onSendTest={() => {
           void fetch('/api/kernel/notifications/os', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
-              app: 'Telegram',
-              sender: 'Дмитрий',
-              chat: 'Личный чат',
-              title: 'Дмитрий',
-              body: 'Привет! Погнали тестить Luma OS 1.6.2 Nitrogen — шторка, AI 5.0 и Умный Dock работают мгновенно.',
+              app: 'Luma OS',
+              sender: 'Проверка уведомлений',
+              title: 'Тест Luma OS',
+              body: 'Центр уведомлений работает. Это локальная проверка без отправки в мессенджер.',
             }),
           }).catch(() => {});
         }}
@@ -19760,20 +19794,14 @@ export default function App() {
       {incomingBanner && (
         <div
           onClick={() => {
-            const src = incomingBanner.source;
-            setIncomingBanner(null);
-            const match = hostWindows.find((hw) => {
-              const txt = `${hw.name} ${hw.title} ${hw.friendly_name || ''}`.toLowerCase();
-              if (src === 'telegram') return txt.includes('telegram') || txt.includes('ayugram');
-              if (src === 'whatsapp') return txt.includes('whatsapp');
-              if (src === 'discord') return txt.includes('discord');
-              return false;
-            });
-            if (match?.pid) {
-              void handleFocusHostWindow(match.pid);
-            } else {
+            if (incomingBanner.id.startsWith('phone-')) {
+              setIncomingBanner(null);
               setNotifShadeOpen(true);
+              return;
             }
+            setIncomingBanner(null);
+            setNotifShadeOpen(true);
+            void focusNotification(incomingBanner);
           }}
           className={`fixed top-14 right-4 z-[9950] w-[340px] max-w-[calc(100vw-2rem)] rounded-2xl border p-3.5 shadow-[0_24px_64px_rgba(0,0,0,0.55)] backdrop-blur-2xl cursor-pointer transition-all animate-in slide-in-from-right-6 fade-in duration-200 ${
             isDark
@@ -19817,7 +19845,7 @@ export default function App() {
               </div>
               <div className="mt-1.5 flex items-center justify-between text-[10px]">
                 <span className="px-1.5 py-0.5 rounded bg-[var(--luma-accent)]/15 text-[var(--luma-accent)] font-bold uppercase">
-                  {incomingBanner.source === 'telegram'
+                  {incomingBanner.id.startsWith('phone-') ? 'Luma Connect' : incomingBanner.source === 'telegram'
                     ? 'Telegram'
                     : incomingBanner.source === 'whatsapp'
                     ? 'WhatsApp'
@@ -20862,7 +20890,7 @@ export default function App() {
             <div className={`p-3 rounded-xl border border-emerald-500/35 bg-emerald-500/10 text-[11px] flex items-start gap-2`}>
               <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
               <span>
-                Текущая сборка <b>{liveSystem?.version || 'H26.12.10'}</b> будет автоматически сохранена в <code>%APPDATA%/LumaOS/versions</code>, а все ваши виджеты, папки, обои и настройки останутся на месте.
+                Текущая сборка <b>{liveSystem?.version || 'H26.12.11'}</b> будет автоматически сохранена в <code>%APPDATA%/LumaOS/versions</code>, а все ваши виджеты, папки, обои и настройки останутся на месте.
               </span>
             </div>
 

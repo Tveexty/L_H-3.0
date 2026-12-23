@@ -10,8 +10,8 @@ android {
         applicationId = "com.lumaos.connect.beta"
         minSdk = 24
         targetSdk = 34
-        versionCode = 205
-        versionName = "2.0.5-beta"
+        versionCode = 206
+        versionName = "2.0.6-beta"
     }
 
     compileOptions {

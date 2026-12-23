@@ -26,13 +26,54 @@ import (
 	"github.com/Tveexty/L_H-3.0/internal/system"
 )
 
-type mobileMessage struct{ ID, Sender, Text string }
+type mobileMessage struct {
+	ID, Sender, Text, App string
+	Time                  int64
+	CanReply              bool
+}
+
+type mobileReceipt struct {
+	ID, State string
+}
+
+func (r mobileReport) allowsReply(id string) bool {
+	if id == "" {
+		return false
+	}
+	for _, item := range r.Messages {
+		if item.ID == id && item.CanReply {
+			return true
+		}
+	}
+	return false
+}
+
+// 2.0.5 sends only reply-capable SMS. New clients explicitly advertise each capability.
+func (r *mobileReport) normalizeMessages() {
+	switch r.NotificationMode {
+	case "", "read", "reply":
+	default:
+		r.Messages = nil
+		return
+	}
+	for i := range r.Messages {
+		msg := &r.Messages[i]
+		if r.NotificationMode == "" && msg.App == "" {
+			msg.App = "SMS"
+			msg.CanReply = true
+		} else if r.NotificationMode != "reply" {
+			msg.CanReply = false
+		}
+	}
+}
+
 type mobileReport struct {
-	Device       string
-	Battery      int
-	Call, CallID string
-	Messages     []mobileMessage
-	Ack, Result  string
+	Device           string
+	Battery          int
+	Call, CallID     string
+	NotificationMode string
+	Messages         []mobileMessage
+	Ack, Result      string
 }
 type mobileCommand struct{ ID, Kind, Target, Text string }
 type mobileFile struct {
@@ -48,6 +89,7 @@ type mobileLink struct {
 	until, lastSeen, deadline    time.Time
 	phone                        mobileReport
 	command                      *mobileCommand
+	receipt                      mobileReceipt
 	sent                         bool
 	files                        []mobileFile
 }
@@ -63,6 +105,8 @@ func (m *mobileLink) reset() {
 	m.code = ""
 	m.attempts = 0
 	m.phone = mobileReport{}
+	m.receipt = mobileReceipt{}
+	m.sent = false
 	m.lastSeen = time.Time{}
 	m.command = nil
 	for _, f := range m.files {
@@ -136,11 +180,7 @@ func (m *mobileLink) desktop(w http.ResponseWriter, r *http.Request) {
 			case "answer", "reject", "end":
 				valid = cmd.Target != "" && cmd.Target == m.phone.CallID && ((cmd.Kind == "end" && m.phone.Call == "active") || (cmd.Kind != "end" && m.phone.Call == "ringing"))
 			case "reply":
-				for _, msg := range m.phone.Messages {
-					if msg.ID == cmd.Target && cmd.Target != "" && strings.TrimSpace(cmd.Text) != "" && len(cmd.Text) <= 2000 {
-						valid = true
-					}
-				}
+				valid = m.phone.allowsReply(cmd.Target) && strings.TrimSpace(cmd.Text) != "" && len(cmd.Text) <= 2000
 			}
 			if !valid {
 				http.Error(w, "Вызов или сообщение уже недоступны", 409)
@@ -152,6 +192,7 @@ func (m *mobileLink) desktop(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			m.command = &cmd
+			m.receipt = mobileReceipt{ID: cmd.ID, State: "pending"}
 			m.sent = false
 			m.deadline = time.Now().Add(8 * time.Second)
 			m.phone.Result = "Ожидание подтверждения Android…"
@@ -161,14 +202,31 @@ func (m *mobileLink) desktop(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if m.command != nil && time.Now().After(m.deadline) {
-		m.command = nil
-		m.phone.Result = "Android не подтвердил действие"
+		m.finish("expired")
 	}
 	report := m.phone
 	if !m.online() {
 		report = mobileReport{}
 	}
-	mobileJSON(w, map[string]any{"ip": m.ip, "fingerprint": m.fingerprint, "code": m.code, "online": m.online(), "paired": m.token != "", "phone": report, "files": m.files})
+	mobileJSON(w, map[string]any{"ip": m.ip, "fingerprint": m.fingerprint, "code": m.code, "online": m.online(), "paired": m.token != "", "phone": report, "files": m.files, "receipt": m.receipt})
+}
+
+// Called with the link locked. Only the matching Android acknowledgement completes a request.
+func (m *mobileLink) finish(state string) {
+	m.receipt.State = state
+	switch state {
+	case "accepted":
+		m.phone.Result = "Android принял команду"
+		if m.command.Kind == "reply" {
+			m.phone.Result = "Ответ передан приложению на Android"
+		}
+	case "expired":
+		m.phone.Result = "Подтверждение не получено. Проверьте телефон перед повтором"
+	default:
+		m.phone.Result = "Android отклонил действие. Проверьте разрешения и уведомления"
+	}
+	m.command = nil
+	m.sent = false
 }
 
 func (m *mobileLink) exchange(w http.ResponseWriter, r *http.Request) {
@@ -184,14 +242,22 @@ func (m *mobileLink) exchange(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	m.lastSeen = time.Now()
-	report.Result = m.phone.Result
-	if m.command != nil && m.sent && report.Ack == m.command.ID {
-		report.Result = "Android принял команду"
-		if r.Header.Get("X-Action-Result") != "ok" {
-			report.Result = "Android отклонил действие. Проверьте разрешения и уведомления"
+	report.normalizeMessages()
+	if cmd := m.command; cmd != nil {
+		switch {
+		case !time.Now().Before(m.deadline):
+			m.finish("expired")
+		case m.sent && report.Ack == cmd.ID:
+			if r.Header.Get("X-Action-Result") == "ok" {
+				m.finish("accepted")
+			} else {
+				m.finish("rejected")
+			}
+		case !m.sent && cmd.Kind == "reply" && !report.allowsReply(cmd.Target):
+			m.finish("rejected")
 		}
-		m.command = nil
 	}
+	report.Result = m.phone.Result
 	if report.Call != "ringing" && report.Call != "active" {
 		report.CallID = ""
 	}

@@ -19,7 +19,43 @@ import org.json.JSONObject;
 // Session keys are scoped to this process. No automatic reconnection after restart.
 final class MobileLink {
   static volatile MobileLink current;
-  static volatile boolean calls, messages;
+  static volatile boolean calls;
+  volatile int sources;
+  volatile boolean allowReply;
+
+  synchronized void selectSources(int selection, boolean reply) {
+    sources = selection;
+    allowReply = selection != 0 && reply;
+    SmsReplies.clearIds();
+  }
+
+  private synchronized void addMessages(Context ctx, JSONObject report) throws Exception {
+    boolean locked = ctx.getSystemService(KeyguardManager.class).isDeviceLocked();
+    String mode =
+        sources == 0
+            ? "off"
+            : locked
+                ? "locked"
+                : SmsReplies.listener == null ? "permission" : allowReply ? "reply" : "read";
+    JSONArray messages = new JSONArray();
+    if (mode.equals("read") || mode.equals("reply")) {
+      try {
+        messages = SmsReplies.available(sources, allowReply);
+      } catch (Exception e) {
+        mode = "unavailable";
+        SmsReplies.clearIds();
+      }
+    }
+    report.put("NotificationMode", mode).put("Messages", messages);
+  }
+
+  private synchronized boolean sendReply(Context ctx, String id, String text) throws Exception {
+    return current == this
+        && allowReply
+        && !ctx.getSystemService(KeyguardManager.class).isDeviceLocked()
+        && SmsReplies.reply(ctx, id, text, sources);
+  }
+
   static volatile JSONArray files = new JSONArray();
   final String base, fingerprint;
   private final SSLSocketFactory sockets;
@@ -115,7 +151,8 @@ final class MobileLink {
 
   void disconnect() {
     if (current == this) current = null;
-    calls = messages = false;
+    calls = false;
+    selectSources(0, false);
     files = new JSONArray();
     new Thread(
             () -> {
@@ -157,8 +194,8 @@ final class MobileLink {
                     .getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY))
             .put("Call", state)
             .put("CallID", callId)
-            .put("Ack", ack)
-            .put("Messages", messages ? SmsReplies.available() : new JSONArray());
+            .put("Ack", ack);
+    addMessages(ctx, report);
     JSONObject response = post("/exchange", report, null);
     if (current != this) return;
     seen = android.os.SystemClock.elapsedRealtime();
@@ -171,8 +208,7 @@ final class MobileLink {
     String kind = cmd.getString("Kind"), target = cmd.getString("Target");
     try {
       if ("reply".equals(kind)) {
-        if (messages && !ctx.getSystemService(KeyguardManager.class).isDeviceLocked())
-          accepted = SmsReplies.reply(ctx, target, cmd.getString("Text"));
+        accepted = sendReply(ctx, target, cmd.getString("Text"));
       } else if (calls && target.equals(callId) && state.equals(call(ctx))) {
         TelecomManager tm = ctx.getSystemService(TelecomManager.class);
         if ("answer".equals(kind) && "ringing".equals(state) && Build.VERSION.SDK_INT >= 26) {

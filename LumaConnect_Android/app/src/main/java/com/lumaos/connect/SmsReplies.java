@@ -4,10 +4,12 @@ import android.app.Notification;
 import android.app.RemoteInput;
 import android.content.Context;
 import android.content.Intent;
+import android.os.Build;
 import android.os.Bundle;
 import android.provider.Telephony;
 import android.service.notification.NotificationListenerService;
 import android.service.notification.StatusBarNotification;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
@@ -24,56 +26,88 @@ public class SmsReplies extends NotificationListenerService {
 
   public void onListenerDisconnected() {
     listener = null;
+    clearIds();
+    MobileLink link = MobileLink.current;
+    if (link != null) link.selectSources(0, false);
   }
 
-  private static Notification.Action action(StatusBarNotification n, String sms) {
-    if (sms == null || !sms.equals(n.getPackageName())) return null;
-    Notification notif = n.getNotification();
-    if (notif.actions == null || (notif.flags & Notification.FLAG_GROUP_SUMMARY) != 0) return null;
-    for (Notification.Action a : notif.actions) {
-      if (a.actionIntent == null || a.getRemoteInputs() == null) continue;
+  static synchronized void clearIds() {
+    ids.clear();
+  }
+
+  private static Notification.Action action(Notification n) {
+    if (n.actions == null) return null;
+    for (Notification.Action a : n.actions) {
+      if (a == null || a.actionIntent == null || a.getRemoteInputs() == null) continue;
+      if (Build.VERSION.SDK_INT >= 28
+          && a.getSemanticAction() != Notification.Action.SEMANTIC_ACTION_NONE
+          && a.getSemanticAction() != Notification.Action.SEMANTIC_ACTION_REPLY) continue;
       for (RemoteInput input : a.getRemoteInputs()) if (input.getAllowFreeFormInput()) return a;
     }
     return null;
   }
 
-  static synchronized JSONArray available() {
+  private static String source(StatusBarNotification n, String sms, int mask) {
+    Notification notif = n.getNotification();
+    if (!android.os.Process.myUserHandle().equals(n.getUser())
+        || notif.visibility == Notification.VISIBILITY_SECRET
+        || (notif.flags & (Notification.FLAG_GROUP_SUMMARY | Notification.FLAG_ONGOING_EVENT)) != 0)
+      return null;
+    String app = MessagePolicy.source(n.getPackageName(), sms, mask);
+    if (app == null) return null;
+    if (!app.equals("SMS")
+        && !Notification.CATEGORY_MESSAGE.equals(notif.category)
+        && action(notif) == null
+        && !notif.extras.containsKey(Notification.EXTRA_MESSAGES)) return null;
+    return app;
+  }
+
+  private static String key(StatusBarNotification n) {
+    return n.getKey() + ":" + n.getPostTime();
+  }
+
+  static synchronized JSONArray available(int mask, boolean replies) throws Exception {
     JSONArray result = new JSONArray();
     SmsReplies service = listener;
     if (service == null) return result;
-    try {
-      String sms = Telephony.Sms.getDefaultSmsPackage(service);
-      Map<String, String> active = new HashMap<>();
-      for (StatusBarNotification n : service.getActiveNotifications()) {
-        if (action(n, sms) == null) continue;
-        String key = n.getKey() + ":" + n.getPostTime();
-        String id = ids.get(key);
-        if (id == null) id = UUID.randomUUID().toString();
-        Bundle extras = n.getNotification().extras;
-        String text = String.valueOf(extras.getCharSequence(Notification.EXTRA_TEXT, ""));
-        String title = String.valueOf(extras.getCharSequence(Notification.EXTRA_TITLE, "SMS"));
-        if (text.matches("(?s).*\\b[0-9]{4,8}\\b.*")) continue;
-        active.put(key, id);
-        result.put(
-            new JSONObject()
-                .put("ID", id)
-                .put("Sender", title.substring(0, Math.min(90, title.length())))
-                .put("Text", text.substring(0, Math.min(500, text.length()))));
-        if (result.length() >= 10) break;
-      }
-      ids.clear();
-      ids.putAll(active);
-    } catch (Exception ignored) {
+    String sms = Telephony.Sms.getDefaultSmsPackage(service);
+    Map<String, String> active = new HashMap<>();
+    StatusBarNotification[] list = service.getActiveNotifications();
+    Arrays.sort(list, (a, b) -> Long.compare(b.getPostTime(), a.getPostTime()));
+    for (StatusBarNotification n : list) {
+      String app = source(n, sms, mask);
+      if (app == null) continue;
+      Notification notif = n.getNotification();
+      Bundle extras = notif.extras;
+      String title = extras.getCharSequence(Notification.EXTRA_TITLE, app).toString();
+      String body = extras.getCharSequence(Notification.EXTRA_TEXT, "").toString();
+      if (!MessagePolicy.displayable(title, body)) continue;
+      String key = key(n), id = ids.get(key);
+      if (id == null) id = UUID.randomUUID().toString();
+      active.put(key, id);
+      result.put(
+          new JSONObject()
+              .put("ID", id)
+              .put("App", app)
+              .put("Time", n.getPostTime())
+              .put("Sender", MessagePolicy.clip(title, 90))
+              .put("Text", MessagePolicy.clip(body, 500))
+              .put("CanReply", replies && action(notif) != null));
+      if (result.length() >= 12) break;
     }
+    ids.clear();
+    ids.putAll(active);
     return result;
   }
 
-  static synchronized boolean reply(Context ctx, String id, String text) throws Exception {
+  static synchronized boolean reply(Context ctx, String id, String text, int mask)
+      throws Exception {
     SmsReplies service = listener;
-    if (service == null || text.trim().isEmpty()) return false;
+    if (service == null || text.trim().isEmpty() || text.length() > 480) return false;
+    String sms = Telephony.Sms.getDefaultSmsPackage(service);
     for (StatusBarNotification n : service.getActiveNotifications()) {
-      if (!id.equals(ids.get(n.getKey() + ":" + n.getPostTime()))) continue;
-      Notification.Action a = action(n, Telephony.Sms.getDefaultSmsPackage(service));
+      if (!id.equals(ids.get(key(n))) || source(n, sms, mask) == null) continue;
+      Notification.Action a = action(n.getNotification());
       if (a == null) return false;
       for (RemoteInput input : a.getRemoteInputs()) {
         if (!input.getAllowFreeFormInput()) continue;

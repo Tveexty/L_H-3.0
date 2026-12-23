@@ -4,14 +4,14 @@ import {
   MessageSquare,
   MonitorSmartphone,
   Phone,
-  Send,
   ShieldAlert,
   ShieldCheck,
   Smartphone,
   Upload,
   Wifi,
 } from 'lucide-react';
-import { mobile, type MobileStatus } from '../utils/mobile';
+import { PhoneReply } from './PhoneReply';
+import { mobile, messageMode, type MobileStatus } from '../utils/mobile';
 
 interface ConnectState {
   paired: boolean;
@@ -44,7 +44,6 @@ export const LumaConnect20Window: React.FC<LumaConnect20WindowProps> = ({
   const [tab, setTab] = useState<'connect' | 'screen' | 'files'>('connect');
   const [commSub, setCommSub] = useState<'mirror' | 'calls' | 'sms'>('mirror');
   const [link, setLink] = useState<MobileStatus>();
-  const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [inbox, setInbox] = useState<{ id: string; name: string; size: number }[]>([]);
   const [pending, setPending] = useState(false);
   const phone = link?.phone;
@@ -53,7 +52,6 @@ export const LumaConnect20Window: React.FC<LumaConnect20WindowProps> = ({
     setPending(true);
     try {
       setLink(await mobile(kind, target, text));
-      if (kind === 'reply') setDrafts((prev) => ({ ...prev, [target]: '' }));
       if (kind === 'usb') onPushToast('USB', 'Запущен scrcpy. Подтвердите подключение на телефоне.', 'info');
     } catch (e) {
       onPushToast('Luma Connect', String(e), 'warning');
@@ -157,7 +155,7 @@ export const LumaConnect20Window: React.FC<LumaConnect20WindowProps> = ({
               </span>
             </div>
             <div className="text-[11px] opacity-60">
-              {link?.online ? `${'TLS'} · Батарея ${phone?.Battery}%` : 'H26.12.9 · Wi-Fi / USB'}
+              {link?.online ? `${'TLS'} · Батарея ${phone?.Battery}%` : 'H26.12.11 · Wi-Fi / USB'}
             </div>
           </div>
         </div>
@@ -197,7 +195,7 @@ export const LumaConnect20Window: React.FC<LumaConnect20WindowProps> = ({
             <section className={`rounded-3xl border p-5 space-y-4 ${card}`}>
               <div className="flex flex-wrap justify-between gap-3 items-center">
                 <h2 className="font-bold">Luma Connect для Android · β</h2>
-                <a download href="/LumaConnect_H26.12.9.apk" className="text-sky-500 flex items-center gap-1 text-sm">
+                <a download href="/LumaConnect_H26.12.11.apk" className="text-sky-500 flex items-center gap-1 text-sm">
                   <Download size={16} />
                   Скачать APK
                 </a>
@@ -311,7 +309,7 @@ export const LumaConnect20Window: React.FC<LumaConnect20WindowProps> = ({
                 [
                   ['mirror', 'Экран смартфона', MonitorSmartphone],
                   ['calls', 'Звонки', Phone],
-                  ['sms', 'Сообщения SMS', MessageSquare],
+                  ['sms', 'Сообщения', MessageSquare],
                 ] as const
               ).map(([sid, slbl, Icon]) => (
                 <button
@@ -383,39 +381,35 @@ export const LumaConnect20Window: React.FC<LumaConnect20WindowProps> = ({
             )}
             {commSub === 'sms' && (
               <section className="space-y-3">
-                {!phone?.Messages?.length && (
-                  <p className="text-sm opacity-80">
-                    Включите SMS в Luma Connect на Android. Здесь появятся уведомления приложения SMS с быстрым ответом.
-                    Для отправки разблокируйте телефон.
-                  </p>
-                )}
-                {phone?.Messages?.map((msg) => (
-                  <div key={msg.ID} className={`rounded-2xl border p-4 space-y-3 ${card}`}>
-                    <b>{msg.Sender}</b>
-                    <p className="break-words text-sm">{msg.Text}</p>
-                    <form
-                      className="flex gap-2"
-                      onSubmit={(e) => {
-                        e.preventDefault();
-                        void action('reply', msg.ID, drafts[msg.ID]);
-                      }}
-                    >
-                      <input
-                        maxLength={480}
-                        className="flex-1 min-w-0 bg-zinc-500/10 rounded-xl px-3"
-                        placeholder="Текст ответа"
-                        value={drafts[msg.ID] || ''}
-                        onChange={(e) => setDrafts({ ...drafts, [msg.ID]: e.target.value })}
-                      />
-                      <button disabled={pending || !drafts[msg.ID]?.trim()} className={button} aria-label="Ответить">
-                        <Send size={16} />
-                      </button>
-                    </form>
+                <div className={`rounded-2xl p-4 border ${card}`}>
+                  <div className="flex items-center gap-2 mb-1 text-sm font-bold">
+                    <MessageSquare size={16} className="text-sky-500" /> Уведомления Android
+                    <span className="ml-auto tabular-nums">{phone?.Messages?.length || 0}</span>
                   </div>
+                  <p className="text-xs opacity-75 leading-relaxed">
+                    {link?.online
+                      ? messageMode(phone?.NotificationMode)
+                      : 'Подключите телефон во вкладке «Подключение».'}
+                  </p>
+                </div>
+                {phone?.Messages?.map((msg) => (
+                  <article key={msg.ID} className={`rounded-2xl border p-4 ${card}`}>
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs font-bold text-sky-500">{msg.App}</span>
+                      <b className="truncate text-sm">{msg.Sender}</b>
+                      {!!msg.Time && (
+                        <time className="ml-auto text-xs opacity-60">
+                          {new Date(msg.Time).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}
+                        </time>
+                      )}
+                    </div>
+                    <p className="break-words text-sm mt-1">{msg.Text}</p>
+                    <PhoneReply message={msg} />
+                  </article>
                 ))}
               </section>
             )}
-            {phone?.Result && (
+            {phone?.Result && commSub !== 'sms' && (
               <p role="status" className="text-sm text-sky-500">
                 {phone.Result}
               </p>

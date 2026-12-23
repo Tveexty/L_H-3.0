@@ -841,6 +841,8 @@ func ListRollbackReleases(repoURL string) []RollbackReleaseEntry {
 		{Version: "2.1.0 Base", Tag: "v2.1.0", Title: "Luma OS 2.1.0 Base (Архив builds/2.1_Horizon/)", DownloadURL: baseRaw + "/builds/2.1_Horizon/LumaOS_2.1.0_Base.exe", Summary: "Обычная редакция 2.1.0 (архив для быстрого отката)"},
 		{Version: "2.0.5 Pro", Tag: "v2.0.5", Title: "Luma OS 2.0.5 Pro (Архив builds/2.0_Horizon/)", DownloadURL: baseRaw + "/builds/2.0_Horizon/LumaOS_2.0.5_Pro.exe", Summary: "Еженедельный стабильный релиз 2.0.5 (архив для быстрого отката)"},
 		{Version: "2.0.5 Base", Tag: "v2.0.5", Title: "Luma OS 2.0.5 Base (Архив builds/2.0_Horizon/)", DownloadURL: baseRaw + "/builds/2.0_Horizon/LumaOS_2.0.5_Base.exe", Summary: "Обычная редакция 2.0.5 (архив для быстрого отката)"},
+		{Version: "H26.12.11 Pro (Beta)", Tag: "vH26.12.11", Title: "Luma OS H26.12.11 Pro", DownloadURL: baseRaw + "/beta/LumaOS_H26.12.11_Pro.exe", Summary: "Luma Connect · Тестирование Luma OS 2.2"},
+		{Version: "H26.12.11 Base (Beta)", Tag: "vH26.12.11", Title: "Luma OS H26.12.11 Base", DownloadURL: baseRaw + "/beta/LumaOS_H26.12.11_Base.exe", Summary: "Luma Connect · Тестирование Luma OS 2.2"},
 		{Version: "H26.12.10 Pro (Beta)", Tag: "vH26.12.10", Title: "Luma OS H26.12.10 Pro", DownloadURL: baseRaw + "/beta/LumaOS_H26.12.10_Pro.exe", Summary: "System Stability · Тестирование Luma OS 2.2"},
 		{Version: "H26.12.10 Base (Beta)", Tag: "vH26.12.10", Title: "Luma OS H26.12.10 Base", DownloadURL: baseRaw + "/beta/LumaOS_H26.12.10_Base.exe", Summary: "System Stability · Тестирование Luma OS 2.2"},
 		{Version: "H26.12.9 Pro (Beta)", Tag: "vH26.12.9", Title: "Luma OS H26.12.9 Pro", DownloadURL: baseRaw + "/beta/LumaOS_H26.12.9_Pro.exe", Summary: "Neural & Connect · Тестирование Luma OS 2.2"},

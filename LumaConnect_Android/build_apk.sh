@@ -10,7 +10,7 @@ BUILD="$SCRIPT_DIR/build_native"
 RES_DIR="$SCRIPT_DIR/app/src/main/res"
 MANIFEST="$SCRIPT_DIR/app/src/main/AndroidManifest.xml"
 JAVA_DIR="$SCRIPT_DIR/app/src/main/java/com/lumaos/connect"
-OUT_APK="$SCRIPT_DIR/LumaConnect_H26.12.9.apk"
+OUT_APK="$SCRIPT_DIR/LumaConnect_H26.12.11.apk"
 
 # Signing credentials MUST be supplied via environment variables (NEVER committed to git!):
 #   export LUMA_KEYSTORE_PATH="/secure/path/luma_connect_release.jks"
