@@ -439,7 +439,9 @@ func (p *platformProbe) SetAudioVolume(volume int, mute bool) error {
 
 func (p *platformProbe) ExecutePowerAction(action string) error {
 	switch strings.ToLower(strings.TrimSpace(action)) {
-	case "lock", "sleep", "hibernate", "shutdown", "restart", "reboot", "signout", "logout", "recycle_bin", "exit_luma":
+	case "lock":
+		return fmt.Errorf("Системная блокировка доступна в Windows")
+	case "sleep", "hibernate", "shutdown", "restart", "reboot", "signout", "logout", "recycle_bin", "exit_luma":
 		return nil
 	default:
 		return fmt.Errorf("unsupported power action: %s", action)

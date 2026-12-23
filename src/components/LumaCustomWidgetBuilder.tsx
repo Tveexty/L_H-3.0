@@ -70,6 +70,7 @@ export interface CustomWidgetChainedStep {
 }
 
 export interface CustomUserWidgetSpec {
+  studio?: import("../utils/widgetStudio").Recipe;
   // Core identity & grid (1-12)
   id: string;
   title: string;

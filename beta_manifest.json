@@ -1,22 +1,29 @@
 {
   "schema_version": 1,
   "channel": "beta",
-  "latest_version": "H26.12.11",
-  "tag": "vH26.12.11",
+  "latest_version": "H26.12.12",
+  "tag": "vH26.12.12",
   "base_os_version": "2.1.2",
-  "title": "Luma OS Beta H26.12.11 · Luma Connect",
-  "published_at": "2026-12-23T06:18:38Z",
-  "pro_url": "https://github.com/Tveexty/L_H-3.0/raw/main/beta/LumaOS_H26.12.11_Pro.exe",
-  "base_url": "https://github.com/Tveexty/L_H-3.0/raw/main/beta/LumaOS_H26.12.11_Base.exe",
-  "notes_url": "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/docs/patch_notes/PATCH_NOTES_H26.12.11.md",
+  "title": "Luma OS Beta H26.12.12 · Widget Studio",
+  "published_at": "2026-12-23T10:57:25Z",
+  "pro_url": "https://github.com/Tveexty/L_H-3.0/raw/main/beta/LumaOS_H26.12.12_Pro.exe",
+  "base_url": "https://github.com/Tveexty/L_H-3.0/raw/main/beta/LumaOS_H26.12.12_Base.exe",
+  "notes_url": "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/docs/patch_notes/PATCH_NOTES_H26.12.12.md",
   "changelog": [
-    "В Luma Connect 2.0.6 β можно выбрать SMS, Telegram, WhatsApp, Discord, VK и Signal для текущего подключения.",
-    "В центре уведомлений Luma появился фильтр Android. Сообщения можно искать по приложению, отправителю и тексту.",
-    "Быстрый ответ доступен с разрешения владельца телефона и при наличии действия ответа в уведомлении. Подтверждение Android показывается отдельно от ожидания.",
-    "При блокировке телефона передача сообщений приостанавливается. В баннере Luma для Android скрыты имя и текст.",
-    "В подсказке центра уведомлений можно проверить доступ Windows. Скрытие всех карточек в Luma больше не очищает центр уведомлений Windows."
+    "В Widget Studio (Alt + J) можно описать виджет по-русски, проверить макет и добавить его на рабочий стол.",
+    "Доступны восемь показателей, шесть палитр и два размера. Макет можно изменить прямо с рабочего стола.",
+    "Режим «Без модели» работает локально. По выбору пользователя описание обрабатывает настроенная модель Ollama.",
+    "В разделе «Luma Face ID и блокировка» (Alt + Shift + L) появился таймер блокировки Windows. За десять секунд до неё Luma показывает заставку с обратным отсчётом."
   ],
   "builds": [
+    {
+      "version": "H26.12.12",
+      "tag": "vH26.12.12",
+      "date": "2026-12-23",
+      "pro_url": "https://github.com/Tveexty/L_H-3.0/raw/main/beta/LumaOS_H26.12.12_Pro.exe",
+      "base_url": "https://github.com/Tveexty/L_H-3.0/raw/main/beta/LumaOS_H26.12.12_Base.exe",
+      "summary": "Widget Studio · виджеты по описанию и блокировка Windows при бездействии"
+    },
     {
       "version": "H26.12.11",
       "tag": "vH26.12.11",

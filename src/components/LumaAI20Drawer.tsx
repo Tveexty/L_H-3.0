@@ -46,6 +46,7 @@ export interface LumaAI20DrawerProps {
   open: boolean;
   onClose: () => void;
   onModels: () => void;
+  onWidget: (description: string) => void;
   isDark: boolean;
   onExecuteUICommand: (cmd: AI20UICommand) => void;
   onTriggerScreenCapture: () => void;
@@ -64,6 +65,7 @@ export const LumaAI20Drawer: React.FC<LumaAI20DrawerProps> = ({
   open,
   onClose,
   onModels,
+  onWidget,
   isDark,
   onExecuteUICommand,
   onTriggerScreenCapture,
@@ -316,6 +318,10 @@ export const LumaAI20Drawer: React.FC<LumaAI20DrawerProps> = ({
             </span>
             Luma AI
           </span>
+          <button title="Создать виджет по описанию (Alt + J)" type="button" onClick={() => onWidget(input)}
+            className="text-[11px] px-2 py-1 rounded-lg bg-violet-500/15 text-violet-400 font-semibold">
+            Виджет
+          </button>
           <button
             type="button"
             disabled={busy || engine.private}
@@ -456,6 +462,9 @@ export const LumaAI20Drawer: React.FC<LumaAI20DrawerProps> = ({
                 <BatteryCharging className="w-4 h-4 text-emerald-400" />
                 Быстрые действия и сценарии Luma OS
               </div>
+              <button onClick={() => onWidget(input)} className="w-full text-left px-3 py-2.5 rounded-xl bg-violet-500/10 text-sm font-semibold">
+                Создать виджет по описанию · Alt + J
+              </button>
               {QUICK_SCENARIOS.map((sc) => (
                 <button
                   key={sc.label}

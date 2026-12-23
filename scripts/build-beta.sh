@@ -2,8 +2,8 @@
 # Run npm ci first. Vite embeds the separately signed companion APK and local face models.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-version=H26.12.11
-companion=$version
+version=H26.12.12
+companion=H26.12.11
 cc=${MINGW_CC:-x86_64-w64-mingw32-gcc-posix}
 windres=${MINGW_WINDRES:-x86_64-w64-mingw32-windres}
 tmp=$(mktemp -d)
@@ -18,7 +18,7 @@ for edition in base pro; do
   cat > "$tmp/host.manifest" <<XML
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
-  <assemblyIdentity type="win32" name="LumaOS.Beta" version="26.12.11.0" processorArchitecture="amd64"/>
+  <assemblyIdentity type="win32" name="LumaOS.Beta" version="26.12.12.0" processorArchitecture="amd64"/>
   <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3">
     <security><requestedPrivileges><requestedExecutionLevel level="$level" uiAccess="false"/></requestedPrivileges></security>
   </trustInfo>

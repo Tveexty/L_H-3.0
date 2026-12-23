@@ -1,3 +1,5 @@
+import { StudioCard } from './WidgetStudio';
+import { isRecipe } from '../utils/widgetStudio';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
@@ -422,7 +424,7 @@ export interface LumaDesktopCanvasProps {
   topBarOffsetPx?: number;
   onOpenCustomWidgetBuilder?: (editWidgetId?: string, spec?: CustomUserWidgetSpec) => void;
   pendingCustomWidget?: { seq: number; editWidgetId?: string; spec: CustomUserWidgetSpec } | null;
-  onConsumePendingCustomWidget?: () => void;
+  onConsumePendingCustomWidget?: (error?: string) => void;
   onQuickLook?: (items: QuickLookCandidate[], index: number) => void;
   rmbConfig?: LumaRmbMenuConfig;
   onOpenLensSearch?: () => void;
@@ -1054,15 +1056,18 @@ export const LumaDesktopCanvas: React.FC<LumaDesktopCanvasProps> = React.memo(({
     }
   };
 
-  // Adaptive low-CPU clock tick: 1s ONLY when showSeconds is active; otherwise 15s (zero re-renders when hidden!)
+  // A Studio clock can show seconds independently of the taskbar.
+  const tickSeconds = showSeconds || widgets.some(({customSpec}) =>
+    isRecipe(customSpec?.studio) && customSpec.studio.seconds && customSpec.studio.metrics.includes('time')
+  );
   useEffect(() => {
-    const tickMs = showSeconds ? 1000 : 15000;
+    const tickMs = tickSeconds ? 1000 : 15000;
     const id = window.setInterval(() => {
       if (typeof document !== 'undefined' && document.hidden) return;
       setNow(new Date());
     }, tickMs);
     return () => window.clearInterval(id);
-  }, [showSeconds]);
+  }, [tickSeconds]);
 
   // Dedicated precise 1s Timer / Stopwatch tick whenever running (works reliably regardless of showSeconds!)
   useEffect(() => {
@@ -1992,34 +1997,25 @@ export const LumaDesktopCanvas: React.FC<LumaDesktopCanvasProps> = React.memo(({
     const { spec, editWidgetId } = pendingCustomWidget;
     const gw = Math.max(2, Math.min(8, spec.w * 2));
     const gh = Math.max(1, Math.min(5, spec.h + 1));
-    if (editWidgetId) {
-      setWidgets((prev) =>
-        prev.map((w) =>
-          w.id === editWidgetId
-            ? { ...w, title: spec.title, w: gw, h: gh, customSpec: spec }
-            : w
-        )
-      );
-      onPushToast('Свой виджет обновлён', `Виджет «${spec.title}» сохранён`, 'success');
-    } else {
-      setWidgets((prev) => [
-        ...prev,
-        {
-          id: `w_custom_${Date.now()}`,
-          widgetType: 'luma_custom_widget',
-          title: spec.title,
-          group: 'Инструменты',
-          col: 9,
-          row: 1,
-          w: gw,
-          h: gh,
-          shape: 'squircle',
-          variant: 'custom_studio',
-          customSpec: spec,
-        },
-      ]);
-      onPushToast('Рабочий стол', `Добавлен свой виджет «${spec.title}»`, 'success');
+    const original = widgets.find(w => w.id === editWidgetId);
+    const slot = findNearestFreeGridSlot(original?.col ?? 9, original?.row ?? 1, gw, gh,
+      new Set(original ? [original.id] : []));
+    if (!slot || (editWidgetId && !original)) {
+      const message = !slot ? 'Нет свободного места. Уменьшите виджет или освободите место на рабочем столе.' : 'Виджет уже удалён.';
+      onConsumePendingCustomWidget?.(message);
+      if (!spec.studio) onPushToast('Виджеты', message, 'warning');
+      return;
     }
+    const change = { ...slot, title: spec.title, w: gw, h: gh, customSpec: spec };
+    if (original) {
+      setWidgets(prev => prev.map(w => w.id === original.id ? { ...w, ...change } : w));
+    } else {
+      setWidgets(prev => [...prev, {
+        ...change, id: `w_custom_${Date.now()}`, widgetType: 'luma_custom_widget',
+        group: 'Инструменты', shape: 'squircle', variant: 'custom_studio',
+      }]);
+    }
+    onPushToast('Рабочий стол', `Виджет «${spec.title}» ${original ? 'обновлён' : 'добавлен'}`, 'success');
     onConsumePendingCustomWidget?.();
   }, [pendingCustomWidget, onConsumePendingCustomWidget, onPushToast]);
 
@@ -3982,6 +3978,11 @@ export const LumaDesktopCanvas: React.FC<LumaDesktopCanvasProps> = React.memo(({
 
       case 'luma_custom_widget': {
         const spec = w.customSpec;
+        if (isRecipe(spec?.studio)) {
+          return <StudioCard recipe={spec.studio} now={now} edit={() => onOpenCustomWidgetBuilder?.(w.id,spec)}
+            live={{cpu_percent: liveSystem?.cpu_percent, ram_percent: liveSystem?.ram_percent,
+              gpu_percent: liveSystem?.gpu_percent, battery_pct: liveSystem?.battery_percent}} />;
+        }
         const hhmm = now.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' });
         const out = computeCustomWidgetOutput(spec, {
           telemetry: {
@@ -5408,6 +5409,10 @@ export const LumaDesktopCanvas: React.FC<LumaDesktopCanvasProps> = React.memo(({
                 }
                 const targetEl = e.target as HTMLElement | null;
                 if (targetEl?.closest('button, input, textarea, select, a')) return;
+                if (isRecipe(w.customSpec?.studio)) {
+                  onOpenCustomWidgetBuilder?.(w.id, w.customSpec);
+                  return;
+                }
                 if (w.widgetType === 'luma_custom_widget' && executeCustomSpecClick(w.customSpec, false)) {
                   return;
                 }
@@ -5461,7 +5466,7 @@ export const LumaDesktopCanvas: React.FC<LumaDesktopCanvasProps> = React.memo(({
               )}
               <div className={`w-full h-full overflow-hidden ${isFullBleed ? '' : shapeCls}`}>{renderWidgetBody(w)}</div>
 
-              {!editMode && !isResizing && (
+              {!editMode && !isResizing && !isRecipe(w.customSpec?.studio) && (
                 <button
                   type="button"
                   onClick={(e) => {

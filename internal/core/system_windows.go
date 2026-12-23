@@ -1628,12 +1628,11 @@ public class LumaAudio {
 func (p *platformProbe) ExecutePowerAction(action string) error {
 	switch strings.ToLower(strings.TrimSpace(action)) {
 	case "lock":
-		system.CleanupWinLockPolicy()
 		procLock := modUser32.NewProc("LockWorkStation")
-		if r, _, _ := procLock.Call(); r != 0 {
-			return nil
+		if result, _, err := procLock.Call(); result == 0 {
+			return fmt.Errorf("Windows не приняла запрос блокировки: %v", err)
 		}
-		return exec.Command("rundll32.exe", "user32.dll,LockWorkStation").Start()
+		return nil
 	case "sleep":
 		// Direct Win32 powrprof.dll SetSuspendState(bHibernate=0, bForce=0, bWakeupEventsDisabled=0)
 		// Avoids rundll32 argument parsing bug that accidentally triggered Hibernate on some Windows PCs!

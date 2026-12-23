@@ -1077,6 +1077,7 @@ func RegisterLumaAI20Routes(mux *http.ServeMux, ratesFn func() map[string]float6
 
 	mux.HandleFunc("/api/kernel/ai2/pull-stream", pullNeuralModel)
 	mux.HandleFunc("/api/kernel/ai2/stream", streamNeural)
+	mux.HandleFunc("/api/kernel/ai2/widget", widgetRoute)
 	mux.HandleFunc("/api/kernel/ai2/chat", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		if r.Method != http.MethodPost {

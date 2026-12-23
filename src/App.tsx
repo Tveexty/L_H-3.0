@@ -1,3 +1,6 @@
+import { DesktopLockOverlay, DesktopLockSettings } from './components/DesktopLock';
+import { WidgetStudio } from './components/WidgetStudio';
+import { isRecipe } from './utils/widgetStudio';
 import { mobile } from './utils/mobile';
 import { usePhoneFeed } from './utils/phoneFeed';
 /**
@@ -2395,6 +2398,9 @@ export default function App() {
   const seenOsNotifIdsRef = useRef<Set<string>>(new Set());
   const osNotifSinceRef = useRef<number>(0);
   const [customWidgetModal, setCustomWidgetModal] = useState<{
+    prompt?: string;
+    manual?: boolean;
+    error?: string;
     open: boolean;
     editWidgetId?: string;
     spec?: CustomUserWidgetSpec | null;
@@ -4988,6 +4994,19 @@ export default function App() {
     };
 
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.altKey && e.shiftKey && !e.ctrlKey && !e.metaKey && e.code === 'KeyL') {
+        e.preventDefault();
+        openWindow('settings', 'faceid');
+        return;
+      }
+      if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && e.code === 'KeyJ') {
+        e.preventDefault();
+        setCustomWidgetModal(prev => prev.open ? prev : { open:true, spec:null });
+        setStartMenuOpen(false);
+        setNotifShadeOpen(false);
+        setAi20Open(false);
+        return;
+      }
       if (e.key === 'F11') {
         e.preventDefault();
         handleToggleFullscreen();
@@ -7309,13 +7328,13 @@ export default function App() {
         body: JSON.stringify({ action }),
       });
       const d = await r.json().catch(() => ({}));
-      if (r.ok && d?.ok !== false) {
-        pushToast('Питание', d?.detail || `Выполнено: ${action}`, 'info');
+      if (r.ok && d?.ok === true) {
+        pushToast('Питание', action === 'lock' ? 'Запрос блокировки передан Windows' : d?.detail || `Выполнено: ${action}`, 'info');
       } else {
         pushToast('Питание', d?.error || `Не удалось выполнить: ${action}`, 'warning');
       }
     } catch {
-      pushToast('Питание', 'Доступно при запуске LumaOS_2.0.5_Pro.exe', 'info');
+      pushToast('Питание', 'Ядро Luma OS не ответило на запрос', 'warning');
     }
   };
 
@@ -9418,7 +9437,12 @@ export default function App() {
           setCustomWidgetModal({ open: true, editWidgetId, spec: spec || null })
         }
         pendingCustomWidget={pendingCustomWidget}
-        onConsumePendingCustomWidget={() => setPendingCustomWidget(null)}
+        onConsumePendingCustomWidget={(error) => {
+          setPendingCustomWidget(null);
+          if (pendingCustomWidget?.spec.studio) {
+            setCustomWidgetModal(prev => error ? { ...prev, error } : {open:false, spec:null});
+          }
+        }}
         onQuickLook={openQuickLook}
         rmbConfig={rmbConfig}
         onOpenLensSearch={() => setLensSearchOpen(true)}
@@ -11412,7 +11436,10 @@ export default function App() {
               )}
 
               {settingsTab === 'faceid' && (
-                <LumaFaceIDPanel isDark={isDark} onPushToast={pushToast} />
+                <div className="space-y-4">
+                  <DesktopLockSettings lock={() => void handleExecutePowerAction('lock')} />
+                  <LumaFaceIDPanel isDark={isDark} onPushToast={pushToast} />
+                </div>
               )}
 
               {settingsTab === 'system_20' && (
@@ -13366,14 +13393,14 @@ export default function App() {
                         id: `notif_${Date.now()}`,
                         app: 'LumaCore',
                         icon: 'Bell',
-                        title: `Проверка уведомлений Luma OS ${liveSystem?.version || 'H26.12.11'}`,
-                        message: `Система оповещений Luma OS ${liveSystem?.version || 'H26.12.11'} работает штатно.`,
+                        title: `Проверка уведомлений Luma OS ${liveSystem?.version || 'H26.12.12'}`,
+                        message: `Система оповещений Luma OS ${liveSystem?.version || 'H26.12.12'} работает штатно.`,
                         time: tStr,
                         unread: true,
                       },
                       ...prev,
                     ]);
-                    pushToast(`Luma OS ${liveSystem?.version || 'H26.12.11'}`, 'Тестовое уведомление доставлено', 'success');
+                    pushToast(`Luma OS ${liveSystem?.version || 'H26.12.12'}`, 'Тестовое уведомление доставлено', 'success');
                   }}
                   surfaceCls={surfaceCls}
                   btnCls={btnCls}
@@ -14758,7 +14785,7 @@ export default function App() {
                           <StatusPill active={updateChannel === 'beta'} />
                         </div>
                         <div className={`text-[11px] mt-1 ${mutedCls}`}>
-                          Тестовые сборки H26.12.x (актуальная H26.12.11) сразу из GitHub (beta_manifest.json).
+                          Тестовые сборки H26.12.x (актуальная H26.12.12) сразу из GitHub (beta_manifest.json).
                         </div>
                       </button>
                     </div>
@@ -14769,7 +14796,7 @@ export default function App() {
                           <div>
                             <div className="font-extrabold flex items-center gap-2 flex-wrap">
                               <span className="text-fuchsia-300">
-                                Доступная бета-сборка: {betaInfo.latest_beta_version || 'H26.12.11'}
+                                Доступная бета-сборка: {betaInfo.latest_beta_version || 'H26.12.12'}
                               </span>
                               {betaInfo.build_date && (
                                 <span className="text-[10px] font-mono opacity-65">{betaInfo.build_date}</span>
@@ -14787,7 +14814,7 @@ export default function App() {
                                 onClick={() =>
                                   void handleStartGitHubUpdate(
                                     betaInfo.download_url,
-                                    betaInfo.latest_beta_version || 'H26.12.11'
+                                    betaInfo.latest_beta_version || 'H26.12.12'
                                   )
                                 }
                                 className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-fuchsia-600 to-violet-600 hover:brightness-110 text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
@@ -14795,7 +14822,7 @@ export default function App() {
                                 <Download className="w-3.5 h-3.5" />
                                 {liveSystem?.is_beta && liveSystem.version === betaInfo.latest_beta_version
                                   ? `Переустановить ${betaInfo.latest_beta_version}`
-                                  : `Установить Бета-клиент ${betaInfo.latest_beta_version || 'H26.12.11'}`}
+                                  : `Установить Бета-клиент ${betaInfo.latest_beta_version || 'H26.12.12'}`}
                               </button>
                             )}
                             {liveSystem?.is_beta && (
@@ -15136,7 +15163,7 @@ export default function App() {
               {settingsTab === 'about' && (() => {
                 const isRunningBeta = Boolean(liveSystem?.is_beta);
                 const activeBuildVer = isRunningBeta
-                  ? (liveSystem?.version || 'H26.12.11')
+                  ? (liveSystem?.version || 'H26.12.12')
                   : (liveSystem?.version || '2.1.2');
                 const proDownloadHref = isRunningBeta
                   ? `/beta/LumaOS_${activeBuildVer}_Pro.exe`
@@ -19375,12 +19402,14 @@ export default function App() {
         open={ai20Open}
         onClose={() => setAi20Open(false)}
         isDark={isDark}
+        onWidget={(prompt) => {setAi20Open(false);setCustomWidgetModal({open:true,prompt,spec:null})}}
         onModels={()=>{setAi20Open(false);openWindow('settings','ai_settings')}}
         onExecuteUICommand={handleAI20UICommand}
         onTriggerScreenCapture={() => setLensSearchOpen(true)}
         onPushToast={pushToast}
       />
 
+      <DesktopLockOverlay onError={message => pushToast('Блокировка Windows', message, 'warning')} />
       <LumaAODOverlay
         active={aodActive}
         config={aodConfig}
@@ -20090,8 +20119,21 @@ export default function App() {
       />
 
       {/* ==================== CUSTOM USER WIDGET BUILDER (PHOTO + LIVE JS SCRIPT) ==================== */}
+      {customWidgetModal.open && !customWidgetModal.manual &&
+        (!customWidgetModal.spec || isRecipe(customWidgetModal.spec.studio)) && (
+        <WidgetStudio
+          initial={customWidgetModal.spec}
+          prompt={customWidgetModal.prompt}
+          placementError={customWidgetModal.error}
+          live={{cpu_percent:liveSystem?.cpu_percent, ram_percent:liveSystem?.ram_percent,
+            gpu_percent:liveSystem?.gpu_percent, battery_pct:liveSystem?.battery_percent}}
+          manual={() => setCustomWidgetModal({open:true,manual:true,spec:null})}
+          close={() => setCustomWidgetModal({ open:false, spec:null })}
+          save={spec => setPendingCustomWidget({seq:Date.now(), editWidgetId:customWidgetModal.editWidgetId, spec})}
+        />
+      )}
       <LumaCustomWidgetBuilder
-        open={customWidgetModal.open}
+        open={customWidgetModal.open && Boolean(customWidgetModal.manual || (customWidgetModal.spec && !isRecipe(customWidgetModal.spec.studio)))}
         isDark={isDark}
         initialSpec={customWidgetModal.spec}
         previewCtx={{
@@ -20890,7 +20932,7 @@ export default function App() {
             <div className={`p-3 rounded-xl border border-emerald-500/35 bg-emerald-500/10 text-[11px] flex items-start gap-2`}>
               <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
               <span>
-                Текущая сборка <b>{liveSystem?.version || 'H26.12.11'}</b> будет автоматически сохранена в <code>%APPDATA%/LumaOS/versions</code>, а все ваши виджеты, папки, обои и настройки останутся на месте.
+                Текущая сборка <b>{liveSystem?.version || 'H26.12.12'}</b> будет автоматически сохранена в <code>%APPDATA%/LumaOS/versions</code>, а все ваши виджеты, папки, обои и настройки останутся на месте.
               </span>
             </div>
 

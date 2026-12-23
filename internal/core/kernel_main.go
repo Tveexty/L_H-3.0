@@ -3876,6 +3876,7 @@ func Run(edition string, distFS fs.FS, srcFS fs.FS) {
 	})
 
 	idleSleepMgr := NewIdleSleepManager(kernel.vfsDir)
+	registerDesktopLock(mux, kernel.vfsDir, *headless, func() error { return kernel.probe.ExecutePowerAction("lock") })
 
 	mux.HandleFunc("/api/kernel/alt-tab/toggle", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
@@ -4294,6 +4295,10 @@ func Run(edition string, distFS fs.FS, srcFS fs.FS) {
 	mux.HandleFunc("/LumaOS_2.1.0_Base.exe", serveNamedExe("LumaOS_2.1.0_Base.exe"))
 	mux.HandleFunc("/LumaOS_2.0.5_Pro.exe", serveNamedExe("LumaOS_2.0.5_Pro.exe"))
 	mux.HandleFunc("/LumaOS_2.0.5_Base.exe", serveNamedExe("LumaOS_2.0.5_Base.exe"))
+	mux.HandleFunc("/beta/LumaOS_H26.12.12_Pro.exe", serveNamedExe("LumaOS_H26.12.12_Pro.exe"))
+	mux.HandleFunc("/beta/LumaOS_H26.12.12_Base.exe", serveNamedExe("LumaOS_H26.12.12_Base.exe"))
+	mux.HandleFunc("/LumaOS_H26.12.12_Pro.exe", serveNamedExe("LumaOS_H26.12.12_Pro.exe"))
+	mux.HandleFunc("/LumaOS_H26.12.12_Base.exe", serveNamedExe("LumaOS_H26.12.12_Base.exe"))
 	mux.HandleFunc("/beta/LumaOS_H26.12.11_Pro.exe", serveNamedExe("LumaOS_H26.12.11_Pro.exe"))
 	mux.HandleFunc("/beta/LumaOS_H26.12.11_Base.exe", serveNamedExe("LumaOS_H26.12.11_Base.exe"))
 	mux.HandleFunc("/LumaOS_H26.12.11_Pro.exe", serveNamedExe("LumaOS_H26.12.11_Pro.exe"))
