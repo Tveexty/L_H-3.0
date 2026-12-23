@@ -10,7 +10,7 @@ sealed partial class Browser : Form
 {
     readonly WebView2 shell = new();
     readonly List<Tab> tabs = [];
-    readonly Stack<string> closed = new();
+    readonly Stack<(string url, string groupId, int index)> closed = new();
     readonly Timer sleeper = new() { Interval = 15000 }, writer = new() { Interval = 650 };
     readonly Timer titleTimer = new() { Interval = 100 };
     readonly Prefs prefs;

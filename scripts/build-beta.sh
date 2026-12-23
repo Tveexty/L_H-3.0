@@ -1,15 +1,17 @@
 #!/usr/bin/env bash
-# Run npm ci first. Vite embeds the separately signed companion APK and local face models.
+# Run npm ci and dotnet restore browser/LumaBrowser.csproj first. Vite embeds the separately signed companion APK and local face models.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-version=H26.12.9
+version=H26.12.10
+companion=H26.12.9
 cc=${MINGW_CC:-x86_64-w64-mingw32-gcc-posix}
 windres=${MINGW_WINDRES:-x86_64-w64-mingw32-windres}
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 npm run build
-cmp "LumaConnect_Android/LumaConnect_$version.apk" "dist/LumaConnect_$version.apk"
+cmp "LumaConnect_Android/LumaConnect_$companion.apk" "dist/LumaConnect_$companion.apk"
 go test ./...
+dotnet publish browser/LumaBrowser.csproj --no-restore -c Release -o "$tmp/browser"
 core=github.com/Tveexty/L_H-3.0/internal/core
 for edition in base pro; do
   level=asInvoker
@@ -17,7 +19,7 @@ for edition in base pro; do
   cat > "$tmp/host.manifest" <<XML
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
-  <assemblyIdentity type="win32" name="LumaOS.Beta" version="26.12.9.0" processorArchitecture="amd64"/>
+  <assemblyIdentity type="win32" name="LumaOS.Beta" version="26.12.10.0" processorArchitecture="amd64"/>
   <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3">
     <security><requestedPrivileges><requestedExecutionLevel level="$level" uiAccess="false"/></requestedPrivileges></security>
   </trustInfo>
@@ -36,5 +38,6 @@ XML
 done
 mkdir -p beta
 mv "$tmp"/LumaOS_*.exe beta/
-sha256sum "beta/LumaOS_${version}_"{Base,Pro}.exe "LumaConnect_Android/LumaConnect_$version.apk" > "beta/SHA256SUMS_$version.txt"
+cp "$tmp/browser/LumaBrowser.exe" "beta/LumaBrowser_$version.exe"
+sha256sum "beta/LumaOS_${version}_"{Base,Pro}.exe "beta/LumaBrowser_$version.exe" > "beta/SHA256SUMS_$version.txt"
 cat "beta/SHA256SUMS_$version.txt"

@@ -671,11 +671,11 @@ export const IslandExpandedContent: React.FC<ExpandedViewProps> = ({
             onClick={() => onDismissNotification(notification)}
             className="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-[10.5px] font-bold flex items-center gap-1 shrink-0 cursor-pointer"
           >
-            <Check className="w-3 h-3 text-emerald-400" /> Прочитано
+            <Check className="w-3 h-3 text-emerald-400" /> Скрыть
           </button>
         </div>
 
-        <form
+        {notification.can_reply ? (<form
           onSubmit={(e) => {
             e.preventDefault();
             if (!replyText.trim()) return;
@@ -698,7 +698,7 @@ export const IslandExpandedContent: React.FC<ExpandedViewProps> = ({
           >
             <Send className="w-3.5 h-3.5" />
           </button>
-        </form>
+        </form>) : <span className="text-xs text-white/70">Для ответа откройте приложение отправителя.</span>}
       </div>
     );
   }

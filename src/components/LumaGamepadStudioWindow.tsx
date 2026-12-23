@@ -376,11 +376,11 @@ export const LumaGamepadStudioWindow: React.FC<LumaGamepadStudioWindowProps> = (
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ index: selectedIdx, hex, brightness }),
       });
-      if (r.ok) {
-        const d = await r.json();
-        setStatusMsg(d.message || `Lightbar обновлён: ${hex}`);
-      }
-    } catch { /* ignore */ }
+      const d = await r.json();
+      setStatusMsg(r.ok && d.applied_hw === true
+        ? `Lightbar обновлён: ${hex}`
+        : d.error || 'Драйвер не подтвердил изменение подсветки');
+    } catch { setStatusMsg('Не удалось получить ответ драйвера'); }
   };
 
   const handleTestRumble = async (left = rumbleLeft, right = rumbleRight, dur = rumbleDuration) => {
@@ -403,11 +403,11 @@ export const LumaGamepadStudioWindow: React.FC<LumaGamepadStudioWindowProps> = (
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ index: selectedIdx, left, right, duration_ms: dur }),
       });
-      if (r.ok) {
-        const d = await r.json();
-        setStatusMsg(d.message || `Тест вибрации L:${left} / R:${right} (${dur} мс)`);
-      }
-    } catch { /* ignore */ }
+      const d = await r.json();
+      setStatusMsg(r.ok && d.applied_hw === true
+        ? `Тест вибрации L:${left} / R:${right} (${dur} мс)`
+        : d.error || 'Драйвер не подтвердил вибрацию');
+    } catch { setStatusMsg('Не удалось получить ответ драйвера'); }
   };
 
   const handleToggleEmulation = async (next: boolean) => {

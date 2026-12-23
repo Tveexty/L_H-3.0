@@ -3,10 +3,10 @@
     <OutputType>WinExe</OutputType>
     <TargetFramework>net10.0-windows</TargetFramework>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
-    <Version>2.2.0</Version>
+    <Version>2.2.1-beta</Version>
     <Product>Luma Browser</Product>
     <Company>Luma OS</Company>
-    <Description>Luma Browser 2.2.0 — вертикальные вкладки, папки, расширения, AdBlock Pro, Cookie и автопереводчик</Description>
+    <Description>Luma Browser 2.2.1-beta — вертикальные вкладки, папки, расширения, AdBlock Pro, Cookie и автопереводчик</Description>
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
     <UseWindowsForms>true</UseWindowsForms>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>

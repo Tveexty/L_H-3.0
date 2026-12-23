@@ -14,15 +14,15 @@ import (
 // Stores rich notes with embedded screenshots and canvas drawing layers in %AppData%\LumaOS\notes_canvas.json.
 
 type NoteCanvasItem struct {
-	ID             string   `json:"id"`
-	Title          string   `json:"title"`
-	Content        string   `json:"content"`
-	Pinned         bool     `json:"pinned"`
-	Color          string   `json:"color"`
-	Images         []string `json:"images"`          // data:image/... embedded screenshots
-	CanvasDataURL  string   `json:"canvas_data_url"` // PNG data URL of freehand drawing layer
-	CanvasBgImage  string   `json:"canvas_bg_image"` // optional screenshot background under drawing
-	UpdatedAt      string   `json:"updated_at"`
+	ID            string   `json:"id"`
+	Title         string   `json:"title"`
+	Content       string   `json:"content"`
+	Pinned        bool     `json:"pinned"`
+	Color         string   `json:"color"`
+	Images        []string `json:"images"`          // data:image/... embedded screenshots
+	CanvasDataURL string   `json:"canvas_data_url"` // PNG data URL of freehand drawing layer
+	CanvasBgImage string   `json:"canvas_bg_image"` // optional screenshot background under drawing
+	UpdatedAt     string   `json:"updated_at"`
 }
 
 var (
@@ -41,18 +41,23 @@ func notesFilePath() string {
 	return filepath.Join(dir, "notes_canvas.json")
 }
 
-func loadNotesLocked() {
+func loadNotesLocked() error {
 	if notesReady {
-		return
+		return nil
+	}
+	data, err := os.ReadFile(notesFilePath())
+	if err == nil {
+		var list []NoteCanvasItem
+		if err := json.Unmarshal(data, &list); err != nil {
+			return err
+		}
+		notesCache, notesReady = list, true
+		return nil
+	}
+	if !os.IsNotExist(err) {
+		return err
 	}
 	notesReady = true
-	if b, err := os.ReadFile(notesFilePath()); err == nil {
-		var list []NoteCanvasItem
-		if json.Unmarshal(b, &list) == nil {
-			notesCache = list
-			return
-		}
-	}
 	notesCache = []NoteCanvasItem{
 		{
 			ID:        "note_welcome_20",
@@ -64,12 +69,33 @@ func loadNotesLocked() {
 			UpdatedAt: time.Now().Format("02.01.2006 15:04"),
 		},
 	}
+	return nil
 }
 
-func saveNotesLocked() {
-	if b, err := json.MarshalIndent(notesCache, "", "  "); err == nil {
-		_ = os.WriteFile(notesFilePath(), b, 0o600)
+// Commit in the same directory so a failed write never truncates the previous file.
+func writeModuleFile(path string, data []byte) error {
+	f, err := os.CreateTemp(filepath.Dir(path), ".luma-save-*")
+	if err != nil {
+		return err
 	}
+	defer os.Remove(f.Name())
+	_, err = f.Write(data)
+	if err == nil {
+		err = f.Sync()
+	}
+	closeErr := f.Close()
+	if err != nil {
+		return err
+	}
+	if closeErr != nil {
+		return closeErr
+	}
+	return os.Rename(f.Name(), path)
+}
+
+func notesFailure(w http.ResponseWriter) {
+	w.WriteHeader(http.StatusInternalServerError)
+	_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error": "Проверьте файл заметок и свободное место на диске"})
 }
 
 // RegisterNotesRoutes exposes persistent Luma Notes & Canvas storage APIs.
@@ -78,7 +104,11 @@ func RegisterNotesRoutes(mux *http.ServeMux) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		if r.Method == http.MethodGet {
 			notesMu.Lock()
-			loadNotesLocked()
+			if loadNotesLocked() != nil {
+				notesMu.Unlock()
+				notesFailure(w)
+				return
+			}
 			cp := append([]NoteCanvasItem{}, notesCache...)
 			notesMu.Unlock()
 			_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "notes": cp})
@@ -95,7 +125,13 @@ func RegisterNotesRoutes(mux *http.ServeMux) {
 				return
 			}
 			notesMu.Lock()
-			loadNotesLocked()
+			if loadNotesLocked() != nil {
+				notesMu.Unlock()
+				notesFailure(w)
+				return
+			}
+			before := notesCache
+			notesCache = append([]NoteCanvasItem{}, before...)
 			switch req.Action {
 			case "delete":
 				next := make([]NoteCanvasItem, 0, len(notesCache))
@@ -126,7 +162,13 @@ func RegisterNotesRoutes(mux *http.ServeMux) {
 					notesCache = append([]NoteCanvasItem{note}, notesCache...)
 				}
 			}
-			saveNotesLocked()
+			data, err := json.Marshal(notesCache)
+			if err != nil || writeModuleFile(notesFilePath(), data) != nil {
+				notesCache = before
+				notesMu.Unlock()
+				notesFailure(w)
+				return
+			}
 			cp := append([]NoteCanvasItem{}, notesCache...)
 			notesMu.Unlock()
 			_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "notes": cp})

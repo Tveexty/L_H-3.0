@@ -1,21 +1,30 @@
 {
   "schema_version": 1,
   "channel": "beta",
-  "latest_version": "H26.12.9",
-  "tag": "vH26.12.9",
+  "latest_version": "H26.12.10",
+  "tag": "vH26.12.10",
   "base_os_version": "2.1.2",
-  "title": "Luma OS Beta H26.12.9 · Luma AI, Face ID и Luma Connect для 2.2",
-  "published_at": "2026-12-22T14:24:00Z",
-  "pro_url": "https://github.com/Tveexty/L_H-3.0/raw/main/beta/LumaOS_H26.12.9_Pro.exe",
-  "base_url": "https://github.com/Tveexty/L_H-3.0/raw/main/beta/LumaOS_H26.12.9_Base.exe",
-  "notes_url": "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/docs/patch_notes/PATCH_NOTES_H26.12.9.md",
+  "title": "Luma OS Beta H26.12.10 · System Stability",
+  "published_at": "2026-12-23T06:00:00Z",
+  "pro_url": "https://github.com/Tveexty/L_H-3.0/raw/main/beta/LumaOS_H26.12.10_Pro.exe",
+  "base_url": "https://github.com/Tveexty/L_H-3.0/raw/main/beta/LumaOS_H26.12.10_Base.exe",
+  "notes_url": "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/docs/patch_notes/PATCH_NOTES_H26.12.10.md",
   "changelog": [
-    "Luma AI поддерживает локальные модели Ollama, потоковые ответы, историю диалога, файлы и изображения. Для генерации установите Ollama и скачайте модель.",
-    "Face ID обрабатывает четыре кадра на ПК, просит повернуть голову и сравнивает признаки лица. Доступ к приватному рабочему столу можно связать с проверкой.",
-    "Luma Connect 2.0.5 Beta добавляет сопряжение по коду, обмен файлами, показ экранов, управление ПК касаниями и Android по USB через scrcpy.",
-    "На совместимых телефонах можно принимать и завершать звонки, отвечать на SMS через уведомления. Звук разговора остаётся на телефоне или гарнитуре."
+    "Закреплённая панель задач остаётся на экране при просмотре видео и в режиме F11. Исправлено пересечение верхней панели с Dynamic Island.",
+    "Калькулятор, терминал и пользовательские веб-приложения сохраняют сеанс при сворачивании. Меню «Пуск» учитывает положение панели.",
+    "Заметки автоматически сохраняют текст. Календарь записывает события в профиль Luma OS, включая удаление последнего события.",
+    "Магазин проверяет содержимое пакета. В Smart Dock исправлен перенос файлов из Проводника. Система показывает результат команд Windows и драйвера геймпада.",
+    "Отдельный Luma Browser 2.2.1-beta сохраняет группу и место закрытой вкладки, улучшает поиск по папкам и перевод длинного текста."
   ],
   "builds": [
+    {
+      "version": "H26.12.10",
+      "tag": "vH26.12.10",
+      "date": "2026-12-23",
+      "pro_url": "https://github.com/Tveexty/L_H-3.0/raw/main/beta/LumaOS_H26.12.10_Pro.exe",
+      "base_url": "https://github.com/Tveexty/L_H-3.0/raw/main/beta/LumaOS_H26.12.10_Base.exe",
+      "summary": "Для Luma OS 2.2 · панель задач, восстановление окон, заметки и календарь, Luma Browser 2.2.1-beta"
+    },
     {
       "version": "H26.12.9",
       "tag": "vH26.12.9",

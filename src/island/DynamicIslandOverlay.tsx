@@ -9,6 +9,7 @@ import { IslandExpandedContent } from './IslandExpandedViews';
 // ==================== LUMA OS BETA H26.12.4: DYNAMIC ISLAND 2.0 OVERLAY + RUST WIN32 NATIVE SYNC ====================
 
 export interface DynamicIslandOverlayProps extends IslandExternalProps {
+  topInset?: number;
   systemAccentHex: string;
   onLaunchApp: (appId: string) => void;
   onLockPC: () => void;
@@ -16,6 +17,7 @@ export interface DynamicIslandOverlayProps extends IslandExternalProps {
 }
 
 export const DynamicIslandOverlay: React.FC<DynamicIslandOverlayProps> = ({
+  topInset = 0,
   systemAccentHex,
   volume,
   isMuted,
@@ -543,7 +545,7 @@ export const DynamicIslandOverlay: React.FC<DynamicIslandOverlayProps> = ({
       <div
         onMouseLeave={() => setTopEdgeHovered(false)}
         style={{
-          top: `${config.top_margin}px`,
+          top: `${config.top_margin + topInset}px`,
           transform: `translate3d(calc(-50% + ${(config.offset_x + springBox.shakeX + horizontalDragX).toFixed(2)}px), ${(
             (1 - Math.min(1, springBox.visibleProgress)) *
             -68

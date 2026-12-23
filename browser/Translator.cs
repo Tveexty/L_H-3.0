@@ -19,7 +19,7 @@ sealed partial class Browser
     static HttpClient CreateTranslateClient()
     {
         var client = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
-        client.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (Windows NT 10.0; Win64; x64) LumaBrowser/2.2.0");
+        client.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (Windows NT 10.0; Win64; x64) LumaBrowser/2.2.1-beta");
         return client;
     }
 
@@ -73,6 +73,19 @@ sealed partial class Browser
     static async Task<string> TranslateTextAsync(string text, string source, string target)
     {
         if (string.IsNullOrWhiteSpace(text)) return text;
+        // Keep whole Unicode characters and never discard the tail of a selection.
+        if (text.Length > 1400)
+        {
+            var parts = new StringBuilder();
+            for (int start = 0; start < text.Length;)
+            {
+                int end = Math.Min(text.Length, start + 1400);
+                if (end < text.Length && char.IsHighSurrogate(text[end - 1])) end--;
+                parts.Append(await TranslateTextAsync(text[start..end],source,target));
+                start=end;
+            }
+            return parts.ToString();
+        }
         string src = source.Length == 0 ? "auto" : source;
         string key = src + "|" + target + "|" + text;
         if (CacheGet(key) is { } cached) return cached;
@@ -105,11 +118,17 @@ sealed partial class Browser
         }
         catch (Exception) { }
 
-        // Fallback: MyMemory API
+        // MyMemory limits q to 500 UTF-8 bytes. Split instead of truncating.
+        if (Encoding.UTF8.GetByteCount(text)>480)
+        {
+            int mid=text.Length/2;
+            if (char.IsLowSurrogate(text[mid])) mid++;
+            return await TranslateTextAsync(text[..mid],source,target) + await TranslateTextAsync(text[mid..],source,target);
+        }
         try
         {
             string srcPair = src == "auto" ? (target == "en" ? "ru" : "en") : src;
-            string url = $"https://api.mymemory.translated.net/get?q={Uri.EscapeDataString(text[..Math.Min(text.Length, 480)])}&langpair={Uri.EscapeDataString(srcPair)}|{Uri.EscapeDataString(target)}";
+            string url = $"https://api.mymemory.translated.net/get?q={Uri.EscapeDataString(text)}&langpair={Uri.EscapeDataString(srcPair)}|{Uri.EscapeDataString(target)}";
             using var resp = await TranslateHttp.GetAsync(url);
             if (resp.IsSuccessStatusCode)
             {
@@ -126,7 +145,7 @@ sealed partial class Browser
         }
         catch (Exception) { }
 
-        return text;
+        throw new HttpRequestException("Сервисы перевода не ответили");
     }
 
     static async Task<string[]> TranslateBatchAsync(string[] items, string source, string target)
@@ -221,7 +240,7 @@ sealed partial class Browser
                   const walker = document.createTreeWalker(document.body || document.documentElement, NodeFilter.SHOW_TEXT);
                   const nodes = [];
                   let n;
-                  while ((n = walker.nextNode()) && nodes.length < 350) {
+                  while ((n = walker.nextNode()) && nodes.length < 1001) {
                     const parent = n.parentElement;
                     if (!parent) continue;
                     if (skip.has(parent.tagName)) continue;
@@ -234,7 +253,8 @@ sealed partial class Browser
                     nodes.push({ node: n, orig: n.nodeValue, txt, inView });
                   }
                   nodes.sort((a, b) => (a.inView === b.inView ? 0 : a.inView ? -1 : 1));
-                  window.__lumaOrigNodes = nodes.slice(0, 260);
+                  window.__lumaTrLimited = nodes.length > 1000;
+                  window.__lumaOrigNodes = nodes.slice(0, 1000);
                   return JSON.stringify(window.__lumaOrigNodes.map(x => x.txt));
                 })();
                 """;
@@ -252,6 +272,11 @@ sealed partial class Browser
             var translated = await TranslateBatchAsync(texts, source, target);
             if (exiting || t.View?.CoreWebView2 != page) return;
 
+            if (t.View?.CoreWebView2 != page || !texts.Where((txt,i)=>txt!=translated[i]).Any())
+            {
+                if (!silent) Notify("Нет изменившегося текста для перевода");
+                return;
+            }
             string listJson = JsonSerializer.Serialize(translated);
             string modeJson = JsonSerializer.Serialize(mode);
             await page.ExecuteScriptAsync($$"""
@@ -283,7 +308,9 @@ sealed partial class Browser
             t.Translated = true;
             t.TranslatedTo = target;
             Sync();
-            if (!silent) Notify($"Страница переведена ({target.ToUpperInvariant()})");
+            if (!silent) Notify(await page.ExecuteScriptAsync("!!window.__lumaTrLimited")=="true"
+                ? "Переведена часть страницы (1000 текстовых блоков)"
+                : $"Обработано текстовых блоков · {texts.Length} ({target.ToUpperInvariant()})");
         }
         catch (Exception ex)
         {
@@ -333,7 +360,7 @@ sealed partial class Browser
             }
             string target = NormalizeLang(prefs.translate.target);
             if (target == "auto") target = "ru";
-            string translated = await TranslateTextAsync(selectedText[..Math.Min(selectedText.Length, 1200)],
+            string translated = await TranslateTextAsync(selectedText,
                 NormalizeLang(prefs.translate.source), target);
             Send(new { translatedSelection = new { original = selectedText, translated, target } });
             Ui("translate");

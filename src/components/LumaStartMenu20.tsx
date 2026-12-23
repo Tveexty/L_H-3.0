@@ -38,6 +38,8 @@ export interface StartRecentApp {
 }
 
 export interface LumaStartMenu20Props {
+  taskbarPosition?: 'top' | 'bottom' | 'left' | 'right';
+  taskbarSize?: number;
   open: boolean;
   onClose: () => void;
   isDark: boolean;
@@ -76,6 +78,8 @@ function fileBadgeMeta(kind: StartRecentFile['kind']): { bg: string; icon: React
 
 export const LumaStartMenu20: React.FC<LumaStartMenu20Props> = ({
   open,
+  taskbarPosition = 'bottom',
+  taskbarSize = 52,
   onClose,
   isDark,
   userName,
@@ -122,6 +126,8 @@ export const LumaStartMenu20: React.FC<LumaStartMenu20Props> = ({
     }).catch(() => {});
   };
 
+  const side = taskbarPosition === 'left' || taskbarPosition === 'right';
+  const gap = taskbarSize + 16;
   const topThree = recentFiles.slice(0, 3);
   const listFiles = recentFiles.slice(3, 11);
 
@@ -192,8 +198,15 @@ export const LumaStartMenu20: React.FC<LumaStartMenu20Props> = ({
 
   return (
     <div
-      style={{ backdropFilter: 'blur(34px) saturate(175%)' }}
-      className={`fixed left-3 bottom-16 z-[510] w-[540px] max-w-[calc(100vw-24px)] rounded-[28px] border shadow-[0_28px_90px_rgba(0,0,0,0.68)] overflow-visible luma-animate-in ${
+      data-luma-start={taskbarPosition}
+      style={{
+        backdropFilter: 'blur(34px) saturate(175%)',
+        [taskbarPosition]: gap,
+        ...(side ? {top:12} : {left:12}),
+        maxHeight: `calc(100dvh - ${side ? 24 : gap + 12}px)`,
+        maxWidth: `calc(100vw - ${side ? gap + 12 : 24}px)`,
+      }}
+      className={`fixed z-[9150] w-[540px] rounded-[28px] border shadow-[0_28px_90px_rgba(0,0,0,0.68)] overflow-y-auto overscroll-contain luma-animate-in ${
         isDark
           ? 'bg-[#17191f]/95 border-white/[0.12] text-zinc-100'
           : 'bg-white/96 border-zinc-900/12 text-zinc-900'

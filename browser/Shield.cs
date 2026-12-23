@@ -120,7 +120,7 @@ sealed partial class Browser
         {
             manifest_version = 3,
             name = ShieldName,
-            version = "2.2.0",
+            version = "2.2.1-beta",
             permissions = new[] { "declarativeNetRequest" },
             declarative_net_request = new { rule_resources = ruleResources },
             content_scripts = new[]

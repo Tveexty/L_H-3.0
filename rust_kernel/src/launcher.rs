@@ -32,14 +32,17 @@ pub fn extract_embedded_subsystem(edition: &str) -> io::Result<PathBuf> {
     };
 
     if needs_write {
-        let tmp_path = cache_dir.join(format!("luma_subsystems_{}_{}.tmp", edition, short_hash));
+        let tmp_path = cache_dir.join(format!("luma_subsystems_{}_{}_{}.tmp", edition, short_hash, std::process::id()));
         fs::write(&tmp_path, EMBEDDED_SUBSYSTEM)?;
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
             let _ = fs::set_permissions(&tmp_path, fs::Permissions::from_mode(0o700));
         }
-        let _ = fs::rename(&tmp_path, &target_path);
+        if let Err(error) = fs::rename(&tmp_path, &target_path) {
+            let _ = fs::remove_file(&tmp_path);
+            return Err(error);
+        }
     }
 
     Ok(target_path)
@@ -134,7 +137,9 @@ pub fn start_subsystem_supervisor(
     pid_out: Arc<AtomicU32>,
 ) {
     thread::spawn(move || {
+        let mut failures = 0u32;
         while !stop_flag.load(Ordering::Relaxed) {
+            let started = std::time::Instant::now();
             match spawn_subsystem_child(
                 &bin_path,
                 subsystem_port,
@@ -178,7 +183,15 @@ pub fn start_subsystem_supervisor(
                 }
             }
             if !stop_flag.load(Ordering::Relaxed) {
-                thread::sleep(Duration::from_millis(750));
+                if !headless {
+                    restore_windows_taskbar_failsafe();
+                }
+                failures = if started.elapsed() >= Duration::from_secs(10) { 0 } else { failures + 1 };
+                if failures >= 3 && !headless {
+                    eprintln!("[LumaCore-RS] Three consecutive startup failures. Closing desktop.");
+                    std::process::exit(1);
+                }
+                thread::sleep(Duration::from_millis(750 << failures.saturating_sub(1).min(3)));
             }
         }
         restore_windows_taskbar_failsafe();

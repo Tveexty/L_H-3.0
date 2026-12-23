@@ -587,8 +587,7 @@ export function useIslandProviders(ext: IslandExternalProps) {
   const replyNotification = useCallback(async (notif: IslandNotificationItem, replyText: string) => {
     const trimmed = replyText.trim();
     if (!trimmed) return;
-    setNotifications((prev) => prev.filter((n) => n.id !== notif.id));
-    await fetch('/api/kernel/island/v2/notifications/reply', {
+    const response = await fetch('/api/kernel/island/v2/notifications/reply', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -598,7 +597,10 @@ export function useIslandProviders(ext: IslandExternalProps) {
         reply_text: trimmed,
         win_notif_id: notif.win_notif_id || 0,
       }),
-    }).catch(() => {});
+    }).catch(() => null);
+    if (response?.ok && (await response.json()).sent) {
+      setNotifications((prev) => prev.filter((n) => n.id !== notif.id));
+    }
   }, []);
 
   const dismissNotification = useCallback(async (notif: IslandNotificationItem) => {

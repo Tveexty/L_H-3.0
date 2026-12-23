@@ -345,25 +345,31 @@ export const LumaSmartDockStacks: React.FC<LumaSmartDockStacksProps> = ({
     ) {
       return;
     }
-    const raw = e.dataTransfer.getData('application/x-luma-fs') || e.dataTransfer.getData('text/plain');
-    if (!raw || raw.startsWith('data:image/') || raw.includes('/api/kernel/app-icon') || raw.startsWith('http://127.0.0.1')) return;
-    let srcPath = raw;
+    const raw = e.dataTransfer.getData('application/x-luma-fs');
+    if (!raw) return;
+    const move = e.shiftKey;
+    let done = 0;
+    const errors: string[] = [];
     try {
-      const parsed = JSON.parse(raw);
-      srcPath = parsed.path || parsed.src || raw;
-    } catch { /* plain path string */ }
-    if (!srcPath || srcPath === stack.path) return;
-    try {
-      const r = await fetch(`${kernelBase}/api/kernel/fs/copy`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ src: srcPath, dst: stack.path, move: e.shiftKey }),
-      });
-      if (r.ok) {
-        onNotify?.('Полка Luma Dock', `Файл ${e.shiftKey ? 'перемещён' : 'скопирован'} в «${stack.name}»`);
-        if (openStackId === stack.id) loadStackContents(stack);
+      const data = JSON.parse(raw);
+      const paths = new Set<string>(Array.isArray(data) ? data : [data?.path]);
+      for (const path of paths) {
+        if (typeof path !== 'string' || !path || path === stack.path) continue;
+        const r = await fetch(`${kernelBase}/api/kernel/fs`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: move ? 'move' : 'copy', path, target_path: stack.path, no_replace: true }),
+        });
+        const result = await r.json();
+        if (r.ok && result.ok) done++;
+        else errors.push(result.error || 'Ошибка операции с файлом');
       }
-    } catch { /* ignore */ }
+    } catch { errors.push('Не удалось обработать перенос'); }
+    if (done) {
+      onNotify?.('Полка Luma Dock', `${move ? 'Перемещено' : 'Скопировано'} в «${stack.name}» — ${done}`);
+      if (openStackId === stack.id) loadStackContents(stack);
+    }
+    if (errors.length) onNotify?.('Полка Luma Dock', errors[0]);
   };
 
   const topTask = activeTasks[0] || null;

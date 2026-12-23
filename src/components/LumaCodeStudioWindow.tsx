@@ -513,7 +513,7 @@ export const LumaCodeStudioWindow: React.FC<LumaCodeStudioWindowProps> = ({ isDa
         JSON.stringify({ tabs, activeTabId, fontSize, wordWrap })
       );
     } catch {
-      // ignore quota errors
+      setStatusToast('Недостаточно места для автосохранения. Сохраните файлы на диск.');
     }
   }, [tabs, activeTabId, fontSize, wordWrap]);
 
@@ -934,6 +934,8 @@ export const LumaCodeStudioWindow: React.FC<LumaCodeStudioWindowProps> = ({ isDa
   };
 
   const closeTab = (id: string) => {
+    const tab = tabs.find((item) => item.id === id);
+    if (tab?.dirty && !window.confirm(`Закрыть «${tab.name}» и потерять несохранённые изменения?`)) return;
     if (tabs.length <= 1) {
       setTabs([{ ...INITIAL_EMPTY_TAB, id: `tab_${Date.now()}` }]);
       return;
@@ -1489,7 +1491,7 @@ export const LumaCodeStudioWindow: React.FC<LumaCodeStudioWindowProps> = ({ isDa
                 >
                   <FileCode2 size={12} />
                   <span>{tab.name}</span>
-                  {tab.dirty && <span className="w-1.5 h-1.5 rounded-full bg-amber-400" title="Автосохранено в сессии" />}
+                  {tab.dirty && <span className="w-1.5 h-1.5 rounded-full bg-amber-400" title="Есть несохранённые изменения" />}
                   <button onClick={(e) => { e.stopPropagation(); closeTab(tab.id); }} className="ml-1 opacity-50 hover:opacity-100 cursor-pointer"><X size={11} /></button>
                 </div>
               );

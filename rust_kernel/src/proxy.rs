@@ -124,6 +124,7 @@ fn read_http_request(stream: &mut TcpStream) -> io::Result<Option<ParsedRequest>
         || path.contains("/vault/items")
         || path.contains("/phone-frame")
         || path.contains("/faceid/")
+        || path == "/api/kernel/notes"
         || path.contains("/ai2/")
         || path.contains("/oxygen-connect/upload")
         || path.contains("/settings/import")

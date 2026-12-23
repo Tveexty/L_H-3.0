@@ -141,6 +141,7 @@ export const LumaBrowserWindow: React.FC<LumaBrowserWindowProps> = ({
   const [nativeOpen, setNativeOpen] = useState(false);
   const [reloadNonce, setReloadNonce] = useState(0);
   const [standaloneStatus, setStandaloneStatus] = useState<{
+    version?: string;
     installed: boolean;
     supported: boolean;
     downloading: boolean;
@@ -197,6 +198,7 @@ export const LumaBrowserWindow: React.FC<LumaBrowserWindowProps> = ({
       if (!r.ok) return;
       const d = await r.json();
       setStandaloneStatus({
+        version: String(d.version || ""),
         installed: Boolean(d.installed),
         supported: Boolean(d.supported),
         downloading: Boolean(d.downloading),
@@ -204,14 +206,14 @@ export const LumaBrowserWindow: React.FC<LumaBrowserWindowProps> = ({
         error: String(d.error || ''),
         path: String(d.path || ''),
       });
-      if (wasDownloadingRef.current && !d.downloading && d.installed && d.supported) {
+      if (wasDownloadingRef.current && !d.downloading && !d.error && d.installed && d.supported) {
         wasDownloadingRef.current = false;
         void fetch('/api/kernel/browser/standalone', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ action: 'launch' }),
         });
-        onPushToast('Luma Browser 2.1.2', 'Скачивание завершено — запускаем отдельное приложение!', 'success');
+        onPushToast('Luma Browser', 'Скачивание завершено — запускаем отдельное приложение!', 'success');
       }
       if (d.downloading) wasDownloadingRef.current = true;
     } catch {
@@ -253,12 +255,12 @@ export const LumaBrowserWindow: React.FC<LumaBrowserWindowProps> = ({
       });
       const d = await r.json();
       if (d?.launched) {
-        onPushToast('Luma Browser 2.1.2', openImport ? 'Открыт мастер импорта (Chrome / Яндекс)' : 'Запущен как отдельное приложение Windows', 'success');
+        onPushToast('Luma Browser', openImport ? 'Открыт мастер импорта (Chrome / Яндекс)' : 'Запущен как отдельное приложение Windows', 'success');
       } else {
-        onPushToast('Luma Browser 2.1.2', d?.error || 'Отдельное окно LumaBrowser.exe доступно на Windows', 'info');
+        onPushToast('Luma Browser', d?.error || 'Отдельное окно LumaBrowser.exe доступно на Windows', 'info');
       }
     } catch {
-      onPushToast('Luma Browser 2.1.2', 'Не удалось запустить LumaBrowser.exe', 'warning');
+      onPushToast('Luma Browser', 'Не удалось запустить LumaBrowser.exe', 'warning');
     }
   };
 
@@ -271,10 +273,10 @@ export const LumaBrowserWindow: React.FC<LumaBrowserWindowProps> = ({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'install' }),
       });
-      onPushToast('Luma Browser 2.1.2', 'Начато скачивание отдельного приложения (55 МБ)...', 'info');
+      onPushToast('Luma Browser', 'Начато скачивание отдельного приложения (55 МБ)...', 'info');
     } catch {
       wasDownloadingRef.current = false;
-      onPushToast('Luma Browser 2.1.2', 'Ошибка запуска скачивания', 'warning');
+      onPushToast('Luma Browser', 'Ошибка запуска скачивания', 'warning');
     }
   };
 
@@ -593,7 +595,7 @@ export const LumaBrowserWindow: React.FC<LumaBrowserWindowProps> = ({
 
   return (
     <div className={`relative w-full h-full flex flex-col overflow-hidden ${shellBg}`}>
-      {/* Standalone Luma Browser 2.1.2 Bar */}
+      {/* Standalone Luma Browser Bar */}
       <div
         className={`flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 border-b text-[11px] ${
           isDark
@@ -609,10 +611,10 @@ export const LumaBrowserWindow: React.FC<LumaBrowserWindowProps> = ({
           />
           <span className="font-bold truncate">
             {standaloneStatus.installed
-              ? 'Luma Browser 2.1.2 — отдельное приложение готово к запуску'
+              ? `Luma Browser${standaloneStatus.version ? ' ' + standaloneStatus.version : ''} — отдельное приложение готово к запуску`
               : standaloneStatus.downloading
               ? `Скачивание LumaBrowser.exe… ${standaloneStatus.progress_pct}%`
-              : 'Luma Browser 2.1.2 — скачайте отдельное окно Windows (.exe)'}
+              : 'Luma Browser — скачайте отдельное окно Windows (.exe)'}
           </span>
           {standaloneStatus.error && <span className="text-rose-400 truncate">({standaloneStatus.error})</span>}
         </div>

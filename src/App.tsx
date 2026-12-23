@@ -919,7 +919,7 @@ export default function App() {
   const [voiceAssistantOpen, setVoiceAssistantOpen] = useState<boolean>(false);
   const [browserInitialUrl, setBrowserInitialUrl] = useState<string | null>(null);
   const [customSystemApps, setCustomSystemApps] = useState<CustomSystemAppSpec[]>([]);
-  const [openCustomApps, setOpenCustomApps] = useState<{ id: string; z: number; reloadKey: number }[]>([]);
+  const [openCustomApps, setOpenCustomApps] = useState<{ id: string; z: number; minimized?: boolean; reloadKey: number }[]>([]);
 
   useEffect(() => {
     const syncUninstalledApps = async () => {
@@ -948,7 +948,7 @@ export default function App() {
     setOpenCustomApps((prev) => {
       const existing = prev.find((w) => w.id === appId);
       if (existing) {
-        return prev.map((w) => (w.id === appId ? { ...w, z: nextZ } : w));
+        return prev.map((w) => (w.id === appId ? { ...w, z: nextZ, minimized: false } : w));
       }
       return [...prev, { id: appId, z: nextZ, reloadKey: Date.now() }];
     });
@@ -1106,6 +1106,14 @@ export default function App() {
     }
     setTaskbarHoverOpen(true);
   };
+
+  useEffect(() => {
+    setTaskbarHoverOpen(false);
+    return () => {
+      if (taskbarHideTimerRef.current !== null) window.clearTimeout(taskbarHideTimerRef.current);
+      taskbarHideTimerRef.current = null;
+    };
+  }, [taskbarAutoHide, taskbarPosition]);
 
   const scheduleTaskbarHoverClose = () => {
     if (!taskbarAutoHide) return;
@@ -1895,6 +1903,7 @@ export default function App() {
       let delay=5000;
       try{
         const {online,phone,paired}=await mobile();
+        if (!phone || typeof online !== "boolean") throw new Error("Luma Connect недоступен");
         if(disposed)return;
         if(paired)delay=1800;
         const call=online&&phone.Call==='ringing'?{id:phone.CallID,contact:'Входящий звонок',phone:phone.Device}:null;
@@ -7289,8 +7298,7 @@ export default function App() {
   }, []);
 
   const handleApplyShellMode = async (next: ShellModeState) => {
-    setShellMode(next);
-    setWinKeyToLuma(next.replace_hotkeys);
+
     setShellModeSaving(true);
     try {
       const r = await fetch('/api/kernel/shell-mode', {
@@ -7303,6 +7311,7 @@ export default function App() {
         }),
       });
       const d = await r.json();
+      if (!r.ok || !d?.ok || !d.config) throw new Error();
       if (d?.ok && d?.config) {
         setShellMode(d.config);
         if (typeof d.config.replace_hotkeys === 'boolean') {
@@ -7317,7 +7326,7 @@ export default function App() {
         );
       }
     } catch {
-      pushToast('Оболочка Windows', 'Настройки сохранены (активируются в LumaOS_1.9_Pro.exe)', 'info');
+      pushToast('Оболочка Windows', 'Не удалось применить параметры оболочки', 'warning');
     } finally {
       setShellModeSaving(false);
     }
@@ -7325,8 +7334,11 @@ export default function App() {
 
   const handleRestoreWindowsTaskbar = async () => {
     try {
-      const r = await fetch('/api/kernel/shell-restore', { method: 'POST' });
+      const r = await fetch('/api/kernel/shell-restore', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}',
+      });
       const d = await r.json();
+      if (!r.ok || !d?.ok || d.config?.hide_windows_taskbar !== false) throw new Error();
       if (d?.ok && d?.config) {
         setShellMode(d.config);
         if (typeof d.config.replace_hotkeys === 'boolean') {
@@ -7335,7 +7347,7 @@ export default function App() {
       }
       pushToast('Оболочка Windows', 'Панель задач, горячие клавиши и жесты тачпада Windows восстановлены', 'success');
     } catch {
-      // ignore
+      pushToast('Оболочка Windows', 'Не удалось подтвердить восстановление. Попробуйте Ctrl+Alt+Shift+W', 'warning');
     }
   };
 
@@ -8749,6 +8761,9 @@ export default function App() {
     !taskbarAutoHide ||
     taskbarHoverOpen ||
     resizingTaskbar ||
+    Boolean(draggedBarElement || draggedTaskbarId || trayItemCtxMenu) ||
+    trayOverflowOpen ||
+    carbonHubOpen ||
     startMenuOpen ||
     controlCenterOpen ||
     taskListOpen ||
@@ -8760,6 +8775,22 @@ export default function App() {
     Boolean(barElementCtxMenu) ||
     Boolean(taskbarAppMenuId) ||
     taskbarHostWinPid !== null;
+  const topTaskbarInset = taskbarPosition === 'top' && isTaskbarShown
+    ? taskbarSizePx + (designStyle === 'matrix' ? 0 : 8)
+    : 0;
+  // A floating bar may never receive pointerleave when the pointer exits through its outer gap.
+  useEffect(() => {
+    if (!taskbarAutoHide || !taskbarHoverOpen) return;
+    const onMove = (event: PointerEvent) => {
+      const distance = taskbarPosition === 'top' ? event.clientY
+        : taskbarPosition === 'bottom' ? window.innerHeight - event.clientY
+        : taskbarPosition === 'left' ? event.clientX : window.innerWidth - event.clientX;
+      if (distance > taskbarSizePx + 10 && taskbarHideTimerRef.current === null) scheduleTaskbarHoverClose();
+      if (distance <= 12 && taskbarHideTimerRef.current !== null) openTaskbarHover();
+    };
+    window.addEventListener('pointermove', onMove, { passive: true });
+    return () => window.removeEventListener('pointermove', onMove);
+  }, [taskbarAutoHide, taskbarHoverOpen, taskbarPosition, taskbarSizePx]);
   const effectiveTaskbarSizePx = taskbarAutoHide ? 0 : taskbarSizePx;
 
   const handleTaskbarContextMenu = (e: React.MouseEvent) => {
@@ -9534,6 +9565,7 @@ export default function App() {
 
       {/* LAYER 2: DYNAMIC ISLAND 2.0 (BETA H26.12.2 · ARUSAKY v1.7.4 REFERENCE) */}
       <DynamicIslandOverlay
+        topInset={topTaskbarInset + (dualTaskbarMode ? 44 : 0)}
         systemAccentHex={customAccentOverride || currentTheme.accentHex}
         volume={volume}
         isMuted={isMuted}
@@ -10104,7 +10136,8 @@ export default function App() {
       )}
 
       {/* WINDOW 2: LUMA TERMINAL PRO */}
-      {isWinVisible('terminal') && (
+      {windows.terminal.open && (
+        <React.Activity mode={isWinVisible('terminal') ? 'visible' : 'hidden'}>
         <DexWindow
           id="terminal"
           title={t('terminal', 'Терминал Luma Pro')}
@@ -10161,6 +10194,7 @@ export default function App() {
           />
           </LumaModularAppHost>
         </DexWindow>
+        </React.Activity>
       )}
 
       {/* WINDOW 3: SESSION TRACKER & LIMITS 2.0 */}
@@ -10980,8 +11014,8 @@ export default function App() {
         const spec = customSystemApps.find((a) => a.id === winEntry.id);
         if (!spec) return null;
         return (
+          <div key={`custom_win_${spec.id}`} style={{ display: winEntry.minimized ? 'none' : 'contents' }}>
           <DexWindow
-            key={`custom_win_${spec.id}`}
             id={`custom_${spec.id}`}
             title={spec.name}
             subtitle={`Пользовательское приложение v${spec.version || '1.0.0'} · ${spec.author || 'Luma Code Studio'} · window.LumaAppAPI`}
@@ -11002,7 +11036,7 @@ export default function App() {
               const nz = zCounterRef.current;
               setOpenCustomApps((prev) => prev.map((w) => (w.id === spec.id ? { ...w, z: nz } : w)));
             }}
-            onMinimize={() => setOpenCustomApps((prev) => prev.filter((w) => w.id !== spec.id))}
+            onMinimize={() => setOpenCustomApps((prev) => prev.map((w) => w.id === spec.id ? { ...w, minimized: true } : w))}
             onClose={() => setOpenCustomApps((prev) => prev.filter((w) => w.id !== spec.id))}
           >
             <div className="h-full w-full flex flex-col bg-[#0b0f1a] overflow-hidden">
@@ -11043,6 +11077,7 @@ export default function App() {
               />
             </div>
           </DexWindow>
+          </div>
         );
       })}
 
@@ -11342,7 +11377,7 @@ export default function App() {
                   onOpenLanguage={() => setSettingsTab('language')}
                   onOpenGestures={() => setSettingsTab('navigation')}
                   onOpenAI2Settings={() => setSettingsTab('ai_settings')}
-                  onOpenBackup={() => setSettingsTab('updater')}
+                  onOpenBackup={() => setSettingsTab('backup_restore')}
                   onOpenDevMode={() => setSettingsTab('kernel_ui')}
                   onResetSettings={() => {
                     setTextSizePct(100);
@@ -11350,7 +11385,7 @@ export default function App() {
                     setUiScale(100);
                     setEbookMode(false);
                     setNightLightLevel(0);
-                    pushToast('Настройки Luma OS 2.0', 'Параметры отображения и системы сброшены по умолчанию', 'info');
+                    pushToast('Настройки Luma OS 2.0', 'Сброшены параметры текста, масштаба и подсветки', 'info');
                   }}
                   onPushToast={pushToast}
                 />
@@ -12738,7 +12773,7 @@ export default function App() {
                       <label className={`flex items-center justify-between gap-2.5 p-2.5 rounded-xl border cursor-pointer ${btnCls}`}>
                         <div>
                           <div className="text-xs font-bold">Авто-скрытие визуального шума</div>
-                          <div className={`text-[10px] ${mutedCls}`}>Уводит верхнюю панель, Island и Dock через 2.6с в видео/F11</div>
+                          <div className={`text-[10px] ${mutedCls}`}>Скрывает верхнюю строку и Island через 2,6 с в видео/F11. Панель задач настраивается отдельно.</div>
                         </div>
                         <input
                           type="checkbox"
@@ -13285,14 +13320,14 @@ export default function App() {
                         id: `notif_${Date.now()}`,
                         app: 'LumaCore',
                         icon: 'Bell',
-                        title: `Проверка уведомлений Luma OS ${liveSystem?.version || 'H26.12.9'}`,
-                        message: `Система оповещений Luma OS ${liveSystem?.version || 'H26.12.9'} работает штатно.`,
+                        title: `Проверка уведомлений Luma OS ${liveSystem?.version || 'H26.12.10'}`,
+                        message: `Система оповещений Luma OS ${liveSystem?.version || 'H26.12.10'} работает штатно.`,
                         time: tStr,
                         unread: true,
                       },
                       ...prev,
                     ]);
-                    pushToast(`Luma OS ${liveSystem?.version || 'H26.12.9'}`, 'Тестовое уведомление доставлено', 'success');
+                    pushToast(`Luma OS ${liveSystem?.version || 'H26.12.10'}`, 'Тестовое уведомление доставлено', 'success');
                   }}
                   surfaceCls={surfaceCls}
                   btnCls={btnCls}
@@ -14677,7 +14712,7 @@ export default function App() {
                           <StatusPill active={updateChannel === 'beta'} />
                         </div>
                         <div className={`text-[11px] mt-1 ${mutedCls}`}>
-                          Тестовые сборки H26.12.x (актуальная H26.12.9) сразу из GitHub (beta_manifest.json).
+                          Тестовые сборки H26.12.x (актуальная H26.12.10) сразу из GitHub (beta_manifest.json).
                         </div>
                       </button>
                     </div>
@@ -14688,7 +14723,7 @@ export default function App() {
                           <div>
                             <div className="font-extrabold flex items-center gap-2 flex-wrap">
                               <span className="text-fuchsia-300">
-                                Доступная бета-сборка: {betaInfo.latest_beta_version || 'H26.12.9'}
+                                Доступная бета-сборка: {betaInfo.latest_beta_version || 'H26.12.10'}
                               </span>
                               {betaInfo.build_date && (
                                 <span className="text-[10px] font-mono opacity-65">{betaInfo.build_date}</span>
@@ -14706,7 +14741,7 @@ export default function App() {
                                 onClick={() =>
                                   void handleStartGitHubUpdate(
                                     betaInfo.download_url,
-                                    betaInfo.latest_beta_version || 'H26.12.9'
+                                    betaInfo.latest_beta_version || 'H26.12.10'
                                   )
                                 }
                                 className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-fuchsia-600 to-violet-600 hover:brightness-110 text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
@@ -14714,7 +14749,7 @@ export default function App() {
                                 <Download className="w-3.5 h-3.5" />
                                 {liveSystem?.is_beta && liveSystem.version === betaInfo.latest_beta_version
                                   ? `Переустановить ${betaInfo.latest_beta_version}`
-                                  : `Установить Бета-клиент ${betaInfo.latest_beta_version || 'H26.12.9'}`}
+                                  : `Установить Бета-клиент ${betaInfo.latest_beta_version || 'H26.12.10'}`}
                               </button>
                             )}
                             {liveSystem?.is_beta && (
@@ -15055,7 +15090,7 @@ export default function App() {
               {settingsTab === 'about' && (() => {
                 const isRunningBeta = Boolean(liveSystem?.is_beta);
                 const activeBuildVer = isRunningBeta
-                  ? (liveSystem?.version || 'H26.12.9')
+                  ? (liveSystem?.version || 'H26.12.10')
                   : (liveSystem?.version || '2.1.2');
                 const proDownloadHref = isRunningBeta
                   ? `/beta/LumaOS_${activeBuildVer}_Pro.exe`
@@ -15737,7 +15772,8 @@ export default function App() {
       )}
 
       {/* WINDOW: NATIVE LUMA CALCULATOR (STANDARD / SCIENTIFIC / PROGRAMMER / CONVERTER) */}
-      {isWinVisible('calculator') && (
+      {windows.calculator.open && (
+        <React.Activity mode={isWinVisible('calculator') ? 'visible' : 'hidden'}>
         <DexWindow
           id="calculator"
           title={t('calculator', 'Калькулятор Luma')}
@@ -15765,6 +15801,7 @@ export default function App() {
             <LumaCalculatorWindow isDark={isDark} lang={lang} />
           </LumaModularAppHost>
         </DexWindow>
+        </React.Activity>
       )}
 
       {/* WINDOW: NATIVE LUMA CALENDAR (Luma OS 1.4 Boron) */}
@@ -15806,7 +15843,9 @@ export default function App() {
       {/* Invisible edge hover sensor + subtle handle indicator when taskbar is auto-hidden */}
       {taskbarAutoHide && !isTaskbarShown && (
         <div
-          onMouseEnter={openTaskbarHover}
+          data-taskbar-reveal={taskbarPosition}
+          onPointerEnter={openTaskbarHover}
+          onPointerDown={openTaskbarHover}
           onClick={openTaskbarHover}
           title="Наведите курсор, чтобы показать панель задач"
           className={`fixed z-[8950] flex items-center justify-center cursor-pointer transition-opacity ${
@@ -15831,17 +15870,16 @@ export default function App() {
         <aside
           onClick={(e) => e.stopPropagation()}
           onContextMenu={handleTaskbarContextMenu}
-          onMouseEnter={openTaskbarHover}
-          onMouseLeave={scheduleTaskbarHoverClose}
+          data-luma-taskbar={taskbarPosition}
+          onPointerEnter={openTaskbarHover}
+          onPointerLeave={scheduleTaskbarHoverClose}
+          onFocus={openTaskbarHover}
+          onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) scheduleTaskbarHoverClose(); }}
           style={{ width: `${taskbarSizePx}px` }}
           className={`fixed inset-y-0 z-[8900] flex flex-col items-center justify-between py-2.5 gap-2 luma-noise-surface ${
             taskbarPosition === 'right' ? 'right-0 border-l' : 'left-0 border-r'
           } ${
-            visualNoiseHidden
-              ? taskbarPosition === 'right'
-                ? 'luma-noise-hidden-right'
-                : 'luma-noise-hidden-left'
-              : isTaskbarShown
+            isTaskbarShown
               ? 'translate-x-0'
               : taskbarPosition === 'right'
               ? 'translate-x-full pointer-events-none'
@@ -16317,7 +16355,7 @@ export default function App() {
               </button>
             )}
 
-            {/* Luma OS H26.12.9: System Tray Hidden Icons Overflow Chevron (^) */}
+            {/* Luma OS H26.12.10: System Tray Hidden Icons Overflow Chevron (^) */}
             <TrayOverflowChevronButton
               open={trayOverflowOpen}
               isDark={isDark}
@@ -16456,8 +16494,11 @@ export default function App() {
           ref={taskbarFooterRef}
           onClick={(e) => e.stopPropagation()}
           onContextMenu={handleTaskbarContextMenu}
-          onMouseEnter={openTaskbarHover}
-          onMouseLeave={scheduleTaskbarHoverClose}
+          data-luma-taskbar={taskbarPosition}
+          onPointerEnter={openTaskbarHover}
+          onPointerLeave={scheduleTaskbarHoverClose}
+          onFocus={openTaskbarHover}
+          onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) scheduleTaskbarHoverClose(); }}
           onDragOver={(e) => {
             if (draggedBarElement) e.preventDefault();
           }}
@@ -16487,11 +16528,7 @@ export default function App() {
               ? 'top-2 inset-x-5 rounded-[26px] border shadow-[0_18px_50px_rgba(0,0,0,0.48)]'
               : 'bottom-2 inset-x-5 rounded-[26px] border shadow-[0_18px_50px_rgba(0,0,0,0.52)]'
           } ${
-            visualNoiseHidden
-              ? taskbarPosition === 'top'
-                ? 'luma-noise-hidden-top'
-                : 'luma-noise-hidden-bottom'
-              : isTaskbarShown
+            isTaskbarShown
               ? 'translate-y-0'
               : taskbarPosition === 'top'
               ? '-translate-y-[calc(100%+16px)] pointer-events-none'
@@ -17426,7 +17463,7 @@ export default function App() {
             if (elId === 'tray_cc') {
               return (
                 <React.Fragment key={elId}>
-                  {/* Luma OS H26.12.9: Small Compact Hidden Tray Icons Overflow Chevron Button (^) */}
+                  {/* Luma OS H26.12.10: Small Compact Hidden Tray Icons Overflow Chevron Button (^) */}
                   <TrayOverflowChevronButton
                     open={trayOverflowOpen}
                     isDark={isDark}
@@ -17679,6 +17716,7 @@ export default function App() {
       {dualTaskbarMode && (
         <header
           onClick={(e) => e.stopPropagation()}
+          style={{ top: topTaskbarInset }}
           className={`fixed top-0 inset-x-0 h-11 z-[8900] px-3 border-b flex items-center justify-between gap-2 select-none luma-noise-surface ${
             visualNoiseHidden ? 'luma-noise-hidden-top' : ''
           } ${taskbarGlassCls}`}
@@ -19136,6 +19174,8 @@ export default function App() {
 
       {/* ==================== LUMA OS 2.0 SHELL SURFACES: START MENU, FOLDER LAUNCHER, CALENDAR+NOTIF, CONTROL CENTER 2.0, AI 2.0 DRAWER, AOD ==================== */}
       <LumaStartMenu20
+        taskbarPosition={taskbarPosition}
+        taskbarSize={taskbarSizePx}
         open={startMenuOpen}
         onClose={() => setStartMenuOpen(false)}
         isDark={isDark}
@@ -20538,7 +20578,7 @@ export default function App() {
         onPushToast={pushToast}
       />
 
-      {/* ==================== LUMA OS BETA H26.12.9: SYSTEM TRAY HIDDEN ICONS OVERFLOW FLYOUT ==================== */}
+      {/* ==================== LUMA OS BETA H26.12.10: SYSTEM TRAY HIDDEN ICONS OVERFLOW FLYOUT ==================== */}
       <LumaTrayOverflowFlyout
         open={trayOverflowOpen}
         onClose={() => setTrayOverflowOpen(false)}
@@ -20822,7 +20862,7 @@ export default function App() {
             <div className={`p-3 rounded-xl border border-emerald-500/35 bg-emerald-500/10 text-[11px] flex items-start gap-2`}>
               <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
               <span>
-                Текущая сборка <b>{liveSystem?.version || 'H26.12.9'}</b> будет автоматически сохранена в <code>%APPDATA%/LumaOS/versions</code>, а все ваши виджеты, папки, обои и настройки останутся на месте.
+                Текущая сборка <b>{liveSystem?.version || 'H26.12.10'}</b> будет автоматически сохранена в <code>%APPDATA%/LumaOS/versions</code>, а все ваши виджеты, папки, обои и настройки останутся на месте.
               </span>
             </div>
 

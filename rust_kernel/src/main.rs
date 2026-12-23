@@ -351,10 +351,14 @@ fn main() {
                 Arc::clone(&stop_flag),
                 Arc::clone(&sub_pid),
             );
-            let _ = wait_for_port_ready(subsystem_port, 6000);
+            if !wait_for_port_ready(subsystem_port, 6000) {
+                eprintln!("[LumaCore-RS] Subsystem still starting after 6 seconds");
+            }
         }
         Err(e) => {
             eprintln!("[LumaCore-RS 4.0] Subsystem extraction failed: {}", e);
+            if !headless { restore_windows_taskbar_failsafe(); }
+            std::process::exit(1);
         }
     }
 

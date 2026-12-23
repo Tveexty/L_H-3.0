@@ -183,7 +183,7 @@ func registerLumaBrowserRoutes(mux *http.ServeMux) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		if r.Method == http.MethodPost {
 			var req struct {
-				Settings  *LumaBrowserSettings `json:"settings"`
+				Settings  *LumaBrowserSettings  `json:"settings"`
 				Bookmarks []LumaBrowserBookmark `json:"bookmarks"`
 			}
 			if err := json.NewDecoder(io.LimitReader(r.Body, 256*1024)).Decode(&req); err != nil {
@@ -491,7 +491,15 @@ func registerLumaBrowserRoutes(mux *http.ServeMux) {
 	registerLumaBrowserImportRoutes(mux)
 }
 
-const lumaBrowserDownloadURL = "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/LumaBrowser.exe"
+const betaBrowserName = "LumaBrowser_H26.12.10.exe"
+
+func browserDownloadURL() string {
+	const base = "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/"
+	if isBetaChannel() {
+		return base + "beta/" + betaBrowserName
+	}
+	return base + "LumaBrowser.exe"
+}
 
 var (
 	lbInstallMu          sync.Mutex
@@ -503,6 +511,10 @@ var (
 
 func getStandaloneLumaBrowserStatus() map[string]interface{} {
 	exe := findStandaloneLumaBrowserExe()
+	version := ""
+	if filepath.Base(exe) == betaBrowserName {
+		version = "2.2.1-beta"
+	}
 	lbInstallMu.Lock()
 	downloading := lbInstallDownloading
 	dlBytes := lbInstallDownloaded
@@ -522,8 +534,8 @@ func getStandaloneLumaBrowserStatus() map[string]interface{} {
 		"installed":        exe != "",
 		"path":             exe,
 		"supported":        isLumaBrowserNativeSupported(),
-		"version":          "2.1.2",
-		"download_url":     lumaBrowserDownloadURL,
+		"version":          version,
+		"download_url":     browserDownloadURL(),
 		"downloading":      downloading,
 		"bytes_downloaded": dlBytes,
 		"total_bytes":      totalBytes,
@@ -558,7 +570,7 @@ func startStandaloneLumaBrowserDownload() bool {
 			return
 		}
 		client := &http.Client{Timeout: 5 * time.Minute}
-		resp, err := client.Get(lumaBrowserDownloadURL)
+		resp, err := client.Get(browserDownloadURL())
 		if err != nil {
 			lbInstallMu.Lock()
 			lbInstallError = err.Error()
@@ -614,8 +626,7 @@ func startStandaloneLumaBrowserDownload() bool {
 				return
 			}
 		}
-		_ = out.Close()
-		if written < 1024*1024 {
+		if err := out.Close(); err != nil || written < 1024*1024 || (resp.ContentLength > 0 && resp.ContentLength != written) {
 			_ = os.Remove(tmpPath)
 			lbInstallMu.Lock()
 			lbInstallError = "Загруженный файл LumaBrowser.exe повреждён или слишком мал"
@@ -632,4 +643,3 @@ func startStandaloneLumaBrowserDownload() bool {
 	}()
 	return true
 }
-

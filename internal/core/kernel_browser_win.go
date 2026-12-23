@@ -70,11 +70,20 @@ func standaloneLumaBrowserInstallTarget() string {
 			local = os.TempDir()
 		}
 	}
+	if isBetaChannel() {
+		return filepath.Join(local, "LumaBrowser", betaBrowserName)
+	}
 	return filepath.Join(local, "LumaBrowser", "LumaBrowser.exe")
 }
 
 func findStandaloneLumaBrowserExe() string {
 	candidates := []string{}
+	if isBetaChannel() {
+		if host := os.Getenv("LUMA_HOST_EXE"); host != "" {
+			candidates = append(candidates, filepath.Join(filepath.Dir(host), betaBrowserName))
+		}
+		candidates = append(candidates, standaloneLumaBrowserInstallTarget())
+	}
 	if exe, err := os.Executable(); err == nil {
 		dir := filepath.Dir(exe)
 		candidates = append(candidates,

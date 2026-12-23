@@ -384,12 +384,12 @@ func getIslandV2MediaState(kernel *LumaKernel) IslandV2MediaState {
 // ---------- 3. NotificationProvider & Incoming Call State ----------
 
 type islandV2NotifState struct {
-	mu            sync.RWMutex
-	dismissedIDs  map[string]bool
-	activeCall    IslandV2Call
-	customNotifs  []IslandV2Notification
-	replyLog      []map[string]interface{}
-	simDownloads  []IslandV2Download
+	mu           sync.RWMutex
+	dismissedIDs map[string]bool
+	activeCall   IslandV2Call
+	customNotifs []IslandV2Notification
+	replyLog     []map[string]interface{}
+	simDownloads []IslandV2Download
 }
 
 var islandNotifStore = &islandV2NotifState{
@@ -440,12 +440,6 @@ func collectIslandV2Notifications(notifBridge *OSNotificationBridge) ([]IslandV2
 				}
 				continue
 			}
-			canReply := strings.Contains(strings.ToLower(it.App), "telegram") ||
-				strings.Contains(strings.ToLower(it.App), "discord") ||
-				strings.Contains(strings.ToLower(it.App), "whatsapp") ||
-				strings.Contains(strings.ToLower(it.App), "vk") ||
-				strings.Contains(strings.ToLower(it.App), "sms") ||
-				strings.Contains(strings.ToLower(it.App), "phone")
 			out = append(out, IslandV2Notification{
 				ID:         it.ID,
 				App:        firstNonEmpty(it.App, "Windows"),
@@ -454,7 +448,7 @@ func collectIslandV2Notifications(notifBridge *OSNotificationBridge) ([]IslandV2
 				Body:       it.Body,
 				Avatar:     it.AvatarURL,
 				Timestamp:  it.Timestamp,
-				CanReply:   canReply,
+				CanReply:   false,
 				WinNotifID: it.WinNotifID,
 			})
 		}

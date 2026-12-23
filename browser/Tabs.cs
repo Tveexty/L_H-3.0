@@ -148,7 +148,7 @@ sealed partial class Browser
         if (t.Url != "")
         {
             if (closed.Count >= 30) { var keep = closed.Take(29).Reverse().ToArray(); closed.Clear(); foreach (var url in keep) closed.Push(url); }
-            closed.Push(t.Url);
+            closed.Push((t.Url,t.GroupId,i));
         }
         tabs.RemoveAt(i);
         if (tabs.Count == 0) NewTab();
@@ -158,7 +158,15 @@ sealed partial class Browser
         Sync(); Dirty();
     }
 
-    void Reopen() { if (closed.TryPop(out string? link)) NewTab(link); }
+    void Reopen()
+    {
+        if (!closed.TryPop(out var entry)) return;
+        var group = prefs.groups.Any(g => g.id == entry.groupId) ? entry.groupId : "";
+        var t = new Tab(++next) { Url = entry.url, GroupId = group };
+        tabs.Insert(Math.Min(entry.index, tabs.Count), t);
+        SelectTab(t);
+        Dirty();
+    }
 
     async void Navigate(Tab t, string url)
     {
