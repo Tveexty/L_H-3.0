@@ -1,0 +1,3 @@
+3aee97bb3c2b9765f8c5003b5e155e9f4cd46b7ecaa1a2fb55cc099c60933ff3  beta/LumaOS_H26.12.10_Base.exe
+ccadaaf3b57b251b7e54ee50b61afed3a1b4efe7d94e61b0a59d942bf54bd1bb  beta/LumaOS_H26.12.10_Pro.exe
+0db2703fa67ee05a04d7afbffe6d124d08b9a36e2168c735ef8977fcc80114fe  beta/LumaBrowser_H26.12.10.exe
