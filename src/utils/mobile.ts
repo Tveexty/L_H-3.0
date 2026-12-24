@@ -64,7 +64,9 @@ export function messageMode(mode?: string) {
 
 // A successful POST means enqueued. Never resend a text automatically after a timeout.
 export async function replyToPhone(id: string, text: string) {
-  const request = await mobile('reply', id, text.trim());
+  return waitForPhone(await mobile('reply',id,text.trim()),false);
+}
+export async function waitForPhone(request:MobileStatus,call=true){
   const ticket = request.receipt?.ID;
   const deadline = Date.now() + 9200;
   while (ticket && Date.now() < deadline) {
@@ -73,10 +75,10 @@ export async function replyToPhone(id: string, text: string) {
     if (status.receipt?.ID !== ticket) break;
     if (status.receipt.State === 'accepted') return;
     if (status.receipt.State === 'rejected') {
-      throw new Error('Android отклонил ответ. Проверьте разрешения и наличие сообщения.');
+      throw new Error(call?'Android отклонил запрос управления звонком.':'Android отклонил ответ. Проверьте разрешения и наличие сообщения.');
     }
     if (status.receipt.State !== 'pending') break;
     if (!status.online) break;
   }
-  throw new Error('Нет подтверждения. Перед повтором проверьте чат на телефоне.');
+  throw new Error(call?'Телефон не подтвердил команду. Проверьте вызов на телефоне.':'Нет подтверждения. Перед повтором проверьте чат на телефоне.');
 }

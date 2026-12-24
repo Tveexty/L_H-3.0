@@ -353,6 +353,13 @@ fn main() {
             );
             if !wait_for_port_ready(subsystem_port, 6000) {
                 eprintln!("[LumaCore-RS] Subsystem still starting after 6 seconds");
+                if !wait_for_port_ready(subsystem_port, 24000) {
+                    eprintln!("[LumaCore-RS] Subsystem readiness timeout");
+                    stop_flag.store(true, Ordering::Relaxed);
+                    thread::sleep(Duration::from_millis(400));
+                    if !headless { restore_windows_taskbar_failsafe(); }
+                    std::process::exit(1);
+                }
             }
         }
         Err(e) => {

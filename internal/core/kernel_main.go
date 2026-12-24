@@ -902,7 +902,7 @@ func lumaSecurityMiddleware(next http.Handler) http.Handler {
 
 		if r.Body != nil && r.Method != http.MethodGet && r.Method != http.MethodHead {
 			maxBytes := int64(2 << 20)
-			if strings.Contains(p, "/capture") || strings.Contains(p, "/circlex/") ||
+			if strings.HasPrefix(p, "/api/kernel/creative/") || p == "/api/kernel/broadcast/save-blob" || strings.Contains(p, "/capture") || strings.Contains(p, "/circlex/") ||
 				strings.Contains(p, "/circle-search") || strings.Contains(p, "/lens/") ||
 				strings.Contains(p, "/vault/items") || strings.Contains(p, "/phone-frame") ||
 				strings.Contains(p, "/faceid/") || strings.Contains(p, "/settings/import") ||
@@ -3433,8 +3433,22 @@ func Run(edition string, distFS fs.FS, srcFS fs.FS) {
 
 	mux.HandleFunc("/api/kernel/notifications/request-access", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		winRequestNotificationAccess()
-		_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "diagnostics": osNotifBridge.Diagnostics()})
+		if r.Method != http.MethodPost {
+			w.WriteHeader(405)
+			return
+		}
+		status, _ := winGetWinRTListenerStatus()
+		if status == "denied" && runtime.GOOS == "windows" {
+			cmd := exec.Command(filepath.Join(os.Getenv("SystemRoot"), "explorer.exe"), "ms-settings:privacy-notifications")
+			if cmd.Start() != nil {
+				w.WriteHeader(500)
+				return
+			}
+			go cmd.Wait()
+		} else {
+			winRequestNotificationAccess()
+		}
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "settings": status == "denied", "diagnostics": osNotifBridge.Diagnostics()})
 	})
 
 	// 2. Native Office Studio Import & Export API (.pptx / .docx / .xlsx / .odp / .odt / .ods / .csv / .md / .html / .rtf / .txt / .json)
@@ -4295,6 +4309,10 @@ func Run(edition string, distFS fs.FS, srcFS fs.FS) {
 	mux.HandleFunc("/LumaOS_2.1.0_Base.exe", serveNamedExe("LumaOS_2.1.0_Base.exe"))
 	mux.HandleFunc("/LumaOS_2.0.5_Pro.exe", serveNamedExe("LumaOS_2.0.5_Pro.exe"))
 	mux.HandleFunc("/LumaOS_2.0.5_Base.exe", serveNamedExe("LumaOS_2.0.5_Base.exe"))
+	mux.HandleFunc("/beta/LumaOS_H26.12.13_Pro.exe", serveNamedExe("LumaOS_H26.12.13_Pro.exe"))
+	mux.HandleFunc("/beta/LumaOS_H26.12.13_Base.exe", serveNamedExe("LumaOS_H26.12.13_Base.exe"))
+	mux.HandleFunc("/LumaOS_H26.12.13_Pro.exe", serveNamedExe("LumaOS_H26.12.13_Pro.exe"))
+	mux.HandleFunc("/LumaOS_H26.12.13_Base.exe", serveNamedExe("LumaOS_H26.12.13_Base.exe"))
 	mux.HandleFunc("/beta/LumaOS_H26.12.12_Pro.exe", serveNamedExe("LumaOS_H26.12.12_Pro.exe"))
 	mux.HandleFunc("/beta/LumaOS_H26.12.12_Base.exe", serveNamedExe("LumaOS_H26.12.12_Base.exe"))
 	mux.HandleFunc("/LumaOS_H26.12.12_Pro.exe", serveNamedExe("LumaOS_H26.12.12_Pro.exe"))

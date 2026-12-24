@@ -596,6 +596,10 @@ func oxygenRemoteInputOS(action string, dx, dy int, text string) {
 	case "media_next":
 		_, _, _ = procOxyKeybdEvent.Call(vkMediaNext, 0, 0, 0)
 		_, _, _ = procOxyKeybdEvent.Call(vkMediaNext, 0, keyUp, 0)
+	case "volume_step_up":
+		sendVirtualKey(0xAF)
+	case "volume_step_down":
+		sendVirtualKey(0xAE)
 	case "media_prev":
 		_, _, _ = procOxyKeybdEvent.Call(vkMediaPrev, 0, 0, 0)
 		_, _, _ = procOxyKeybdEvent.Call(vkMediaPrev, 0, keyUp, 0)

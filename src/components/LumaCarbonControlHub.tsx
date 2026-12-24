@@ -99,7 +99,7 @@ import {
 
 export interface CarbonNotificationItem {
   id: string;
-  source: 'telegram' | 'discord' | 'whatsapp' | 'browser' | 'system';
+  source: 'telegram' | 'discord' | 'whatsapp' | 'vk' | 'viber' | 'browser' | 'system';
   sender: string;
   chat?: string;
   title: string;

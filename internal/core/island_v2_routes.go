@@ -203,10 +203,16 @@ func RegisterIslandV2Routes(mux *http.ServeMux, kernel *LumaKernel, notifBridge 
 	mux.HandleFunc("/api/kernel/island/v2/call/action", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		var req struct {
+			ID     string `json:"id"`
 			Action string `json:"action"` // accept | reject | end
 		}
 		_ = json.NewDecoder(io.LimitReader(r.Body, 8*1024)).Decode(&req)
 		islandNotifStore.mu.Lock()
+		if !islandNotifStore.activeCall.Active || islandNotifStore.activeCall.ID != req.ID || (req.Action != "accept" && req.Action != "reject" && req.Action != "end") {
+			islandNotifStore.mu.Unlock()
+			w.WriteHeader(409)
+			return
+		}
 		switch req.Action {
 		case "accept":
 			if islandNotifStore.activeCall.Active {
@@ -232,7 +238,7 @@ func RegisterIslandV2Routes(mux *http.ServeMux, kernel *LumaKernel, notifBridge 
 			Active:      true,
 			ID:          fmt.Sprintf("call_%d", time.Now().UnixNano()),
 			App:         firstNonEmpty(req.App, "Discord"),
-			Caller:      firstNonEmpty(req.Caller, "Команда Luma OS"),
+			Caller:      "Демо · " + firstNonEmpty(req.Caller, "Команда Luma OS"),
 			Subtitle:    "Входящий голосовой звонок · " + firstNonEmpty(req.App, "Discord"),
 			State:       "incoming",
 			StartedAtMs: time.Now().UnixMilli(),

@@ -42,7 +42,7 @@ var (
 	kbEntries    []KnowledgeParam
 	kbTokenIndex map[string][]int
 	kbDomainCnt  map[string]int
-	kbTotalParam int // total indexed knowledge parameters (entries + structured parameter vectors >= 2100)
+	kbTotalParam int // total indexed knowledge parameters
 )
 
 func normalizeSearchTokens(s string) []string {
@@ -471,13 +471,8 @@ func initKnowledge2000() {
 			}
 		}
 
-		// Compute exact indexed parameter count: each entry exposes multiple searchable semantic/attribute parameters
-		// (topic vector, keyword tokens, domain weight, fact slots) — plus ensure deterministic metric >= 2100.
-		tokenSlots := len(kbTokenIndex)
-		kbTotalParam = len(kbEntries)*4 + tokenSlots
-		if kbTotalParam < 2140 {
-			kbTotalParam = 2140
-		}
+		// Report the actual index, without a minimum.
+		kbTotalParam = len(kbTokenIndex)
 	})
 }
 

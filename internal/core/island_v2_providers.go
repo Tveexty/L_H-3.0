@@ -388,22 +388,11 @@ type islandV2NotifState struct {
 	dismissedIDs map[string]bool
 	activeCall   IslandV2Call
 	customNotifs []IslandV2Notification
-	replyLog     []map[string]interface{}
 	simDownloads []IslandV2Download
 }
 
 var islandNotifStore = &islandV2NotifState{
 	dismissedIDs: map[string]bool{},
-}
-
-func isCallNotification(app, title, body string) bool {
-	s := strings.ToLower(app + " " + title + " " + body)
-	hasApp := strings.Contains(s, "telegram") || strings.Contains(s, "discord") ||
-		strings.Contains(s, "phone") || strings.Contains(s, "связь с телефоном") ||
-		strings.Contains(s, "whatsapp") || strings.Contains(s, "teams") || strings.Contains(s, "zoom")
-	hasCallWord := strings.Contains(s, "входящий звонок") || strings.Contains(s, "incoming call") ||
-		strings.Contains(s, "звонит") || strings.Contains(s, "calling you") || strings.Contains(s, "видеозвонок")
-	return hasApp && hasCallWord
 }
 
 func collectIslandV2Notifications(notifBridge *OSNotificationBridge) ([]IslandV2Notification, IslandV2Call) {
@@ -427,19 +416,7 @@ func collectIslandV2Notifications(notifBridge *OSNotificationBridge) ([]IslandV2
 			if dismissedCopy[it.ID] {
 				continue
 			}
-			if !call.Active && isCallNotification(it.App, it.Title, it.Body) {
-				call = IslandV2Call{
-					Active:      true,
-					ID:          it.ID,
-					App:         it.App,
-					Caller:      firstNonEmpty(it.Sender, it.Title, it.App),
-					Subtitle:    firstNonEmpty(it.Body, "Входящий звонок"),
-					Avatar:      it.AvatarURL,
-					State:       "incoming",
-					StartedAtMs: it.Timestamp,
-				}
-				continue
-			}
+			// Windows notifications have no proven call-control capability.
 			out = append(out, IslandV2Notification{
 				ID:         it.ID,
 				App:        firstNonEmpty(it.App, "Windows"),

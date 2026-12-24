@@ -508,7 +508,7 @@ export const LumaAI20SettingsPanel: React.FC<LumaAI20SettingsPanelProps> = ({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-1.5">
-              <div className="font-semibold">Глубина рассуждений</div>
+              <div className="font-semibold">Глубина рассуждений · инструкция модели</div>
               <div className="flex flex-wrap gap-1.5">
                 {(
                   [

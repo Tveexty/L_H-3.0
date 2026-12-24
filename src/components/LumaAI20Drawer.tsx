@@ -85,7 +85,10 @@ export const LumaAI20Drawer: React.FC<LumaAI20DrawerProps> = ({
   const [attachmentName, setAttachmentName] = useState('');
   const [attachmentImage, setAttachmentImage] = useState('');
   const [messages, setMessages] = useState<ChatItem[]>([]);
-  const [knowledgeParams, setKnowledgeParams] = useState<number>(2140);
+  const [knowledgeParams, setKnowledgeParams] = useState<number>(0);
+  const voice=useRef({voice_enabled:true,voice_lang:'ru-RU',voice_auto_send:false,tts_enabled:false,tts_volume:1,tts_rate:1,tts_pitch:1});
+  const draft=useRef(input);
+  draft.current=input;
   const fileInputRef = useRef<HTMLInputElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const recogRef = useRef<any>(null);
@@ -98,7 +101,7 @@ export const LumaAI20Drawer: React.FC<LumaAI20DrawerProps> = ({
     fetch('/api/kernel/ai2/knowledge')
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
-        if (typeof d?.knowledge_params === 'number' && d.knowledge_params >= 2000) {
+        if (typeof d?.knowledge_params === 'number' && d.knowledge_params >= 0) {
           setKnowledgeParams(d.knowledge_params);
         }
       })
@@ -107,6 +110,8 @@ export const LumaAI20Drawer: React.FC<LumaAI20DrawerProps> = ({
     fetch('/api/kernel/ai2/config', { signal: load.signal })
       .then((r) => r.json())
       .then(({ config: c }) => {
+        if(load.signal.aborted||!c)return;
+        voice.current={...voice.current,...c};
         setEngine({ provider: c.provider, model: c.custom_model, private: c.incognito_mode });
         if (c.incognito_mode) setIncognito(true);
         if (incognito || c.incognito_mode) return null;
@@ -129,6 +134,8 @@ export const LumaAI20Drawer: React.FC<LumaAI20DrawerProps> = ({
       })
       .catch(() => {});
     return () => {
+      if(recogRef.current){recogRef.current.onresult=null;recogRef.current.abort?.()}
+      if(voice.current.tts_enabled)window.speechSynthesis?.cancel();
       load.abort();
       request.current?.abort();
     };
@@ -191,6 +198,14 @@ export const LumaAI20Drawer: React.FC<LumaAI20DrawerProps> = ({
           actions: Array.isArray(d.actions_executed) ? d.actions_executed : undefined,
         };
         setMessages((prev) => [...prev, replyMsg]);
+        const cfg=voice.current;
+        if(cfg.tts_enabled&&window.speechSynthesis&&replyText){
+          const utterance=new SpeechSynthesisUtterance(replyText);
+          utterance.lang=cfg.voice_lang;utterance.rate=cfg.tts_rate;
+          utterance.pitch=cfg.tts_pitch;utterance.volume=cfg.tts_volume;
+          window.speechSynthesis.cancel();
+          window.speechSynthesis.speak(utterance);
+        }
         if (Array.isArray(d.ui_commands)) {
           for (const cmd of d.ui_commands) {
             onExecuteUICommand(cmd as AI20UICommand);
@@ -227,11 +242,15 @@ export const LumaAI20Drawer: React.FC<LumaAI20DrawerProps> = ({
     }
     try {
       const rec = new SpeechRec();
-      rec.lang = 'ru-RU';
+      if(!voice.current.voice_enabled){onPushToast('Диктовка','Включите голосовой ввод в настройках Luma AI','info');return}
+      rec.lang=voice.current.voice_lang||'ru-RU';
       rec.interimResults = false;
       rec.onresult = (ev: any) => {
         const transcript = ev.results?.[0]?.[0]?.transcript || '';
-        if (transcript) setInput((prev) => (prev ? `${prev} ${transcript}` : transcript));
+        if(!transcript)return;
+        const text=[draft.current,transcript].filter(Boolean).join(' ');
+        if(voice.current.voice_auto_send&&!request.current)void sendMessage(text);
+        else setInput(text);
       };
       rec.onend = () => setListening(false);
       rec.onerror = () => setListening(false);
@@ -345,7 +364,7 @@ export const LumaAI20Drawer: React.FC<LumaAI20DrawerProps> = ({
             onClick={onModels}
             className="hidden sm:inline-flex cursor-pointer max-w-36 truncate items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-emerald-500/15 text-emerald-400 border border-emerald-500/25"
           >
-            {engine.provider === 'luma_builtin' ? knowledgeParams + ' фактов' : engine.model}
+            {engine.provider === 'luma_builtin' ? 'Справочник · '+knowledgeParams + ' ключей' : engine.model}
           </span>
         </div>
 

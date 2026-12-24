@@ -1077,6 +1077,7 @@ func RegisterLumaAI20Routes(mux *http.ServeMux, ratesFn func() map[string]float6
 
 	mux.HandleFunc("/api/kernel/ai2/pull-stream", pullNeuralModel)
 	mux.HandleFunc("/api/kernel/ai2/stream", streamNeural)
+	registerCreativeAI(mux)
 	mux.HandleFunc("/api/kernel/ai2/widget", widgetRoute)
 	mux.HandleFunc("/api/kernel/ai2/chat", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
@@ -1141,7 +1142,7 @@ func RegisterLumaAI20Routes(mux *http.ServeMux, ratesFn func() map[string]float6
 		models := []map[string]interface{}{
 			{
 				"id":           "luma-2.0-core",
-				"name":         fmt.Sprintf("Luma AI Core (%v+ параметров)", kbStats["knowledge_params"]),
+				"name":         fmt.Sprintf("Справочник Luma (%v ключей)", kbStats["knowledge_params"]),
 				"size":         "Встроен в LumaCore 3.0",
 				"status":       "ready",
 				"capabilities": []string{"2 100+ параметров знаний", "Онлайн-поиск", "Команды ОС", "Математика / Валюты"},

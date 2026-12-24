@@ -9,6 +9,8 @@ import { IslandExpandedContent } from './IslandExpandedViews';
 // ==================== LUMA OS BETA H26.12.4: DYNAMIC ISLAND 2.0 OVERLAY + RUST WIN32 NATIVE SYNC ====================
 
 export interface DynamicIslandOverlayProps extends IslandExternalProps {
+  phoneCall?:import('./types').IslandCallState;
+  onPhoneAction?:(action:'accept'|'reject'|'end')=>void;
   topInset?: number;
   systemAccentHex: string;
   onLaunchApp: (appId: string) => void;
@@ -17,7 +19,7 @@ export interface DynamicIslandOverlayProps extends IslandExternalProps {
 }
 
 export const DynamicIslandOverlay: React.FC<DynamicIslandOverlayProps> = ({
-  topInset = 0,
+  topInset = 0,phoneCall,onPhoneAction,
   systemAccentHex,
   volume,
   isMuted,
@@ -36,7 +38,7 @@ export const DynamicIslandOverlay: React.FC<DynamicIslandOverlayProps> = ({
     lyrics,
     trackBannerFlash,
     notifications,
-    call,
+    call: demoCall,
     downloads,
     activeEvent,
     eventShakeKey,
@@ -48,7 +50,7 @@ export const DynamicIslandOverlay: React.FC<DynamicIslandOverlayProps> = ({
     controlMedia,
     replyNotification,
     dismissNotification,
-    handleCallAction,
+    handleCallAction:handleDemoCall,
     startTimerMinutes,
     toggleTimerPause,
     addTimerMinute,
@@ -60,6 +62,9 @@ export const DynamicIslandOverlay: React.FC<DynamicIslandOverlayProps> = ({
     takeScreenshotWithoutIsland,
     pushLocalEvent,
   } = useIslandProviders({ volume, isMuted, dndEnabled, weatherTempC, weatherDesc, city });
+  const call=phoneCall??demoCall;
+  const handleCallAction=phoneCall&&onPhoneAction?onPhoneAction:handleDemoCall;
+
 
   const [expanded, setExpanded] = useState(false);
   const [swappedBubble, setSwappedBubble] = useState(false);

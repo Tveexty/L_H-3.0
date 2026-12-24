@@ -10,7 +10,6 @@ use std::thread;
 use std::time::Duration;
 
 use crate::island_state::SharedIslandState;
-use crate::island_win32;
 
 pub struct HotkeyBus {
     pub pending_events: Vec<String>,
@@ -187,9 +186,9 @@ fn trigger_subsystem_precapture(subsystem_port: u16, session_token: &str) {
 
 pub fn start_global_hotkey_thread(
     bus: SharedHotkeyBus,
-    island_state: SharedIslandState,
-    subsystem_port: u16,
-    session_token: String,
+    _island_state: SharedIslandState,
+    _subsystem_port: u16,
+    _session_token: String,
 ) {
     thread::spawn(move || unsafe {
         let mut current_combo = bus

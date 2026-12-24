@@ -433,9 +433,9 @@ func (m *mobileLink) startServer(lan *http.ServeMux, addr string) (net.Listener,
 			// The existing handlers also serve legacy clients. Only forward the selected routes.
 			if r.URL.Path == "/api/control" {
 				var c struct {
-					Action        string
-					DX, DY, Value int
-					Text          string
+					Action               string
+					DX, DY, Value, Delta int
+					Text                 string
 				}
 				if r.Method != "POST" || json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192)).Decode(&c) != nil {
 					w.WriteHeader(400)
@@ -446,6 +446,13 @@ func (m *mobileLink) startServer(lan *http.ServeMux, addr string) (net.Listener,
 				default:
 					w.WriteHeader(400)
 					return
+				}
+				if c.Action == "volume" && c.Delta != 0 {
+					if c.Delta > 0 {
+						c.Action = "volume_step_up"
+					} else {
+						c.Action = "volume_step_down"
+					}
 				}
 				b, _ := json.Marshal(c)
 				r.Body = io.NopCloser(strings.NewReader(string(b)))

@@ -30,7 +30,7 @@ interface LumaNotificationShadeProps {
   windowsAccess?: string;
 }
 
-type FilterKey = 'android' | 'all' | 'telegram' | 'whatsapp' | 'discord' | 'browser' | 'system';
+type FilterKey = 'android' | 'all' | 'telegram' | 'whatsapp' | 'vk' | 'viber' | 'discord' | 'browser' | 'system';
 
 function formatRelativeWhen(item: ShadeNotificationItem): string {
   const ts = item.timestamp || 0;
@@ -67,6 +67,9 @@ function appBadgeInfo(item: ShadeNotificationItem): { label: string; grad: strin
         grad: 'from-sky-400 to-blue-600',
         pill: 'bg-sky-500/15 text-sky-400 border-sky-400/30',
       };
+    case 'vk':
+    case 'viber':
+      return {label:item.source==='vk'?'VK':'Viber',grad:item.source==='vk'?'from-sky-400 to-blue-600':'from-purple-400 to-violet-600',pill:'bg-indigo-400/15 text-indigo-400'};
     case 'whatsapp':
       return {
         label: item.appName || 'WhatsApp',
@@ -134,7 +137,7 @@ export const LumaNotificationShade: React.FC<LumaNotificationShadeProps> = ({
       all: notifications.length,
       android: 0,
       telegram: 0,
-      whatsapp: 0,
+      whatsapp: 0, vk:0,viber:0,
       discord: 0,
       browser: 0,
       system: 0,
@@ -269,7 +272,7 @@ export const LumaNotificationShade: React.FC<LumaNotificationShadeProps> = ({
                 ['telegram', 'Telegram'],
                 ['whatsapp', 'WhatsApp'],
                 ['discord', 'Discord'],
-                ['browser', 'VK / Web'],
+                ['vk','VK'],['viber','Viber'],['browser','Web'],
                 ['system', 'Другие'],
               ] as const
             ).map(([k, lbl]) => {

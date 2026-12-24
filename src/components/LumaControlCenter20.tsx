@@ -289,7 +289,7 @@ export const LumaControlCenter20: React.FC<LumaControlCenter20Props> = (props) =
     time: string;
   }
   const [liveNotifs, setLiveNotifs] = useState<LiveWinNotif[]>([]);
-  const [winrtStatus, setWinrtStatus] = useState<string>('allowed');
+  const [winrtStatus, setWinrtStatus] = useState<string>('unknown');
   const [expandedNotifIds, setExpandedNotifIds] = useState<Record<string, boolean>>({});
 
   // Subscribe to real-time SSE stream from LumaCore WinRT UserNotificationListener + WPN DB + UIA!
@@ -1765,12 +1765,15 @@ export const LumaControlCenter20: React.FC<LumaControlCenter20Props> = (props) =
               <button
                 type="button"
                 onClick={() => {
-                  void fetch('/api/kernel/notifications/request-access', { method: 'POST' }).catch(() => {});
-                  props.onPushToast('Уведомления Windows', 'Запрошен доступ к Windows UserNotificationListener', 'info');
+                  void fetch('/api/kernel/notifications/request-access',{method:'POST'}).then(async r=>{
+                    if(!r.ok)throw Error();
+                    const d=await r.json();
+                    props.onPushToast('Уведомления Windows',d.settings?'Разрешите доступ в параметрах Windows и вернитесь в Luma.':'Повторно запрошен доступ Windows','info')
+                  }).catch(()=>props.onPushToast('Уведомления Windows','Откройте параметры конфиденциальности Windows.','warning'));
                 }}
                 className="px-2 py-0.5 rounded-lg bg-amber-500/20 text-amber-400 text-[10px] font-bold cursor-pointer hover:bg-amber-500/30"
               >
-                Разрешить
+                Параметры доступа
               </button>
             )}
             {liveNotifs.length > 0 && (

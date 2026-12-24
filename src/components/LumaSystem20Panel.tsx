@@ -27,6 +27,8 @@ interface AIModelEntry {
 }
 
 export interface LumaSystem20PanelProps {
+  use24h:boolean;
+  setUse24h:(on:boolean)=>void;
   isDark: boolean;
   langLabel: string;
   regionLabel: string;
@@ -40,7 +42,7 @@ export interface LumaSystem20PanelProps {
 }
 
 export const LumaSystem20Panel: React.FC<LumaSystem20PanelProps> = ({
-  isDark,
+  isDark, use24h, setUse24h,
   langLabel,
   regionLabel,
   onOpenLanguage,
@@ -56,7 +58,6 @@ export const LumaSystem20Panel: React.FC<LumaSystem20PanelProps> = ({
   const [fonts, setFonts] = useState<FontInfo[]>([]);
   const [fontSearch, setFontSearch] = useState('');
   const [models, setModels] = useState<AIModelEntry[]>([]);
-  const [use24h, setUse24h] = useState(() => localStorage.getItem('luma_time_preview_24h') !== 'false');
   const [syncing, setSyncing] = useState(false);
   const syncTime = async () => {
     setSyncing(true);
@@ -216,13 +217,12 @@ export const LumaSystem20Panel: React.FC<LumaSystem20PanelProps> = ({
             {Intl.DateTimeFormat().resolvedOptions().timeZone}
           </div>
           <label className="flex items-center justify-between pt-2 border-t border-white/10 cursor-pointer">
-            <span className="font-semibold">24-часовой формат в этом окне</span>
+            <span className="font-semibold">24-часовой формат часов Luma</span>
             <input
               type="checkbox"
               checked={use24h}
               onChange={(e) => {
                 setUse24h(e.target.checked);
-                localStorage.setItem('luma_time_preview_24h', String(e.target.checked));
               }}
               className="accent-blue-500 w-4 h-4"
             />

@@ -1,21 +1,30 @@
 {
   "schema_version": 1,
   "channel": "beta",
-  "latest_version": "H26.12.12",
-  "tag": "vH26.12.12",
+  "latest_version": "H26.12.13",
+  "tag": "vH26.12.13",
   "base_os_version": "2.1.2",
-  "title": "Luma OS Beta H26.12.12 · Widget Studio",
-  "published_at": "2026-12-23T10:57:25Z",
-  "pro_url": "https://github.com/Tveexty/L_H-3.0/raw/main/beta/LumaOS_H26.12.12_Pro.exe",
-  "base_url": "https://github.com/Tveexty/L_H-3.0/raw/main/beta/LumaOS_H26.12.12_Base.exe",
-  "notes_url": "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/docs/patch_notes/PATCH_NOTES_H26.12.12.md",
+  "title": "Luma OS Beta H26.12.13 · Creative Studio",
+  "published_at": "2026-12-24T07:20:58Z",
+  "pro_url": "https://github.com/Tveexty/L_H-3.0/raw/main/beta/LumaOS_H26.12.13_Pro.exe",
+  "base_url": "https://github.com/Tveexty/L_H-3.0/raw/main/beta/LumaOS_H26.12.13_Base.exe",
+  "notes_url": "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/docs/patch_notes/PATCH_NOTES_H26.12.13.md",
   "changelog": [
-    "В Widget Studio (Alt + J) можно описать виджет по-русски, проверить макет и добавить его на рабочий стол.",
-    "Доступны восемь показателей, шесть палитр и два размера. Макет можно изменить прямо с рабочего стола.",
-    "Режим «Без модели» работает локально. По выбору пользователя описание обрабатывает настроенная модель Ollama.",
-    "В разделе «Luma Face ID и блокировка» (Alt + Shift + L) появился таймер блокировки Windows. За десять секунд до неё Luma показывает заставку с обратным отсчётом."
+    "В Cut Studio (Alt + Shift + C) появился покадровый экспорт FFmpeg с микшированием звука, разрешением до 4K и частотой до 120 FPS.",
+    "Для отделения человека от фона встроена MediaPipe. Для субтитров, перевода и генерации можно подключить Whisper, Ollama и ComfyUI.",
+    "Broadcast Studio (Alt + Shift + B) записывает и передаёт сцену «Программа» с микрофоном и звуком экрана. Состояние эфира зависит от вывода FFmpeg.",
+    "Команды звонка Dynamic Island передаются сопряжённому телефону. Исправлены очередь уведомлений, диктовка и настройки часов.",
+    "В обеих студиях появилась зимняя сцена. Часть интерфейса и журнал версий загружаются при открытии."
   ],
   "builds": [
+    {
+      "version": "H26.12.13",
+      "tag": "vH26.12.13",
+      "date": "2026-12-24",
+      "pro_url": "https://github.com/Tveexty/L_H-3.0/raw/main/beta/LumaOS_H26.12.13_Pro.exe",
+      "base_url": "https://github.com/Tveexty/L_H-3.0/raw/main/beta/LumaOS_H26.12.13_Base.exe",
+      "summary": "Creative Studio · экспорт FFmpeg, запись и трансляция сцен, зимнее оформление и исправления оболочки"
+    },
     {
       "version": "H26.12.12",
       "tag": "vH26.12.12",

@@ -886,7 +886,7 @@ export const LumaBrowserWindow: React.FC<LumaBrowserWindowProps> = ({
                 <div className="text-center space-y-2">
                   <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-blue-500/15 border border-blue-400/30 text-blue-300 text-[11px] font-bold">
                     <Globe className="w-3.5 h-3.5" />
-                    {activeTab?.incognito ? 'Режим Инкогнито · История не сохраняется' : 'Luma Browser 2.1.0 · Chromium WebView2 Engine'}
+                    {activeTab?.incognito ? 'Режим Инкогнито · История не сохраняется' : 'Luma Browser · Chromium WebView2'}
                   </div>
                   <h2 className="text-2xl md:text-3xl font-black tracking-tight">Свободный веб внутри Luma OS</h2>
                   <p className={`text-xs ${mutedCls}`}>

@@ -613,17 +613,11 @@ export function useIslandProviders(ext: IslandExternalProps) {
   }, []);
 
   const handleCallAction = useCallback(async (action: 'accept' | 'reject' | 'end') => {
-    if (action === 'accept') {
-      setCall((c) => ({ ...c, state: 'active', started_at_ms: Date.now() }));
-    } else {
-      setCall({ active: false });
-    }
-    await fetch('/api/kernel/island/v2/call/action', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action }),
-    }).catch(() => {});
-  }, []);
+    const result=await fetch('/api/kernel/island/v2/call/action', {
+      method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,id:call.id}),
+    }).then(r=>r.ok?r.json():null).catch(()=>null);
+    if(result?.ok&&result.call)setCall(result.call);
+  }, [call.id]);
 
   const startTimerMinutes = useCallback((mins: number) => {
     const sec = Math.max(1, Math.min(99 * 60, Math.round(mins * 60)));

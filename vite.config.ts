@@ -1,7 +1,7 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import path from 'path';
-import { readFileSync } from 'node:fs';
+import { readFileSync,readdirSync } from 'node:fs';
 import { fileURLToPath } from 'url';
 import { defineConfig } from 'vite';
 
@@ -16,6 +16,10 @@ for (const model of ['tiny_face_detector_model', 'face_landmark_68_tiny_model', 
   }
 }
 offlineAssets.set('face/LICENSE.txt', path.join(faceRoot, 'LICENSE'));
+const segmentation = path.join(rootDir,'node_modules/@mediapipe/selfie_segmentation');
+for(const name of readdirSync(segmentation).filter(n=>n.startsWith('selfie_segmentation') && !n.endsWith('.data'))) {
+  offlineAssets.set('segment/'+name,path.join(segmentation,name));
+}
 const companion = 'LumaConnect_H26.12.11.apk';
 offlineAssets.set(companion, path.join(rootDir, 'LumaConnect_Android', companion));
 
@@ -31,7 +35,7 @@ export default defineConfig(() => {
             const key = req.url?.split('?')[0].slice(1) || '';
             const file = offlineAssets.get(key);
             if (!file) return next();
-            res.setHeader('Content-Type', key.endsWith('.json') ? 'application/json' : 'application/octet-stream');
+            res.setHeader('Content-Type', key.endsWith('.js') ? 'text/javascript' : key.endsWith('.wasm') ? 'application/wasm' : key.endsWith('.json') ? 'application/json' : 'application/octet-stream');
             res.end(readFileSync(file));
           });
         },

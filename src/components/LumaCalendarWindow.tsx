@@ -251,16 +251,9 @@ export const LumaCalendarWindow: React.FC<LumaCalendarWindowProps> = React.memo(
       setAiPlanBusy(true);
       setAiPlanReply('');
       try {
-        const res = await fetch('/api/kernel/ai/nitrogen/stream', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            session_id: 'calendar_planner',
-            message: prompt,
-            context_app: 'calendar',
-            context_content: `Выбранная дата: ${selectedDate}. Событий в календаре: ${events.length}.`,
-            stream: false,
-          }),
+        const res = await fetch('/api/kernel/ai2/chat', {
+          method:'POST',headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({mode:'assistant',incognito:true,message:'Помоги составить план на '+selectedDate+'. Событий в календаре '+events.length+'. '+prompt}),
         });
         if (res.ok) {
           const ct = res.headers.get('content-type') || '';
