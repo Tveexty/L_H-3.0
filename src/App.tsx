@@ -52,7 +52,6 @@ import {
   FileCode,
   FileText,
   Film,
-  Flag,
   Folder,
   FolderOpen,
   FolderPlus,
@@ -368,6 +367,7 @@ function withLazyWindow<T extends React.ComponentType<any>>(
   return Wrapped;
 }
 
+const LumaRoadmapPanel = withLazyWindow(() => import('./components/LumaRoadmapPanel'));
 const LumaAutonomyPanel = withLazyWindow(() => import('./components/LumaAutonomyPanel').then(m=>({default:m.LumaAutonomyPanel})));
 const LumaBrowserWindow = withLazyWindow(() => import('./components/LumaBrowserWindow').then(m=>({default:m.LumaBrowserWindow})));
 const LumaDisplayBrightnessPanel = withLazyWindow(() => import('./components/LumaDisplayBrightnessPanel').then(m=>({default:m.LumaDisplayBrightnessPanel})));
@@ -11310,7 +11310,7 @@ export default function App() {
                     </div>
                     <div className="min-w-0 flex-1">
                       <div className="text-[11px] font-bold truncate">{customDeviceName || liveSystem?.hostname || 'Luma PC'}</div>
-                      <div className={`text-[10px] truncate ${mutedCls}`}>Luma OS 2.1.0 · LumaCore-RS 4.0</div>
+                      <div className={`text-[10px] truncate ${mutedCls}`}>Luma OS {liveSystem?.version || '2.1.2'} · LumaCore-RS 4.0</div>
                     </div>
                   </button>
                 </div>
@@ -11371,7 +11371,7 @@ export default function App() {
                         ['plugins', 'Плагины и SDK v3.0', <LayoutGrid className="w-3.5 h-3.5 text-white" />, 'bg-fuchsia-600', 'плагины sdk расширения'],
                         ['backup_restore', 'Экспорт и импорт настроек', <Download className="w-3.5 h-3.5 text-white" />, 'bg-indigo-500', 'экспорт импорт бэкап резервная копия настройки перенос json сохранить восстановить'],
                         ['updater', 'Обновления и откат', <Stethoscope className="w-3.5 h-3.5 text-white" />, 'bg-sky-500', 'обновления откат версии github ota'],
-                        ['about', 'О системе', <Info className="w-3.5 h-3.5 text-white" />, 'bg-slate-600', 'о системе версия 2.0 horizon история изменений'],
+                        ['about', 'О системе', <Info className="w-3.5 h-3.5 text-white" />, 'bg-slate-600', 'о системе версия 2.2 3.0 horizon история изменений планы развития дорожная карта роудмап roadmap'],
                       ],
                     },
                   ] as { group: string; items: [SettingsTabId, string, React.ReactNode, string, string][] }[]
@@ -15290,7 +15290,7 @@ export default function App() {
                           <li>• Гибридное ядро Rust LumaCore-RS 4.0 + вечное сохранение всех настроек на диске</li>
                           <li>• Luma Browser 2.1.2 (вкладки ×, импорт Chrome/Яндекс, пароли DPAPI/CSV, AI-звезда Gemini)</li>
                           <li>• Центр автономности (смена браузера, обработчики файлов) + CircleX Search</li>
-                          <li>• Все 23 автономных приложения (обновление отдельно от ОС) без запроса UAC</li>
+                          <li>• Отдельное обновление приложений с опубликованным пакетом</li>
                         </ul>
                       </div>
                       <div className={`p-3 rounded-xl border ${editionInfo.is_pro ? 'border-blue-400/70 bg-blue-600/15' : 'border-white/10 bg-white/[0.03]'}`}>
@@ -15307,49 +15307,7 @@ export default function App() {
                     </div>
                   </div>
 
-                  {/* Roadmap 2.1.2 → 2.5.0 */}
-                  <div className={`p-4 rounded-2xl border space-y-2.5 ${surfaceCls}`}>
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="text-xs font-black uppercase tracking-wider flex items-center gap-2">
-                        <Flag className="w-4 h-4 text-violet-400" /> Дорожная карта развития Luma OS (2.1.2 → 2.5.0)
-                      </div>
-                      <a
-                        href="https://github.com/Tveexty/L_H-3.0/blob/main/docs/ROADMAP_2.5.0.md"
-                        target="_blank"
-                        rel="noreferrer"
-                        className="text-[11px] font-bold text-sky-400 hover:underline inline-flex items-center gap-1"
-                      >
-                        ROADMAP_2.5.0.md <ExternalLink className="w-3 h-3" />
-                      </a>
-                    </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-5 gap-2 text-[11px]">
-                      {[
-                        { ver: '2.1.2', title: 'Browser + Dock', desc: 'Вкладки ×, Chrome/Яндекс, AI-звезда, статичный Dock', current: true },
-                        { ver: '2.2.0', title: 'Deep Web', desc: 'Расширения MV3, профили, PiP и облачный синк', current: false },
-                        { ver: '2.3.0', title: 'Voice AI 3', desc: 'Офлайн Whisper STT, нейро-TTS, голосовые макросы', current: false },
-                        { ver: '2.4.0', title: 'True Modular', desc: 'Подписанные .lapp-пакеты Ed25519 и SDK v5.0 WASM', current: false },
-                        { ver: '2.5.0', title: 'Pure Rust', desc: 'wgpu-композитор 240 Hz, <120 МБ RAM, E2EE синк', current: false },
-                      ].map((step) => (
-                        <div
-                          key={step.ver}
-                          className={`p-2.5 rounded-xl border ${
-                            step.current
-                              ? 'border-blue-400/70 bg-blue-500/15'
-                              : isDark
-                              ? 'border-white/10 bg-white/[0.02]'
-                              : 'border-slate-200 bg-slate-50'
-                          }`}
-                        >
-                          <div className="font-mono font-black text-xs flex items-center justify-between">
-                            <span>v{step.ver}</span>
-                            {step.current && <span className="text-[9px] px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300">СЕЙЧАС</span>}
-                          </div>
-                          <div className="font-bold text-[11px] mt-0.5">{step.title}</div>
-                          <div className={`text-[10px] leading-snug mt-0.5 ${mutedCls}`}>{step.desc}</div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
+                  <LumaRoadmapPanel isDark={isDark} surfaceCls={surfaceCls} />
 
                   {/* Clean Compact Patch Notes Navigation Bar */}
                   <div className={`p-3.5 rounded-2xl border space-y-2.5 ${surfaceCls}`}>
