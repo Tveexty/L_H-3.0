@@ -78,3 +78,71 @@ func TestCreativeDestination(t *testing.T) {
 		}
 	}
 }
+
+// A busy desktop may produce no new canvas frames during the last half-second.
+// The microphone must remain audible through the final frame.
+func TestCreativeRecordingClock(t *testing.T) {
+	for _, tool := range []string{"ffmpeg", "ffprobe"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skip(tool + " unavailable")
+		}
+	}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	input, err := exec.Command("ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "color=size=64x64:rate=30:duration=0.5", "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo:d=1", "-c:v", "libvpx", "-c:a", "libopus", "-f", "webm", "pipe:1").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, ext := range []string{"mkv", "mp4", "webm"} {
+		t.Run(ext, func(t *testing.T) {
+			var c studioInput
+			c.Kind = "record"
+			c.VideoCodec = "libx264"
+			c.Container = ext
+			c.FPS = 30
+			c.VideoBitrateKbps = 1000
+			job, err := newStudioJob(c)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err = job.start(); err != nil {
+				t.Fatal(err)
+			}
+			if _, err = job.writer.Write(input); err != nil {
+				job.close(false)
+				t.Fatal(err)
+			}
+			if err = job.close(true); err != nil {
+				t.Fatal(err)
+			}
+			raw, err := exec.Command("ffprobe", "-v", "error", "-show_entries", "packet=stream_index,pts_time", "-of", "json", filepath.Join(broadcastOutputDir(), job.file)).Output()
+			if err != nil {
+				t.Fatal(err)
+			}
+			var data struct {
+				Packets []struct {
+					Stream int     `json:"stream_index"`
+					Time   float64 `json:"pts_time,string"`
+				}
+			}
+			if err = json.Unmarshal(raw, &data); err != nil {
+				t.Fatal(err)
+			}
+			video, audio := -1.0, -1.0
+			for _, p := range data.Packets {
+				if p.Stream == 0 {
+					video = max(video, p.Time)
+				} else {
+					if p.Time <= audio {
+						t.Fatalf("audio clock did not advance: %f after %f", p.Time, audio)
+					}
+					audio = p.Time
+				}
+			}
+			if audio < 0.95 || audio > 1.10 || video < audio-0.08 || video > audio+0.08 {
+				t.Fatalf("stream length mismatch: %.3f / %.3f", video, audio)
+			}
+		})
+	}
+}

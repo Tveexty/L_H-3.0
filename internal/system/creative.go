@@ -99,7 +99,7 @@ func newStudioJob(c studioInput) (*studioJob, error) {
 		switch c.Container {
 		case "webm":
 			ext = "webm"
-			j.input.VideoCodec = "copy"
+			j.input.VideoCodec = "libvpx"
 		case "mp4", "mkv", "mov", "fmp4":
 			if c.Container != "fmp4" {
 				ext = c.Container
@@ -122,7 +122,7 @@ func newStudioJob(c studioInput) (*studioJob, error) {
 	default:
 		return nil, errors.New("Неизвестный режим")
 	}
-	if j.input.VideoCodec != "copy" && !enc[j.input.VideoCodec] {
+	if !enc[j.input.VideoCodec] {
 		return nil, errors.New("В FFmpeg отсутствует кодек " + j.input.VideoCodec)
 	}
 	dir, err := os.MkdirTemp(broadcastOutputDir(), ".render-")
@@ -144,27 +144,29 @@ func (j *studioJob) start() error {
 		args = append(args, "-f", "image2pipe", "-framerate", strconv.Itoa(c.FPS), "-vcodec", "mjpeg", "-i", "pipe:0",
 			"-i", filepath.Join(j.dir, "audio.wav"), "-map", "0:v:0", "-map", "1:a:0", "-fps_mode", "cfr")
 	} else {
-		args = append(args, "-analyzeduration", "500000", "-probesize", "262144", "-f", "webm", "-i", "pipe:0", "-map", "0:v:0", "-map", "0:a:0?")
+		args = append(args, "-analyzeduration", "500000", "-probesize", "262144", "-f", "webm", "-i", "pipe:0", "-map", "0:v:0", "-map", "0:a:0")
+		// The mixer supplies a continuous audio clock even with muted inputs. Capture
+		// timestamps may jitter under load, and the final video frame may arrive early.
+		args = append(args, "-af", "aresample=48000:async=1000:min_hard_comp=0.020:first_pts=0,asetpts=N/SR/TB")
+		// Hold the last frame only until the audio ends. Both inputs are mandatory.
+		filter := fmt.Sprintf("fps=%d:start_time=0,tpad=stop_mode=clone:stop=-1", c.FPS)
+		args = append(args, "-vf", filter, "-fps_mode", "cfr", "-shortest")
 	}
 	args = append(args, "-c:v", c.VideoCodec)
-	if c.Kind != "cut" && c.VideoCodec != "copy" {
-		args = append(args, "-r", strconv.Itoa(c.FPS), "-fps_mode", "cfr")
+	args = append(args, "-pix_fmt", "yuv420p", "-b:v", fmt.Sprintf("%dk", c.VideoBitrateKbps), "-threads", "4")
+	if c.VideoCodec == "libx264" || c.VideoCodec == "libx265" {
+		args = append(args, "-preset", "veryfast")
 	}
-	if c.VideoCodec == "copy" {
-		args = append(args, "-c:a", "copy")
-	} else {
-		args = append(args, "-pix_fmt", "yuv420p", "-b:v", fmt.Sprintf("%dk", c.VideoBitrateKbps), "-threads", "4")
-		if c.VideoCodec == "libx264" || c.VideoCodec == "libx265" {
-			args = append(args, "-preset", "veryfast")
-		}
-		if c.VideoCodec == "libaom-av1" || strings.HasPrefix(c.VideoCodec, "libvpx") {
-			args = append(args, "-cpu-used", "6")
-		}
-		ac := "aac"
-		if strings.HasSuffix(j.file, ".webm") {
-			ac = "libopus"
-		}
-		args = append(args, "-c:a", ac, "-b:a", fmt.Sprintf("%dk", min(384, max(64, c.AudioBitrateKbps))))
+	if c.VideoCodec == "libaom-av1" || strings.HasPrefix(c.VideoCodec, "libvpx") {
+		args = append(args, "-cpu-used", "6")
+	}
+	ac := "aac"
+	if strings.HasSuffix(j.file, ".webm") {
+		ac = "libopus"
+	}
+	args = append(args, "-c:a", ac, "-b:a", fmt.Sprintf("%dk", min(384, max(64, c.AudioBitrateKbps))))
+	if c.Kind == "record" && c.VideoCodec == "libvpx" {
+		args = append(args, "-deadline", "realtime", "-lag-in-frames", "0")
 	}
 	if c.Kind == "stream" {
 		args = append(args, "-tune", "zerolatency", "-g", strconv.Itoa(c.FPS*max(1, min(10, c.KeyframeSec))), "-rw_timeout", "10000000")

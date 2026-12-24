@@ -1393,7 +1393,7 @@ export const LumaBroadcastStudioWindow: React.FC<LumaBroadcastStudioWindowProps>
           <div>
             <div className="font-black text-xs leading-none">Luma Broadcast Studio H26.12.13</div>
             <div className="text-[10px] opacity-60 mt-0.5 font-mono">
-              {isStreaming?"H.264":config.container==="webm"?"VP8/9":config.video_codec.toUpperCase()} · {config.container.toUpperCase()} · {config.width}×{config.height} @ {Math.min(60,config.fps)} FPS
+              {isStreaming?"H.264":config.container==="webm"?"VP8":config.video_codec.toUpperCase()} · {config.container.toUpperCase()} · {config.width}×{config.height} @ {Math.min(60,config.fps)} FPS
             </div>
           </div>
         </div>
