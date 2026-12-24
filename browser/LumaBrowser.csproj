@@ -3,10 +3,10 @@
     <OutputType>WinExe</OutputType>
     <TargetFramework>net10.0-windows</TargetFramework>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
-    <Version>2.2.1-beta</Version>
+    <Version>3.0.0</Version>
     <Product>Luma Browser</Product>
     <Company>Luma OS</Company>
-    <Description>Luma Browser 2.2.1-beta — вертикальные вкладки, папки, расширения, AdBlock Pro, Cookie и автопереводчик</Description>
+    <Description>Luma Browser 3.0.0 — вертикальные вкладки, папки, расширения, AdBlock Pro, Cookie и автопереводчик</Description>
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
     <UseWindowsForms>true</UseWindowsForms>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
@@ -25,7 +25,8 @@
     <DebugType>none</DebugType>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="*.cs" />
+    <Compile Include="*.cs;../products/store/Client.cs" />
+    <EmbeddedResource Include="../products/web/*.js;../products/web/*.html;../products/web/*.css" LogicalName="client.%(Filename)%(Extension)" />
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4402.50" />
     <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.16" />
     <EmbeddedResource Include="ui/*.html;ui/*.css;ui/*.js;ui/*.jpg;ui/luma.ico;ui/Manrope.ttf;ui/OFL.txt;filters/hide.css;filters/rules.gz;filters/summary.json;filters/NOTICE.md;licenses/*.txt" LogicalName="%(Filename)%(Extension)" />

@@ -8,6 +8,15 @@ namespace LumaBrowser;
 
 static class Program
 {
+    internal static bool Incognito { get; private set; }
+
+    internal static void OpenPrivateWindow()
+    {
+        var start = new System.Diagnostics.ProcessStartInfo(Environment.ProcessPath!);
+        start.ArgumentList.Add("--incognito");
+        System.Diagnostics.Process.Start(start);
+    }
+
     const string PipeName = "LumaBrowser_IPC_v1";
 
     internal static Stream Resource(string file) =>
@@ -63,6 +72,28 @@ static class Program
     {
         ApplicationConfiguration.Initialize();
         var (initialUrl, openImport) = ParseArgs(args);
+
+        Incognito = args.Contains("--incognito", StringComparer.OrdinalIgnoreCase);
+        if (Incognito)
+        {
+            // A separate process and temporary data root also isolate shell state and IPC.
+            string folder = Directory.CreateTempSubdirectory("LumaPrivate-").FullName;
+            try
+            {
+                using var window = new Browser(folder, initialUrl);
+                Application.Run(window);
+            }
+            finally
+            {
+                for (int i = 0; i < 20; i++)
+                {
+                    try { Directory.Delete(folder, true); break; }
+                    catch (IOException) { Thread.Sleep(100); }
+                    catch (UnauthorizedAccessException) { Thread.Sleep(100); }
+                }
+            }
+            return;
+        }
 
         const string instance = @"Local\LumaBrowser_Desktop";
         using var mutex = new Mutex(true, instance, out bool first);

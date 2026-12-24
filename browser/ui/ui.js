@@ -381,6 +381,8 @@ content.oninput=e=>{
 };
 content.onchange=e=>{if(["range","color"].includes(e.target.type))save();if(e.target.type==="color"&&!e.target.dataset.edge&&e.target.dataset.key!=="customBg")render()};
 function action(cmd){
+ if(cmd==="account"){send(cmd,{url:tab.url||"",bookmarks:p.bookmarks});show("");return}
+ if(cmd==="incognito"){send(cmd);show("");return}
  if(!cmd)return;
  if(cmd==="toggleVerticalTabs"||cmd==="toggleVtabsCollapse"||cmd==="vtabsSearch"||cmd==="vtabsSearchClear"){
   featuresClick({go:cmd});return;
@@ -529,7 +531,17 @@ chrome.webview.addEventListener("message",({data:m})=>{
   redraw();
  }
  if("full" in m)document.body.classList.toggle("full",m.full);
+ if(m.cloudBookmarks){p.bookmarks=m.cloudBookmarks;save();activeButtons();return}
  if(m.init){
+  if(m.incognito){
+   document.body.classList.add("private");
+   const badge=document.createElement("button");
+   badge.textContent="◐ Инкогнито";
+   badge.title="Сайты и провайдер видят активность. Скачанные файлы останутся на устройстве.";
+   badge.style.cssText="color:#e3d8ff;background:#503787;border-radius:16px;padding:4px 12px;white-space:nowrap";
+   badge.onclick=()=>alert(badge.title);
+   document.querySelector("#addTab").before(badge);
+  }
   p=loadStyle(m.options);appearance();tiles();pins();
   pendingReveal=true;
  }

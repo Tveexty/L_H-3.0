@@ -42,4 +42,15 @@ with sync_playwright() as pl:
     page.evaluate("vtabsQuery = 'zzzz'; renderVerticalTabs()")
     expect(page.locator('#vtabsList')).to_have_text('Ничего не найдено')
     print('PASS collapsed folder, selected tab, Space, Enter, focus and empty search')
+    page.evaluate("action('incognito');action('account')")
+    assert page.evaluate("sent.some(m=>m.cmd==='incognito') && sent.some(m=>m.cmd==='account')")
+    page.reload()
+    page.evaluate("""() => {
+      receive({data:{init:true,incognito:true,options:{},history:[],groups:[]}});
+      receive({data:{id:1,tabs:[{id:1,url:"",title:"Luma",groupId:""}],groups:[]}});
+    }""")
+    expect(page.get_by_text('◐ Инкогнито', exact=True)).to_be_visible()
+    page.evaluate("action('menu')")
+    expect(page.locator('[data-go=account]')).to_have_count(0)
+    print('PASS private window command, badge and hidden sync')
     browser.close()

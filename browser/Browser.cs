@@ -142,9 +142,9 @@ sealed partial class Browser : Form
             Place();
             if (prefs.maximized || Width == Screen.FromControl(this).WorkingArea.Width) Maximize();
             engine = await CoreWebView2Environment.CreateAsync(null, Path.Combine(profile, "WebView"),
-                new CoreWebView2EnvironmentOptions { AreBrowserExtensionsEnabled=true });
+                new CoreWebView2EnvironmentOptions { AreBrowserExtensionsEnabled=!Program.Incognito });
             if (exiting) return;
-            await shell.EnsureCoreWebView2Async(engine);
+            await InitializeView(shell);
             if (exiting) return;
             var ui = shell.CoreWebView2;
             WatchStartup(ui);
@@ -433,6 +433,24 @@ sealed partial class Browser : Form
         }
     }
 
+    async Task InitializeView(WebView2 view)
+    {
+        var options = engine.CreateCoreWebView2ControllerOptions();
+        if (Program.Incognito)
+        {
+            options.ProfileName = "LumaPrivate";
+            options.IsInPrivateModeEnabled = true;
+        }
+        await view.EnsureCoreWebView2Async(engine, options);
+        if (Program.Incognito)
+        {
+            var core = view.CoreWebView2;
+            if (!core.Profile.IsInPrivateModeEnabled) throw new InvalidOperationException("InPrivate недоступен");
+            core.Settings.IsPasswordAutosaveEnabled = false;
+            core.Settings.IsGeneralAutofillEnabled = false;
+        }
+    }
+
     void Receive(JsonElement msg)
     {
         string action = msg.GetProperty("cmd").GetString()!;
@@ -466,7 +484,7 @@ sealed partial class Browser : Form
                 sleeper.Start();
                 StartFilterWhenReady();
             }
-            Send(new { init = true, prefs.options, prefs.history, wallpaper = File.Exists(Wallpaper), maximized = cornerMode == 1, vault = VaultSnapshot(), translate = prefs.translate, groups = prefs.groups });
+            Send(new { init = true, incognito = Program.Incognito, prefs.options, prefs.history, wallpaper = File.Exists(Wallpaper), maximized = cornerMode == 1, vault = VaultSnapshot(), translate = prefs.translate, groups = prefs.groups });
             PublishDownloads();
             ShieldState();
             var initialTab = startupUrl.Length > 0
@@ -478,8 +496,19 @@ sealed partial class Browser : Form
         }
         if (!ready) return;
         var page = selected.View?.CoreWebView2;
+        if (Program.Incognito && (action.StartsWith("vault") || action.StartsWith("extension")
+            || action is "importChrome" or "chromeProfiles" or "account")) return;
         switch (action)
         {
+            case "account":
+                var client = new LumaClient.Client("browser", arg.Clone(), result => {
+                    if (result.TryGetProperty("open", out var address) && Web(address.GetString()))
+                        NewTab(address.GetString()!);
+                    if (result.TryGetProperty("bookmarks", out var marks)) Send(new { cloudBookmarks = marks });
+                });
+                client.Show(this);
+                break;
+            case "incognito": Program.OpenPrivateWindow(); break;
             case "about":
                 Send(new {
                     about = typeof(Program).Assembly.GetName().Version!.ToString(3),
@@ -725,6 +754,7 @@ sealed partial class Browser : Form
     void Save()
     {
         writer.Stop();
+        if (Program.Incognito) return;
         prefs.session = prefs.On("restore") ? tabs.Select(t => t.Url).ToList() : [];
         prefs.sessionTabs = prefs.On("restore") ? tabs.Select(t => new SessionTab(t.Url, t.GroupId)).ToList() : [];
         prefs.active = tabs.IndexOf(selected);
