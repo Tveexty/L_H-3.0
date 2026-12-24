@@ -155,3 +155,5 @@ body.vtabs #strip{padding-left:10px}
 .dangerBtn{width:100%;height:42px;margin-top:8px;border-radius:11px;background:linear-gradient(125deg,#d92b4c,#ff4f6c);color:#fff;font-weight:650;border:1px solid #ff8aa088}
 .dangerBtn:hover{filter:brightness(1.08)}
 .shieldZapper.active{background:color-mix(in srgb,var(--accent) 26%,#0d1b2d);border:1px solid var(--accent);color:#fff}
+
+#vtabsList :is(.vtab,.vgroupHead):focus-visible{outline:2px solid var(--a);outline-offset:-2px}

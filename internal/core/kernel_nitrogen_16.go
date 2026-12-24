@@ -1,12 +1,14 @@
 package core
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
 	"math"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -138,12 +140,12 @@ func getDevMetricsSnapshot(kernel *LumaKernel) map[string]interface{} {
 
 type DockProgressTask struct {
 	ID         string  `json:"id"`
-	AppKey     string  `json:"app_key"`    // steam | chrome | edge | firefox | opera | luma_updater | luma_security | luma_uninstaller | cut_studio | explorer
+	AppKey     string  `json:"app_key"` // steam | chrome | edge | firefox | opera | luma_updater | luma_security | luma_uninstaller | cut_studio | explorer
 	AppName    string  `json:"app_name"`
 	Title      string  `json:"title"`
-	Source     string  `json:"source"`     // steam | browser | luma
-	State      string  `json:"state"`      // active | extracting | paused | error | done
-	Percent    float64 `json:"percent"`    // 0..100
+	Source     string  `json:"source"`  // steam | browser | luma
+	State      string  `json:"state"`   // active | extracting | paused | error | done
+	Percent    float64 `json:"percent"` // 0..100
 	BytesDone  int64   `json:"bytes_done"`
 	BytesTotal int64   `json:"bytes_total"`
 	SpeedMBs   float64 `json:"speed_mb_s"`
@@ -908,10 +910,33 @@ func registerNitrogen16Routes(mux *http.ServeMux, kernel *LumaKernel, notifBridg
 		if req.Hex != "" {
 			req.R, req.G, req.B = system.ParseHexRGB(req.Hex)
 		}
-		if req.Brightness <= 0 {
-			req.Brightness = 85
+		if req.Brightness < 0 || req.Brightness > 100 {
+			w.WriteHeader(http.StatusBadRequest)
+			_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error": "Яркость от 0 до 100"})
+			return
 		}
 		_ = json.NewEncoder(w).Encode(system.ApplyNativeGamepadLightbar(req.Index, req.R, req.G, req.B, req.Brightness))
+	})
+	mux.HandleFunc("/api/kernel/time/resync", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		if r.Method != http.MethodPost {
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
+		if runtime.GOOS != "windows" {
+			w.WriteHeader(http.StatusNotImplemented)
+			_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error": "Синхронизация доступна в Windows"})
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+		defer cancel()
+		err := exec.CommandContext(ctx, filepath.Join(os.Getenv("SystemRoot"), "System32", "w32tm.exe"), "/resync").Run()
+		if err != nil {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error": "Не удалось синхронизировать часы. Проверьте службу времени Windows, сеть и права администратора."})
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]bool{"ok": true})
 	})
 	mux.HandleFunc("/api/kernel/gamepad/rumble", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")

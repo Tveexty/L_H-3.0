@@ -197,7 +197,7 @@ public class GitHubUpdater {
                     if (!isAllowedApkUrl(currentUrl)) {
                         main.post(() -> cb.onDone(
                                 false,
-                                "Отклонён редирект на недопустимый хост: " + currentUrl
+                                "Отклонён редирект на недопустимый хост"
                         ));
                         return;
                     }

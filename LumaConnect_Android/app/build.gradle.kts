@@ -7,11 +7,11 @@ android {
     compileSdk = 34
 
     defaultConfig {
-        applicationId = "com.lumaos.connect"
+        applicationId = "com.lumaos.connect.beta"
         minSdk = 24
         targetSdk = 34
-        versionCode = 204
-        versionName = "2.0.4"
+        versionCode = 206
+        versionName = "2.0.6-beta"
     }
 
     compileOptions {

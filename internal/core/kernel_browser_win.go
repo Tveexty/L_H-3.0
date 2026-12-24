@@ -70,11 +70,25 @@ func standaloneLumaBrowserInstallTarget() string {
 			local = os.TempDir()
 		}
 	}
+	if isBetaChannel() {
+		return filepath.Join(local, "LumaBrowser", betaBrowserName)
+	}
 	return filepath.Join(local, "LumaBrowser", "LumaBrowser.exe")
 }
 
 func findStandaloneLumaBrowserExe() string {
 	candidates := []string{}
+	if isBetaChannel() {
+		if host := os.Getenv("LUMA_HOST_EXE"); host != "" {
+			candidates = append(candidates, filepath.Join(filepath.Dir(host), betaBrowserName))
+		}
+		candidates = append(candidates, standaloneLumaBrowserInstallTarget())
+	}
+	if !isBetaChannel() {
+		if host := os.Getenv("LUMA_HOST_EXE"); host != "" {
+			candidates = append(candidates, filepath.Join(filepath.Dir(host), "LumaBrowser.exe"))
+		}
+	}
 	if exe, err := os.Executable(); err == nil {
 		dir := filepath.Dir(exe)
 		candidates = append(candidates,
@@ -103,12 +117,18 @@ func findStandaloneLumaBrowserExe() string {
 	return ""
 }
 
-func launchStandaloneLumaBrowser(targetURL string, openImport bool) (int, string, bool, error) {
+func launchStandaloneLumaBrowser(targetURL string, openImport bool, private ...bool) (int, string, bool, error) {
 	exePath := findStandaloneLumaBrowserExe()
 	if exePath == "" {
 		return 0, "", true, fmt.Errorf("LumaBrowser.exe не найден")
 	}
 	args := []string{}
+	if len(private) > 0 && private[0] {
+		if !matchesBrowserRelease(exePath) {
+			return 0, exePath, true, fmt.Errorf("Для инкогнито установите Luma Browser 3.0.0 из комплекта 2.2")
+		}
+		args = append(args, "--incognito")
+	}
 	clean := strings.TrimSpace(targetURL)
 	if clean != "" && !strings.HasPrefix(strings.ToLower(clean), "luma://") {
 		low := strings.ToLower(clean)

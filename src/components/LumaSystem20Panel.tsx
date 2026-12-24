@@ -9,7 +9,6 @@ import {
   Sparkles,
   Terminal,
   Type,
-  Wand2,
 } from 'lucide-react';
 
 interface FontInfo {
@@ -28,6 +27,8 @@ interface AIModelEntry {
 }
 
 export interface LumaSystem20PanelProps {
+  use24h:boolean;
+  setUse24h:(on:boolean)=>void;
   isDark: boolean;
   langLabel: string;
   regionLabel: string;
@@ -41,7 +42,7 @@ export interface LumaSystem20PanelProps {
 }
 
 export const LumaSystem20Panel: React.FC<LumaSystem20PanelProps> = ({
-  isDark,
+  isDark, use24h, setUse24h,
   langLabel,
   regionLabel,
   onOpenLanguage,
@@ -57,8 +58,20 @@ export const LumaSystem20Panel: React.FC<LumaSystem20PanelProps> = ({
   const [fonts, setFonts] = useState<FontInfo[]>([]);
   const [fontSearch, setFontSearch] = useState('');
   const [models, setModels] = useState<AIModelEntry[]>([]);
-  const [smartTextEnabled, setSmartTextEnabled] = useState(true);
-  const [use24h, setUse24h] = useState(true);
+  const [syncing, setSyncing] = useState(false);
+  const syncTime = async () => {
+    setSyncing(true);
+    try {
+      const r = await fetch('/api/kernel/time/resync', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}',
+      });
+      const d = await r.json();
+      if (!r.ok || !d.ok) throw new Error(d.error || 'Служба Windows недоступна');
+      onPushToast('Дата и время', 'Служба времени Windows выполнила синхронизацию', 'success');
+    } catch (e) {
+      onPushToast('Дата и время', e instanceof Error ? e.message : 'Нет связи с ядром', 'warning');
+    } finally { setSyncing(false); }
+  };
 
   useEffect(() => {
     const id = window.setInterval(() => setNow(new Date()), 1000);
@@ -204,20 +217,22 @@ export const LumaSystem20Panel: React.FC<LumaSystem20PanelProps> = ({
             {Intl.DateTimeFormat().resolvedOptions().timeZone}
           </div>
           <label className="flex items-center justify-between pt-2 border-t border-white/10 cursor-pointer">
-            <span className="font-semibold">24-часовой формат времени</span>
+            <span className="font-semibold">24-часовой формат часов Luma</span>
             <input
               type="checkbox"
               checked={use24h}
-              onChange={(e) => setUse24h(e.target.checked)}
+              onChange={(e) => {
+                setUse24h(e.target.checked);
+              }}
               className="accent-blue-500 w-4 h-4"
             />
           </label>
           <button
             type="button"
-            onClick={() => onPushToast('Дата и время', 'Системное время синхронизировано с NTP', 'success')}
+            onClick={syncTime} disabled={syncing}
             className="px-4 py-2 rounded-xl bg-blue-600 text-white font-bold cursor-pointer"
           >
-            Синхронизировать время сейчас
+            {syncing ? 'Синхронизация…' : 'Синхронизировать время сейчас'}
           </button>
         </div>
       </div>
@@ -296,28 +311,6 @@ export const LumaSystem20Panel: React.FC<LumaSystem20PanelProps> = ({
         <ChevronRight className="w-4 h-4 opacity-55" />
       </button>
 
-      <div className={`w-full px-4 py-3.5 rounded-2xl border flex items-center justify-between ${cardCls}`}>
-        <div>
-          <div className="font-bold text-[13px] inline-flex items-center gap-2">
-            <Wand2 className="w-4 h-4 text-emerald-400" /> Умное выделение текста
-          </div>
-          <div className="text-[11px] opacity-60 mt-0.5">Мгновенный перевод, копирование и поиск по выделенному тексту</div>
-        </div>
-        <button
-          type="button"
-          onClick={() => setSmartTextEnabled((v) => !v)}
-          className={`w-11 h-6 rounded-full p-0.5 transition cursor-pointer ${
-            smartTextEnabled ? 'bg-blue-600' : 'bg-zinc-600'
-          }`}
-        >
-          <div
-            className={`w-5 h-5 rounded-full bg-white transition-transform ${
-              smartTextEnabled ? 'translate-x-5' : 'translate-x-0'
-            }`}
-          />
-        </button>
-      </div>
-
       <button
         type="button"
         onClick={onOpenBackup}
@@ -353,9 +346,9 @@ export const LumaSystem20Panel: React.FC<LumaSystem20PanelProps> = ({
       >
         <div>
           <div className="font-bold text-[13px] inline-flex items-center gap-2 text-rose-400">
-            <RotateCcw className="w-4 h-4" /> Сброс настроек
+            <RotateCcw className="w-4 h-4" /> Сброс параметров экрана
           </div>
-          <div className="text-[11px] opacity-60 mt-0.5">Вернуть параметры оболочки и интерфейса к заводским</div>
+          <div className="text-[11px] opacity-60 mt-0.5">Вернуть исходные параметры отображения</div>
         </div>
         <ChevronRight className="w-4 h-4 opacity-55" />
       </button>

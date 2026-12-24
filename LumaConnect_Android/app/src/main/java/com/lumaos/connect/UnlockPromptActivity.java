@@ -147,7 +147,7 @@ public class UnlockPromptActivity extends Activity {
                 body.put("device_name", Build.MODEL);
                 byte[] bytes = body.toString().getBytes("UTF-8");
 
-                HttpURLConnection conn = (HttpURLConnection) new URL(baseUrl + "/api/connect2/unlock-challenge/respond?pin=" + pin).openConnection();
+                HttpURLConnection conn = MobileLink.open(baseUrl + "/api/connect2/unlock-challenge/respond");
                 conn.setRequestMethod("POST");
                 conn.setDoOutput(true);
                 conn.setConnectTimeout(4000);

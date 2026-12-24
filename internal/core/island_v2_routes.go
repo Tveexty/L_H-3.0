@@ -150,29 +150,8 @@ func RegisterIslandV2Routes(mux *http.ServeMux, kernel *LumaKernel, notifBridge 
 	// 5. Notifications Inline Reply / Dismiss / Simulate
 	mux.HandleFunc("/api/kernel/island/v2/notifications/reply", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		var req struct {
-			ID         string `json:"id"`
-			App        string `json:"app"`
-			Sender     string `json:"sender"`
-			ReplyText  string `json:"reply_text"`
-			WinNotifID uint32 `json:"win_notif_id"`
-		}
-		if err := json.NewDecoder(io.LimitReader(r.Body, 32*1024)).Decode(&req); err != nil || strings.TrimSpace(req.ReplyText) == "" {
-			w.WriteHeader(http.StatusBadRequest)
-			_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": "Пустой текст ответа"})
-			return
-		}
-		islandNotifStore.mu.Lock()
-		islandNotifStore.dismissedIDs[req.ID] = true
-		islandNotifStore.replyLog = append(islandNotifStore.replyLog, map[string]interface{}{
-			"id": req.ID, "app": req.App, "sender": req.Sender, "reply": req.ReplyText, "ts": time.Now().UnixMilli(),
-		})
-		islandNotifStore.mu.Unlock()
-		if notifBridge != nil && req.ID != "" {
-			notifBridge.Dismiss(req.ID, req.WinNotifID)
-		}
-		islandEventBus.Emit("dnd", fmt.Sprintf("Ответ отправлен (%s)", firstNonEmpty(req.App, "Чат")), req.ReplyText, -1, "#10b981", 2600)
-		_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "sent": true, "reply_text": req.ReplyText})
+		w.WriteHeader(http.StatusNotImplemented)
+		_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "sent": false, "error": "Откройте приложение, чтобы ответить"})
 	})
 
 	mux.HandleFunc("/api/kernel/island/v2/notifications/dismiss", func(w http.ResponseWriter, r *http.Request) {
@@ -209,7 +188,7 @@ func RegisterIslandV2Routes(mux *http.ServeMux, kernel *LumaKernel, notifBridge 
 			Title:     firstNonEmpty(req.Title, "Алексей · Telegram"),
 			Body:      firstNonEmpty(req.Body, "Го в катку через 5 минут? Новый Dynamic Island в H26.12.2 огонь!"),
 			Timestamp: time.Now().UnixMilli(),
-			CanReply:  true,
+			CanReply:  false,
 		}
 		islandNotifStore.mu.Lock()
 		islandNotifStore.customNotifs = append([]IslandV2Notification{n}, islandNotifStore.customNotifs...)
@@ -224,10 +203,16 @@ func RegisterIslandV2Routes(mux *http.ServeMux, kernel *LumaKernel, notifBridge 
 	mux.HandleFunc("/api/kernel/island/v2/call/action", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		var req struct {
+			ID     string `json:"id"`
 			Action string `json:"action"` // accept | reject | end
 		}
 		_ = json.NewDecoder(io.LimitReader(r.Body, 8*1024)).Decode(&req)
 		islandNotifStore.mu.Lock()
+		if !islandNotifStore.activeCall.Active || islandNotifStore.activeCall.ID != req.ID || (req.Action != "accept" && req.Action != "reject" && req.Action != "end") {
+			islandNotifStore.mu.Unlock()
+			w.WriteHeader(409)
+			return
+		}
 		switch req.Action {
 		case "accept":
 			if islandNotifStore.activeCall.Active {
@@ -253,7 +238,7 @@ func RegisterIslandV2Routes(mux *http.ServeMux, kernel *LumaKernel, notifBridge 
 			Active:      true,
 			ID:          fmt.Sprintf("call_%d", time.Now().UnixNano()),
 			App:         firstNonEmpty(req.App, "Discord"),
-			Caller:      firstNonEmpty(req.Caller, "Команда Luma OS"),
+			Caller:      "Демо · " + firstNonEmpty(req.Caller, "Команда Luma OS"),
 			Subtitle:    "Входящий голосовой звонок · " + firstNonEmpty(req.App, "Discord"),
 			State:       "incoming",
 			StartedAtMs: time.Now().UnixMilli(),

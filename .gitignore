@@ -11,3 +11,12 @@ coverage/
 rust_kernel/target/
 browser/bin/
 browser/obj/
+
+*.apk.idsig
+LumaConnect_Android/build_native/
+products/store/bin/
+products/store/obj/
+builds/2.2.0/*.xml
+__pycache__/
+*.sqlite*
+*.pem

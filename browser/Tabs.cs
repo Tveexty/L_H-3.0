@@ -23,6 +23,7 @@ sealed partial class Browser
         if (!syncQueued || exiting || IsDisposed) return;
         syncQueued = false;
         var title = selected.Title.Length > 0 ? selected.Title + " — Luma Browser" : "Luma Browser";
+        if (Program.Incognito) title = "Инкогнито · Luma Browser";
         if (Text != title) Text = title;
         Send(new {
             tabs = tabs.Select(t => new { id = t.Id, title = t.Title, url = t.Url, busy = t.Busy,
@@ -148,7 +149,7 @@ sealed partial class Browser
         if (t.Url != "")
         {
             if (closed.Count >= 30) { var keep = closed.Take(29).Reverse().ToArray(); closed.Clear(); foreach (var url in keep) closed.Push(url); }
-            closed.Push(t.Url);
+            closed.Push((t.Url,t.GroupId,i));
         }
         tabs.RemoveAt(i);
         if (tabs.Count == 0) NewTab();
@@ -158,7 +159,15 @@ sealed partial class Browser
         Sync(); Dirty();
     }
 
-    void Reopen() { if (closed.TryPop(out string? link)) NewTab(link); }
+    void Reopen()
+    {
+        if (!closed.TryPop(out var entry)) return;
+        var group = prefs.groups.Any(g => g.id == entry.groupId) ? entry.groupId : "";
+        var t = new Tab(++next) { Url = entry.url, GroupId = group };
+        tabs.Insert(Math.Min(entry.index, tabs.Count), t);
+        SelectTab(t);
+        Dirty();
+    }
 
     async void Navigate(Tab t, string url)
     {
@@ -186,7 +195,7 @@ sealed partial class Browser
             // Draw the shell during filter setup, but keep sites behind the filter.
             await startupFilter.Task;
             if(exiting||view.IsDisposed)return;
-            await view.EnsureCoreWebView2Async(engine);
+            await InitializeView(view);
             if (exiting || view.IsDisposed) return;
             var page = view.CoreWebView2;
             TrackTabState(t,page);
@@ -237,7 +246,7 @@ sealed partial class Browser
                 {
                     _ = InjectCustomSelectorsAsync(t);
                     _ = AutoTranslateIfNeededAsync(t);
-                    if (previousUrl != t.Url && prefs.On("remember", true))
+                    if (!Program.Incognito && previousUrl != t.Url && prefs.On("remember", true))
                     {
                         prefs.history.RemoveAll(v => v.url == t.Url);
                         prefs.history.Insert(0, new(t.Url, t.Title, DateTime.Now));
@@ -296,6 +305,7 @@ sealed partial class Browser
             var key = e.KeyData;
             var ctrl = Keys.Control;
             Action? work = key switch {
+                Keys.Control | Keys.Shift | Keys.N => Program.OpenPrivateWindow,
                 Keys.Control | Keys.T => () => NewTab(),
                 Keys.Control | Keys.W or Keys.F4 | Keys.Control => () => CloseTab(selected),
                 Keys.Control | Keys.Shift | Keys.T => Reopen,

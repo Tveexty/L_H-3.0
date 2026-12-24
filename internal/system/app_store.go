@@ -138,15 +138,24 @@ func loadAppStoreStateLocked() *storePersistedState {
 	return st
 }
 
-func saveAppStoreStateLocked() {
-	if appStoreState == nil {
-		return
-	}
+func saveAppStoreStateLocked() error {
 	raw, err := json.MarshalIndent(appStoreState, "", "  ")
-	if err != nil {
-		return
+	if err == nil {
+		err = writeModuleFile(appStoreStatePath(), raw)
 	}
-	_ = os.WriteFile(appStoreStatePath(), raw, 0o644)
+	if err != nil {
+		appStoreState = nil
+	} // reload the committed version on the next read
+	return err
+}
+
+func persistStoreChangeLocked(w http.ResponseWriter) bool {
+	if err := saveAppStoreStateLocked(); err != nil {
+		w.WriteHeader(http.StatusInternalServerError)
+		_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error": "Не удалось сохранить состояние магазина"})
+		return false
+	}
+	return true
 }
 
 func loadBuiltinStoreCatalogLocked() []StoreAppManifestEntry {
@@ -171,12 +180,12 @@ func loadBuiltinStoreCatalogLocked() []StoreAppManifestEntry {
 func defaultBuiltinStoreCatalog() []StoreAppManifestEntry {
 	return []StoreAppManifestEntry{
 		{
-			ID: "luma_browser", Name: "Luma Browser", Category: "Интернет и Автономность", Version: "2.1.2",
-			MinOSVersion: "2.1.0", SizeMB: 56.0, Icon: "Globe", Color: "from-blue-600 to-indigo-600",
+			ID: "luma_browser", Name: "Luma Browser", Category: "Интернет и Автономность", Version: "2.2.0",
+			MinOSVersion: "2.1.0", SizeMB: 55.0, Icon: "Globe", Color: "from-blue-600 to-indigo-600",
 			Author: "Luma OS Core", Removable: true, Core: false, Standalone: true,
-			Summary:     "Отдельный нативный браузер Luma Browser 2.1.2 (Chromium WebView2) с закрытием вкладок ×, импортом Chrome/Яндекс, хранилищем паролей DPAPI и AI-звездой Gemini",
-			Description: "Полноценное отдельное приложение Windows на Chromium WebView2: закрытие вкладок через крестик (×), импорт открытых вкладок (SNSS), закладок, истории, Top Sites, автозаполнения и списков аккаунтов из Google Chrome и Яндекс Браузера, локальное хранилище паролей с шифрованием Windows DPAPI (импорт/экспорт CSV и автоподстановка на сайтах), кнопка-звезда в левом верхнем углу для запуска Google Gemini или выбранной нейросети, 7 тем + Game Mode, Luma Shield MV3 (50 300 доменов) и умный сон вкладок.",
-			Changelog:   "v2.1.2: Кнопка закрытия (×) на каждой вкладке, полный импорт данных и вкладок из Chrome и Яндекс Браузера, встроенное DPAPI-хранилище паролей с CSV-импортом и автоподстановкой, кнопка-звезда с запуском Google Gemini / выбранной нейросети.",
+			Summary:     "Отдельный нативный браузер Luma Browser 2.2.0: вертикальные вкладки, папки, расширения, AdBlock Pro, Cookie, автопереводчик и новый логотип",
+			Description: "Полноценное отдельное приложение Windows на Chromium WebView2 (обновляется независимо от Luma OS 2.1.2): вертикальные вкладки слева (как в Chrome) с переключением в горизонтальный режим (Ctrl+Shift+B) и единой кнопкой трея сверху; папки вкладок (создание, цвета, перетаскивание, сворачивание, поиск); менеджер расширений (распакованные папки и архивы .zip/.crx CRX2/CRX3); кнопка полного удаления базы данных браузера (2-шаговое подтверждение); расширенная кастомизация (10 тем, ширина и прозрачность панели, цвет фона, шрифт, масштаб, скругление адреса); AdBlock Pro (4 категории, трекеры, cookie-баннеры, счётчик блокировок, свои домены и Element Zapper); менеджер Cookie по сайтам; встроенный автопереводчик страниц (14 языков, двуязычный режим, перевод выделения); обновлённая крупная иконка и импорт Chrome/Яндекс с DPAPI-хранилищем паролей.",
+			Changelog:   "v2.2.0 (отдельное обновление браузера, ОС остаётся 2.1.2): вертикальные вкладки слева + единый верхний трей, папки вкладок с drag-and-drop, менеджер расширений (.zip/.crx/папки), кнопка полного удаления базы данных (2-шаговый сброс), 10 тем и тонкая кастомизация, AdBlock Pro с Element Zapper и статистикой, менеджер Cookie по сайтам, автопереводчик страниц (14 языков, двуязычный режим) и обновлённая крупная иконка.",
 			ModuleURL:   DefaultAppStoreManifestURL,
 		},
 		{
@@ -600,7 +609,7 @@ func readLocalOrRemoteModuleArtifact(appID, fileName, remoteURL string, client *
 			if resp, err := client.Do(req); err == nil {
 				defer resp.Body.Close()
 				if resp.StatusCode == http.StatusOK {
-					if raw, rErr := io.ReadAll(io.LimitReader(resp.Body, 16*1024*1024)); rErr == nil && len(raw) > 0 {
+					if raw, rErr := io.ReadAll(io.LimitReader(resp.Body, 16*1024*1024+1)); rErr == nil && len(raw) > 0 && len(raw) <= 16*1024*1024 {
 						return raw, "github"
 					}
 				}
@@ -620,7 +629,7 @@ func readLocalOrRemoteModuleArtifact(appID, fileName, remoteURL string, client *
 }
 
 func performSingleAppUpdate(appID string, forceStandalone bool) singleAppUpdateResult {
-	appStoreMu.RLock()
+	appStoreMu.Lock()
 	views := buildAppStoreViewsLocked()
 	var target *StoreAppView
 	for i := range views {
@@ -630,7 +639,7 @@ func performSingleAppUpdate(appID string, forceStandalone bool) singleAppUpdateR
 			break
 		}
 	}
-	appStoreMu.RUnlock()
+	appStoreMu.Unlock()
 
 	if target == nil {
 		return singleAppUpdateResult{
@@ -640,66 +649,41 @@ func performSingleAppUpdate(appID string, forceStandalone bool) singleAppUpdateR
 		}
 	}
 
-	modDir := filepath.Join(appStoreBaseDir(), "modules", filepath.Base(target.ID))
-	_ = os.MkdirAll(modDir, 0o755)
+	fail := func(msg string) singleAppUpdateResult {
+		return singleAppUpdateResult{ID: appID, Name: target.Name, Error: msg}
+	}
+	if target.ID == "luma_browser" {
+		return fail("Для обновления Luma Browser скачайте отдельный EXE браузера")
+	}
+	if target.Core || (!strings.EqualFold(target.BundleMode, "standalone") && !forceStandalone) {
+		return fail("Встроенный модуль обновляется вместе с Luma OS")
+	}
 	client := &http.Client{Timeout: 10 * time.Second}
-
-	dlURL := strings.TrimSpace(target.ModuleURL)
-	if dlURL == "" {
-		dlURL = fmt.Sprintf("%s/%s/module.json", DefaultAppModulesBaseURL, target.ID)
+	dlURL, bundleURL := target.ModuleURL, target.BundleURL
+	raw, source := readLocalOrRemoteModuleArtifact(target.ID, "module.json", dlURL, client)
+	var meta struct {
+		ID      string
+		Version string
 	}
-	bundleURL := strings.TrimSpace(target.BundleURL)
-	if bundleURL == "" {
-		bundleURL = fmt.Sprintf("%s/%s/bundle.html", DefaultAppModulesBaseURL, target.ID)
+	if json.Unmarshal(raw, &meta) != nil || meta.ID != target.ID || meta.Version == "" || meta.Version != target.RemoteVersion {
+		return fail("Не удалось подтвердить идентификатор и версию модуля")
 	}
-
-	downloadedBytes := 0
-	downloadedSHA := ""
-	source := "builtin"
-
-	if raw, src := readLocalOrRemoteModuleArtifact(target.ID, "module.json", dlURL, client); len(raw) > 0 {
-		sum := sha256.Sum256(raw)
-		downloadedSHA = hex.EncodeToString(sum[:])
-		if target.SHA256 != "" && !strings.EqualFold(target.SHA256, downloadedSHA) {
-			return singleAppUpdateResult{
-				OK:    false,
-				ID:    target.ID,
-				Name:  target.Name,
-				Error: "Ошибка контрольной суммы SHA-256 при загрузке метаданных модуля",
-			}
-		}
-		downloadedBytes = len(raw)
-		source = src
-		_ = os.WriteFile(filepath.Join(modDir, "remote_module.json"), raw, 0o644)
+	sum := sha256.Sum256(raw)
+	downloadedSHA := hex.EncodeToString(sum[:])
+	if target.SHA256 != "" && !strings.EqualFold(target.SHA256, downloadedSHA) {
+		return fail("Ошибка SHA-256 метаданных")
 	}
-
-	bundleBytes := 0
-	bundleSHA := ""
-	if !target.Core {
-		if rawB, srcB := readLocalOrRemoteModuleArtifact(target.ID, "bundle.html", bundleURL, client); len(rawB) > 0 {
-			sum := sha256.Sum256(rawB)
-			bundleSHA = hex.EncodeToString(sum[:])
-			if target.BundleSHA256 != "" && !strings.EqualFold(target.BundleSHA256, bundleSHA) {
-				return singleAppUpdateResult{
-					OK:    false,
-					ID:    target.ID,
-					Name:  target.Name,
-					Error: "Ошибка контрольной суммы SHA-256 при загрузке пакета bundle.html",
-				}
-			}
-			bundleBytes = len(rawB)
-			if source == "builtin" {
-				source = srcB
-			}
-			_ = os.WriteFile(filepath.Join(modDir, "bundle.html"), rawB, 0o644)
-		}
+	rawB, srcB := readLocalOrRemoteModuleArtifact(target.ID, "bundle.html", bundleURL, client)
+	if srcB != source || len(strings.TrimSpace(string(rawB))) == 0 {
+		return fail("Пакет bundle.html этой версии недоступен")
 	}
-
-	effectiveMode := "native"
-	if !target.Core && bundleBytes > 0 && (strings.EqualFold(target.BundleMode, "standalone") || forceStandalone) {
-		effectiveMode = "standalone"
+	bundleSum := sha256.Sum256(rawB)
+	bundleSHA := hex.EncodeToString(bundleSum[:])
+	if target.BundleSHA256 != "" && !strings.EqualFold(target.BundleSHA256, bundleSHA) {
+		return fail("Ошибка SHA-256 пакета bundle.html")
 	}
-
+	downloadedBytes, bundleBytes := len(raw), len(rawB)
+	const effectiveMode = "standalone"
 	modMeta := map[string]interface{}{
 		"id":               target.ID,
 		"name":             target.Name,
@@ -716,29 +700,61 @@ func performSingleAppUpdate(appID string, forceStandalone bool) singleAppUpdateR
 		"os_unchanged":     true,
 		"updated_at":       time.Now().Format(time.RFC3339),
 	}
-	if rawMeta, err := json.MarshalIndent(modMeta, "", "  "); err == nil {
-		_ = os.WriteFile(filepath.Join(modDir, "module.json"), rawMeta, 0o644)
+	rawMeta, err := json.MarshalIndent(modMeta, "", "  ")
+	if err != nil {
+		return fail(err.Error())
+	}
+	root := filepath.Join(appStoreBaseDir(), "modules")
+	if err = os.MkdirAll(root, 0700); err != nil {
+		return fail(err.Error())
+	}
+	stage, err := os.MkdirTemp(root, ".update-")
+	if err != nil {
+		return fail(err.Error())
+	}
+	defer os.RemoveAll(stage)
+	for name, data := range map[string][]byte{"module.json": rawMeta, "remote_module.json": raw, "bundle.html": rawB} {
+		if err = writeModuleFile(filepath.Join(stage, name), data); err != nil {
+			return fail(err.Error())
+		}
 	}
 
 	appStoreMu.Lock()
+	defer appStoreMu.Unlock()
+	modDir := filepath.Join(root, filepath.Base(target.ID))
+	previous := stage + ".previous"
+	err = os.Rename(modDir, previous)
+	hadPrevious := err == nil
+	if err != nil && !os.IsNotExist(err) {
+		return fail(err.Error())
+	}
+	if err = os.Rename(stage, modDir); err != nil {
+		if hadPrevious {
+			_ = os.Rename(previous, modDir)
+		}
+		return fail(err.Error())
+	}
 	st := loadAppStoreStateLocked()
 	delete(st.Uninstalled, target.ID)
 	st.InstalledVersions[target.ID] = target.RemoteVersion
 	st.OverrideModes[target.ID] = effectiveMode
 	st.UpdatedAtMs[target.ID] = time.Now().UnixMilli()
-	saveAppStoreStateLocked()
-	appStoreMu.Unlock()
-
-	runtimeMode := "builtin"
-	if effectiveMode == "standalone" {
-		runtimeMode = "standalone_override"
+	if err = saveAppStoreStateLocked(); err != nil {
+		_ = os.Rename(modDir, stage)
+		if hadPrevious {
+			_ = os.Rename(previous, modDir)
+		}
+		return fail(err.Error())
+	}
+	if hadPrevious {
+		_ = os.RemoveAll(previous)
 	}
 	return singleAppUpdateResult{
 		OK:              true,
 		ID:              target.ID,
 		Name:            target.Name,
 		Version:         target.RemoteVersion,
-		RuntimeMode:     runtimeMode,
+		RuntimeMode:     "standalone_override",
 		DownloadedBytes: downloadedBytes,
 		BundleBytes:     bundleBytes,
 		SHA256:          downloadedSHA,
@@ -886,7 +902,10 @@ func RegisterAppStoreRoutes(mux *http.ServeMux) {
 		for _, a := range mf.Apps {
 			appStoreRemoteCache[a.ID] = a
 		}
-		saveAppStoreStateLocked()
+		if !persistStoreChangeLocked(w) {
+			appStoreMu.Unlock()
+			return
+		}
 		apps := buildAppStoreViewsLocked()
 		appStoreMu.Unlock()
 
@@ -932,8 +951,11 @@ func RegisterAppStoreRoutes(mux *http.ServeMux) {
 		}
 		st := loadAppStoreStateLocked()
 		st.Uninstalled[req.ID] = true
+		delete(st.InstalledVersions, req.ID)
 		delete(st.OverrideModes, req.ID)
-		saveAppStoreStateLocked()
+		if !persistStoreChangeLocked(w) {
+			return
+		}
 		modBase := filepath.Join(appStoreBaseDir(), "modules")
 		modDir := filepath.Join(modBase, req.ID)
 		if isWithinBaseDir(modBase, modDir) && modDir != modBase {
@@ -962,7 +984,9 @@ func RegisterAppStoreRoutes(mux *http.ServeMux) {
 		st := loadAppStoreStateLocked()
 		delete(st.Uninstalled, req.ID)
 		st.UpdatedAtMs[req.ID] = time.Now().UnixMilli()
-		saveAppStoreStateLocked()
+		if !persistStoreChangeLocked(w) {
+			return
+		}
 		nextApps := buildAppStoreViewsLocked()
 		_ = json.NewEncoder(w).Encode(map[string]interface{}{
 			"ok":   true,
@@ -1069,7 +1093,10 @@ func RegisterAppStoreRoutes(mux *http.ServeMux) {
 		st := loadAppStoreStateLocked()
 		delete(st.OverrideModes, req.ID)
 		delete(st.InstalledVersions, req.ID)
-		saveAppStoreStateLocked()
+		if !persistStoreChangeLocked(w) {
+			appStoreMu.Unlock()
+			return
+		}
 		modBase := filepath.Join(appStoreBaseDir(), "modules")
 		modDir := filepath.Join(modBase, req.ID)
 		if isWithinBaseDir(modBase, modDir) && modDir != modBase {

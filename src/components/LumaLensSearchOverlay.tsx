@@ -839,11 +839,11 @@ export const LumaLensSearchOverlay: React.FC<LumaLensSearchOverlayProps> = ({
           }
         });
 
-      // 2. Parallel Luma Vision AI Multimodal Analysis (/api/kernel/circle-search)
+      // 2. Parallel Luma Vision AI Multimodal Analysis (/api/kernel/lens/circle-search)
       aiAbortRef.current?.abort();
       const aCtrl = new AbortController();
       aiAbortRef.current = aCtrl;
-      fetch('/api/kernel/circle-search', {
+      fetch('/api/kernel/lens/circle-search', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -852,7 +852,7 @@ export const LumaLensSearchOverlay: React.FC<LumaLensSearchOverlayProps> = ({
           stream: false,
           source_device: 'pc',
           provider: aiConfig?.provider || '',
-          model: aiConfig?.model || '',
+          model_name: aiConfig?.model || '',
           api_key: aiConfig?.apiKey || '',
           base_url: aiConfig?.baseUrl || '',
         }),

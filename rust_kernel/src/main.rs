@@ -51,7 +51,7 @@ const OS_CHANNEL: &str = match option_env!("LUMA_CHANNEL") {
 
 const OS_VERSION: &str = match option_env!("LUMA_OS_VERSION") {
     Some(v) => v,
-    None => "2.1.2",
+    None => "2.2.0",
 };
 
 const BETA_VERSION: &str = match option_env!("LUMA_BETA_VERSION") {
@@ -351,10 +351,21 @@ fn main() {
                 Arc::clone(&stop_flag),
                 Arc::clone(&sub_pid),
             );
-            let _ = wait_for_port_ready(subsystem_port, 6000);
+            if !wait_for_port_ready(subsystem_port, 6000) {
+                eprintln!("[LumaCore-RS] Subsystem still starting after 6 seconds");
+                if !wait_for_port_ready(subsystem_port, 24000) {
+                    eprintln!("[LumaCore-RS] Subsystem readiness timeout");
+                    stop_flag.store(true, Ordering::Relaxed);
+                    thread::sleep(Duration::from_millis(400));
+                    if !headless { restore_windows_taskbar_failsafe(); }
+                    std::process::exit(1);
+                }
+            }
         }
         Err(e) => {
             eprintln!("[LumaCore-RS 4.0] Subsystem extraction failed: {}", e);
+            if !headless { restore_windows_taskbar_failsafe(); }
+            std::process::exit(1);
         }
     }
 

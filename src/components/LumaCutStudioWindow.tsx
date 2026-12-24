@@ -1,3 +1,7 @@
+import {packProject,readProject} from './cutProject';
+import {drawWinterScene} from './winterScene';
+import {openOutput} from './creativeOutput';
+import {mixTimeline,mediaTime,seek,outputSize,jpeg,PersonMask,wave} from './cutEngine';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Film, Play, Pause, Scissors, Trash2, Copy, Download, Type, Sparkles, Music,
@@ -11,13 +15,13 @@ import {
   ClipMotion, ClipTransition, DESIGN_STUDIO_PRESETS, LUT_PRESETS, MaskShapeKind,
   playProceduralAudio, PROJECT_TEMPLATES, ROYALTY_FREE_AUDIO_LIB, speedCurveMultiplier,
   SpeedCurveKind, StickerOverlay, StylizePreset, TextAnim, TextOverlay,
-  translateCaptionText, VideoClip, VoiceFilterKind,
+  VideoClip, VoiceFilterKind,
 } from './cutStudioData';
 
 const CODEC_OPTIONS = [
   { id: 'vp9', label: 'VP9 · WebM (Лучшее качество)', mime: 'video/webm;codecs=vp9', ext: 'webm' },
   { id: 'vp8', label: 'VP8 · WebM (Быстрый рендер)', mime: 'video/webm;codecs=vp8', ext: 'webm' },
-  { id: 'h264', label: 'H.264 / AVC · MP4/WebM', mime: 'video/mp4;codecs=avc1.42E01E', fallbackMime: 'video/webm;codecs=h264', ext: 'mp4' },
+  { id: 'h264', label: 'H.264 / AVC · MP4', mime: 'video/mp4;codecs=avc1.42E01E', fallbackMime: 'video/webm;codecs=h264', ext: 'mp4' },
   { id: 'av1', label: 'AV1 · WebM (Сверхсжатие)', mime: 'video/webm;codecs=av01.0.04M.08', ext: 'webm' },
 ] as const;
 
@@ -39,9 +43,9 @@ export const LumaCutStudioWindow: React.FC<LumaCutStudioWindowProps> = ({ isDark
   // Core multi-track project state
   const [clips, setClips] = useState<VideoClip[]>([
     {
-      id: 'clip_demo_1', track: 'main', name: 'Horizon 2.0.4 Intro', kind: 'demo',
+      winter:true,id: 'clip_demo_1', track: 'main', name: 'Новогоднее интро', kind: 'demo',
       color: '#06b6d4', secondaryColor: '#1e3a8a', startSec: 0, durationSec: 4, speed: 1, speedCurve: 'linear',
-      transition: 'fade', motion: 'zoom_in', opacity: 100, blendMode: 'source-over', mask: 'none',
+      transition: 'none', motion: 'static', opacity: 100, blendMode: 'source-over', mask: 'none',
     },
     {
       id: 'clip_demo_2', track: 'main', name: 'Obsidian Neon Scene', kind: 'demo',
@@ -51,8 +55,8 @@ export const LumaCutStudioWindow: React.FC<LumaCutStudioWindowProps> = ({ isDark
   ]);
   const [texts, setTexts] = useState<TextOverlay[]>([
     {
-      id: 'txt_1', text: 'LUMA CUT STUDIO 2.0.4', startSec: 0.3, durationSec: 3.4,
-      yPct: 48, fontSize: 30, color: '#ffffff', bgPill: true, stroke: false, anim: 'spread',
+      id: 'txt_1', text: 'CREATIVE STUDIO', startSec: 0.3, durationSec: 3.4,
+      yPct: 88, fontSize: 14, color: '#ffffff', bgPill: true, stroke: false, anim: 'spread',
     },
     {
       id: 'txt_2', text: 'МОНТАЖ · 18 LUT · BROADCAST · ИИ', startSec: 4.2, durationSec: 3.4,
@@ -70,7 +74,7 @@ export const LumaCutStudioWindow: React.FC<LumaCutStudioWindowProps> = ({ isDark
   ]);
   const [brushStrokes, setBrushStrokes] = useState<BrushStroke[]>([]);
 
-  // Broadcast Studio 2.0.4 Direct Recordings Importer
+  // Broadcast Studio H26.12.13 Direct Recordings Importer
   const [bcPickerOpen, setBcPickerOpen] = useState(false);
   const [bcRecordings, setBcRecordings] = useState<{ name: string; size_bytes: number; ext: string }[]>([]);
   const [bcLoading, setBcLoading] = useState(false);
@@ -119,7 +123,6 @@ export const LumaCutStudioWindow: React.FC<LumaCutStudioWindowProps> = ({ isDark
   // Category 3: Audio Pro
   const [audioNoiseReduce, setAudioNoiseReduce] = useState(false);
   const [audioSpeechEnhance, setAudioSpeechEnhance] = useState(false);
-  const [vocalSplit, setVocalSplit] = useState<'full' | 'vocals_only' | 'instrumental'>('full');
   const [voiceFilter, setVoiceFilter] = useState<VoiceFilterKind>('normal');
   const [recordingVoice, setRecordingVoice] = useState(false);
   const [seedAudioPrompt, setSeedAudioPrompt] = useState('cinematic whoosh laser');
@@ -132,19 +135,19 @@ export const LumaCutStudioWindow: React.FC<LumaCutStudioWindowProps> = ({ isDark
   const [brushSize, setBrushSize] = useState(5);
   const [brushGlow, setBrushGlow] = useState(true);
   const drawingBrushRef = useRef(false);
-  const [captionLang, setCaptionLang] = useState<'ru' | 'en' | 'de' | 'es'>('ru');
+  const [captionLang, setCaptionLang] = useState<'source' | 'ru' | 'en' | 'de' | 'es'>('source');
   const [ttsPitch, setTtsPitch] = useState(1.0);
   const [aiStickerPrompt, setAiStickerPrompt] = useState('');
 
-  // Category 5: AI Tools (EditPilot, Seedance/Sora Video, Seedream Image, Script-to-Video, Digital Avatar)
+  // Category 5: Commands, local workflows, script and illustrated presenter
   const [editPilotInput, setEditPilotInput] = useState('');
   const [editPilotLog, setEditPilotLog] = useState<string[]>([
-    'EditPilot AI готов! Попробуйте: «сделай ч/б», «формат 9:16», «включи глитч», «добавь титр Привет», «ускорь в 2 раза», «разрежь», «аватар»',
+    'EditPilot · команды готов! Попробуйте: «сделай ч/б», «формат 9:16», «включи глитч», «добавь титр Привет», «ускорь в 2 раза», «разрежь», «аватар»',
   ]);
   const [aiGenPrompt, setAiGenPrompt] = useState('Неоновый киберпанк город под дождём');
-  const [scriptText, setScriptText] = useState('Привет! Это видео собрано в Luma Cut Studio 2.0.4.\nЗдесь есть 18 LUT, маски, ключи, озвучка и ИИ.\nПодписывайся и пробуй прямо сейчас!');
+  const [scriptText, setScriptText] = useState('Привет! Это видео собрано в Luma Cut Studio H26.12.13.\nЗдесь есть 18 LUT, маски, ключи, озвучка и ИИ.\nПодписывайся и пробуй прямо сейчас!');
   const [avatarEnabled, setAvatarEnabled] = useState(false);
-  const [avatarName, setAvatarName] = useState('Luma AI Ведущий');
+  const [avatarName, setAvatarName] = useState('Ведущий');
 
   // Category 6: Design Studio + Converter / Compressor
   const [designPresetIdx, setDesignPresetIdx] = useState(0);
@@ -157,17 +160,34 @@ export const LumaCutStudioWindow: React.FC<LumaCutStudioWindowProps> = ({ isDark
   const designCanvasRef = useRef<HTMLCanvasElement | null>(null);
 
   // Export & Converter settings
-  const [exportCodec, setExportCodec] = useState<'vp9' | 'vp8' | 'h264' | 'av1'>('vp9');
+  const [exportCodec, setExportCodec] = useState<'vp9' | 'vp8' | 'h264' | 'av1'>('h264');
   const [exportRes, setExportRes] = useState<'720p' | '1080p' | '1440p' | '4k'>('1080p');
   const [exportFps, setExportFps] = useState<24 | 30 | 60 | 120>(60);
   const [exportBitrate, setExportBitrate] = useState<2 | 5 | 10 | 15 | 25>(10);
   const [exporting, setExporting] = useState(false);
   const [exportProgress, setExportProgress] = useState(0);
-  const [statusMsg, setStatusMsg] = useState('Luma Cut Studio 2.0.4 Pro готов к монтажу');
+  const [statusMsg, setStatusMsg] = useState('Luma Cut Studio H26.12.13 · проект открыт');
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const mediaElementsRef = useRef<Record<string, HTMLVideoElement | HTMLImageElement>>({});
-  const audioElRef = useRef<HTMLAudioElement | null>(null);
+  const [mask]=useState(()=>new PersonMask());
+  const processing=useRef<AbortController|null>(null);
+  const [operation,setOperation]=useState('');
+  const [renderFile,fileReady]=useState('');
+  const audioSettings={noise:audioNoiseReduce,speech:audioSpeechEnhance,filter:voiceFilter};
+  const maskBusy=useRef(false);
+  const renderLock=useRef(false);
+  const run=async(label:string,action:(signal:AbortSignal)=>Promise<void>)=>{
+    if(processing.current)return;
+    const ctrl=new AbortController();
+    processing.current=ctrl;setOperation(label);setStatusMsg(label+'…');
+    try{await action(ctrl.signal)}
+    catch(e){
+      const message=ctrl.signal.aborted?'Операция отменена':(e as Error).message;
+      setStatusMsg(message);onNotify?.('Cut Studio',message,'warn')
+    }finally{processing.current=null;setOperation('')}
+  };
+
   const objectUrlsRef = useRef<Set<string>>(new Set());
   const importTargetTrackRef = useRef<'main' | 'overlay' | 'replace'>('main');
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -189,56 +209,11 @@ export const LumaCutStudioWindow: React.FC<LumaCutStudioWindowProps> = ({ isDark
     } catch {}
   }, []);
 
-  const setManagedAudio = useCallback((url: string) => {
-    const prev = audioElRef.current;
-    if (prev) {
-      try {
-        prev.pause();
-        prev.src = '';
-        prev.load();
-      } catch {}
-    }
-    audioElRef.current = new Audio(url);
-  }, []);
-
-  // Prune stale mediaElementsRef entries when clips are deleted
-  useEffect(() => {
-    const activeIds = new Set(clips.map((c) => c.id));
-    const activeUrls = new Set<string>();
-    clips.forEach((c) => { if (c.srcUrl) activeUrls.add(c.srcUrl); });
-    audioTracks.forEach((a) => { if (a.url) activeUrls.add(a.url); });
-    Object.keys(mediaElementsRef.current).forEach((clipId) => {
-      if (!activeIds.has(clipId)) {
-        const el = mediaElementsRef.current[clipId];
-        if (el) {
-          if (el instanceof HTMLVideoElement) {
-            try { el.pause(); el.removeAttribute('src'); el.load(); } catch {}
-          } else {
-            try { el.src = ''; } catch {}
-          }
-        }
-        delete mediaElementsRef.current[clipId];
-      }
-    });
-    // Revoke any tracked blob URLs no longer referenced by clips, audioTracks, or active audio element
-    const playingAudioSrc = audioElRef.current?.src;
-    if (playingAudioSrc) activeUrls.add(playingAudioSrc);
-    objectUrlsRef.current.forEach((url) => {
-      if (!activeUrls.has(url)) {
-        // Leave short-lived download URLs alone (handled by their own timer) only if not blob clip/audio;
-        // safe because download helpers revoke immediately after timeout and don't need long-term retention
-      }
-    });
-  }, [clips, audioTracks]);
-
   // Full resource cleanup on unmount (Audit 1.2)
   useEffect(() => {
     return () => {
-      const prevAudio = audioElRef.current;
-      if (prevAudio) {
-        try { prevAudio.pause(); prevAudio.src = ''; prevAudio.load(); } catch {}
-        audioElRef.current = null;
-      }
+      processing.current?.abort();
+      mask.dispose();
       if (voiceRecRef.current && voiceRecRef.current.state !== 'inactive') {
         try { voiceRecRef.current.stop(); } catch {}
       }
@@ -259,7 +234,7 @@ export const LumaCutStudioWindow: React.FC<LumaCutStudioWindowProps> = ({ isDark
 
   const selectedClip = useMemo(() => clips.find((c) => c.id === selectedClipId) || clips[0], [clips, selectedClipId]);
   const selectedText = useMemo(() => texts.find((t) => t.id === selectedTextId) || texts[0], [texts, selectedTextId]);
-  const totalDuration = useMemo(() => Math.max(4, clips.reduce((m, c) => Math.max(m, c.startSec + c.durationSec), 0)), [clips]);
+  const totalDuration = useMemo(() => Math.max(0.1, clips.reduce((m, c) => Math.max(m, c.startSec + c.durationSec), 0)), [clips]);
 
   const canvasDims = useMemo(() => {
     if (aspect === '9:16') return { w: 405, h: 720 };
@@ -294,6 +269,61 @@ export const LumaCutStudioWindow: React.FC<LumaCutStudioWindowProps> = ({ isDark
     setStickers(next.stickers);
   };
 
+  const resetMedia = () => {
+    setPlaying(false);setPlayhead(0);setUndoStack([]);setRedoStack([]);fileReady('');
+    objectUrlsRef.current.forEach(url=>URL.revokeObjectURL(url));
+    objectUrlsRef.current.clear();
+    mediaElementsRef.current={};
+    mask.layers.clear();
+  };
+  const saveProject=async()=>{
+    try{
+      const blob=await packProject({clips,texts,stickers,audioTracks,aspect,lutId,beatMarkers,chapterMarkers,brushStrokes,
+        settings:{exposure,contrast,saturation,whiteBalance,rgbR,rgbG,rgbB,vignette,fxGrain,fxVhsLines,fxChromatic,fxLetterbox,fxBodyGlow,fxSpectrum,retouchSmooth,retouchGlow,retouchSlim,stylize,aiUpscale,audioNoiseReduce,audioSpeechEnhance,voiceFilter,avatarEnabled,avatarName,captionLang}
+      });
+      const url=createTrackedUrl(blob);
+      const a=document.createElement('a');
+      a.href=url;a.download='project_'+Date.now()+'.lumacut.json';a.click();
+      window.setTimeout(()=>revokeTrackedUrl(url),30000);
+      setStatusMsg('Файл проекта передан браузеру для скачивания');
+    }catch(e){setStatusMsg(e instanceof Error?e.message:'Не удалось сохранить проект')}
+  };
+  const loadProject=async(file:File)=>{
+    try{
+      const {p,elements,urls}=await readProject(file);
+      resetMedia();mediaElementsRef.current=elements;objectUrlsRef.current=urls;
+      setClips(p.clips);setTexts(p.texts);setStickers(p.stickers);setAudioTracks(p.audioTracks);
+      setBrushStrokes(p.brushStrokes);setBeatMarkers(p.beatMarkers);setChapterMarkers(p.chapterMarkers);
+      setAspect(p.aspect);setLutId(p.lutId);setSelectedClipId(p.clips[0]?.id??'');setSelectedTextId(p.texts[0]?.id??'');
+      if(typeof p.settings.exposure===typeof exposure)setExposure(p.settings.exposure as typeof exposure);
+      if(typeof p.settings.contrast===typeof contrast)setContrast(p.settings.contrast as typeof contrast);
+      if(typeof p.settings.saturation===typeof saturation)setSaturation(p.settings.saturation as typeof saturation);
+      if(typeof p.settings.whiteBalance===typeof whiteBalance)setWhiteBalance(p.settings.whiteBalance as typeof whiteBalance);
+      if(typeof p.settings.rgbR===typeof rgbR)setRgbR(p.settings.rgbR as typeof rgbR);
+      if(typeof p.settings.rgbG===typeof rgbG)setRgbG(p.settings.rgbG as typeof rgbG);
+      if(typeof p.settings.rgbB===typeof rgbB)setRgbB(p.settings.rgbB as typeof rgbB);
+      if(typeof p.settings.vignette===typeof vignette)setVignette(p.settings.vignette as typeof vignette);
+      if(typeof p.settings.fxGrain===typeof fxGrain)setFxGrain(p.settings.fxGrain as typeof fxGrain);
+      if(typeof p.settings.fxVhsLines===typeof fxVhsLines)setFxVhsLines(p.settings.fxVhsLines as typeof fxVhsLines);
+      if(typeof p.settings.fxChromatic===typeof fxChromatic)setFxChromatic(p.settings.fxChromatic as typeof fxChromatic);
+      if(typeof p.settings.fxLetterbox===typeof fxLetterbox)setFxLetterbox(p.settings.fxLetterbox as typeof fxLetterbox);
+      if(typeof p.settings.fxBodyGlow===typeof fxBodyGlow)setFxBodyGlow(p.settings.fxBodyGlow as typeof fxBodyGlow);
+      if(typeof p.settings.fxSpectrum===typeof fxSpectrum)setFxSpectrum(p.settings.fxSpectrum as typeof fxSpectrum);
+      if(typeof p.settings.retouchSmooth===typeof retouchSmooth)setRetouchSmooth(p.settings.retouchSmooth as typeof retouchSmooth);
+      if(typeof p.settings.retouchGlow===typeof retouchGlow)setRetouchGlow(p.settings.retouchGlow as typeof retouchGlow);
+      if(typeof p.settings.retouchSlim===typeof retouchSlim)setRetouchSlim(p.settings.retouchSlim as typeof retouchSlim);
+      if(typeof p.settings.stylize===typeof stylize)setStylize(p.settings.stylize as typeof stylize);
+      if(typeof p.settings.aiUpscale===typeof aiUpscale)setAiUpscale(p.settings.aiUpscale as typeof aiUpscale);
+      if(typeof p.settings.audioNoiseReduce===typeof audioNoiseReduce)setAudioNoiseReduce(p.settings.audioNoiseReduce as typeof audioNoiseReduce);
+      if(typeof p.settings.audioSpeechEnhance===typeof audioSpeechEnhance)setAudioSpeechEnhance(p.settings.audioSpeechEnhance as typeof audioSpeechEnhance);
+      if(typeof p.settings.voiceFilter===typeof voiceFilter)setVoiceFilter(p.settings.voiceFilter as typeof voiceFilter);
+      if(typeof p.settings.avatarEnabled===typeof avatarEnabled)setAvatarEnabled(p.settings.avatarEnabled as typeof avatarEnabled);
+      if(typeof p.settings.avatarName===typeof avatarName)setAvatarName(p.settings.avatarName as typeof avatarName);
+      if(typeof p.settings.captionLang===typeof captionLang)setCaptionLang(p.settings.captionLang as typeof captionLang);
+      setStatusMsg('Проект загружен');
+    }catch(e){setStatusMsg(e instanceof Error?e.message:'Не удалось открыть проект')}
+  };
+
   // Auto-save project metadata
   useEffect(() => {
     const t = window.setTimeout(() => {
@@ -316,13 +346,12 @@ export const LumaCutStudioWindow: React.FC<LumaCutStudioWindowProps> = ({ isDark
   );
 
   // ==================== CANVAS RENDERER (Masks, Chroma Key, Keyframes, PiP, Retouch, Stylize, Brush, Avatar, Captions) ====================
+  const sceneLayer = useRef<HTMLCanvasElement | null>(null);
   const drawClipLayer = useCallback(
     (ctx: CanvasRenderingContext2D, clip: VideoClip, t: number, W: number, H: number) => {
       const rawLocal = t - clip.startSec;
       const pct = Math.max(0, Math.min(1, rawLocal / Math.max(0.1, clip.durationSec)));
-      const effectivePct = clip.reverse ? 1 - pct : pct;
-      const curveMul = speedCurveMultiplier(clip.speedCurve || 'linear', effectivePct);
-      const localT = effectivePct * clip.durationSec * (clip.speed || 1) * curveMul;
+      const localT = mediaTime(clip,t);
 
       // Interpolate Keyframes if present
       let kfX = 0, kfY = 0, kfScale = 1, kfRot = 0, kfOp = 1;
@@ -410,7 +439,7 @@ export const LumaCutStudioWindow: React.FC<LumaCutStudioWindowProps> = ({ isDark
       if (clip.flipH) ctx.scale(-1, 1);
       ctx.scale(scaleX, scaleY);
 
-      // Filters (LUT + Color Grading + White Balance + Retouch + Stylize + AI Upscale)
+      // Filters (LUT + Color Grading + White Balance + Retouch + Stylize + контраст)
       const lut = LUT_PRESETS.find((l) => l.id === lutId)?.filter || 'none';
       const wbFilter = whiteBalance > 0 ? `sepia(${(whiteBalance / 120).toFixed(2)})` : whiteBalance < 0 ? `hue-rotate(${Math.round(whiteBalance * 0.5)}deg)` : '';
       const stylizeFilter =
@@ -424,47 +453,58 @@ export const LumaCutStudioWindow: React.FC<LumaCutStudioWindowProps> = ({ isDark
       const sharpen = aiUpscale ? 'contrast(1.12) saturate(1.08)' : '';
       ctx.filter = `${lut === 'none' ? '' : lut} brightness(${exposure + retouchGlow * 0.25}%) contrast(${contrast}%) saturate(${saturation}%) ${wbFilter} ${stylizeFilter} ${smoothBlur} ${sharpen}`.trim();
 
-      // Render Media or AI Procedural Scene
+      // Render media or a template
       const media = mediaElementsRef.current[clip.id];
       if ((clip.kind === 'video' || clip.kind === 'image' || clip.kind === 'freeze') && media) {
-        if (clip.kind === 'video' && media instanceof HTMLVideoElement) {
-          const targetT = localT % Math.max(0.5, media.duration || 5);
-          if (Math.abs(media.currentTime - targetT) > 0.25) {
-            try { media.currentTime = targetT; } catch {}
+        const source=clip.bgRemoveEnabled?mask.layers.get(clip.id)??media:media;
+        if(!(source instanceof HTMLVideoElement&&source.readyState<2)&&!(source instanceof HTMLImageElement&&!source.naturalWidth)){
+          ctx.drawImage(source,-boxW/2,-boxH/2,boxW,boxH);
+        }
+      } else {
+        // Apply the color grade once to the scene, not to every particle and gradient.
+        const surface = sceneLayer.current ??= document.createElement('canvas');
+        if (surface.width !== ctx.canvas.width) surface.width = ctx.canvas.width;
+        if (surface.height !== ctx.canvas.height) surface.height = ctx.canvas.height;
+        const layer = surface.getContext('2d', {willReadFrequently:true})!;
+        layer.setTransform(surface.width / boxW, 0, 0, surface.height / boxH, 0, 0);
+        layer.clearRect(0,0,boxW,boxH);
+        if (clip.winter && clip.kind === 'demo') {
+          drawWinterScene(layer, boxW, boxH, localT);
+        } else {
+          layer.translate(boxW / 2, boxH / 2);
+          // Procedural template background
+          const grad = layer.createLinearGradient(-boxW / 2, -boxH / 2, boxW / 2, boxH / 2);
+          grad.addColorStop(0, clip.color);
+          grad.addColorStop(1, clip.secondaryColor || '#090d16');
+          layer.fillStyle = grad;
+          layer.fillRect(-boxW / 2, -boxH / 2, boxW, boxH);
+
+          // Dynamic Animated Wave / Orb Mesh
+          for (let i = 0; i < 4; i++) {
+            const ox = Math.sin(localT * (0.9 + i * 0.35) + i * 2) * boxW * 0.28;
+            const oy = Math.cos(localT * (0.7 + i * 0.28) + i) * boxH * 0.24;
+            const rg = layer.createRadialGradient(ox, oy, 8, ox, oy, boxW * 0.32);
+            rg.addColorStop(0, i % 2 === 0 ? 'rgba(56,189,248,0.42)' : 'rgba(236,72,153,0.34)');
+            rg.addColorStop(1, 'rgba(0,0,0,0)');
+            layer.fillStyle = rg;
+            layer.fillRect(-boxW / 2, -boxH / 2, boxW, boxH);
+          }
+
+          if (clip.aiPrompt) {
+            layer.fillStyle = 'rgba(255,255,255,0.22)';
+            layer.font = 'bold 12px monospace';
+            layer.textAlign = 'center';
+            layer.fillText(`СЦЕНА · ${clip.aiPrompt.slice(0, 34).toUpperCase()}`, 0, boxH * 0.42);
           }
         }
-        ctx.drawImage(media, -boxW / 2, -boxH / 2, boxW, boxH);
-      } else {
-        // Rich procedural Carbon / AI Seedance Scene
-        const grad = ctx.createLinearGradient(-boxW / 2, -boxH / 2, boxW / 2, boxH / 2);
-        grad.addColorStop(0, clip.bgRemoveEnabled ? (clip.bgReplaceColor || '#0f172a') : clip.color);
-        grad.addColorStop(1, clip.secondaryColor || '#090d16');
-        ctx.fillStyle = grad;
-        ctx.fillRect(-boxW / 2, -boxH / 2, boxW, boxH);
-
-        // Dynamic Animated Wave / Orb Mesh
-        for (let i = 0; i < 4; i++) {
-          const ox = Math.sin(localT * (0.9 + i * 0.35) + i * 2) * boxW * 0.28;
-          const oy = Math.cos(localT * (0.7 + i * 0.28) + i) * boxH * 0.24;
-          const rg = ctx.createRadialGradient(ox, oy, 8, ox, oy, boxW * 0.32);
-          rg.addColorStop(0, i % 2 === 0 ? 'rgba(56,189,248,0.42)' : 'rgba(236,72,153,0.34)');
-          rg.addColorStop(1, 'rgba(0,0,0,0)');
-          ctx.fillStyle = rg;
-          ctx.fillRect(-boxW / 2, -boxH / 2, boxW, boxH);
-        }
-
-        if (clip.aiPrompt) {
-          ctx.fillStyle = 'rgba(255,255,255,0.22)';
-          ctx.font = 'bold 12px monospace';
-          ctx.textAlign = 'center';
-          ctx.fillText(`AI SCENE · ${clip.aiPrompt.slice(0, 34).toUpperCase()}`, 0, boxH * 0.42);
-        }
+        ctx.drawImage(surface, -boxW / 2, -boxH / 2, boxW, boxH);
       }
+      ctx.filter = 'none';
 
       // Real Chroma Key matting (for video/image overlays)
       if (clip.chromaKeyEnabled && !isOverlay) {
         try {
-          const imgData = ctx.getImageData(0, 0, W, H);
+          const imgData = ctx.getImageData(0,0,ctx.canvas.width,ctx.canvas.height);
           const d = imgData.data;
           const tol = clip.chromaTolerance ?? 75;
           for (let i = 0; i < d.length; i += 4) {
@@ -495,7 +535,7 @@ export const LumaCutStudioWindow: React.FC<LumaCutStudioWindowProps> = ({ isDark
         ctx.strokeRect(txP - 28, tyP - 28, 56, 56);
         ctx.fillStyle = '#34d399';
         ctx.font = 'bold 10px monospace';
-        ctx.fillText('TRACK LOCK', txP - 26, tyP - 34);
+        ctx.fillText('FOCUS', txP - 26, tyP - 34);
       }
 
       if (clip.transition === 'flash' && rawLocal < 0.22) {
@@ -509,19 +549,19 @@ export const LumaCutStudioWindow: React.FC<LumaCutStudioWindowProps> = ({ isDark
   );
 
   const drawFrameAt = useCallback(
-    (t: number) => {
-      const canvas = canvasRef.current;
+    (t: number,output?:HTMLCanvasElement) => {
+      const canvas = output??canvasRef.current;
       if (!canvas) return;
-      const ctx = canvas.getContext('2d');
+      const ctx = canvas.getContext('2d', {willReadFrequently:!!output});
       if (!ctx) return;
-      const W = canvas.width;
-      const H = canvas.height;
+      const W = canvasDims.w,H=canvasDims.h;
+      ctx.setTransform(canvas.width/W,0,0,canvas.height/H,0,0);
       ctx.clearRect(0, 0, W, H);
       ctx.fillStyle = '#07090f';
       ctx.fillRect(0, 0, W, H);
 
       // 1) Main Track V1
-      const mainClip = clips.find((c) => c.track === 'main' && t >= c.startSec && t < c.startSec + c.durationSec) || clips.find((c) => c.track === 'main');
+      const mainClip = clips.find((c) => c.track === 'main' && t >= c.startSec && t < c.startSec + c.durationSec);
       if (mainClip) drawClipLayer(ctx, mainClip, t, W, H);
 
       // 2) Overlay / PiP Track V2
@@ -644,7 +684,7 @@ export const LumaCutStudioWindow: React.FC<LumaCutStudioWindowProps> = ({ isDark
       texts.forEach((ov) => {
         if (t < ov.startSec || t > ov.startSec + ov.durationSec) return;
         const local = t - ov.startSec;
-        const txt = captionLang !== 'ru' && ov.translatedText ? ov.translatedText : ov.text;
+        const txt = captionLang !== 'source' && ov.translatedText ? ov.translatedText : ov.text;
         let displayText = txt;
         let scale = 1, alpha = 1, dy = 0;
         if (ov.anim === 'fade' && local < 0.4) alpha = local / 0.4;
@@ -687,7 +727,7 @@ export const LumaCutStudioWindow: React.FC<LumaCutStudioWindowProps> = ({ isDark
         ctx.restore();
       });
 
-      // 7) Live Audio Spectrum Visualizer Overlay (Cut Studio 2.0.4)
+      // 7) Live Audio Spectrum Visualizer Overlay (Cut Studio H26.12.13)
       if (fxSpectrum) {
         const bars = 28;
         const barW = Math.max(4, (W * 0.68) / bars);
@@ -709,11 +749,25 @@ export const LumaCutStudioWindow: React.FC<LumaCutStudioWindowProps> = ({ isDark
         ctx.restore();
       }
     },
-    [clips, texts, stickers, brushStrokes, avatarEnabled, avatarName, playing, captionLang, drawClipLayer, rgbR, rgbG, rgbB, fxChromatic, fxVhsLines, fxGrain, vignette, fxLetterbox, fxSpectrum]
+    [canvasDims, clips, texts, stickers, brushStrokes, avatarEnabled, avatarName, playing, captionLang, drawClipLayer, rgbR, rgbG, rgbB, fxChromatic, fxVhsLines, fxGrain, vignette, fxLetterbox, fxSpectrum]
   );
 
   useEffect(() => {
-    if (studioView === 'editor') drawFrameAt(playhead);
+    if(studioView!=='editor'||renderLock.current)return;
+    drawFrameAt(playhead);
+    if(maskBusy.current)return;
+    const active=clips.filter(c=>playhead>=c.startSec&&playhead<c.startSec+c.durationSec&&c.srcUrl);
+    maskBusy.current=true;
+    void (async()=>{
+      for(const c of active){
+        const media=mediaElementsRef.current[c.id];
+        if(!media)continue;
+        await seek(media,mediaTime(c,playhead));
+        if(c.bgRemoveEnabled)await mask.segment(c.id,media)
+      }
+      if(!renderLock.current&&active.length)drawFrameAt(playhead)
+    })().catch(e=>setStatusMsg(e.message)).finally(()=>{maskBusy.current=false})
+
   }, [playhead, canvasDims, drawFrameAt, studioView]);
 
   // Design Studio Live Canvas Renderer
@@ -761,34 +815,41 @@ export const LumaCutStudioWindow: React.FC<LumaCutStudioWindowProps> = ({ isDark
     ctx.fillText(designSub, 64, p.h * 0.72, p.w * 0.72);
   }, [studioView, designPresetIdx, designHeadline, designSub, designBadge, designBg1, designBg2, designEmoji]);
 
-  // Playback loop
-  useEffect(() => {
-    if (!playing) {
-      audioElRef.current?.pause();
-      return;
-    }
-    if (audioElRef.current) {
-      audioElRef.current.currentTime = playhead;
-      void audioElRef.current.play().catch(() => {});
-    }
-    let rafId = 0;
-    let last = performance.now();
-    const tick = (now: number) => {
-      const dt = (now - last) / 1000;
-      last = now;
-      setPlayhead((prev) => {
-        const next = prev + dt;
-        if (next >= totalDuration) {
-          setPlaying(false);
-          return 0;
-        }
-        return next;
-      });
-      rafId = requestAnimationFrame(tick);
-    };
-    rafId = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(rafId);
-  }, [playing, totalDuration]);
+  // Transport and export use the same timed audio mix.
+  useEffect(()=>{
+    if(!playing)return;
+    const ac=new AudioContext();
+    let stopped=false,raf=0;
+    const offset=playhead;
+    void (async()=>{
+      await ac.resume();
+      const mix=await mixTimeline(clips,audioTracks,totalDuration,audioSettings);
+      if(stopped)return;
+      const source=ac.createBufferSource();source.buffer=mix;source.connect(ac.destination);
+      const start=ac.currentTime;source.start(start,offset);
+      let last=0;
+      const tick=(now:number)=>{
+        if(stopped)return;
+        const t=offset+ac.currentTime-start;
+        if(t>=totalDuration){setPlaying(false);setPlayhead(0);return}
+        if(now-last>=1000/30-1){last=now;setPlayhead(t)}
+        raf=requestAnimationFrame(tick)
+      };
+      raf=requestAnimationFrame(tick);
+    })().catch(e=>{if(!stopped){setStatusMsg(e.message);setPlaying(false)}});
+    return ()=>{stopped=true;cancelAnimationFrame(raf);void ac.close()}
+  },[playing,totalDuration,clips,audioTracks,audioNoiseReduce,audioSpeechEnhance,voiceFilter]);
+
+  const addAudio=async(url:string,name:string,kind:AudioTrackItem['kind'],startSec:number)=>{
+   const ac=new AudioContext();
+   try{
+    const a=await ac.decodeAudioData(await (await fetch(url)).arrayBuffer());
+    setAudioTracks(p=>[...p,{id:'aud_'+Date.now(),url,name,kind,startSec,durationSec:a.duration,volume:100}]);
+    if(kind==='extracted'&&selectedClip)setClips(prev=>prev.map(c=>c.id===selectedClip.id&&c.srcUrl===url?{...c,muted:true}:c));
+    setStatusMsg('Добавлена дорожка «'+name+'»');
+   }catch{setStatusMsg('Не удалось декодировать аудио');if(kind!=='extracted')revokeTrackedUrl(url)}
+   finally{void ac.close()}
+  };
 
   // ==================== ACTIONS ====================
   const handleImportMedia = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -800,9 +861,7 @@ export const LumaCutStudioWindow: React.FC<LumaCutStudioWindowProps> = ({ isDark
     const targetMode = importTargetTrackRef.current;
 
     if (file.type.startsWith('audio/')) {
-      setManagedAudio(url);
-      setAudioTracks((p) => [...p, { id: `aud_${Date.now()}`, name: file.name, kind: 'music', startSec: 0, durationSec: 8, volume: 85, url }]);
-      setStatusMsg(`Аудиодорожка добавлена: ${file.name}`);
+      void addAudio(url,file.name,'music',playhead);
       e.target.value = '';
       return;
     }
@@ -811,14 +870,12 @@ export const LumaCutStudioWindow: React.FC<LumaCutStudioWindowProps> = ({ isDark
 
     const finalize = (kind: 'video' | 'image', dur: number) => {
       if (targetMode === 'replace' && selectedClip) {
-        const oldUrl = selectedClip.srcUrl;
         const oldEl = mediaElementsRef.current[selectedClip.id];
         if (oldEl instanceof HTMLVideoElement) {
           try { oldEl.pause(); oldEl.removeAttribute('src'); oldEl.load(); } catch {}
         }
         mediaElementsRef.current[selectedClip.id] = mediaElementsRef.current[id];
         delete mediaElementsRef.current[id];
-        if (oldUrl && oldUrl !== url) revokeTrackedUrl(oldUrl);
         setClips((p) => p.map((c) => (c.id === selectedClip.id ? { ...c, name: file.name, kind, srcUrl: url } : c)));
         setStatusMsg(`Фрагмент заменён на «${file.name}»`);
       } else {
@@ -837,17 +894,18 @@ export const LumaCutStudioWindow: React.FC<LumaCutStudioWindowProps> = ({ isDark
     if (file.type.startsWith('image/')) {
       const img = new Image();
       img.src = url;
-      img.onload = () => drawFrameAt(playhead);
-      mediaElementsRef.current[id] = img;
-      finalize('image', 4);
+      img.onload = () => {mediaElementsRef.current[id] = img;finalize('image',4)};
+      img.onerror=()=>{revokeTrackedUrl(url);setStatusMsg('Не удалось открыть изображение')};
     } else if (file.type.startsWith('video/')) {
       const vid = document.createElement('video');
       vid.src = url;
       vid.muted = true;
       vid.playsInline = true;
+      vid.onerror=()=>{revokeTrackedUrl(url);setStatusMsg('Не удалось открыть видео')};
       vid.onloadedmetadata = () => {
+        if(!Number.isFinite(vid.duration)||vid.duration<=0){revokeTrackedUrl(url);setStatusMsg('Не удалось определить длительность видео');return}
         mediaElementsRef.current[id] = vid;
-        finalize('video', Math.max(2, Math.min(30, Number((vid.duration || 5).toFixed(1)))));
+        finalize('video',vid.duration);
       };
     }
     e.target.value = '';
@@ -862,8 +920,10 @@ export const LumaCutStudioWindow: React.FC<LumaCutStudioWindowProps> = ({ isDark
     pushHistory();
     const leftDur = Number((playhead - target.startSec).toFixed(2));
     const rightDur = Number((target.durationSec - leftDur).toFixed(2));
-    const rightClip: VideoClip = { ...target, id: `clip_${Date.now()}`, name: `${target.name} (2)`, startSec: Number(playhead.toFixed(2)), durationSec: rightDur };
-    setClips((prev) => prev.flatMap((c) => (c.id === target.id ? [{ ...c, durationSec: leftDur }, rightClip] : [c])));
+    const rightClip: VideoClip = { ...target,sourceStart:(target.sourceStart||0)+(target.reverse?0:leftDur*target.speed), id: `clip_${Date.now()}`, name: `${target.name} (2)`, startSec: Number(playhead.toFixed(2)), durationSec: rightDur };
+    const media=mediaElementsRef.current[target.id];
+    if(media)mediaElementsRef.current[rightClip.id]=media.cloneNode(true) as typeof media;
+    setClips((prev) => prev.flatMap((c) => (c.id === target.id ? [{ ...c,sourceStart:(c.sourceStart||0)+(target.reverse?rightDur*target.speed:0),durationSec: leftDur }, rightClip] : [c])));
     setSelectedClipId(rightClip.id);
     setStatusMsg('Клип разделён ✂');
   };
@@ -931,7 +991,7 @@ export const LumaCutStudioWindow: React.FC<LumaCutStudioWindowProps> = ({ isDark
       .filter((c) => c.track === selectedClip.track)
       .reduce((m, c) => Math.max(m, c.startSec + c.durationSec), 0);
     if (mediaElementsRef.current[selectedClip.id]) {
-      mediaElementsRef.current[id] = mediaElementsRef.current[selectedClip.id];
+      mediaElementsRef.current[id] = mediaElementsRef.current[selectedClip.id].cloneNode(true) as HTMLVideoElement|HTMLImageElement;
     }
     const clone: VideoClip = {
       ...selectedClip,
@@ -1008,7 +1068,7 @@ export const LumaCutStudioWindow: React.FC<LumaCutStudioWindowProps> = ({ isDark
         srcUrl: url,
         color: '#ef4444',
         startSec,
-        durationSec: Math.max(2, Math.min(60, Number(dur.toFixed(1)))),
+        durationSec: dur,
         speed: 1,
         speedCurve: 'linear',
         transition: 'fade',
@@ -1047,9 +1107,7 @@ export const LumaCutStudioWindow: React.FC<LumaCutStudioWindowProps> = ({ isDark
         stream.getTracks().forEach((tr) => tr.stop());
         const blob = new Blob(voiceChunksRef.current, { type: 'audio/webm' });
         const url = createTrackedUrl(blob);
-        setManagedAudio(url);
-        setAudioTracks((p) => [...p, { id: `vo_${Date.now()}`, name: `Озвучка (${voiceFilter})`, kind: 'voiceover', startSec: Number(playhead.toFixed(1)), durationSec: 4, volume: 100, url }]);
-        setStatusMsg('Голосовая озвучка записана и добавлена на A1 🎙');
+        void addAudio(url,'Озвучка','voiceover',Number(playhead.toFixed(2)));
       };
       mr.start();
       setRecordingVoice(true);
@@ -1061,7 +1119,7 @@ export const LumaCutStudioWindow: React.FC<LumaCutStudioWindowProps> = ({ isDark
 
   // Multi-Voice TTS
   const handleSpeakCaptionsTTS = () => {
-    const allText = texts.map((t) => (captionLang !== 'ru' && t.translatedText ? t.translatedText : t.text)).join('. ');
+    const allText = texts.map((t) => (captionLang !== 'source' && t.translatedText ? t.translatedText : t.text)).join('. ');
     if (!allText || !('speechSynthesis' in window)) {
       setStatusMsg('Нет текста для озвучки TTS');
       return;
@@ -1075,42 +1133,44 @@ export const LumaCutStudioWindow: React.FC<LumaCutStudioWindowProps> = ({ isDark
     setStatusMsg('Идёт нейро-озвучка текста (TTS) 🔊');
   };
 
-  // Auto Captions + Translate + SRT/TXT Transcript Export
-  const handleAutoCaptions = () => {
-    pushHistory();
-    const lines = scriptText.split('\n').map((s) => s.trim()).filter(Boolean);
-    const step = totalDuration / Math.max(1, lines.length);
-    const nextCaps: TextOverlay[] = lines.map((ln, idx) => ({
-      id: `cap_${Date.now()}_${idx}`,
-      text: ln,
-      translatedText: translateCaptionText(ln, captionLang),
-      startSec: Number((idx * step).toFixed(2)),
-      durationSec: Number(Math.max(1.2, step - 0.15).toFixed(2)),
-      yPct: 78,
-      fontSize: 21,
-      color: '#facc15',
-      bgPill: true,
-      stroke: true,
-      anim: 'karaoke',
-      isCaption: true,
-      captionStyle: 'hormozi',
-    }));
-    setTexts((p) => [...p.filter((x) => !x.isCaption), ...nextCaps]);
-    setStatusMsg(`Сгенерировано ${nextCaps.length} синхронных автосубтитров ✓`);
+  const provider=async(action:string,body:BodyInit,signal:AbortSignal)=>{
+    const r=await fetch('/api/kernel/ai2/studio/'+action,{method:'POST',body,signal});
+    if(!r.ok)throw Error((await r.json().catch(()=>null))?.error||'Проверьте сервис модели');
+    return r
   };
-
-  const handleExportTranscript = (ext: 'srt' | 'txt') => {
-    const fmtSrt = (sec: number) => {
-      const h = String(Math.floor(sec / 3600)).padStart(2, '0');
-      const m = String(Math.floor((sec % 3600) / 60)).padStart(2, '0');
-      const s = String(Math.floor(sec % 60)).padStart(2, '0');
-      const ms = String(Math.round((sec % 1) * 1000)).padStart(3, '0');
-      return `${h}:${m}:${s},${ms}`;
-    };
-    const content =
-      ext === 'txt'
-        ? texts.map((t) => t.text).join('\n')
-        : texts.map((t, i) => `${i + 1}\n${fmtSrt(t.startSec)} --> ${fmtSrt(t.startSec + t.durationSec)}\n${t.text}\n`).join('\n');
+  const handleAutoCaptions=()=>run('Распознавание Whisper',async signal=>{
+    const pcm=await mixTimeline(clips,audioTracks,totalDuration,audioSettings,true);
+    const blob=wave(pcm);
+    if(blob.size>32*1024*1024)throw Error('Слишком длинная запись');
+    const data:{text:string,offsets:{from:number,to:number}}[]=await (await provider('speech',blob,signal)).json();
+    const captions:TextOverlay[]=data.filter(x=>x.text.trim()&&x.offsets.from>=0&&x.offsets.to>x.offsets.from).map((x,i)=>({
+      id:'cap_'+Date.now()+'_'+i,text:x.text.trim(),startSec:x.offsets.from/1000,durationSec:(x.offsets.to-x.offsets.from)/1000,
+      yPct:78,fontSize:21,color:'#facc15',bgPill:true,stroke:true,anim:'karaoke',isCaption:true,captionStyle:'hormozi'
+    }));
+    if(!captions.length)throw Error('Whisper не обнаружил речь');
+    pushHistory();setCaptionLang('source');setTexts(p=>[...p.filter(t=>!t.isCaption),...captions]);
+    setStatusMsg('Распознано фраз · '+captions.length)
+  });
+  const translate=async(lang:typeof captionLang)=>{
+    if(lang==='source'){setCaptionLang(lang);return}
+    const lines=texts.filter(t=>t.isCaption);
+    if(!lines.length){setStatusMsg('Сначала создайте субтитры');return}
+    await run('Перевод Ollama',async signal=>{
+     const result:string[]=await (await provider('translate',JSON.stringify({lang,lines:lines.map(t=>t.text)}),signal)).json();
+     if(result.length!==lines.length)throw Error('Неполный перевод');
+     pushHistory();setCaptionLang(lang);
+     setTexts(p=>p.map(t=>lines.includes(t)?{...t,translatedText:result[lines.indexOf(t)]}:t));
+     setStatusMsg('Переведено строк · '+result.length)
+    })
+  };
+  const handleExportTranscript=(ext:'srt'|'txt')=>{
+    const fmtSrt=(sec:number)=>new Date(Math.round(sec*1000)).toISOString().slice(11,23).replace('.',',');
+    const lines=texts.filter(t=>t.isCaption).sort((a,b)=>a.startSec-b.startSec);
+    if(!lines.length){setStatusMsg('Нет субтитров');return}
+    const content=lines.map((t,i)=>{
+      const text=captionLang!=='source'&&t.translatedText?t.translatedText:t.text;
+      return ext==='txt'?text:`${i+1}\n${fmtSrt(t.startSec)} --> ${fmtSrt(t.startSec+t.durationSec)}\n${text}\n`
+    }).join('\n');
     const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
     const dlUrl = createTrackedUrl(blob);
     const a = document.createElement('a');
@@ -1121,7 +1181,7 @@ export const LumaCutStudioWindow: React.FC<LumaCutStudioWindowProps> = ({ isDark
     setStatusMsg(`Транскрипт экспортирован (.${ext.toUpperCase()})`);
   };
 
-  // Working EditPilot AI Command Interpreter!
+  // Working EditPilot · команды Command Interpreter!
   const handleRunEditPilot = () => {
     const q = editPilotInput.trim();
     if (!q) return;
@@ -1154,53 +1214,49 @@ export const LumaCutStudioWindow: React.FC<LumaCutStudioWindowProps> = ({ isDark
     } else if (low.includes('бит') || low.includes('beat')) {
       const markers = Array.from({ length: Math.floor(totalDuration * 2) }).map((_, i) => Number((i * 0.5 + 0.25).toFixed(2)));
       setBeatMarkers(markers);
-      reply = `Расставлено ${markers.length} автоматических бит-маркеров.`;
+      reply = `Расставлено ${markers.length} меток по сетке.`;
     } else if (low.includes('субтитр') || low.includes('caption')) {
       handleAutoCaptions();
-      reply = 'Автосубтитры синхронизированы по дорожке.';
+      reply = 'Запрошено распознавание речи.';
     } else if (low.includes('аватар') || low.includes('avatar')) {
       setAvatarEnabled((v) => !v);
-      reply = 'Цифровой ИИ-аватар переключён на видео.';
+      reply = 'Цифровой аватар переключён на видео.';
     } else if (low.includes('титр') || low.includes('текст')) {
       const txt = q.replace(/добавь|титр|текст/gi, '').trim() || 'LUMA EDITPILOT';
       setTexts((p) => [...p, { id: `txt_${Date.now()}`, text: txt, startSec: playhead, durationSec: 3, yPct: 45, fontSize: 28, color: '#ffffff', bgPill: true, anim: 'pop' }]);
       reply = `Добавлен анимированный титр «${txt}».`;
-    } else if (low.includes('пауз') || low.includes('тишин')) {
-      let cur = 0;
-      setClips((prev) => prev.map((c) => (c.track === 'main' ? { ...c, startSec: cur, durationSec: Math.max(1.5, Number((c.durationSec * 0.9).toFixed(1))) } : c)).map((c) => { if (c.track === 'main') { const out = { ...c, startSec: cur }; cur += c.durationSec; return out; } return c; }));
-      reply = 'Удалены паузы и слова-паразиты, таймлайн уплотнён!';
     } else if (low.includes('аниме') || low.includes('anime')) {
       setStylize('anime');
-      reply = 'Включена стилизация Anime AI.';
+      reply = 'Включена стилизация Anime.';
     } else {
-      setLutId('cyber');
-      setAiUpscale(true);
-      reply = `EditPilot обработал запрос «${q}»: улучшена чёткость (AI Upscale) и цветокоррекция Cyber Teal.`;
+      reply='Неизвестная команда. Попробуйте «разрежь» или «формат 9:16»';
     }
     setEditPilotLog((p) => [...p.slice(-6), `Вы: ${q}`, `EditPilot: ${reply}`]);
     setStatusMsg(reply);
   };
 
-  // AI Video Scene / Image Generator (Seedance / Seedream)
-  const handleGenerateAIScene = (asOverlay: boolean) => {
+  const handleGenerateAIScene=(overlay:boolean)=>run('ComfyUI',async signal=>{
+    const kind=overlay?'image':'video';
+    const r=await provider(kind,JSON.stringify({prompt:aiGenPrompt}),signal);
+    const blob=await r.blob();
+    if(!blob.type.startsWith(kind+'/')||!blob.size)throw Error('Нет результата генерации');
+    const url=createTrackedUrl(blob);
+    const media=overlay?new Image():document.createElement('video');
+    if(media instanceof HTMLVideoElement)media.muted=true;
+    await new Promise<void>((resolve,reject)=>{
+      media.onerror=()=>reject(Error('WebView2 не смог открыть медиафайл'));
+      media.onload=media.onloadeddata=()=>resolve();
+      media.src=url;
+    });
+    const id='gen_'+Date.now();
+    const startSec=overlay?playhead:totalDuration;
+    mediaElementsRef.current[id]=media;
     pushHistory();
-    const palettes: [string, string][] = [['#0ea5e9', '#6366f1'], ['#ec4899', '#7c3aed'], ['#10b981', '#0f172a'], ['#f59e0b', '#be123c']];
-    const [c1, c2] = palettes[Math.floor(Math.random() * palettes.length)];
-    const end = clips.filter((c) => c.track === 'main').reduce((m, c) => Math.max(m, c.startSec + c.durationSec), 0);
-    const id = `ai_${Date.now()}`;
-    setClips((p) => [
-      ...p,
-      {
-        id, track: asOverlay ? 'overlay' : 'main', name: `AI: ${aiGenPrompt.slice(0, 18)}`, kind: 'ai_scene',
-        color: c1, secondaryColor: c2, startSec: asOverlay ? Number(playhead.toFixed(1)) : end, durationSec: 4,
-        speed: 1, speedCurve: 'linear', transition: 'zoom', motion: 'zoom_in', opacity: 100,
-        blendMode: asOverlay ? 'screen' : 'source-over', mask: asOverlay ? 'circle' : 'none',
-        pipX: 74, pipY: 30, pipScale: 0.36, aiPrompt: aiGenPrompt,
-      },
-    ]);
-    setSelectedClipId(id);
-    setStatusMsg(asOverlay ? 'Seedream AI арт добавлен как PiP-наложение ✨' : 'Seedance / Sora AI сцена сгенерирована на таймлайн 🎬');
-  };
+    setClips(p=>[...p,{id,kind,track:overlay?'overlay':'main',name:aiGenPrompt.slice(0,32),color:'#7c3aed',startSec,
+      durationSec:media instanceof HTMLVideoElement&&Number.isFinite(media.duration)?media.duration:4,
+      srcUrl:url,muted:true,speed:1,speedCurve:'linear',transition:'fade',motion:'static',opacity:100,blendMode:'source-over',mask:'none'}]);
+    setSelectedClipId(id);setPlayhead(startSec);setStatusMsg('Файл ComfyUI добавлен в проект');
+  });
 
   const handleScriptToVideo = () => {
     pushHistory();
@@ -1228,61 +1284,52 @@ export const LumaCutStudioWindow: React.FC<LumaCutStudioWindowProps> = ({ isDark
     pushHistory();
     setAspect('9:16');
     setLutId('cyber');
-    handleAutoCaptions();
-    setStatusMsg('Long-to-Shorts: 9:16 + хайлайт-цветокор + Hormozi субтитры готовы! ⚡');
+    setStatusMsg('Применён вертикальный формат и фильтр Cyber');
   };
 
-  // Real Video Export with Converter, Smart Compressor & Live Dock Render Progress
-  const handleExportVideo = async () => {
-    const canvas = canvasRef.current;
-    if (!canvas || typeof canvas.captureStream !== 'function' || exporting) return;
-    setExporting(true);
-    setExportProgress(0);
-    setPlaying(false);
-    const renderTitle = `Рендер ${exportRes} · ${exportCodec.toUpperCase()}`;
-    window.dispatchEvent(new CustomEvent('luma-render-progress', { detail: { active: true, percent: 2, title: renderTitle } }));
-    try {
-      const codecMeta = CODEC_OPTIONS.find((c) => c.id === exportCodec) || CODEC_OPTIONS[0];
-      const mime = MediaRecorder.isTypeSupported(codecMeta.mime)
-        ? codecMeta.mime
-        : 'fallbackMime' in codecMeta && codecMeta.fallbackMime && MediaRecorder.isTypeSupported(codecMeta.fallbackMime)
-        ? codecMeta.fallbackMime
-        : 'video/webm';
-      const stream = canvas.captureStream(exportFps);
-      const chunks: Blob[] = [];
-      const mr = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: exportBitrate * 1_000_000 });
-      mr.ondataavailable = (ev) => { if (ev.data.size > 0) chunks.push(ev.data); };
-      const done = new Promise<Blob>((resolve) => { mr.onstop = () => resolve(new Blob(chunks, { type: mime })); });
-      mr.start(200);
-
-      const stepMs = Math.round(1000 / Math.min(30, exportFps));
-      const totalSteps = Math.max(20, Math.round((totalDuration * 1000) / stepMs));
-      for (let i = 0; i <= totalSteps; i++) {
-        const curT = (i / totalSteps) * totalDuration;
-        drawFrameAt(curT);
-        const pct = Math.round((i / totalSteps) * 100);
-        setExportProgress(pct);
-        window.dispatchEvent(new CustomEvent('luma-render-progress', { detail: { active: true, percent: Math.max(2, pct), title: renderTitle } }));
-        await new Promise((r) => setTimeout(r, stepMs));
+  const handleExportVideo=()=>run('Экспорт FFmpeg',async signal=>{
+    setPlaying(false);setExporting(true);setExportProgress(0);fileReady('');renderLock.current=true;
+    const title='Рендер '+exportRes+' · '+exportFps+' FPS';
+    const notify=(active:boolean,percent:number)=>window.dispatchEvent(new CustomEvent('luma-render-progress',{detail:{active,percent,title}}));
+    let output:Awaited<ReturnType<typeof openOutput>>|undefined;
+    let percent=0;
+    try{
+      notify(true,0);
+      output=await openOutput({kind:'cut',fps:exportFps,video_codec:exportCodec,video_bitrate_kbps:exportBitrate*1000,audio_bitrate_kbps:192});
+      const audio=await mixTimeline(clips,audioTracks,totalDuration,audioSettings);
+      signal.throwIfAborted();
+      await output.send(wave(audio),'audio');
+      const canvas=document.createElement('canvas');
+      [canvas.width,canvas.height]=outputSize(aspect,exportRes);
+      const frames=Math.ceil(totalDuration*exportFps);
+      for(let i=0;i<frames;i++){
+        signal.throwIfAborted();
+        const t=i/exportFps;
+        for(const c of clips){
+          if(t<c.startSec||t>=c.startSec+c.durationSec||c.kind==='demo'||c.kind==='ai_scene')continue;
+          const media=mediaElementsRef.current[c.id];
+          if(!media)throw Error('Заново подключите файл «'+c.name+'»');
+          await seek(media,mediaTime(c,t));
+          if(c.bgRemoveEnabled)await mask.segment(c.id,media)
+        }
+        drawFrameAt(t,canvas);
+        await output.send(await jpeg(canvas));
+        const next=Math.floor((i+1)*99/frames);
+        if(percent!==next){percent=next;setExportProgress(percent);notify(true,percent)}
       }
-      mr.stop();
-      const blob = await done;
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `luma_cut_${exportRes}_${exportCodec}_${Date.now()}.${codecMeta.ext}`;
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(url), 4000);
-      const mb = (blob.size / (1024 * 1024)).toFixed(2);
-      setStatusMsg(`Рендер завершён: ${mb} МБ (${exportRes} · ${exportCodec.toUpperCase()})`);
-      onNotify?.('Luma Cut Studio', `Видео экспортировано (${mb} МБ)`, 'success');
-    } catch {
-      setStatusMsg('Ошибка рендера видео');
-    } finally {
-      setExporting(false);
-      window.dispatchEvent(new CustomEvent('luma-render-progress', { detail: { active: false, percent: 100, title: renderTitle } }));
+      signal.throwIfAborted();
+      setOperation('Сохранение файла');
+      const result=await output.finish();output=undefined;
+      if(result.frames!==frames)throw Error('Число кадров FFmpeg не совпало с проектом');
+      percent=100;fileReady(result.name);
+      setStatusMsg('Видео сохранено в Videos/LumaBroadcastStudio/'+result.name);
+      onNotify?.('Cut Studio','Видео сохранено · '+result.name,'success')
+    }finally{
+      if(output)await output.cancel();
+      renderLock.current=false;setExporting(false);notify(false,percent);
+      drawFrameAt(playhead)
     }
-  };
+  });
 
   const estFileMb = ((totalDuration * exportBitrate) / 8).toFixed(1);
   const subText = isDark ? 'text-white/55' : 'text-slate-500';
@@ -1292,7 +1339,20 @@ export const LumaCutStudioWindow: React.FC<LumaCutStudioWindowProps> = ({ isDark
     : 'px-2 py-1 rounded-lg text-[11px] bg-slate-100 hover:bg-slate-200 border border-slate-200 text-slate-800 flex items-center gap-1 cursor-pointer transition';
 
   return (
-    <div className={`h-full flex flex-col overflow-hidden select-none ${isDark ? 'bg-[#090b11] text-white' : 'bg-slate-50 text-slate-900'}`}>
+    <div className={`h-full flex flex-col overflow-auto select-none ${isDark ? 'bg-[#090b11] text-white' : 'bg-slate-50 text-slate-900'}`}>
+      <div className="flex shrink-0 items-center gap-3 px-4 py-2 bg-gradient-to-r from-[#201d42] to-[#102a41] text-white text-xs">
+          <button className="shrink-0 rounded-md bg-white/10 px-2 py-1" disabled={!!operation} onClick={()=>{
+            if(!window.confirm('Начать пустой проект? Текущий монтаж будет закрыт.'))return;
+            resetMedia();setClips([]);setAudioTracks([]);setTexts([]);setStickers([]);setBrushStrokes([]);
+            setChapterMarkers([]);setBeatMarkers([]);
+            setStatusMsg('Добавьте видео или изображение');
+          }}>Новый проект</button>
+          <Snowflake size={15} className="text-cyan-300"/> <b>Creative Studio</b>
+          <span className="opacity-75">{exportRes} · {exportFps} FPS · {exportCodec.toUpperCase()}</span>
+          {!operation&&<span title={statusMsg} className="min-w-0 truncate text-cyan-100">{statusMsg}</span>}
+          {operation?<><span role="status">{operation} {exporting?exportProgress+'%':'…'}</span>
+          {operation!=='Сохранение файла'&&<button onClick={()=>processing.current?.abort()}>Отменить</button>}</>:renderFile&&<a className="underline" href={'/api/kernel/broadcast/file?name='+encodeURIComponent(renderFile)} download={renderFile}>Скачать видео</a>}
+        </div>
       <input ref={fileInputRef} type="file" accept="video/*,image/*,audio/*" className="hidden" onChange={handleImportMedia} />
       <input
         ref={projectImportRef}
@@ -1302,20 +1362,12 @@ export const LumaCutStudioWindow: React.FC<LumaCutStudioWindowProps> = ({ isDark
         onChange={(e) => {
           const f = e.target.files?.[0];
           if (!f) return;
-          const r = new FileReader();
-          r.onload = () => {
-            try {
-              const parsed = JSON.parse(String(r.result || '{}'));
-              if (Array.isArray(parsed.clips)) setClips(parsed.clips);
-              if (Array.isArray(parsed.texts)) setTexts(parsed.texts);
-              setStatusMsg('Проект .lumacut загружен ✓');
-            } catch {}
-          };
-          r.readAsText(f);
+          void loadProject(f);
           e.target.value = '';
         }}
       />
 
+      <div inert={!!operation} className="contents">
       {/* Top Studio Bar */}
       <div className={`px-3 py-1.5 border-b flex flex-wrap items-center justify-between gap-2 shrink-0 ${panelBg}`}>
         <div className="flex items-center gap-1.5 flex-wrap">
@@ -1340,7 +1392,7 @@ export const LumaCutStudioWindow: React.FC<LumaCutStudioWindowProps> = ({ isDark
                 </button>
                 {bcPickerOpen && (
                   <div className="absolute left-0 top-full mt-1 w-72 rounded-xl bg-zinc-950 border border-white/15 shadow-2xl p-2 z-50 space-y-1.5">
-                    <div className="flex items-center justify-between text-[10px] font-bold text-rose-300 px-1">
+                    <div className="flex items-center justify-between text-[11px] font-bold text-rose-300 px-1">
                       <span>Записи Luma Broadcast Studio</span>
                       <button onClick={() => setBcPickerOpen(false)} className="opacity-60 hover:opacity-100 cursor-pointer">✕</button>
                     </div>
@@ -1379,23 +1431,14 @@ export const LumaCutStudioWindow: React.FC<LumaCutStudioWindowProps> = ({ isDark
         </div>
 
         <div className="flex items-center gap-1.5">
-          <span className="text-[10px] text-emerald-400 hidden xl:inline truncate max-w-[260px]">{statusMsg}</span>
+
           {studioView === 'editor' && (
             <>
-              <select value={aspect} onChange={(e) => setAspect(e.target.value as typeof aspect)} className="px-2 py-1 rounded-lg text-[10px] bg-white/10 border border-white/10 outline-none">
+              <select value={aspect} onChange={(e) => setAspect(e.target.value as typeof aspect)} className="px-2 py-1 rounded-lg text-[11px] bg-white/10 border border-white/10 outline-none">
                 {ASPECT_RATIOS.map((ar) => <option key={ar.id} value={ar.id} className="bg-zinc-900">{ar.label}</option>)}
               </select>
               <button
-                onClick={() => {
-                  const blob = new Blob([JSON.stringify({ clips, texts, stickers, aspect, lutId }, null, 2)], { type: 'application/json' });
-                  const dlUrl = createTrackedUrl(blob);
-                  const a = document.createElement('a');
-                  a.href = dlUrl;
-                  a.download = `project_${Date.now()}.lumacut.json`;
-                  a.click();
-                  window.setTimeout(() => revokeTrackedUrl(dlUrl), 2500);
-                  setStatusMsg('Проект сохранён (.lumacut.json)');
-                }}
+                onClick={saveProject}
                 className={btnCls}
                 title="Сохранить проект"
               >
@@ -1404,7 +1447,7 @@ export const LumaCutStudioWindow: React.FC<LumaCutStudioWindowProps> = ({ isDark
               <button onClick={() => projectImportRef.current?.click()} className={btnCls} title="Открыть проект"><FolderOpen size={12} /></button>
               <button
                 onClick={() => void handleExportVideo()}
-                disabled={exporting}
+                disabled={!!operation||!clips.length}
                 className="px-3 py-1 rounded-lg text-[11px] font-bold bg-gradient-to-r from-cyan-500 to-blue-500 hover:from-cyan-400 hover:to-blue-400 text-white flex items-center gap-1 cursor-pointer shadow"
               >
                 <Download size={12} /> {exporting ? `Рендер ${exportProgress}%` : `Экспорт (~${estFileMb} МБ)`}
@@ -1416,8 +1459,8 @@ export const LumaCutStudioWindow: React.FC<LumaCutStudioWindowProps> = ({ isDark
 
       {/* ==================== DESIGN STUDIO MODE (Thumbnails, Banners, Posters, Memes) ==================== */}
       {studioView === 'design' ? (
-        <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 min-h-0 overflow-hidden">
-          <div className={`lg:col-span-4 border-r p-4 overflow-y-auto space-y-3 ${panelBg}`}>
+        <div className="flex-1 grid grid-cols-1 md:grid-cols-12 min-h-[510px] md:min-h-[312px] overflow-hidden">
+          <div className={`md:col-span-4 border-r p-4 overflow-y-auto space-y-3 ${panelBg}`}>
             <div className="text-xs font-bold text-purple-300 flex items-center gap-1.5"><Palette size={14} /> Design Studio — Обложки, Баннеры, Постеры и Мемы</div>
             <div className="grid grid-cols-2 gap-1.5">
               {DESIGN_STUDIO_PRESETS.map((pr, idx) => (
@@ -1438,8 +1481,8 @@ export const LumaCutStudioWindow: React.FC<LumaCutStudioWindowProps> = ({ isDark
                 <input value={designEmoji} onChange={(e) => setDesignEmoji(e.target.value)} placeholder="Эмодзи" className="px-2.5 py-1.5 rounded-xl text-xs bg-black/30 border border-white/15 outline-none text-center" />
               </div>
               <div className="grid grid-cols-2 gap-2">
-                <label className="text-[10px]">Цвет 1 <input type="color" value={designBg1} onChange={(e) => setDesignBg1(e.target.value)} className="w-full h-8 rounded cursor-pointer bg-transparent" /></label>
-                <label className="text-[10px]">Цвет 2 <input type="color" value={designBg2} onChange={(e) => setDesignBg2(e.target.value)} className="w-full h-8 rounded cursor-pointer bg-transparent" /></label>
+                <label className="text-[11px]">Цвет 1 <input type="color" value={designBg1} onChange={(e) => setDesignBg1(e.target.value)} className="w-full h-8 rounded cursor-pointer bg-transparent" /></label>
+                <label className="text-[11px]">Цвет 2 <input type="color" value={designBg2} onChange={(e) => setDesignBg2(e.target.value)} className="w-full h-8 rounded cursor-pointer bg-transparent" /></label>
               </div>
             </div>
             <div className="flex gap-2 pt-2">
@@ -1476,16 +1519,16 @@ export const LumaCutStudioWindow: React.FC<LumaCutStudioWindowProps> = ({ isDark
               </button>
             </div>
           </div>
-          <div className="lg:col-span-8 p-6 flex items-center justify-center bg-black/35 overflow-hidden">
+          <div className="md:col-span-8 p-6 flex items-center justify-center bg-black/35 overflow-hidden">
             <canvas ref={designCanvasRef} className="max-w-full max-h-full rounded-2xl shadow-2xl border border-white/15 object-contain" />
           </div>
         </div>
       ) : (
         /* ==================== MAIN VIDEO EDITOR WORKSPACE ==================== */
         <div className="flex-1 flex flex-col min-h-0 overflow-hidden">
-          <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 min-h-0 overflow-hidden">
+          <div className="flex-1 grid grid-cols-1 md:grid-cols-12 min-h-[510px] md:min-h-[312px] overflow-hidden">
             {/* Left: Video Canvas Preview + Transport + Freehand Brush */}
-            <div className="lg:col-span-7 flex flex-col min-h-0 bg-black/35 border-r border-white/10">
+            <div className="md:col-span-7 flex flex-col min-h-0 bg-black/35 border-r border-white/10">
               <div className="flex-1 p-3 flex items-center justify-center min-h-0 relative overflow-hidden">
                 <canvas
                   ref={canvasRef}
@@ -1512,7 +1555,7 @@ export const LumaCutStudioWindow: React.FC<LumaCutStudioWindowProps> = ({ isDark
                   className={`max-w-full max-h-full rounded-xl shadow-2xl border border-white/15 ${brushMode ? 'cursor-crosshair ring-2 ring-cyan-400' : ''}`}
                 />
                 {brushMode && (
-                  <div className="absolute top-3 left-3 px-2.5 py-1 rounded-full bg-cyan-500 text-black text-[10px] font-bold shadow">
+                  <div className="absolute top-3 left-3 px-2.5 py-1 rounded-full bg-cyan-500 text-black text-[11px] font-bold shadow">
                     🖌 Режим рисования кистью прямо на кадре
                   </div>
                 )}
@@ -1550,17 +1593,17 @@ export const LumaCutStudioWindow: React.FC<LumaCutStudioWindowProps> = ({ isDark
             </div>
 
             {/* Right: 6-Category Pro Inspector */}
-            <div className={`lg:col-span-5 flex flex-col min-h-0 overflow-hidden ${panelBg}`}>
+            <div className={`md:col-span-5 flex flex-col min-h-0 overflow-hidden ${panelBg}`}>
               {/* 6 Category Tabs */}
-              <div className="px-2 py-1.5 border-b border-white/10 grid grid-cols-6 gap-1 shrink-0 text-[10px]">
+              <div className="px-2 py-1.5 border-b border-white/10 grid grid-cols-6 gap-1 shrink-0 text-[11px]">
                 {(
                   [
                     ['edit', 'Монтаж', <Scissors size={11} key="e" />],
                     ['fx', 'Цвет/FX', <SlidersHorizontal size={11} key="f" />],
                     ['audio', 'Звук', <Music size={11} key="a" />],
                     ['text', 'Текст', <Type size={11} key="t" />],
-                    ['ai', 'ИИ Pro', <Bot size={11} key="i" />],
-                    ['templates', 'Шабл.', <Layout size={11} key="p" />],
+                    ['ai', 'Студия', <Bot size={11} key="i" />],
+                    ['templates', 'Экспорт', <Layout size={11} key="p" />],
                   ] as const
                 ).map(([id, lbl, ic]) => (
                   <button
@@ -1584,21 +1627,17 @@ export const LumaCutStudioWindow: React.FC<LumaCutStudioWindowProps> = ({ isDark
                       <span className="font-bold text-cyan-300 truncate">{selectedClip.name} ({selectedClip.track === 'overlay' ? 'PiP V2' : 'Main V1'})</span>
                       <div className="flex gap-1">
                         <button onClick={() => { importTargetTrackRef.current = 'replace'; fileInputRef.current?.click(); }} className={btnCls}>Заменить</button>
-                        <button onClick={() => {
-                          pushHistory();
-                          const dup: VideoClip = { ...selectedClip, id: `clip_${Date.now()}`, name: `${selectedClip.name} (коп.)`, startSec: selectedClip.startSec + selectedClip.durationSec };
-                          setClips((p) => [...p, dup]);
-                        }} className={btnCls}><Copy size={11} /></button>
+                        <button onClick={handleDuplicateSelectedClip} className={btnCls}><Copy size={11} /></button>
                       </div>
                     </div>
 
                     <div className="grid grid-cols-2 gap-2">
                       <div>
-                        <label className={`text-[10px] block mb-0.5 ${subText}`}>Скорость: {selectedClip.speed}x</label>
+                        <label className={`text-[11px] block mb-0.5 ${subText}`}>Скорость: {selectedClip.speed}x</label>
                         <input type="range" min={0.25} max={4} step={0.25} value={selectedClip.speed} onChange={(e) => updateSelectedClip({ speed: Number(e.target.value) })} className="w-full accent-cyan-400" />
                       </div>
                       <div>
-                        <label className={`text-[10px] block mb-0.5 ${subText}`}>Кривая скорости</label>
+                        <label className={`text-[11px] block mb-0.5 ${subText}`}>Кривая скорости</label>
                         <select value={selectedClip.speedCurve} onChange={(e) => updateSelectedClip({ speedCurve: e.target.value as SpeedCurveKind })} className="w-full px-2 py-1 rounded-lg bg-zinc-900 border border-white/15 text-[11px]">
                           <option value="linear">Линейная</option>
                           <option value="montage">Montage (Разгон)</option>
@@ -1612,7 +1651,7 @@ export const LumaCutStudioWindow: React.FC<LumaCutStudioWindowProps> = ({ isDark
 
                     <div className="grid grid-cols-2 gap-2">
                       <div>
-                        <label className={`text-[10px] block mb-0.5 ${subText}`}>Маска кадра</label>
+                        <label className={`text-[11px] block mb-0.5 ${subText}`}>Маска кадра</label>
                         <select value={selectedClip.mask} onChange={(e) => updateSelectedClip({ mask: e.target.value as MaskShapeKind })} className="w-full px-2 py-1 rounded-lg bg-zinc-900 border border-white/15 text-[11px]">
                           <option value="none">Без маски</option>
                           <option value="circle">Круг</option>
@@ -1623,7 +1662,7 @@ export const LumaCutStudioWindow: React.FC<LumaCutStudioWindowProps> = ({ isDark
                         </select>
                       </div>
                       <div>
-                        <label className={`text-[10px] block mb-0.5 ${subText}`}>Наложение (Blend Mode)</label>
+                        <label className={`text-[11px] block mb-0.5 ${subText}`}>Наложение (Blend Mode)</label>
                         <select value={selectedClip.blendMode} onChange={(e) => updateSelectedClip({ blendMode: e.target.value as BlendModeKind })} className="w-full px-2 py-1 rounded-lg bg-zinc-900 border border-white/15 text-[11px]">
                           <option value="source-over">Обычный (Normal)</option>
                           <option value="screen">Экран (Screen)</option>
@@ -1637,13 +1676,13 @@ export const LumaCutStudioWindow: React.FC<LumaCutStudioWindowProps> = ({ isDark
 
                     <div className="grid grid-cols-2 gap-2">
                       <div>
-                        <label className={`text-[10px] block mb-0.5 ${subText}`}>Переход клипа</label>
+                        <label className={`text-[11px] block mb-0.5 ${subText}`}>Переход клипа</label>
                         <select value={selectedClip.transition} onChange={(e) => updateSelectedClip({ transition: e.target.value as ClipTransition })} className="w-full px-2 py-1 rounded-lg bg-zinc-900 border border-white/15 text-[11px]">
                           {['none', 'fade', 'flash', 'zoom', 'wipe_left', 'glitch', 'spin', 'dissolve'].map((tr) => <option key={tr} value={tr}>{tr.toUpperCase()}</option>)}
                         </select>
                       </div>
                       <div>
-                        <label className={`text-[10px] block mb-0.5 ${subText}`}>Движение / Трекинг</label>
+                        <label className={`text-[11px] block mb-0.5 ${subText}`}>Движение и эффекты</label>
                         <select value={selectedClip.motion} onChange={(e) => updateSelectedClip({ motion: e.target.value as ClipMotion })} className="w-full px-2 py-1 rounded-lg bg-zinc-900 border border-white/15 text-[11px]">
                           <option value="static">Статика</option>
                           <option value="zoom_in">Плавный зум +</option>
@@ -1652,8 +1691,8 @@ export const LumaCutStudioWindow: React.FC<LumaCutStudioWindowProps> = ({ isDark
                           <option value="pan_right">Панорама вправо</option>
                           <option value="pulse">Пульсация</option>
                           <option value="shake">Тряска камеры</option>
-                          <option value="stabilized">Стабилизация</option>
-                          <option value="track_focus">Отслеживание объекта</option>
+                          <option value="stabilized">Приближение 6%</option>
+                          <option value="track_focus">Анимированный прицел</option>
                         </select>
                       </div>
                     </div>
@@ -1662,7 +1701,7 @@ export const LumaCutStudioWindow: React.FC<LumaCutStudioWindowProps> = ({ isDark
                       <button onClick={() => updateSelectedClip({ reverse: !selectedClip.reverse })} className={`${btnCls} ${selectedClip.reverse ? 'border-cyan-400 text-cyan-300' : ''}`}><Repeat size={11} /> Реверс</button>
                       <button onClick={() => updateSelectedClip({ flipH: !selectedClip.flipH })} className={btnCls}><FlipHorizontal size={11} /> Отразить</button>
                       <button onClick={() => updateSelectedClip({ rotateDeg: ((selectedClip.rotateDeg || 0) + 90) % 360 })} className={btnCls}><RotateCw size={11} /> Поворот 90°</button>
-                      <button onClick={() => updateSelectedClip({ stabilize: !selectedClip.stabilize })} className={`${btnCls} ${selectedClip.stabilize ? 'border-emerald-400 text-emerald-300' : ''}`}><Crosshair size={11} /> Стабилизатор</button>
+                      <button onClick={() => updateSelectedClip({ stabilize: !selectedClip.stabilize })} className={`${btnCls} ${selectedClip.stabilize ? 'border-emerald-400 text-emerald-300' : ''}`}><Crosshair size={11} /> Убрать тряску и приблизить</button>
                       <button onClick={handleAddKeyframe} className="px-2 py-1 rounded-lg text-[11px] bg-amber-500/20 text-amber-300 border border-amber-400/35 cursor-pointer font-bold">
                         ◆ + Ключевой кадр ({selectedClip.keyframes?.length || 0})
                       </button>
@@ -1675,12 +1714,12 @@ export const LumaCutStudioWindow: React.FC<LumaCutStudioWindowProps> = ({ isDark
                       </div>
                       {selectedClip.chromaKeyEnabled && (
                         <div>
-                          <label className={`text-[10px] ${subText}`}>Допуск зелёного: {selectedClip.chromaTolerance ?? 75}</label>
+                          <label className={`text-[11px] ${subText}`}>Допуск зелёного: {selectedClip.chromaTolerance ?? 75}</label>
                           <input type="range" min={20} max={150} value={selectedClip.chromaTolerance ?? 75} onChange={(e) => updateSelectedClip({ chromaTolerance: Number(e.target.value) })} className="w-full accent-emerald-400" />
                         </div>
                       )}
                       <div>
-                        <label className={`text-[10px] ${subText}`}>Непрозрачность слоя: {selectedClip.opacity}%</label>
+                        <label className={`text-[11px] ${subText}`}>Непрозрачность слоя: {selectedClip.opacity}%</label>
                         <input type="range" min={10} max={100} value={selectedClip.opacity} onChange={(e) => updateSelectedClip({ opacity: Number(e.target.value) })} className="w-full accent-cyan-400" />
                       </div>
                     </div>
@@ -1691,10 +1730,10 @@ export const LumaCutStudioWindow: React.FC<LumaCutStudioWindowProps> = ({ isDark
                 {inspectorTab === 'fx' && (
                   <>
                     <div>
-                      <div className={`text-[10px] font-bold uppercase mb-1 ${subText}`}>Кинофильтры LUT ({LUT_PRESETS.length})</div>
+                      <div className={`text-[11px] font-bold uppercase mb-1 ${subText}`}>Кинофильтры LUT ({LUT_PRESETS.length})</div>
                       <div className="grid grid-cols-3 gap-1">
                         {LUT_PRESETS.map((l) => (
-                          <button key={l.id} onClick={() => setLutId(l.id)} className={`px-2 py-1 rounded-lg text-[10px] border cursor-pointer truncate ${lutId === l.id ? 'bg-cyan-500/25 border-cyan-400 text-cyan-200 font-bold' : 'bg-white/5 border-white/10'}`}>
+                          <button key={l.id} onClick={() => setLutId(l.id)} className={`px-2 py-1 rounded-lg text-[11px] border cursor-pointer truncate ${lutId === l.id ? 'bg-cyan-500/25 border-cyan-400 text-cyan-200 font-bold' : 'bg-white/5 border-white/10'}`}>
                             {l.name}
                           </button>
                         ))}
@@ -1702,31 +1741,31 @@ export const LumaCutStudioWindow: React.FC<LumaCutStudioWindowProps> = ({ isDark
                     </div>
 
                     <div className="grid grid-cols-2 gap-2">
-                      <div><label className={`text-[10px] ${subText}`}>Экспозиция: {exposure}%</label><input type="range" min={50} max={160} value={exposure} onChange={(e) => setExposure(Number(e.target.value))} className="w-full accent-cyan-400" /></div>
-                      <div><label className={`text-[10px] ${subText}`}>Контраст: {contrast}%</label><input type="range" min={50} max={180} value={contrast} onChange={(e) => setContrast(Number(e.target.value))} className="w-full accent-cyan-400" /></div>
-                      <div><label className={`text-[10px] ${subText}`}>Насыщенность: {saturation}%</label><input type="range" min={0} max={200} value={saturation} onChange={(e) => setSaturation(Number(e.target.value))} className="w-full accent-cyan-400" /></div>
-                      <div><label className={`text-[10px] ${subText}`}>Баланс белого: {whiteBalance}</label><input type="range" min={-50} max={50} value={whiteBalance} onChange={(e) => setWhiteBalance(Number(e.target.value))} className="w-full accent-amber-400" /></div>
+                      <div><label className={`text-[11px] ${subText}`}>Экспозиция: {exposure}%</label><input type="range" min={50} max={160} value={exposure} onChange={(e) => setExposure(Number(e.target.value))} className="w-full accent-cyan-400" /></div>
+                      <div><label className={`text-[11px] ${subText}`}>Контраст: {contrast}%</label><input type="range" min={50} max={180} value={contrast} onChange={(e) => setContrast(Number(e.target.value))} className="w-full accent-cyan-400" /></div>
+                      <div><label className={`text-[11px] ${subText}`}>Насыщенность: {saturation}%</label><input type="range" min={0} max={200} value={saturation} onChange={(e) => setSaturation(Number(e.target.value))} className="w-full accent-cyan-400" /></div>
+                      <div><label className={`text-[11px] ${subText}`}>Баланс белого: {whiteBalance}</label><input type="range" min={-50} max={50} value={whiteBalance} onChange={(e) => setWhiteBalance(Number(e.target.value))} className="w-full accent-amber-400" /></div>
                     </div>
 
                     <div className="p-2.5 rounded-xl bg-white/[0.03] border border-white/10 space-y-1">
-                      <div className="text-[10px] font-bold text-cyan-300">Кривые RGB (Красный · Зелёный · Синий)</div>
+                      <div className="text-[11px] font-bold text-cyan-300">Кривые RGB (Красный · Зелёный · Синий)</div>
                       <div className="grid grid-cols-3 gap-2">
-                        <label className="text-[10px] text-rose-400">R {rgbR}%<input type="range" min={40} max={160} value={rgbR} onChange={(e) => setRgbR(Number(e.target.value))} className="w-full accent-rose-500" /></label>
-                        <label className="text-[10px] text-emerald-400">G {rgbG}%<input type="range" min={40} max={160} value={rgbG} onChange={(e) => setRgbG(Number(e.target.value))} className="w-full accent-emerald-500" /></label>
-                        <label className="text-[10px] text-sky-400">B {rgbB}%<input type="range" min={40} max={160} value={rgbB} onChange={(e) => setRgbB(Number(e.target.value))} className="w-full accent-sky-500" /></label>
+                        <label className="text-[11px] text-rose-400">R {rgbR}%<input type="range" min={40} max={160} value={rgbR} onChange={(e) => setRgbR(Number(e.target.value))} className="w-full accent-rose-500" /></label>
+                        <label className="text-[11px] text-emerald-400">G {rgbG}%<input type="range" min={40} max={160} value={rgbG} onChange={(e) => setRgbG(Number(e.target.value))} className="w-full accent-emerald-500" /></label>
+                        <label className="text-[11px] text-sky-400">B {rgbB}%<input type="range" min={40} max={160} value={rgbB} onChange={(e) => setRgbB(Number(e.target.value))} className="w-full accent-sky-500" /></label>
                       </div>
                     </div>
 
                     <div className="p-2.5 rounded-xl bg-white/[0.03] border border-white/10 space-y-1.5">
-                      <div className="text-[10px] font-bold text-pink-300">Ретушь лица и тела + Стилизация AI</div>
+                      <div className="text-[11px] font-bold text-pink-300">Ретушь лица и тела + Стилизация</div>
                       <div className="grid grid-cols-3 gap-2">
-                        <label className="text-[10px]">Кожа {retouchSmooth}%<input type="range" min={0} max={100} value={retouchSmooth} onChange={(e) => setRetouchSmooth(Number(e.target.value))} className="w-full accent-pink-400" /></label>
-                        <label className="text-[10px]">Сияние {retouchGlow}%<input type="range" min={0} max={100} value={retouchGlow} onChange={(e) => setRetouchGlow(Number(e.target.value))} className="w-full accent-pink-400" /></label>
-                        <label className="text-[10px]">Контур {retouchSlim}%<input type="range" min={0} max={60} value={retouchSlim} onChange={(e) => setRetouchSlim(Number(e.target.value))} className="w-full accent-pink-400" /></label>
+                        <label className="text-[11px]">Кожа {retouchSmooth}%<input type="range" min={0} max={100} value={retouchSmooth} onChange={(e) => setRetouchSmooth(Number(e.target.value))} className="w-full accent-pink-400" /></label>
+                        <label className="text-[11px]">Сияние {retouchGlow}%<input type="range" min={0} max={100} value={retouchGlow} onChange={(e) => setRetouchGlow(Number(e.target.value))} className="w-full accent-pink-400" /></label>
+                        <label className="text-[11px]">Контур {retouchSlim}%<input type="range" min={0} max={60} value={retouchSlim} onChange={(e) => setRetouchSlim(Number(e.target.value))} className="w-full accent-pink-400" /></label>
                       </div>
                       <div className="grid grid-cols-3 gap-1 pt-1">
                         {(['none', 'anime', '3d_toon', 'oil_paint', 'sketch', 'cyber_comic'] as const).map((st) => (
-                          <button key={st} onClick={() => setStylize(st)} className={`py-1 rounded-lg text-[10px] border cursor-pointer ${stylize === st ? 'bg-purple-500/25 border-purple-400 text-purple-200 font-bold' : 'bg-white/5 border-white/10'}`}>
+                          <button key={st} onClick={() => setStylize(st)} className={`py-1 rounded-lg text-[11px] border cursor-pointer ${stylize === st ? 'bg-purple-500/25 border-purple-400 text-purple-200 font-bold' : 'bg-white/5 border-white/10'}`}>
                             {st.toUpperCase()}
                           </button>
                         ))}
@@ -1734,7 +1773,7 @@ export const LumaCutStudioWindow: React.FC<LumaCutStudioWindowProps> = ({ isDark
                     </div>
 
                     <div>
-                      <label className={`text-[10px] ${subText}`}>Виньетка: {vignette}%</label>
+                      <label className={`text-[11px] ${subText}`}>Виньетка: {vignette}%</label>
                       <input type="range" min={0} max={85} value={vignette} onChange={(e) => setVignette(Number(e.target.value))} className="w-full accent-purple-400" />
                     </div>
 
@@ -1746,7 +1785,7 @@ export const LumaCutStudioWindow: React.FC<LumaCutStudioWindowProps> = ({ isDark
                         ['Кинополосы 21:9', fxLetterbox, () => setFxLetterbox((v) => !v)],
                         ['Неон Силуэт', fxBodyGlow, () => setFxBodyGlow((v) => !v)],
                         ['Спектр звука', fxSpectrum, () => setFxSpectrum((v) => !v)],
-                        ['AI Upscale 4K', aiUpscale, () => setAiUpscale((v) => !v)],
+                        ['Контраст и насыщенность', aiUpscale, () => setAiUpscale((v) => !v)],
                       ].map(([lbl, on, toggle]) => (
                         <button key={String(lbl)} onClick={toggle as () => void} className={`${btnCls} ${on ? 'bg-cyan-500/25 border-cyan-400 text-cyan-200' : ''}`}>
                           {String(lbl)}
@@ -1759,33 +1798,34 @@ export const LumaCutStudioWindow: React.FC<LumaCutStudioWindowProps> = ({ isDark
                 {/* ==================== CAT 3: AUDIO, MUSIC LIBRARY, VOICEOVER, VOICE FX, SEED AUDIO ==================== */}
                 {inspectorTab === 'audio' && (
                   <>
+                    {audioTracks.map(tr=><div key={tr.id} className="flex gap-2 items-center text-xs">
+                      <span className="truncate flex-1">{tr.name}</span>
+                      <input aria-label={'Громкость '+tr.name} type="range" value={tr.volume} onChange={e=>setAudioTracks(p=>p.map(a=>a.id===tr.id?{...a,volume:+e.target.value}:a))}/>
+                      {tr.volume}% <button aria-label={'Удалить '+tr.name} onClick={()=>setAudioTracks(p=>p.filter(a=>a.id!==tr.id))}><Trash2 size={14}/></button>
+                    </div>)}
                     <div className="flex flex-wrap gap-1.5">
                       <button onClick={() => void toggleVoiceover()} className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold flex items-center gap-1 cursor-pointer ${recordingVoice ? 'bg-rose-500 text-white animate-pulse' : 'bg-cyan-500/20 text-cyan-300 border border-cyan-400/35'}`}>
                         {recordingVoice ? <MicOff size={12} /> : <Mic size={12} />} {recordingVoice ? 'Стоп запись' : 'Записать озвучку'}
                       </button>
                       <button onClick={() => {
-                        setAudioTracks((p) => [...p, { id: `ext_${Date.now()}`, name: `Извлечено: ${selectedClip?.name || 'Видео'}`, kind: 'extracted', startSec: 0, durationSec: selectedClip?.durationSec || 4, volume: 90 }]);
-                        setStatusMsg('Аудио извлечено из видео на дорожку A1 🎵');
+                        if(!selectedClip?.srcUrl||selectedClip.kind!=='video'){setStatusMsg('Выберите видео');return}
+                        void addAudio(selectedClip.srcUrl,selectedClip.name,'extracted',selectedClip.startSec);
                       }} className={btnCls}>Извлечь аудио</button>
                       <button onClick={() => {
                         const mk = Array.from({ length: Math.floor(totalDuration * 2) }).map((_, i) => Number((i * 0.5 + 0.25).toFixed(2)));
                         setBeatMarkers(mk);
-                        setStatusMsg(`Авто-биты расставлены (${mk.length} маркеров) ◆`);
-                      }} className={btnCls}><Zap size={11} className="text-amber-400" /> Авто-биты</button>
+                        setStatusMsg(`Метки каждые 0,5 с расставлены (${mk.length} маркеров) ◆`);
+                      }} className={btnCls}><Zap size={11} className="text-amber-400" /> Метки каждые 0,5 с</button>
                     </div>
 
                     <div className="p-2.5 rounded-xl bg-white/[0.03] border border-white/10 space-y-2">
-                      <div className="text-[10px] font-bold text-emerald-300">Очистка звука, Разделение вокала и Фильтры голоса</div>
+                      <div className="text-[11px] font-bold text-emerald-300">Очистка звука, Разделение вокала и Фильтры голоса</div>
                       <div className="flex flex-wrap gap-1.5">
-                        <button onClick={() => setAudioNoiseReduce((v) => !v)} className={`${btnCls} ${audioNoiseReduce ? 'border-emerald-400 text-emerald-300' : ''}`}>Шумоподавление</button>
+                        <button onClick={() => setAudioNoiseReduce((v) => !v)} className={`${btnCls} ${audioNoiseReduce ? 'border-emerald-400 text-emerald-300' : ''}`}>Фильтр низких частот</button>
                         <button onClick={() => setAudioSpeechEnhance((v) => !v)} className={`${btnCls} ${audioSpeechEnhance ? 'border-emerald-400 text-emerald-300' : ''}`}>Усиление речи</button>
                       </div>
                       <div className="grid grid-cols-2 gap-2">
-                        <select value={vocalSplit} onChange={(e) => setVocalSplit(e.target.value as typeof vocalSplit)} className="px-2 py-1 rounded-lg bg-zinc-900 border border-white/15 text-[11px]">
-                          <option value="full">Микс: Полный звук</option>
-                          <option value="vocals_only">Только вокал (AI Split)</option>
-                          <option value="instrumental">Только минус / музыка</option>
-                        </select>
+                        {selectedClip?.kind==='video'&&<button className={btnCls} onClick={()=>updateSelectedClip({muted:!selectedClip.muted})}>{selectedClip.muted?'Включить звук клипа':'Отключить звук клипа'}</button>}
                         <select value={voiceFilter} onChange={(e) => setVoiceFilter(e.target.value as VoiceFilterKind)} className="px-2 py-1 rounded-lg bg-zinc-900 border border-white/15 text-[11px]">
                           <option value="normal">Голос: Оригинал</option>
                           <option value="robot">Робот</option>
@@ -1797,9 +1837,9 @@ export const LumaCutStudioWindow: React.FC<LumaCutStudioWindowProps> = ({ isDark
                       </div>
                     </div>
 
-                    {/* Text-to-SFX (Seed Audio) */}
+                    {/* Text-to-SFX (Синтезатор) */}
                     <div className="p-2.5 rounded-xl bg-white/[0.03] border border-white/10 space-y-1.5">
-                      <div className="text-[10px] font-bold text-amber-300">Seed Audio · Генератор SFX по тексту</div>
+                      <div className="text-[11px] font-bold text-amber-300">Синтезатор · Генератор SFX по тексту</div>
                       <div className="flex gap-1.5">
                         <input value={seedAudioPrompt} onChange={(e) => setSeedAudioPrompt(e.target.value)} placeholder="whoosh, laser, boom, wind..." className="flex-1 px-2 py-1 rounded-lg bg-black/30 border border-white/15 text-[11px] outline-none" />
                         <button
@@ -1817,7 +1857,7 @@ export const LumaCutStudioWindow: React.FC<LumaCutStudioWindowProps> = ({ isDark
 
                     {/* Royalty-Free Music & SFX Library */}
                     <div>
-                      <div className={`text-[10px] font-bold uppercase mb-1 ${subText}`}>Библиотека музыки и SFX без авторских прав</div>
+                      <div className={`text-[11px] font-bold uppercase mb-1 ${subText}`}>Библиотека музыки и SFX без авторских прав</div>
                       <div className="space-y-1">
                         {ROYALTY_FREE_AUDIO_LIB.map((tr) => (
                           <div key={tr.id} className="px-2.5 py-1.5 rounded-xl bg-white/[0.04] border border-white/10 flex items-center justify-between gap-2">
@@ -1833,7 +1873,7 @@ export const LumaCutStudioWindow: React.FC<LumaCutStudioWindowProps> = ({ isDark
                                   setAudioTracks((p) => [...p, { id: `lib_${Date.now()}`, name: tr.name, kind: tr.kind, startSec: Number(playhead.toFixed(1)), durationSec: tr.durationSec, volume: 80, synthPreset: tr.id }]);
                                   setStatusMsg(`Добавлено на A1: ${tr.name}`);
                                 }}
-                                className="px-2 py-1 rounded-lg bg-cyan-500/20 text-cyan-300 text-[10px] font-bold cursor-pointer"
+                                className="px-2 py-1 rounded-lg bg-cyan-500/20 text-cyan-300 text-[11px] font-bold cursor-pointer"
                               >
                                 + A1
                               </button>
@@ -1858,21 +1898,20 @@ export const LumaCutStudioWindow: React.FC<LumaCutStudioWindowProps> = ({ isDark
                       <button onClick={() => handleExportTranscript('txt')} className={btnCls}><FileText size={11} /> .TXT</button>
                     </div>
 
+                    <p className="text-[11px] leading-4 opacity-70">Речь · whisper-cli и модель ggml-base.bin в LumaModels. Для перевода тексты субтитров отправятся на сервер Ollama из настроек Luma AI.</p>
                     {/* Caption Translator */}
                     <div className="p-2 rounded-xl bg-white/[0.03] border border-white/10 flex items-center justify-between gap-2">
                       <span className="text-[11px] flex items-center gap-1"><Languages size={12} className="text-sky-400" /> Перевод субтитров:</span>
                       <div className="flex gap-1">
-                        {(['ru', 'en', 'de', 'es'] as const).map((lng) => (
+                        {(['source','ru', 'en', 'de', 'es'] as const).map((lng) => (
                           <button
-                            key={lng}
+                            key={lng==='source'?'Ориг.':lng}
                             onClick={() => {
-                              setCaptionLang(lng);
-                              setTexts((p) => p.map((t) => ({ ...t, translatedText: translateCaptionText(t.text, lng) })));
-                              setStatusMsg(`Субтитры переведены на ${lng.toUpperCase()}`);
+                              void translate(lng);
                             }}
-                            className={`px-2 py-0.5 rounded-lg text-[10px] font-bold uppercase cursor-pointer ${captionLang === lng ? 'bg-sky-500 text-black' : 'bg-white/10'}`}
+                            className={`px-2 py-0.5 rounded-lg text-[11px] font-bold uppercase cursor-pointer ${captionLang === lng ? 'bg-sky-500 text-black' : 'bg-white/10'}`}
                           >
-                            {lng}
+                            {lng==='source'?'Ориг.':lng}
                           </button>
                         ))}
                       </div>
@@ -1882,10 +1921,10 @@ export const LumaCutStudioWindow: React.FC<LumaCutStudioWindowProps> = ({ isDark
                       <div className="p-2.5 rounded-xl bg-white/[0.03] border border-white/10 space-y-2">
                         <input value={selectedText.text} onChange={(e) => setTexts((p) => p.map((t) => (t.id === selectedText.id ? { ...t, text: e.target.value } : t)))} className="w-full px-2.5 py-1.5 rounded-lg bg-black/30 border border-white/15 text-xs outline-none" />
                         <div className="grid grid-cols-3 gap-1.5">
-                          <select value={selectedText.anim} onChange={(e) => setTexts((p) => p.map((t) => (t.id === selectedText.id ? { ...t, anim: e.target.value as TextAnim } : t)))} className="px-2 py-1 rounded-lg bg-zinc-900 border border-white/15 text-[10px]">
+                          <select value={selectedText.anim} onChange={(e) => setTexts((p) => p.map((t) => (t.id === selectedText.id ? { ...t, anim: e.target.value as TextAnim } : t)))} className="px-2 py-1 rounded-lg bg-zinc-900 border border-white/15 text-[11px]">
                             {['fade', 'slide', 'pop', 'typewriter', 'glitch', 'bounce', 'spread', 'karaoke'].map((a) => <option key={a} value={a}>{a.toUpperCase()}</option>)}
                           </select>
-                          <select value={selectedText.captionStyle || 'hormozi'} onChange={(e) => setTexts((p) => p.map((t) => (t.id === selectedText.id ? { ...t, captionStyle: e.target.value as CaptionStyleKind } : t)))} className="px-2 py-1 rounded-lg bg-zinc-900 border border-white/15 text-[10px]">
+                          <select value={selectedText.captionStyle || 'hormozi'} onChange={(e) => setTexts((p) => p.map((t) => (t.id === selectedText.id ? { ...t, captionStyle: e.target.value as CaptionStyleKind } : t)))} className="px-2 py-1 rounded-lg bg-zinc-900 border border-white/15 text-[11px]">
                             <option value="hormozi">Hormozi Bold</option>
                             <option value="neon_karaoke">Neon Karaoke</option>
                             <option value="minimal_glass">Minimal Glass</option>
@@ -1901,14 +1940,14 @@ export const LumaCutStudioWindow: React.FC<LumaCutStudioWindowProps> = ({ isDark
                       <div className="flex items-center justify-between">
                         <span className="text-[11px] font-bold flex items-center gap-1"><Brush size={12} className="text-cyan-400" /> Рисование кистью на видео</span>
                         <div className="flex gap-1">
-                          <button onClick={() => setBrushMode((v) => !v)} className={`px-2 py-0.5 rounded-lg text-[10px] font-bold cursor-pointer ${brushMode ? 'bg-cyan-500 text-black' : 'bg-white/10'}`}>{brushMode ? 'ВКЛ' : 'ВЫКЛ'}</button>
-                          <button onClick={() => setBrushStrokes([])} className="px-2 py-0.5 rounded-lg text-[10px] bg-rose-500/20 text-rose-300 cursor-pointer">Стереть</button>
+                          <button onClick={() => setBrushMode((v) => !v)} className={`px-2 py-0.5 rounded-lg text-[11px] font-bold cursor-pointer ${brushMode ? 'bg-cyan-500 text-black' : 'bg-white/10'}`}>{brushMode ? 'ВКЛ' : 'ВЫКЛ'}</button>
+                          <button onClick={() => setBrushStrokes([])} className="px-2 py-0.5 rounded-lg text-[11px] bg-rose-500/20 text-rose-300 cursor-pointer">Стереть</button>
                         </div>
                       </div>
                       <div className="flex items-center gap-2">
                         <input type="color" value={brushColor} onChange={(e) => setBrushColor(e.target.value)} className="w-8 h-6 rounded bg-transparent cursor-pointer" />
                         <input type="range" min={2} max={18} value={brushSize} onChange={(e) => setBrushSize(Number(e.target.value))} className="flex-1 accent-cyan-400" />
-                        <label className="text-[10px] flex items-center gap-1"><input type="checkbox" checked={brushGlow} onChange={(e) => setBrushGlow(e.target.checked)} /> Неон</label>
+                        <label className="text-[11px] flex items-center gap-1"><input type="checkbox" checked={brushGlow} onChange={(e) => setBrushGlow(e.target.checked)} /> Неон</label>
                       </div>
                     </div>
 
@@ -1922,29 +1961,29 @@ export const LumaCutStudioWindow: React.FC<LumaCutStudioWindowProps> = ({ isDark
                         ))}
                       </div>
                       <div className="flex gap-1.5">
-                        <input value={aiStickerPrompt} onChange={(e) => setAiStickerPrompt(e.target.value)} placeholder="ИИ-стикер по тексту (напр. ПОДПИШИСЬ)..." className="flex-1 px-2 py-1 rounded-lg bg-black/30 border border-white/15 text-[11px] outline-none" />
+                        <input value={aiStickerPrompt} onChange={(e) => setAiStickerPrompt(e.target.value)} placeholder="Текстовый стикер по тексту (напр. ПОДПИШИСЬ)..." className="flex-1 px-2 py-1 rounded-lg bg-black/30 border border-white/15 text-[11px] outline-none" />
                         <button
                           onClick={() => {
                             if (!aiStickerPrompt.trim()) return;
                             setStickers((p) => [...p, { id: `aist_${Date.now()}`, emoji: '✨', label: aiStickerPrompt.trim().toUpperCase(), xPct: 50, yPct: 30, size: 36, startSec: playhead, durationSec: 3.5, animated: true }]);
                             setAiStickerPrompt('');
-                            setStatusMsg('ИИ-стикер добавлен на видео ✨');
+                            setStatusMsg('Текстовый стикер добавлен на видео ✨');
                           }}
-                          className="px-2.5 py-1 rounded-lg bg-purple-500 text-white text-[10px] font-bold cursor-pointer"
+                          className="px-2.5 py-1 rounded-lg bg-purple-500 text-white text-[11px] font-bold cursor-pointer"
                         >
-                          + AI Стикер
+                          + Стикер
                         </button>
                       </div>
                     </div>
                   </>
                 )}
 
-                {/* ==================== CAT 5: AI STUDIO (EditPilot, Seedance/Sora, BG Remove, Script-to-Video, Shorts, Avatar) ==================== */}
+                {/* ==================== CAT 5: STUDIO (EditPilot, ComfyUI, MediaPipe, templates) ==================== */}
                 {inspectorTab === 'ai' && (
                   <>
                     {/* EditPilot Command Bar */}
                     <div className="p-2.5 rounded-xl bg-gradient-to-br from-cyan-500/12 to-purple-500/12 border border-cyan-400/30 space-y-1.5">
-                      <div className="text-[11px] font-bold text-cyan-300 flex items-center gap-1.5"><Bot size={13} /> EditPilot AI · Монтаж текстом</div>
+                      <div className="text-[11px] font-bold text-cyan-300 flex items-center gap-1.5"><Bot size={13} /> EditPilot · команды · Монтаж текстом</div>
                       <div className="flex gap-1.5">
                         <input
                           value={editPilotInput}
@@ -1955,21 +1994,20 @@ export const LumaCutStudioWindow: React.FC<LumaCutStudioWindowProps> = ({ isDark
                         />
                         <button onClick={handleRunEditPilot} className="px-2.5 py-1 rounded-lg bg-cyan-500 text-black font-bold text-[11px] cursor-pointer">Пуск</button>
                       </div>
-                      <div className="max-h-20 overflow-y-auto space-y-0.5 text-[10px] text-white/75">
+                      <div className="max-h-20 overflow-y-auto space-y-0.5 text-[11px] text-white/75">
                         {editPilotLog.map((l, i) => <div key={i}>{l}</div>)}
                       </div>
                     </div>
 
-                    {/* Seedance / Sora 2 & Seedream Generators */}
-                    <div className="p-2.5 rounded-xl bg-white/[0.03] border border-white/10 space-y-1.5">
-                      <div className="text-[11px] font-bold text-purple-300 flex items-center gap-1"><Sparkles size={12} /> Генератор ИИ-видео (Seedance/Sora) и Арта (Seedream)</div>
-                      <input value={aiGenPrompt} onChange={(e) => setAiGenPrompt(e.target.value)} className="w-full px-2.5 py-1.5 rounded-lg bg-black/30 border border-white/15 text-[11px] outline-none" />
-                      <div className="grid grid-cols-2 gap-1.5">
-                        <button onClick={() => handleGenerateAIScene(false)} className="py-1.5 rounded-lg bg-purple-500/25 text-purple-200 border border-purple-400/35 text-[10px] font-bold cursor-pointer">🎬 Сгенерировать сцену</button>
-                        <button onClick={() => handleGenerateAIScene(true)} className="py-1.5 rounded-lg bg-pink-500/25 text-pink-200 border border-pink-400/35 text-[10px] font-bold cursor-pointer">🖼 ИИ-Арт (PiP слой)</button>
+                    <section className="p-3 rounded-xl border border-violet-400/30 bg-violet-500/10 space-y-2">
+                      <b className="text-violet-300 text-xs">ComfyUI · Локальная генерация</b>
+                      <textarea value={aiGenPrompt} onChange={e=>setAiGenPrompt(e.target.value)} className="w-full p-2 text-xs rounded-xl bg-black/20"/>
+                      <div className="flex gap-2">
+                        <button className={btnCls} onClick={()=>handleGenerateAIScene(false)}>Создать видео</button>
+                        <button className={btnCls} onClick={()=>handleGenerateAIScene(true)}>Изображение PiP</button>
                       </div>
-                    </div>
-
+                      <p className="text-[11px] opacity-75">Нужны сервер на ПК и шаблоны video.json или image.json в папке LumaModels вашего профиля.</p>
+                    </section>
                     {/* Script-to-Video */}
                     <div className="p-2.5 rounded-xl bg-white/[0.03] border border-white/10 space-y-1.5">
                       <div className="text-[11px] font-bold text-amber-300">Сценарий → Видео (Script-to-Video)</div>
@@ -1980,22 +2018,10 @@ export const LumaCutStudioWindow: React.FC<LumaCutStudioWindowProps> = ({ isDark
                     {/* 1-Click AI Utilities */}
                     <div className="grid grid-cols-2 gap-1.5">
                       <button onClick={handleLongToShorts} className={btnCls}><Zap size={12} className="text-amber-400" /> Long → Shorts 9:16</button>
-                      <button onClick={() => updateSelectedClip({ bgRemoveEnabled: !selectedClip?.bgRemoveEnabled, bgReplaceColor: '#020617' })} className={`${btnCls} ${selectedClip?.bgRemoveEnabled ? 'border-emerald-400 text-emerald-300' : ''}`}>
-                        <Wand2 size={12} /> Удалить фон ИИ
+                      <button disabled={!selectedClip?.srcUrl} onClick={()=>updateSelectedClip({bgRemoveEnabled:!selectedClip?.bgRemoveEnabled})} className={btnCls}>
+                        <Wand2 size={12}/>{selectedClip?.bgRemoveEnabled?'Вернуть фон':'Убрать фон · MediaPipe'}
                       </button>
-                      <button onClick={() => setAvatarEnabled((v) => !v)} className={`${btnCls} ${avatarEnabled ? 'border-cyan-400 text-cyan-300' : ''}`}>
-                        <UserCheck size={12} /> ИИ-Аватар (Lip-Sync)
-                      </button>
-                      <button
-                        onClick={() => {
-                          let cur = 0;
-                          setClips((prev) => prev.map((c) => { if (c.track !== 'main') return c; const d = Math.max(1.5, Number((c.durationSec * 0.88).toFixed(1))); const out = { ...c, startSec: cur, durationSec: d }; cur += d; return out; }));
-                          setStatusMsg('Паузы и слова-паразиты удалены ✂');
-                        }}
-                        className={btnCls}
-                      >
-                        <ScissorsLineDashed size={12} /> Удалить паузы
-                      </button>
+                      <button onClick={()=>setAvatarEnabled(v=>!v)} className={btnCls}>Рисованный аватар</button>
                     </div>
                   </>
                 )}
@@ -2003,7 +2029,7 @@ export const LumaCutStudioWindow: React.FC<LumaCutStudioWindowProps> = ({ isDark
                 {/* ==================== CAT 6: TEMPLATES, CONVERTER & SMART COMPRESSOR ==================== */}
                 {inspectorTab === 'templates' && (
                   <>
-                    <div className="text-[10px] font-bold uppercase text-cyan-300">Готовые шаблоны монтажа в 1 клик</div>
+                    <div className="text-[11px] font-bold uppercase text-cyan-300">Готовые шаблоны монтажа в 1 клик</div>
                     <div className="grid grid-cols-2 gap-1.5">
                       {PROJECT_TEMPLATES.map((tpl) => (
                         <button
@@ -2028,24 +2054,24 @@ export const LumaCutStudioWindow: React.FC<LumaCutStudioWindowProps> = ({ isDark
 
                     {/* Format Converter & Smart Compressor */}
                     <div className="p-2.5 rounded-xl bg-white/[0.03] border border-white/10 space-y-2">
-                      <div className="text-[11px] font-bold text-emerald-300">Конвертер форматов и Сжатие видео (2.0.4 Pro)</div>
+                      <div className="text-[11px] font-bold text-emerald-300">Конвертер форматов и Сжатие видео (H26.12.13 Pro)</div>
                       <select value={exportCodec} onChange={(e) => setExportCodec(e.target.value as typeof exportCodec)} className="w-full px-2 py-1.5 rounded-lg bg-zinc-900 border border-white/15 text-[11px]">
                         {CODEC_OPTIONS.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
                       </select>
                       <div className="grid grid-cols-3 gap-1.5">
-                        <select value={exportRes} onChange={(e) => setExportRes(e.target.value as typeof exportRes)} className="px-2 py-1 rounded-lg bg-zinc-900 border border-white/15 text-[10px]">
+                        <select value={exportRes} onChange={(e) => setExportRes(e.target.value as typeof exportRes)} className="px-2 py-1 rounded-lg bg-zinc-900 border border-white/15 text-[11px]">
                           <option value="720p">720p HD</option>
                           <option value="1080p">1080p FHD</option>
                           <option value="1440p">2K 1440p QHD</option>
                           <option value="4k">4K UHD</option>
                         </select>
-                        <select value={exportFps} onChange={(e) => setExportFps(Number(e.target.value) as 24 | 30 | 60 | 120)} className="px-2 py-1 rounded-lg bg-zinc-900 border border-white/15 text-[10px]">
+                        <select value={exportFps} onChange={(e) => setExportFps(Number(e.target.value) as 24 | 30 | 60 | 120)} className="px-2 py-1 rounded-lg bg-zinc-900 border border-white/15 text-[11px]">
                           <option value={24}>24 FPS</option>
                           <option value={30}>30 FPS</option>
                           <option value={60}>60 FPS</option>
                           <option value={120}>120 FPS</option>
                         </select>
-                        <select value={exportBitrate} onChange={(e) => setExportBitrate(Number(e.target.value) as 2 | 5 | 10 | 15 | 25)} className="px-2 py-1 rounded-lg bg-zinc-900 border border-white/15 text-[10px]">
+                        <select value={exportBitrate} onChange={(e) => setExportBitrate(Number(e.target.value) as 2 | 5 | 10 | 15 | 25)} className="px-2 py-1 rounded-lg bg-zinc-900 border border-white/15 text-[11px]">
                           <option value={2}>2 Мбит/с (Сжато)</option>
                           <option value={5}>5 Мбит/с (Норм)</option>
                           <option value={10}>10 Мбит/с (Высокий)</option>
@@ -2053,7 +2079,7 @@ export const LumaCutStudioWindow: React.FC<LumaCutStudioWindowProps> = ({ isDark
                           <option value={25}>25 Мбит/с (Master)</option>
                         </select>
                       </div>
-                      <div className={`text-[10px] font-mono ${subText}`}>Расчётный размер файла: ~{estFileMb} МБ · {exportRes} · {exportFps} FPS</div>
+                      <div className={`text-[11px] font-mono ${subText}`}>Расчётный размер файла: ~{estFileMb} МБ · {exportRes} · {exportFps} FPS</div>
                     </div>
                   </>
                 )}
@@ -2063,15 +2089,15 @@ export const LumaCutStudioWindow: React.FC<LumaCutStudioWindowProps> = ({ isDark
 
           {/* Bottom Multi-Track Timeline (Ruler + Chapters + Beat Markers + V1 + V2 PiP + T1 + A1) */}
           <div className={`h-48 shrink-0 border-t flex flex-col overflow-hidden ${panelBg}`}>
-            <div className="px-3 py-1 border-b border-white/10 flex items-center justify-between text-[10px] shrink-0 gap-2">
+            <div className="px-3 py-1 border-b border-white/10 flex items-center justify-between text-[11px] shrink-0 gap-2">
               <div className="flex items-center gap-3 font-mono truncate">
-                <span className="text-cyan-300 font-bold">ТАЙМЛАЙН 2.0.4</span>
+                <span className="text-cyan-300 font-bold">ТАЙМЛАЙН H26.12.13</span>
                 <span className={subText}>V1 · V2 (PiP) · T1 · A1 · 🚩 Глав: {chapterMarkers.length} · ◆ Биты: {beatMarkers.length}</span>
               </div>
               <div className="flex items-center gap-1 shrink-0">
                 <button onClick={handleCopyYouTubeChapters} className={btnCls} title="Скопировать таймкоды глав для описания YouTube">📋 Таймкоды YT</button>
                 <button onClick={() => setZoomPxPerSec((z) => Math.max(36, z - 12))} className={btnCls}>-</button>
-                <span className="font-mono text-[10px]">{zoomPxPerSec}px/s</span>
+                <span className="font-mono text-[11px]">{zoomPxPerSec}px/s</span>
                 <button onClick={() => setZoomPxPerSec((z) => Math.min(130, z + 12))} className={btnCls}>+</button>
               </div>
             </div>
@@ -2120,7 +2146,7 @@ export const LumaCutStudioWindow: React.FC<LumaCutStudioWindowProps> = ({ isDark
                     <div
                       key={c.id}
                       onClick={(e) => { e.stopPropagation(); setSelectedClipId(c.id); setInspectorTab('edit'); }}
-                      className={`absolute top-0.5 bottom-0.5 rounded-md px-2 flex items-center text-[10px] font-semibold truncate cursor-pointer border ${selectedClipId === c.id ? 'border-white bg-purple-500/70' : 'border-purple-400/40 bg-purple-600/45'}`}
+                      className={`absolute top-0.5 bottom-0.5 rounded-md px-2 flex items-center text-[11px] font-semibold truncate cursor-pointer border ${selectedClipId === c.id ? 'border-white bg-purple-500/70' : 'border-purple-400/40 bg-purple-600/45'}`}
                       style={{ left: `${c.startSec * zoomPxPerSec}px`, width: `${Math.max(36, c.durationSec * zoomPxPerSec - 2)}px` }}
                     >
                       {c.name}
@@ -2137,7 +2163,7 @@ export const LumaCutStudioWindow: React.FC<LumaCutStudioWindowProps> = ({ isDark
                     <div
                       key={c.id}
                       onClick={(e) => { e.stopPropagation(); setSelectedClipId(c.id); }}
-                      className={`absolute top-0.5 bottom-0.5 rounded-lg px-2 flex items-center justify-between gap-1 text-[10px] font-bold truncate cursor-pointer border ${selectedClipId === c.id ? 'border-white ring-1 ring-cyan-300' : 'border-white/20'}`}
+                      className={`absolute top-0.5 bottom-0.5 rounded-lg px-2 flex items-center justify-between gap-1 text-[11px] font-bold truncate cursor-pointer border ${selectedClipId === c.id ? 'border-white ring-1 ring-cyan-300' : 'border-white/20'}`}
                       style={{ left: `${c.startSec * zoomPxPerSec}px`, width: `${Math.max(44, c.durationSec * zoomPxPerSec - 2)}px`, backgroundColor: `${c.color}aa` }}
                     >
                       <span className="truncate">{c.name} {c.reverse ? '↺' : ''}</span>
@@ -2186,6 +2212,7 @@ export const LumaCutStudioWindow: React.FC<LumaCutStudioWindowProps> = ({ isDark
           </div>
         </div>
       )}
+      </div>
     </div>
   );
 };

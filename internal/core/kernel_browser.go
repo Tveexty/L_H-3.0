@@ -1,6 +1,8 @@
 package core
 
 import (
+	"crypto/sha256"
+	_ "embed"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -145,7 +147,7 @@ func fetchBrowserSuggestions(query string) []string {
 	if err != nil {
 		return []string{}
 	}
-	req.Header.Set("User-Agent", "LumaBrowser/2.1.2")
+	req.Header.Set("User-Agent", "LumaBrowser/3.0.0")
 	resp, err := client.Do(req)
 	if err != nil {
 		return []string{}
@@ -183,7 +185,7 @@ func registerLumaBrowserRoutes(mux *http.ServeMux) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		if r.Method == http.MethodPost {
 			var req struct {
-				Settings  *LumaBrowserSettings `json:"settings"`
+				Settings  *LumaBrowserSettings  `json:"settings"`
 				Bookmarks []LumaBrowserBookmark `json:"bookmarks"`
 			}
 			if err := json.NewDecoder(io.LimitReader(r.Body, 256*1024)).Decode(&req); err != nil {
@@ -428,7 +430,7 @@ func registerLumaBrowserRoutes(mux *http.ServeMux) {
 		switch strings.ToLower(strings.TrimSpace(req.Action)) {
 		case "", "status":
 			_ = json.NewEncoder(w).Encode(getStandaloneLumaBrowserStatus())
-		case "launch", "open":
+		case "launch", "open", "incognito":
 			exe := findStandaloneLumaBrowserExe()
 			if exe == "" {
 				st := getStandaloneLumaBrowserStatus()
@@ -438,7 +440,7 @@ func registerLumaBrowserRoutes(mux *http.ServeMux) {
 				_ = json.NewEncoder(w).Encode(st)
 				return
 			}
-			pid, exePath, supported, err := launchStandaloneLumaBrowser(req.URL, req.OpenImport)
+			pid, exePath, supported, err := launchStandaloneLumaBrowser(req.URL, req.OpenImport, strings.EqualFold(strings.TrimSpace(req.Action), "incognito"))
 			st := getStandaloneLumaBrowserStatus()
 			st["supported"] = supported
 			st["path"] = exePath
@@ -491,7 +493,32 @@ func registerLumaBrowserRoutes(mux *http.ServeMux) {
 	registerLumaBrowserImportRoutes(mux)
 }
 
-const lumaBrowserDownloadURL = "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/LumaBrowser.exe"
+//go:embed browser_release.sha256
+var browserReleaseHash string
+
+// Older browsers silently ignore --incognito. Never pass private requests to them.
+func matchesBrowserRelease(exe string) bool {
+	f, err := os.Open(exe)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	h := sha256.New()
+	if _, err = io.Copy(h, f); err != nil {
+		return false
+	}
+	return fmt.Sprintf("%x", h.Sum(nil)) == strings.TrimSpace(browserReleaseHash)
+}
+
+const betaBrowserName = "LumaBrowser_H26.12.10.exe"
+
+func browserDownloadURL() string {
+	const base = "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/"
+	if isBetaChannel() {
+		return base + "beta/" + betaBrowserName
+	}
+	return "https://raw.githubusercontent.com/Tveexty/L_H-3.0/release/2.2/builds/2.2.0/LumaBrowser.exe"
+}
 
 var (
 	lbInstallMu          sync.Mutex
@@ -503,6 +530,12 @@ var (
 
 func getStandaloneLumaBrowserStatus() map[string]interface{} {
 	exe := findStandaloneLumaBrowserExe()
+	version := ""
+	if filepath.Base(exe) == betaBrowserName {
+		version = "2.2.1-beta"
+	} else if exe != "" && matchesBrowserRelease(exe) {
+		version = "3.0.0"
+	}
 	lbInstallMu.Lock()
 	downloading := lbInstallDownloading
 	dlBytes := lbInstallDownloaded
@@ -522,8 +555,8 @@ func getStandaloneLumaBrowserStatus() map[string]interface{} {
 		"installed":        exe != "",
 		"path":             exe,
 		"supported":        isLumaBrowserNativeSupported(),
-		"version":          "2.1.2",
-		"download_url":     lumaBrowserDownloadURL,
+		"version":          version,
+		"download_url":     browserDownloadURL(),
 		"downloading":      downloading,
 		"bytes_downloaded": dlBytes,
 		"total_bytes":      totalBytes,
@@ -558,7 +591,7 @@ func startStandaloneLumaBrowserDownload() bool {
 			return
 		}
 		client := &http.Client{Timeout: 5 * time.Minute}
-		resp, err := client.Get(lumaBrowserDownloadURL)
+		resp, err := client.Get(browserDownloadURL())
 		if err != nil {
 			lbInstallMu.Lock()
 			lbInstallError = err.Error()
@@ -614,11 +647,17 @@ func startStandaloneLumaBrowserDownload() bool {
 				return
 			}
 		}
-		_ = out.Close()
-		if written < 1024*1024 {
+		if err := out.Close(); err != nil || written < 1024*1024 || (resp.ContentLength > 0 && resp.ContentLength != written) {
 			_ = os.Remove(tmpPath)
 			lbInstallMu.Lock()
 			lbInstallError = "Загруженный файл LumaBrowser.exe повреждён или слишком мал"
+			lbInstallMu.Unlock()
+			return
+		}
+		if !isBetaChannel() && !matchesBrowserRelease(tmpPath) {
+			_ = os.Remove(tmpPath)
+			lbInstallMu.Lock()
+			lbInstallError = "SHA-256 Luma Browser не совпадает с ожидаемой версией"
 			lbInstallMu.Unlock()
 			return
 		}
@@ -632,4 +671,3 @@ func startStandaloneLumaBrowserDownload() bool {
 	}()
 	return true
 }
-

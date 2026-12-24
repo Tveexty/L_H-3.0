@@ -52,8 +52,8 @@ var (
 )
 
 const (
-	KernelVersion       = "2.1.2"
-	KernelBuildTag      = "2.1.2-r1"
+	KernelVersion       = "2.2.0"
+	KernelBuildTag      = "2.2.0-r1"
 	KernelCodename      = "Horizon"
 	KernelEngineVersion = "4.0.0"
 	SecurityCoreVersion = "3.5"
@@ -195,7 +195,7 @@ func copyPathRecursiveBounded(src, dst string, depth int) error {
 	}
 	// Audit 4.6: do not follow symlinks recursively (prevents symlink loops)
 	if info.Mode()&os.ModeSymlink != 0 {
-		return nil
+		return fmt.Errorf("копирование символических ссылок не поддерживается: %s", src)
 	}
 	if info.IsDir() {
 		if err := os.MkdirAll(dst, info.Mode().Perm()); err != nil {
@@ -221,9 +221,12 @@ func copyPathRecursiveBounded(src, dst string, depth int) error {
 	if err != nil {
 		return err
 	}
-	defer outF.Close()
 	_, err = io.Copy(outF, in)
-	return err
+	closeErr := outF.Close()
+	if err != nil {
+		return err
+	}
+	return closeErr
 }
 
 func loadOrGenerateMasterKeys(vfsDir string) (masterKey []byte, hmacSecret []byte) {
@@ -546,8 +549,8 @@ func (k *LumaKernel) TelemetrySnapshot() map[string]interface{} {
 		"widgets_count":          len(k.widgets),
 		"rpc_requests":           k.rpcRequests,
 		"active_procs":           len(k.processes),
-		"real_telemetry":        true,
-		"timestamp":             float64(time.Now().UnixMilli()) / 1000.0,
+		"real_telemetry":         true,
+		"timestamp":              float64(time.Now().UnixMilli()) / 1000.0,
 	}
 }
 
@@ -881,7 +884,7 @@ func lumaSecurityMiddleware(next http.Handler) http.Handler {
 					requiresToken = true
 				}
 			}
-			if p == "/api/kernel/exec" || p == "/api/kernel/launch" || p == "/api/kernel/power" ||
+			if p == "/api/kernel/mobile" || p == "/api/kernel/exec" || p == "/api/kernel/launch" || p == "/api/kernel/power" ||
 				p == "/api/kernel/vfs" || strings.HasPrefix(p, "/api/kernel/fs") ||
 				strings.HasPrefix(p, "/api/kernel/vault/") {
 				requiresToken = true
@@ -899,11 +902,11 @@ func lumaSecurityMiddleware(next http.Handler) http.Handler {
 
 		if r.Body != nil && r.Method != http.MethodGet && r.Method != http.MethodHead {
 			maxBytes := int64(2 << 20)
-			if strings.Contains(p, "/capture") || strings.Contains(p, "/circlex/") ||
+			if strings.HasPrefix(p, "/api/kernel/creative/") || p == "/api/kernel/broadcast/save-blob" || strings.Contains(p, "/capture") || strings.Contains(p, "/circlex/") ||
 				strings.Contains(p, "/circle-search") || strings.Contains(p, "/lens/") ||
 				strings.Contains(p, "/vault/items") || strings.Contains(p, "/phone-frame") ||
 				strings.Contains(p, "/faceid/") || strings.Contains(p, "/settings/import") ||
-				strings.Contains(p, "/fs") {
+				strings.Contains(p, "/ai2/") || p == "/api/kernel/notes" || p == "/api/kernel/oxygen-connect/upload" || strings.Contains(p, "/fs") {
 				maxBytes = 32 << 20
 			}
 			r.Body = http.MaxBytesReader(w, r.Body, maxBytes)
@@ -1434,10 +1437,7 @@ func Run(edition string, distFS fs.FS, srcFS fs.FS) {
 		_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "always_on_top": applied.AlwaysOnTop})
 	})
 
-	mux.HandleFunc("/api/kernel/calendar/events", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "events": []interface{}{}})
-	})
+	system.RegisterCalendarRoutes(mux)
 
 	mux.HandleFunc("/api/kernel/battery/analytics", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
@@ -1675,6 +1675,7 @@ func Run(edition string, distFS fs.FS, srcFS fs.FS) {
 			Content    string `json:"content"`
 			ShowHidden *bool  `json:"show_hidden"`
 			Permanent  bool   `json:"permanent"`
+			NoReplace  bool   `json:"no_replace"`
 		}
 		_ = json.NewDecoder(r.Body).Decode(&payload)
 		action := strings.ToLower(strings.TrimSpace(payload.Action))
@@ -1695,6 +1696,13 @@ func Run(edition string, distFS fs.FS, srcFS fs.FS) {
 		}
 
 		target := resolvePath(payload.Path)
+		if payload.NoReplace && (action == "copy" || action == "move") {
+			dst := filepath.Join(resolvePath(payload.TargetPath), filepath.Base(target))
+			if _, err := os.Lstat(dst); !os.IsNotExist(err) {
+				_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error": "Путь занят или недоступен: " + dst})
+				return
+			}
+		}
 
 		switch action {
 		case "cat", "read":
@@ -1755,7 +1763,10 @@ func Run(edition string, distFS fs.FS, srcFS fs.FS) {
 					_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": err2.Error()})
 					return
 				}
-				_ = os.RemoveAll(target)
+				if err := os.RemoveAll(target); err != nil {
+					_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error": "Копия создана, исходный файл не удалён: " + err.Error()})
+					return
+				}
 			}
 			_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "path": dst})
 			return
@@ -2792,7 +2803,7 @@ func Run(edition string, distFS fs.FS, srcFS fs.FS) {
 				freedKB = int64((before.Alloc - after.Alloc) / 1024)
 			}
 			result = map[string]interface{}{
-				"summary": fmt.Sprintf("ОЗУ ядра оптимизировано (GC освободил %d КБ · Занято в системе: %.1f/%.1f ГБ)", freedKB, s.RAMUsedGB, s.RAMTotalGB),
+				"summary":  fmt.Sprintf("ОЗУ ядра оптимизировано (GC освободил %d КБ · Занято в системе: %.1f/%.1f ГБ)", freedKB, s.RAMUsedGB, s.RAMTotalGB),
 				"freed_kb": freedKB,
 				"ram_pct":  s.RAMPercent,
 			}
@@ -3179,19 +3190,19 @@ func Run(edition string, distFS fs.FS, srcFS fs.FS) {
 		var ms runtime.MemStats
 		runtime.ReadMemStats(&ms)
 		_ = json.NewEncoder(w).Encode(map[string]interface{}{
-			"ok":                true,
-			"os_version":        KernelVersion,
-			"codename":          KernelCodename,
-			"kernel_version":    KernelEngineVersion,
-			"security_version":  SecurityCoreVersion,
-			"goroutines":        runtime.NumGoroutine(),
-			"heap_alloc_mb":     math.Round((float64(ms.Alloc)/(1024*1024))*100) / 100,
-			"sys_mem_mb":        math.Round((float64(ms.Sys)/(1024*1024))*100) / 100,
-			"gc_cycles":         ms.NumGC,
-			"uptime_sec":        int64(time.Since(kernel.bootTime).Seconds()),
-			"wmi_calls":         0,
-			"gc_trimmed":        trimmed,
-			"sdk_version":       "3.0",
+			"ok":               true,
+			"os_version":       KernelVersion,
+			"codename":         KernelCodename,
+			"kernel_version":   KernelEngineVersion,
+			"security_version": SecurityCoreVersion,
+			"goroutines":       runtime.NumGoroutine(),
+			"heap_alloc_mb":    math.Round((float64(ms.Alloc)/(1024*1024))*100) / 100,
+			"sys_mem_mb":       math.Round((float64(ms.Sys)/(1024*1024))*100) / 100,
+			"gc_cycles":        ms.NumGC,
+			"uptime_sec":       int64(time.Since(kernel.bootTime).Seconds()),
+			"wmi_calls":        0,
+			"gc_trimmed":       trimmed,
+			"sdk_version":      "3.0",
 		})
 	})
 
@@ -3422,8 +3433,22 @@ func Run(edition string, distFS fs.FS, srcFS fs.FS) {
 
 	mux.HandleFunc("/api/kernel/notifications/request-access", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		winRequestNotificationAccess()
-		_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "diagnostics": osNotifBridge.Diagnostics()})
+		if r.Method != http.MethodPost {
+			w.WriteHeader(405)
+			return
+		}
+		status, _ := winGetWinRTListenerStatus()
+		if status == "denied" && runtime.GOOS == "windows" {
+			cmd := exec.Command(filepath.Join(os.Getenv("SystemRoot"), "explorer.exe"), "ms-settings:privacy-notifications")
+			if cmd.Start() != nil {
+				w.WriteHeader(500)
+				return
+			}
+			go cmd.Wait()
+		} else {
+			winRequestNotificationAccess()
+		}
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "settings": status == "denied", "diagnostics": osNotifBridge.Diagnostics()})
 	})
 
 	// 2. Native Office Studio Import & Export API (.pptx / .docx / .xlsx / .odp / .odt / .ods / .csv / .md / .html / .rtf / .txt / .json)
@@ -3865,6 +3890,7 @@ func Run(edition string, distFS fs.FS, srcFS fs.FS) {
 	})
 
 	idleSleepMgr := NewIdleSleepManager(kernel.vfsDir)
+	registerDesktopLock(mux, kernel.vfsDir, *headless, func() error { return kernel.probe.ExecutePowerAction("lock") })
 
 	mux.HandleFunc("/api/kernel/alt-tab/toggle", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
@@ -4211,15 +4237,23 @@ func Run(edition string, distFS fs.FS, srcFS fs.FS) {
 	registerLumaBrowserRoutes(mux)
 	registerLumaVoiceRoutes(mux, kernel)
 	mux.HandleFunc("/LumaConnect_2.0.apk", serveLumaConnectAPK)
+	mux.HandleFunc("/"+system.CompanionAPK, serveBetaCompanion)
 	mux.HandleFunc("/api/kernel/connect2/apk", serveLumaConnectAPK)
 	RegisterLumaCore30PreloadRoutes(mux)
 	StartLumaCore30Warmup(kernel)
 
 	// Helper: resolve standalone executable from root, beta/, or organized builds/ archive folders
 	resolveExeOnDisk := func(name string) string {
+		if host := os.Getenv("LUMA_HOST_EXE"); host != "" {
+			exe := filepath.Join(filepath.Dir(host), name)
+			if st, err := os.Stat(exe); err == nil && st.Mode().IsRegular() {
+				return exe
+			}
+		}
 		for _, p := range []string{
 			name,
 			filepath.Join("beta", name),
+			filepath.Join("builds", "2.2.0", name),
 			filepath.Join("builds", "2.1_Horizon", name),
 			filepath.Join("builds", "2.0_Horizon", name),
 			filepath.Join("builds", "1.9_Fluorine", name),
@@ -4235,9 +4269,9 @@ func Run(edition string, distFS fs.FS, srcFS fs.FS) {
 		return ""
 	}
 
-	// Serve standalone executable download for LumaOS_2.1.2 (plus archived 2.1.1, 2.1.0, 2.0.x & beta H26.12.x)
+	// Serve standalone executable download for LumaOS_2.2.0 (plus archived 2.1.1, 2.1.0, 2.0.x & beta H26.12.x)
 	serveExe := func(w http.ResponseWriter, r *http.Request) {
-		for _, candidate := range []string{"LumaOS_2.1.2_Pro.exe", "LumaOS_2.1.2_Base.exe", "LumaOS_2.1.1_Pro.exe", "LumaOS_2.1.1_Base.exe", "LumaOS_2.1.0_Pro.exe", "LumaOS_2.1.0_Base.exe", "LumaOS_2.0.5_Pro.exe", "LumaOS_2.0.5_Base.exe", "LumaOS_H26.12.8_Pro.exe", "LumaOS_H26.12.8_Base.exe", "LumaOS_H26.12.7_Pro.exe", "LumaOS_H26.12.7_Base.exe", "LumaOS_H26.12.6_Pro.exe", "LumaOS_H26.12.6_Base.exe", "LumaOS_H26.12.5_Pro.exe", "LumaOS_H26.12.5_Base.exe", "LumaOS_H26.12.4_Pro.exe", "LumaOS_H26.12.4_Base.exe", "LumaOS_H26.12.3_Pro.exe", "LumaOS_H26.12.3_Base.exe", "LumaOS_H26.12.2_Pro.exe", "LumaOS_H26.12.2_Base.exe", "LumaOS_H26.12.1_Pro.exe", "LumaOS_H26.12.1_Base.exe", "LumaOS_2.0.4b_Pro.exe", "LumaOS_2.0.4b_Base.exe", "LumaOS_2.0.4_Pro.exe", "LumaOS_2.0.4_Base.exe", "LumaOS_2.0.3_Pro.exe", "LumaOS_2.0.3_Base.exe", "LumaOS_2.0.2_Pro.exe", "LumaOS_2.0.2_Base.exe", "LumaOS_2.0.1_Pro.exe", "LumaOS_2.0.1_Base.exe", "LumaOS_2.0.0_Pro.exe", "LumaOS_2.0.0_Base.exe", "LumaOS_1.9_Pro.exe", "LumaOS_1.9_Base.exe"} {
+		for _, candidate := range []string{"LumaOS_2.2.0_Pro.exe", "LumaOS_2.2.0_Base.exe", "LumaOS_2.1.2_Pro.exe", "LumaOS_2.1.2_Base.exe", "LumaOS_2.1.1_Pro.exe", "LumaOS_2.1.1_Base.exe", "LumaOS_2.1.0_Pro.exe", "LumaOS_2.1.0_Base.exe", "LumaOS_2.0.5_Pro.exe", "LumaOS_2.0.5_Base.exe", "LumaOS_H26.12.8_Pro.exe", "LumaOS_H26.12.8_Base.exe", "LumaOS_H26.12.7_Pro.exe", "LumaOS_H26.12.7_Base.exe", "LumaOS_H26.12.6_Pro.exe", "LumaOS_H26.12.6_Base.exe", "LumaOS_H26.12.5_Pro.exe", "LumaOS_H26.12.5_Base.exe", "LumaOS_H26.12.4_Pro.exe", "LumaOS_H26.12.4_Base.exe", "LumaOS_H26.12.3_Pro.exe", "LumaOS_H26.12.3_Base.exe", "LumaOS_H26.12.2_Pro.exe", "LumaOS_H26.12.2_Base.exe", "LumaOS_H26.12.1_Pro.exe", "LumaOS_H26.12.1_Base.exe", "LumaOS_2.0.4b_Pro.exe", "LumaOS_2.0.4b_Base.exe", "LumaOS_2.0.4_Pro.exe", "LumaOS_2.0.4_Base.exe", "LumaOS_2.0.3_Pro.exe", "LumaOS_2.0.3_Base.exe", "LumaOS_2.0.2_Pro.exe", "LumaOS_2.0.2_Base.exe", "LumaOS_2.0.1_Pro.exe", "LumaOS_2.0.1_Base.exe", "LumaOS_2.0.0_Pro.exe", "LumaOS_2.0.0_Base.exe", "LumaOS_1.9_Pro.exe", "LumaOS_1.9_Base.exe"} {
 			if found := resolveExeOnDisk(candidate); found != "" {
 				w.Header().Set("Content-Type", "application/vnd.microsoft.portable-executable")
 				w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, filepath.Base(found)))
@@ -4245,10 +4279,13 @@ func Run(edition string, distFS fs.FS, srcFS fs.FS) {
 				return
 			}
 		}
-		exePath, err := os.Executable()
-		if err == nil && strings.HasSuffix(strings.ToLower(exePath), ".exe") {
+		exePath := os.Getenv("LUMA_HOST_EXE")
+		if exePath == "" {
+			exePath, _ = os.Executable()
+		}
+		if strings.HasSuffix(strings.ToLower(exePath), ".exe") {
 			w.Header().Set("Content-Type", "application/vnd.microsoft.portable-executable")
-			w.Header().Set("Content-Disposition", `attachment; filename="LumaOS_2.1.2_Pro.exe"`)
+			w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, filepath.Base(exePath)))
 			http.ServeFile(w, r, exePath)
 			return
 		}
@@ -4260,6 +4297,10 @@ func Run(edition string, distFS fs.FS, srcFS fs.FS) {
 				w.Header().Set("Content-Type", "application/vnd.microsoft.portable-executable")
 				w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, target))
 				http.ServeFile(w, r, found)
+				return
+			}
+			if strings.HasPrefix(target, "LumaOS_2.2.0_") {
+				http.Redirect(w, r, "https://raw.githubusercontent.com/Tveexty/L_H-3.0/release/2.2/builds/2.2.0/"+target, http.StatusFound)
 				return
 			}
 			serveExe(w, r)
@@ -4274,7 +4315,9 @@ func Run(edition string, distFS fs.FS, srcFS fs.FS) {
 		}
 		http.NotFound(w, r)
 	})
+	mux.HandleFunc("/LumaOS_2.2.0_Pro.exe", serveNamedExe("LumaOS_2.2.0_Pro.exe"))
 	mux.HandleFunc("/LumaOS_2.1.2_Pro.exe", serveNamedExe("LumaOS_2.1.2_Pro.exe"))
+	mux.HandleFunc("/LumaOS_2.2.0_Base.exe", serveNamedExe("LumaOS_2.2.0_Base.exe"))
 	mux.HandleFunc("/LumaOS_2.1.2_Base.exe", serveNamedExe("LumaOS_2.1.2_Base.exe"))
 	mux.HandleFunc("/LumaOS_2.1.1_Pro.exe", serveNamedExe("LumaOS_2.1.1_Pro.exe"))
 	mux.HandleFunc("/LumaOS_2.1.1_Base.exe", serveNamedExe("LumaOS_2.1.1_Base.exe"))
@@ -4282,6 +4325,26 @@ func Run(edition string, distFS fs.FS, srcFS fs.FS) {
 	mux.HandleFunc("/LumaOS_2.1.0_Base.exe", serveNamedExe("LumaOS_2.1.0_Base.exe"))
 	mux.HandleFunc("/LumaOS_2.0.5_Pro.exe", serveNamedExe("LumaOS_2.0.5_Pro.exe"))
 	mux.HandleFunc("/LumaOS_2.0.5_Base.exe", serveNamedExe("LumaOS_2.0.5_Base.exe"))
+	mux.HandleFunc("/beta/LumaOS_H26.12.13_Pro.exe", serveNamedExe("LumaOS_H26.12.13_Pro.exe"))
+	mux.HandleFunc("/beta/LumaOS_H26.12.13_Base.exe", serveNamedExe("LumaOS_H26.12.13_Base.exe"))
+	mux.HandleFunc("/LumaOS_H26.12.13_Pro.exe", serveNamedExe("LumaOS_H26.12.13_Pro.exe"))
+	mux.HandleFunc("/LumaOS_H26.12.13_Base.exe", serveNamedExe("LumaOS_H26.12.13_Base.exe"))
+	mux.HandleFunc("/beta/LumaOS_H26.12.12_Pro.exe", serveNamedExe("LumaOS_H26.12.12_Pro.exe"))
+	mux.HandleFunc("/beta/LumaOS_H26.12.12_Base.exe", serveNamedExe("LumaOS_H26.12.12_Base.exe"))
+	mux.HandleFunc("/LumaOS_H26.12.12_Pro.exe", serveNamedExe("LumaOS_H26.12.12_Pro.exe"))
+	mux.HandleFunc("/LumaOS_H26.12.12_Base.exe", serveNamedExe("LumaOS_H26.12.12_Base.exe"))
+	mux.HandleFunc("/beta/LumaOS_H26.12.11_Pro.exe", serveNamedExe("LumaOS_H26.12.11_Pro.exe"))
+	mux.HandleFunc("/beta/LumaOS_H26.12.11_Base.exe", serveNamedExe("LumaOS_H26.12.11_Base.exe"))
+	mux.HandleFunc("/LumaOS_H26.12.11_Pro.exe", serveNamedExe("LumaOS_H26.12.11_Pro.exe"))
+	mux.HandleFunc("/LumaOS_H26.12.11_Base.exe", serveNamedExe("LumaOS_H26.12.11_Base.exe"))
+	mux.HandleFunc("/beta/LumaOS_H26.12.10_Pro.exe", serveNamedExe("LumaOS_H26.12.10_Pro.exe"))
+	mux.HandleFunc("/beta/LumaOS_H26.12.10_Base.exe", serveNamedExe("LumaOS_H26.12.10_Base.exe"))
+	mux.HandleFunc("/LumaOS_H26.12.10_Pro.exe", serveNamedExe("LumaOS_H26.12.10_Pro.exe"))
+	mux.HandleFunc("/LumaOS_H26.12.10_Base.exe", serveNamedExe("LumaOS_H26.12.10_Base.exe"))
+	mux.HandleFunc("/beta/LumaOS_H26.12.9_Pro.exe", serveNamedExe("LumaOS_H26.12.9_Pro.exe"))
+	mux.HandleFunc("/beta/LumaOS_H26.12.9_Base.exe", serveNamedExe("LumaOS_H26.12.9_Base.exe"))
+	mux.HandleFunc("/LumaOS_H26.12.9_Pro.exe", serveNamedExe("LumaOS_H26.12.9_Pro.exe"))
+	mux.HandleFunc("/LumaOS_H26.12.9_Base.exe", serveNamedExe("LumaOS_H26.12.9_Base.exe"))
 	mux.HandleFunc("/beta/LumaOS_H26.12.8_Pro.exe", serveNamedExe("LumaOS_H26.12.8_Pro.exe"))
 	mux.HandleFunc("/beta/LumaOS_H26.12.8_Base.exe", serveNamedExe("LumaOS_H26.12.8_Base.exe"))
 	mux.HandleFunc("/LumaOS_H26.12.8_Pro.exe", serveNamedExe("LumaOS_H26.12.8_Pro.exe"))
@@ -4517,7 +4580,24 @@ func Run(edition string, distFS fs.FS, srcFS fs.FS) {
 	}
 }
 
+func serveBetaCompanion(w http.ResponseWriter, r *http.Request) {
+	if embeddedDist != nil {
+		if data, err := fs.ReadFile(embeddedDist, "dist/"+system.CompanionAPK); err == nil && len(data) > 0 {
+			w.Header().Set("Content-Type", "application/vnd.android.package-archive")
+			w.Header().Set("Content-Disposition", "attachment; filename="+system.CompanionAPK)
+			w.Header().Set("Content-Length", strconv.Itoa(len(data)))
+			_, _ = w.Write(data)
+			return
+		}
+	}
+	http.Redirect(w, r, system.CompanionURL, http.StatusFound)
+}
+
 func serveLumaConnectAPK(w http.ResponseWriter, r *http.Request) {
+	if isBetaChannel() {
+		serveBetaCompanion(w, r)
+		return
+	}
 	candidates := []string{
 		"LumaConnect_2.0.apk",
 		filepath.Join("LumaConnect_Android", "LumaConnect_2.0.apk"),
@@ -4548,4 +4628,3 @@ func serveLumaConnectAPK(w http.ResponseWriter, r *http.Request) {
 	}
 	http.Redirect(w, r, "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/LumaConnect_Android/LumaConnect_2.0.apk", http.StatusFound)
 }
-

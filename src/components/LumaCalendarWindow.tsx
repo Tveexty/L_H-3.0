@@ -39,6 +39,9 @@ interface LumaCalendarWindowProps {
 }
 
 const STORAGE_KEY = 'luma_calendar_events_v1';
+const PENDING_KEY = STORAGE_KEY + '_pending';
+let calendarWrites = Promise.resolve();
+let revision = 0;
 
 const CATEGORY_META: Record<string, { label: string; color: string }> = {
   work: { label: 'Работа', color: '#06b6d4' },
@@ -126,26 +129,15 @@ export const LumaCalendarWindow: React.FC<LumaCalendarWindowProps> = React.memo(
       } catch {
         /* ignore */
       }
-      return [
-        {
-          id: 'ev_welcome_nitrogen',
-          date: todayKey,
-          time: '10:00',
-          title: 'Luma OS 1.6.7 (Nitrogen · N-7)',
-          note: 'Luma AI 2.0, Luma Office Studio, LumaShield 2.5 и умный календарь',
-          color: '#06b6d4',
-          category: 'work',
-          done: false,
-          repeat: 'none',
-          priority: 'important',
-        },
-      ];
+      return [];
     });
 
     const [aiPlanInput, setAiPlanInput] = useState('');
     const [aiPlanBusy, setAiPlanBusy] = useState(false);
     const [aiPlanReply, setAiPlanReply] = useState('');
-    const kernelHydratedRef = React.useRef(false);
+    const lastLoaded = React.useRef(events);
+    const notify = React.useRef(onNotify);
+    notify.current = onNotify;
 
     const [newTitle, setNewTitle] = useState('');
     const [newTime, setNewTime] = useState('12:00');
@@ -155,57 +147,62 @@ export const LumaCalendarWindow: React.FC<LumaCalendarWindowProps> = React.memo(
     const [newRepeat, setNewRepeat] = useState<'none' | 'daily' | 'weekly' | 'monthly'>('none');
     const [newPriority, setNewPriority] = useState<'normal' | 'important' | 'urgent'>('normal');
 
-    const loadFromKernelCalendar = React.useCallback(async () => {
+    const saveCalendar = React.useCallback((next: LumaCalendarEvent[]) => {
+      const current = ++revision;
       try {
-        const r = await fetch('/api/kernel/calendar/events');
-        if (!r.ok) return;
-        const d = await r.json();
-        if (d?.ok && Array.isArray(d.events)) {
-          if (d.events.length > 0) {
-            setEvents((prev) => {
-              const byId = new Map<string, LumaCalendarEvent>();
-              for (const ev of prev) byId.set(ev.id, ev);
-              for (const ke of d.events as LumaCalendarEvent[]) {
-                byId.set(ke.id, {
-                  ...ke,
-                  color: ke.color || CATEGORY_META[ke.category || 'work']?.color || '#06b6d4',
-                });
-              }
-              return Array.from(byId.values());
-            });
-          }
-          kernelHydratedRef.current = true;
-        }
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+        localStorage.setItem(PENDING_KEY, '1');
       } catch {
-        /* ignore offline */
+        notify.current?.('Календарь', 'Не удалось записать локальную копию', 'warning');
       }
+      calendarWrites = calendarWrites.then(async () => {
+        const r = await fetch('/api/kernel/calendar/events', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ sync_all: true, events: next }),
+        });
+        if (!r.ok || !(await r.json()).ok) throw new Error();
+        if (revision === current) localStorage.removeItem(PENDING_KEY);
+      }).catch(() => {
+        if (revision === current) notify.current?.('Календарь', 'Сохранение в файл не подтверждено', 'warning');
+      });
     }, []);
 
     useEffect(() => {
-      void loadFromKernelCalendar();
-      const onExternalUpdate = () => {
-        void loadFromKernelCalendar();
+      let disposed = false;
+      const load = async () => {
+        const start = revision;
+        await calendarWrites;
+        if (disposed || start !== revision) return;
+        try {
+          const r = await fetch('/api/kernel/calendar/events', { cache: 'no-store' });
+          const d = await r.json();
+          if (disposed || start !== revision) return;
+          if (!r.ok || !d.ok || !Array.isArray(d.events)) throw new Error();
+          // Import older local calendars once and retry outstanding offline edits, including an empty list.
+          if (localStorage.getItem(PENDING_KEY) || (!d.saved && localStorage.getItem(STORAGE_KEY))) {
+            saveCalendar(lastLoaded.current);
+          } else if (d.saved) {
+            lastLoaded.current = d.events;
+            setEvents(d.events);
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(d.events));
+          }
+        } catch {
+          if (!disposed) notify.current?.('Календарь', 'Файл событий недоступен. Открыта локальная копия.', 'warning');
+        }
       };
-      window.addEventListener('luma-calendar-updated', onExternalUpdate);
-      return () => window.removeEventListener('luma-calendar-updated', onExternalUpdate);
-    }, [loadFromKernelCalendar]);
+      void load();
+      window.addEventListener('luma-calendar-updated', load);
+      return () => {
+        disposed = true;
+        window.removeEventListener('luma-calendar-updated', load);
+      };
+    }, [saveCalendar]);
 
     useEffect(() => {
-      try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(events));
-      } catch {
-        /* ignore */
-      }
-      if (!kernelHydratedRef.current) return;
-      const t = window.setTimeout(() => {
-        void fetch('/api/kernel/calendar/events', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ sync_all: true, events }),
-        }).catch(() => {});
-      }, 350);
-      return () => window.clearTimeout(t);
-    }, [events]);
+      if (lastLoaded.current === events) return;
+      lastLoaded.current = events;
+      saveCalendar(events);
+    }, [events, saveCalendar]);
 
     useEffect(() => {
       const id = window.setInterval(() => setNowClock(new Date()), 1000);
@@ -254,16 +251,9 @@ export const LumaCalendarWindow: React.FC<LumaCalendarWindowProps> = React.memo(
       setAiPlanBusy(true);
       setAiPlanReply('');
       try {
-        const res = await fetch('/api/kernel/ai/nitrogen/stream', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            session_id: 'calendar_planner',
-            message: prompt,
-            context_app: 'calendar',
-            context_content: `Выбранная дата: ${selectedDate}. Событий в календаре: ${events.length}.`,
-            stream: false,
-          }),
+        const res = await fetch('/api/kernel/ai2/chat', {
+          method:'POST',headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({mode:'assistant',incognito:true,message:'Помоги составить план на '+selectedDate+'. Событий в календаре '+events.length+'. '+prompt}),
         });
         if (res.ok) {
           const ct = res.headers.get('content-type') || '';
@@ -284,10 +274,10 @@ export const LumaCalendarWindow: React.FC<LumaCalendarWindowProps> = React.memo(
             const d = await res.json();
             replyText = String(d.reply || d.error || '');
           }
-          setAiPlanReply(replyText || 'Готово! Календарь обновлён.');
+          setAiPlanReply(replyText || 'Модель не вернула план.');
           setAiPlanInput('');
-          await loadFromKernelCalendar();
-          onNotify?.('Luma AI 2.0 · Календарь', 'События синхронизированы', 'success');
+        } else {
+          setAiPlanReply('Не удалось получить ответ Luma AI.');
         }
       } catch {
         setAiPlanReply('Не удалось связаться с Luma AI 2.0.');

@@ -87,10 +87,13 @@ export const LumaAI20SettingsPanel: React.FC<LumaAI20SettingsPanelProps> = ({
   onPushToast,
 }) => {
   const [cfg, setCfg] = useState<AI20Config | null>(null);
-  const [tab, setTab] = useState<AITab>('generation');
+  const [tab, setTab] = useState<AITab>('providers');
   const [saving, setSaving] = useState(false);
   const [newFact, setNewFact] = useState('');
   const [ollamaModels, setOllamaModels] = useState<string[]>([]);
+  const [installing,setInstalling]=useState('');
+  const pull=React.useRef<AbortController|null>(null);
+  useEffect(()=>()=>pull.current?.abort(),[]);
   const [scanningOllama, setScanningOllama] = useState(false);
   const [testResult, setTestResult] = useState<{ ok: boolean; text: string } | null>(null);
 
@@ -127,6 +130,34 @@ export const LumaAI20SettingsPanel: React.FC<LumaAI20SettingsPanelProps> = ({
     } finally {
       setSaving(false);
     }
+  };
+
+  const install=async(model:string)=>{
+    if(!cfg||pull.current)return;
+    pull.current=new AbortController();
+    setInstalling('Подключение к локальному Ollama…');
+    try{
+      const response=await fetch('/api/kernel/ai2/pull-stream?model='+encodeURIComponent(model),{method:'POST',signal:pull.current.signal});
+      if(!response.ok||!response.body)throw new Error('Установите и запустите Ollama на ПК');
+      const reader=response.body.pipeThrough(new TextDecoderStream()).getReader();
+      let buf='';
+      while(true){
+        const {done,value}=await reader.read();
+        if(done)throw new Error('Загрузка прервана');
+        buf+=value;
+        const lines=buf.split('\n');buf=lines.pop()!;
+        for(const line of lines){
+          const x=JSON.parse(line);
+          if(x.Error)throw new Error(x.Error);
+          if(x.Status==='success'){
+            await save({...cfg,provider:'ollama',custom_model:model,ollama_base_url:'http://127.0.0.1:11434',timeout_sec:120});
+            return;
+          }
+          setInstalling(x.Status+(x.Total?' · '+Math.floor(100*x.Completed/x.Total)+'%':''));
+        }
+      }
+    }catch(e){onPushToast('Ollama',pull.current?.signal.aborted?'Загрузка остановлена':String(e),'warning')}
+    finally{pull.current=null;setInstalling('')}
   };
 
   const resetDefaults = async () => {
@@ -477,7 +508,7 @@ export const LumaAI20SettingsPanel: React.FC<LumaAI20SettingsPanelProps> = ({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-1.5">
-              <div className="font-semibold">Глубина рассуждений</div>
+              <div className="font-semibold">Глубина рассуждений · инструкция модели</div>
               <div className="flex flex-wrap gap-1.5">
                 {(
                   [
@@ -891,10 +922,10 @@ export const LumaAI20SettingsPanel: React.FC<LumaAI20SettingsPanelProps> = ({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <label className="space-y-1">
-              <span className="font-semibold opacity-75">Endpoint URL (/v1)</span>
+              <span className="font-semibold opacity-75">{cfg.provider==='ollama'?'Базовый URL Ollama':'Endpoint URL (/v1)'}</span>
               <input
-                value={cfg.endpoint_url}
-                onChange={(e) => setCfg({ ...cfg, endpoint_url: e.target.value })}
+                value={cfg.provider==='ollama'?cfg.ollama_base_url:cfg.endpoint_url}
+                onChange={(e) => setCfg({ ...cfg, [cfg.provider==='ollama'?'ollama_base_url':'endpoint_url']: e.target.value })}
                 placeholder="http://127.0.0.1:11434/v1"
                 className={`w-full px-3 py-2 rounded-xl border outline-none ${inputCls}`}
               />
@@ -939,6 +970,15 @@ export const LumaAI20SettingsPanel: React.FC<LumaAI20SettingsPanelProps> = ({
             </button>
           </div>
 
+          <section className="p-4 border border-sky-500/30 bg-sky-500/5 rounded-2xl space-y-3">
+            <h4 className="font-bold">Локальная нейросеть</h4>
+            <p className="text-xs leading-relaxed">Запустите Ollama на этом ПК. Выбранная модель скачается из каталога Ollama и станет активной. После загрузки интернет не нужен.</p>
+            {installing?<div role="status">{installing} <button className="ml-2 text-rose-500" onClick={()=>pull.current?.abort()}>Стоп</button></div>:
+              <div className="flex flex-wrap gap-2">
+                {[['qwen2.5:1.5b','Чат · ~1 ГБ'],['qwen2.5:7b','Код · ~5 ГБ'],['gemma3:4b','Текст и фото · ~3 ГБ']].map(([m,label])=>
+                  <button key={m} className="rounded-xl px-3 py-2 bg-sky-600 text-white" onClick={()=>void install(m)}>Скачать {m} · {label}</button>)}
+              </div>}
+          </section>
           {ollamaModels.length > 0 && (
             <div className="flex flex-wrap gap-1.5">
               {ollamaModels.map((m) => (

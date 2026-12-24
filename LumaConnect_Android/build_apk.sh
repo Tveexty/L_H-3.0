@@ -10,7 +10,7 @@ BUILD="$SCRIPT_DIR/build_native"
 RES_DIR="$SCRIPT_DIR/app/src/main/res"
 MANIFEST="$SCRIPT_DIR/app/src/main/AndroidManifest.xml"
 JAVA_DIR="$SCRIPT_DIR/app/src/main/java/com/lumaos/connect"
-OUT_APK="$SCRIPT_DIR/LumaConnect_2.0.apk"
+OUT_APK="$SCRIPT_DIR/LumaConnect_H26.12.11.apk"
 
 # Signing credentials MUST be supplied via environment variables (NEVER committed to git!):
 #   export LUMA_KEYSTORE_PATH="/secure/path/luma_connect_release.jks"
@@ -39,6 +39,7 @@ echo "[2/6] Linking resources & generating R.java..."
 "$BT/aapt2" link \
   -I "$PLATFORM" \
   --manifest "$MANIFEST" \
+  --rename-manifest-package com.lumaos.connect.beta \
   --java "$BUILD/gen" \
   -o "$BUILD/unaligned.apk" \
   "$BUILD/res_flat/res.zip"

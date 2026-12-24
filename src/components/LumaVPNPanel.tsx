@@ -136,20 +136,18 @@ export const LumaVPNPanel: React.FC<LumaVPNPanelProps> = ({ isDark, onStatusChan
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ profile_id: profileId || vpn?.active_profile_id || '' }),
       });
-      if (r.ok) {
-        const d = await r.json();
-        if (d?.vpn) {
-          setVpn(d.vpn);
-          onStatusChange?.(Boolean(d.vpn.connected));
-          onPushToast(
-            'Luma VPN 2.0.4',
-            d.vpn.connected ? 'Защищённое соединение установлено' : 'VPN-туннель отключён',
-            d.vpn.connected ? 'success' : 'info'
-          );
-        }
+      const d = await r.json();
+      if (d?.vpn) {
+        setVpn(d.vpn);
+        onStatusChange?.(Boolean(d.vpn.connected));
       }
+      if (!r.ok || !d.ok || !d.vpn) {
+        onPushToast('Luma VPN · Менеджер профилей', d.error || 'Состояние подключения не подтверждено', 'warning');
+        return;
+      }
+      onPushToast('Luma VPN', d.vpn.connected ? 'VPN подключён' : 'VPN отключён', 'info');
     } catch {
-      /* ignore */
+      onPushToast('Luma VPN', 'Нет связи с ядром', 'warning');
     }
   };
 

@@ -10,7 +10,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -36,10 +35,10 @@ type BroadcastCodecInfo struct {
 }
 
 type BroadcastProfileConfig struct {
-	VideoCodec       string `json:"video_codec"`       // h264_nvenc, hevc_nvenc, av1_nvenc, h264_amf, h264_qsv, libx264, libx265, libsvtav1, libvpx-vp9, prores_ks, ffv1, ...
-	AudioCodec       string `json:"audio_codec"`       // aac, libopus, flac, pcm_s16le, pcm_s24le, libmp3lame, ac3, alac
-	Container        string `json:"container"`         // mkv, mp4, fmp4, mov, webm, flv, ts, avi
-	RateControl      string `json:"rate_control"`      // CBR, VBR, CQP, CRF, Lossless
+	VideoCodec       string `json:"video_codec"`  // h264_nvenc, hevc_nvenc, av1_nvenc, h264_amf, h264_qsv, libx264, libx265, libsvtav1, libvpx-vp9, prores_ks, ffv1, ...
+	AudioCodec       string `json:"audio_codec"`  // aac, libopus, flac, pcm_s16le, pcm_s24le, libmp3lame, ac3, alac
+	Container        string `json:"container"`    // mkv, mp4, fmp4, mov, webm, flv, ts, avi
+	RateControl      string `json:"rate_control"` // CBR, VBR, CQP, CRF, Lossless
 	VideoBitrateKbps int    `json:"video_bitrate_kbps"`
 	AudioBitrateKbps int    `json:"audio_bitrate_kbps"`
 	AudioSampleRate  int    `json:"audio_sample_rate"` // 44100 | 48000 | 96000
@@ -72,16 +71,10 @@ type BroadcastRecordingItem struct {
 }
 
 var (
-	bcMu             sync.Mutex
-	bcFFmpegPath     string
-	bcFFmpegChecked  bool
-	bcDetectedEncs   map[string]bool
-	bcRecCmd         *exec.Cmd
-	bcRecStartedAt   time.Time
-	bcRecOutputPath  string
-	bcStreamCmd      *exec.Cmd
-	bcStreamStartAt  time.Time
-	bcStreamEndpoint string
+	bcMu            sync.Mutex
+	bcFFmpegPath    string
+	bcFFmpegChecked bool
+	bcDetectedEncs  map[string]bool
 )
 
 func broadcastOutputDir() string {
@@ -212,127 +205,11 @@ func listBroadcastRecordings() []BroadcastRecordingItem {
 	return out
 }
 
-func startNativeFFmpegJob(cfg BroadcastProfileConfig, isStream bool) (string, error) {
-	bcMu.Lock()
-	defer bcMu.Unlock()
-	ffPath, detected := probeFFmpegCodecsLocked()
-	if ffPath == "" {
-		return "", fmt.Errorf("FFmpeg не установлен в PATH — используется встроенный движок захвата Luma Broadcast Studio")
-	}
-
-	fps := cfg.FPS
-	if fps <= 0 || fps > 240 {
-		fps = 60
-	}
-	vCodec := cfg.VideoCodec
-	if vCodec == "" || !detected[vCodec] {
-		if detected["h264_nvenc"] {
-			vCodec = "h264_nvenc"
-		} else if detected["h264_amf"] {
-			vCodec = "h264_amf"
-		} else if detected["h264_qsv"] {
-			vCodec = "h264_qsv"
-		} else {
-			vCodec = "libx264"
-		}
-	}
-	aCodec := cfg.AudioCodec
-	if aCodec == "" {
-		aCodec = "aac"
-	}
-	vBitrate := cfg.VideoBitrateKbps
-	if vBitrate <= 0 {
-		vBitrate = 8000
-	}
-	aBitrate := cfg.AudioBitrateKbps
-	if aBitrate <= 0 {
-		aBitrate = 192
-	}
-
-	args := []string{"-y", "-hide_banner", "-loglevel", "warning"}
-	if runtime.GOOS == "windows" {
-		args = append(args, "-f", "gdigrab", "-framerate", fmt.Sprintf("%d", fps), "-i", "desktop")
-	} else {
-		disp := os.Getenv("DISPLAY")
-		if disp == "" {
-			disp = ":0.0"
-		}
-		args = append(args, "-f", "x11grab", "-framerate", fmt.Sprintf("%d", fps), "-i", disp)
-	}
-	args = append(args, "-c:v", vCodec, "-b:v", fmt.Sprintf("%dk", vBitrate), "-pix_fmt", "yuv420p")
-	if cfg.Width > 0 && cfg.Height > 0 {
-		args = append(args, "-vf", fmt.Sprintf("scale=%d:%d:flags=lanczos", cfg.Width, cfg.Height))
-	}
-	if cfg.KeyframeSec > 0 {
-		args = append(args, "-g", fmt.Sprintf("%d", fps*cfg.KeyframeSec))
-	}
-
-	if isStream {
-		if bcStreamCmd != nil && bcStreamCmd.Process != nil {
-			_ = bcStreamCmd.Process.Kill()
-			bcStreamCmd = nil
-		}
-		target := strings.TrimRight(strings.TrimSpace(cfg.StreamServer), "/")
-		if target == "" {
-			return "", fmt.Errorf("Укажите адрес RTMP/SRT сервера трансляции")
-		}
-		if key := strings.TrimSpace(cfg.StreamKey); key != "" && !strings.HasSuffix(target, key) {
-			target = target + "/" + key
-		}
-		outFmt := "flv"
-		if strings.HasPrefix(strings.ToLower(target), "srt://") {
-			outFmt = "mpegts"
-		}
-		args = append(args, "-c:a", aCodec, "-b:a", fmt.Sprintf("%dk", aBitrate), "-f", outFmt, target)
-		cmd := exec.Command(ffPath, args...)
-		if err := cmd.Start(); err != nil {
-			return "", err
-		}
-		bcStreamCmd = cmd
-		bcStreamStartAt = time.Now()
-		bcStreamEndpoint = cfg.StreamServer
-		go func(c *exec.Cmd) { _ = c.Wait() }(cmd)
-		return target, nil
-	}
-
-	if bcRecCmd != nil && bcRecCmd.Process != nil {
-		_ = bcRecCmd.Process.Kill()
-		bcRecCmd = nil
-	}
-	ext := strings.ToLower(strings.TrimPrefix(cfg.Container, "."))
-	if ext == "" || ext == "fmp4" {
-		ext = "mp4"
-	}
-	outPath := filepath.Join(broadcastOutputDir(), fmt.Sprintf("LumaStudio_%s_%s.%s", time.Now().Format("2006-01-02_15-04-05"), vCodec, ext))
-	args = append(args, outPath)
-	cmd := exec.Command(ffPath, args...)
-	if err := cmd.Start(); err != nil {
-		return "", err
-	}
-	bcRecCmd = cmd
-	bcRecStartedAt = time.Now()
-	bcRecOutputPath = outPath
-	go func(c *exec.Cmd) { _ = c.Wait() }(cmd)
-	return outPath, nil
-}
-
-// RegisterBroadcastStudioRoutes mounts all Luma Broadcast Studio APIs on the kernel HTTP mux.
 func RegisterBroadcastStudioRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/kernel/broadcast/codecs", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		bcMu.Lock()
 		ffPath, detected := probeFFmpegCodecsLocked()
-		recActive := bcRecCmd != nil && bcRecCmd.ProcessState == nil
-		streamActive := bcStreamCmd != nil && bcStreamCmd.ProcessState == nil
-		recSec := 0
-		if recActive {
-			recSec = int(time.Since(bcRecStartedAt).Seconds())
-		}
-		streamSec := 0
-		if streamActive {
-			streamSec = int(time.Since(bcStreamStartAt).Seconds())
-		}
-		outPath := bcRecOutputPath
 		bcMu.Unlock()
 
 		codecs := buildFullCodecCatalog(detected)
@@ -346,11 +223,6 @@ func RegisterBroadcastStudioRoutes(mux *http.ServeMux) {
 			"color_formats":    []string{"NV12", "I420", "I444", "RGB"},
 			"color_spaces":     []string{"Rec.709", "Rec.601", "Rec.2020 HDR"},
 			"output_dir":       broadcastOutputDir(),
-			"native_recording": recActive,
-			"native_rec_sec":   recSec,
-			"native_rec_path":  outPath,
-			"native_streaming": streamActive,
-			"native_stream_s":  streamSec,
 		})
 	})
 
@@ -363,7 +235,10 @@ func RegisterBroadcastStudioRoutes(mux *http.ServeMux) {
 				w.WriteHeader(http.StatusBadRequest)
 				return
 			}
-			_ = os.WriteFile(p, raw, 0o644)
+			if os.WriteFile(p, raw, 0600) != nil {
+				w.WriteHeader(500)
+				return
+			}
 			_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true})
 			return
 		}
@@ -374,66 +249,7 @@ func RegisterBroadcastStudioRoutes(mux *http.ServeMux) {
 		_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "empty": true})
 	})
 
-	mux.HandleFunc("/api/kernel/broadcast/native-record", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		var req struct {
-			Action string                 `json:"action"` // start | stop
-			Config BroadcastProfileConfig `json:"config"`
-		}
-		if err := json.NewDecoder(io.LimitReader(r.Body, 128*1024)).Decode(&req); err != nil {
-			w.WriteHeader(http.StatusBadRequest)
-			return
-		}
-		if req.Action == "stop" {
-			bcMu.Lock()
-			savedPath := bcRecOutputPath
-			if bcRecCmd != nil && bcRecCmd.Process != nil {
-				_ = bcRecCmd.Process.Signal(os.Interrupt)
-				time.Sleep(300 * time.Millisecond)
-				_ = bcRecCmd.Process.Kill()
-				bcRecCmd = nil
-			}
-			bcMu.Unlock()
-			_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "path": savedPath, "recordings": listBroadcastRecordings()})
-			return
-		}
-		outPath, err := startNativeFFmpegJob(req.Config, false)
-		if err != nil {
-			_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "fallback_canvas": true, "error": err.Error()})
-			return
-		}
-		_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "path": outPath})
-	})
-
-	mux.HandleFunc("/api/kernel/broadcast/stream", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		var req struct {
-			Action string                 `json:"action"` // start | stop
-			Config BroadcastProfileConfig `json:"config"`
-		}
-		if err := json.NewDecoder(io.LimitReader(r.Body, 128*1024)).Decode(&req); err != nil {
-			w.WriteHeader(http.StatusBadRequest)
-			return
-		}
-		if req.Action == "stop" {
-			bcMu.Lock()
-			if bcStreamCmd != nil && bcStreamCmd.Process != nil {
-				_ = bcStreamCmd.Process.Kill()
-				bcStreamCmd = nil
-			}
-			bcMu.Unlock()
-			_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "streaming": false})
-			return
-		}
-		target, err := startNativeFFmpegJob(req.Config, true)
-		if err != nil {
-			_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": err.Error()})
-			return
-		}
-		_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "streaming": true, "endpoint": target})
-	})
-
-	// Saves WebM/MP4 recordings captured by the Studio Canvas+Audio compositor straight into ~/Videos/LumaBroadcastStudio!
+	registerCreative(mux)
 	mux.HandleFunc("/api/kernel/broadcast/save-blob", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		if r.Method != http.MethodPost {
@@ -452,9 +268,12 @@ func RegisterBroadcastStudioRoutes(mux *http.ServeMux) {
 			_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": err.Error()})
 			return
 		}
-		n, copyErr := io.Copy(f, io.LimitReader(r.Body, 512*1024*1024))
-		_ = f.Close()
+		n, copyErr := io.Copy(f, r.Body)
+		if e := f.Close(); copyErr == nil {
+			copyErr = e
+		}
 		if copyErr != nil {
+			os.Remove(outPath)
 			w.WriteHeader(http.StatusInternalServerError)
 			_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": copyErr.Error()})
 			return

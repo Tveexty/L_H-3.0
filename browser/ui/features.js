@@ -89,6 +89,12 @@ function buildVtabRow(t,insideGroup){
  const row=document.createElement("div");
  row.className="vtab"+(t.id===state.id?" selected":"")+(t.parked||t.asleep?" dormant":"")+(insideGroup?" inGroup":"");
  row.dataset.id=t.id;
+ row.tabIndex=0;row.dataset.focusKey="tab-"+t.id;
+ row.setAttribute("aria-current",String(t.id===state.id));
+ row.onkeydown=e=>{
+  if(e.target!==row||!["Enter"," "].includes(e.key))return;
+  e.preventDefault();row.click();
+ };
  row.draggable=true;
  const title=t.title||host(t.url)||"Новая вкладка";
  row.title=title+(t.url?"\n"+t.url:"")+"\nПКМ — папка и действия · Колёсико — закрыть";
@@ -127,13 +133,15 @@ function renderVerticalTabs(){
  const list=$("#vtabsList");if(!list||!state.tabs)return;
  const q=(vtabsQuery||"").trim().toLowerCase();
  const match=t=>!q||((t.title||"")+" "+(t.url||"")).toLowerCase().includes(q);
+ const focused=list.contains(document.activeElement)?document.activeElement:null;
+ const focusKey=focused?.dataset.focusKey;
  const frag=document.createDocumentFragment();
  const validGroups=new Set((tabGroups||[]).map(g=>g.id));
 
  // Render grouped tabs by folder
  for(const g of (tabGroups||[])){
   const members=state.tabs.filter(t=>t.groupId===g.id);
-  const shown=members.filter(match);
+  const shown=q&&g.name.toLowerCase().includes(q)?members:members.filter(match);
   if(q&&!shown.length&&!g.name.toLowerCase().includes(q))continue;
   const wrap=document.createElement("div");
   wrap.className="vgroup"+(g.collapsed?" collapsed":"");
@@ -141,6 +149,12 @@ function renderVerticalTabs(){
 
   const head=document.createElement("div");
   head.className="vgroupHead";
+  head.tabIndex=0;head.dataset.focusKey="group-"+g.id;
+  head.setAttribute("role","button");head.setAttribute("aria-expanded",String(!g.collapsed||!!q));
+  head.onkeydown=e=>{
+   if(e.target!==head||!["Enter"," "].includes(e.key))return;
+   e.preventDefault();head.click();
+  };
   head.title=g.name+" · "+members.length+" вкл. (перетащите вкладку сюда)";
   head.innerHTML='<span class="vgroupDot"></span><span class="vgroupChev vtabsOnlyFull">'+icon(g.collapsed?"chevronRight":"chevronDown")+'</span>'+
    '<span class="vgroupName vtabsOnlyFull trim">'+esc(g.name)+'</span><span class="vgroupCount vtabsOnlyFull">'+members.length+'</span>'+
@@ -158,10 +172,11 @@ function renderVerticalTabs(){
   };
   wrap.append(head);
 
-  if(!g.collapsed||q){
+  const visible=g.collapsed&&!q?shown.filter(t=>t.id===state.id):shown;
+  if(visible.length){
    const body=document.createElement("div");
    body.className="vgroupBody";
-   for(const t of shown)body.append(buildVtabRow(t,true));
+   for(const t of visible)body.append(buildVtabRow(t,true));
    wrap.append(body);
   }
   frag.append(wrap);
@@ -169,7 +184,7 @@ function renderVerticalTabs(){
 
  // Render ungrouped tabs
  const ungrouped=state.tabs.filter(t=>(!t.groupId||!validGroups.has(t.groupId))&&match(t));
- if(tabGroups.length&&ungrouped.length){
+ if(tabGroups.length&&ungrouped.length&&!q){
   const sep=document.createElement("div");
   sep.className="vgroupSep vtabsOnlyFull";
   sep.textContent="Открытые вкладки";
@@ -180,7 +195,7 @@ function renderVerticalTabs(){
  }
  for(const t of ungrouped)frag.append(buildVtabRow(t,false));
 
- if(!ungrouped.length&&!tabGroups.length&&q){
+ if(!frag.childElementCount&&q){
   const empty=document.createElement("div");
   empty.className="vtabsEmpty vtabsOnlyFull";
   empty.textContent="Ничего не найдено";
@@ -188,6 +203,7 @@ function renderVerticalTabs(){
  }
 
  list.replaceChildren(frag);
+ if(focusKey)Array.from(list.querySelectorAll("[data-focus-key]")).find(el=>el.dataset.focusKey===focusKey)?.focus({preventScroll:true});
  list.ondragover=e=>e.preventDefault();
  list.ondrop=e=>{
   if(e.target!==list)return;

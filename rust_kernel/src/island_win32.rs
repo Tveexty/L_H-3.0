@@ -862,6 +862,25 @@ impl OverlayRenderer {
         }
     }
 
+    fn paint_cover(buf: &mut [u8], w: usize, h: usize, x: f64, y: f64, size: f64, radius: f64, snap: &IslandOverlayState) {
+        if snap.primary_kind != "music" || snap.cover_rgb.len() != 48 * 48 * 3 { return; }
+        let n = size as usize;
+        for dy in 0..n {
+            for dx in 0..n {
+                let px = x as usize + dx;
+                let py = y as usize + dy;
+                if px >= w || py >= h { continue; }
+                let rx = (radius - dx.min(n - 1 - dx) as f64).max(0.0);
+                let ry = (radius - dy.min(n - 1 - dy) as f64).max(0.0);
+                if rx*rx + ry*ry > radius*radius { continue; }
+                let i = ((dy*48/n)*48 + dx*48/n)*3;
+                let o = (py*w + px)*4;
+                let c = &snap.cover_rgb[i..i+3];
+                buf[o..o+4].copy_from_slice(&[c[2], c[1], c[0], 255]);
+            }
+        }
+    }
+
     unsafe fn render_compact_content(
         &mut self,
         buf: &mut [u8],
@@ -877,7 +896,7 @@ impl OverlayRenderer {
         acc_b: u8,
     ) {
         // Left album / activity emblem pill
-        let badge_sz = (ch - 10.0).clamp(18.0, 26.0);
+        let badge_sz = (ch - 10.0).clamp(18.0, if snap.primary_kind == "music" { 48.0 } else { 26.0 });
         let bx = x + 7.0;
         let by = y + (ch - badge_sz) * 0.5;
         draw_rounded_sdf(buf, w, h, bx, by, badge_sz, badge_sz, 7.0, acc_r, acc_g, acc_b, 0.92);
@@ -895,6 +914,7 @@ impl OverlayRenderer {
             DT_CENTER, 255, 255, 255, 0.98,
         );
 
+        Self::paint_cover(buf,w,h,bx,by,badge_sz,7.0,snap);
         // Right live mini animated audio wave (when music playing!)
         let right_reserve = if snap.primary_kind == "music" { 42.0 } else { 14.0 };
         if snap.primary_kind == "music" {
@@ -987,6 +1007,7 @@ impl OverlayRenderer {
                 );
             }
 
+            Self::paint_cover(buf,w,h,x+pad,row1_y,art_sz,art_r,snap);
             // 5-bar symmetric animated equalizer on top right
             let eq_w = 34.0;
             let eq_x0 = x + cw - pad - eq_w;

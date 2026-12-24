@@ -17,7 +17,7 @@ import java.io.FileNotFoundException;
  * to Android's PackageInstaller (Android 7.0 through Android 15+).
  */
 public class ApkFileProvider extends ContentProvider {
-    public static final String AUTHORITY = "com.lumaos.connect.apkprovider";
+    public static final String AUTHORITY = "com.lumaos.connect.beta.apkprovider";
 
     public static Uri uriForUpdateApk() {
         return Uri.parse("content://" + AUTHORITY + "/LumaConnect_update.apk");

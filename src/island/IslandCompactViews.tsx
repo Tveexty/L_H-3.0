@@ -354,6 +354,25 @@ export const IslandCompactContent: React.FC<CompactViewProps> = ({
   if (primary.kind === 'music' && media.available) {
     const dom = media.dominant_hex || '#38bdf8';
     const isCircle = config.cover_shape === 'circle';
+    if (config.track_banner_enabled && trackBannerFlash) {
+      return (
+        <div className="relative flex items-center gap-3 w-full h-full px-3 text-white overflow-hidden" role="status" aria-live="polite"
+          style={{background: 'linear-gradient(120deg,' + dom + '66,#090a0d)'}}>
+          {media.thumbnail_base64 && <img src={media.thumbnail_base64} alt="" className="absolute inset-0 w-full h-full object-cover blur-xl opacity-40"/>}
+          <div className="absolute inset-0 bg-gradient-to-r from-black/20 via-black/60 to-black/70"/>
+          <div className={'relative shrink-0 overflow-hidden shadow-lg grid place-items-center w-12 h-12 ring-1 ring-white/20 ' + (isCircle ? 'rounded-full' : 'rounded-xl')}>
+            {media.thumbnail_base64 ? <img src={media.thumbnail_base64} alt="" className="w-full h-full object-cover"/> : <Music/>}
+          </div>
+          <div className="relative min-w-0 flex-1 leading-tight">
+            <div className="text-[9px] font-semibold uppercase tracking-wider truncate text-white/75">{media.source_app || 'Сейчас играет'}</div>
+            <div className="truncate text-sm font-bold my-0.5">{media.title}</div>
+            <div className="truncate text-xs text-white/80">{media.artist}</div>
+          </div>
+          <div className="relative shrink-0"><MiniFlowWave color="#fff" playing={media.is_playing}/></div>
+          {media.duration_sec > 0 && <div className="absolute bottom-0 left-0 h-0.5 bg-white/80" style={{width: Math.min(100, 100 * media.position_sec / media.duration_sec) + '%'}}/>}
+        </div>
+      );
+    }
     const useWave = config.expanded_music_style === 'flow_wave' || config.wave_seekbar_enabled;
     return (
       <div className="w-full h-full px-2.5 flex items-center justify-between gap-2 text-white select-none relative overflow-hidden">
@@ -379,11 +398,6 @@ export const IslandCompactContent: React.FC<CompactViewProps> = ({
             )}
           </div>
           <div className="min-w-0 leading-tight">
-            {config.track_banner_enabled && trackBannerFlash && (
-              <div className="text-[8px] font-black uppercase tracking-wider leading-none mb-0.5" style={{ color: dom }}>
-                ● Сейчас играет · {media.source_app || 'Плеер'}
-              </div>
-            )}
             <div className="text-[11px] font-bold truncate">{media.title}</div>
             {media.artist && !trackBannerFlash && (
               <div className="text-[9px] text-white/60 truncate">{media.artist}</div>

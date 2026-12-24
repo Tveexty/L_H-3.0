@@ -482,6 +482,6 @@ func winFocusNotificationApp(appName, appKey, aumid, title string) bool {
 	if iconic != 0 {
 		_, _, _ = notifProcShowWindow.Call(target, swRestore)
 	}
-	_, _, _ = notifProcSetForeground.Call(target)
-	return true
+	focused, _, _ := notifProcSetForeground.Call(target)
+	return focused != 0
 }

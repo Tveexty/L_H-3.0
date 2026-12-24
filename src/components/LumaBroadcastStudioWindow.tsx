@@ -1,3 +1,5 @@
+import {drawWinterScene} from './winterScene';
+import { beginProgram } from './creativeOutput';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Activity,
@@ -65,21 +67,25 @@ import {
 
 export type { BroadcastCodecInfo, BroadcastConfig, StudioScene, StudioSource, AudioTrack };
 
+const winter:StudioScene={id:'sc_winter',name:'Новогодний эфир',sources:[
+  {id:'src_winter',kind:'color',name:'Северное сияние · 2027',visible:true,locked:true,x:0,y:0,w:100,h:100,opacity:100}
+]};
 const DEFAULT_SCENES: StudioScene[] = [
+  winter,
   {
     id: 'sc_main',
     name: 'Основной экран + Камера',
     sources: [
       { id: 'src_disp', kind: 'display', name: 'Захват экрана (Монитор 1)', visible: true, locked: false, x: 0, y: 0, w: 100, h: 100, opacity: 100, monitorIndex: 1 },
       { id: 'src_cam', kind: 'webcam', name: 'Вебкамера (PiP)', visible: true, locked: false, x: 74, y: 66, w: 24, h: 30, opacity: 100, chromaKey: false, chromaColor: '#00ff00', chromaSimilarity: 72, filters: { maskShape: 'rounded' } },
-      { id: 'src_txt', kind: 'text', name: 'Плашка эфира', visible: true, locked: false, x: 3, y: 4, w: 36, h: 10, opacity: 92, textContent: 'LUMA BROADCAST STUDIO 2.0.4 · LIVE' },
+      { id: 'src_txt', kind: 'text', name: 'Плашка эфира', visible: true, locked: false, x: 3, y: 4, w: 36, h: 10, opacity: 92, textContent: 'LUMA BROADCAST STUDIO · СЦЕНА' },
     ],
   },
   {
     id: 'sc_game',
-    name: 'Игровой захват (60/120 FPS)',
+    name: 'Захват игры',
     sources: [
-      { id: 'src_game1', kind: 'game', name: 'Захват игры (DirectX / Vulkan)', visible: true, locked: false, x: 0, y: 0, w: 100, h: 100, opacity: 100 },
+      { id: 'src_game1', kind: 'game', name: 'Игра через захват экрана', visible: true, locked: false, x: 0, y: 0, w: 100, h: 100, opacity: 100 },
       { id: 'src_alert', kind: 'browser', name: 'Оверлей алертов / Чат', visible: true, locked: false, x: 70, y: 6, w: 27, h: 24, opacity: 95, browserUrl: 'https://alerts.local/overlay' },
     ],
   },
@@ -191,8 +197,8 @@ export const LumaBroadcastStudioWindow: React.FC<LumaBroadcastStudioWindowProps>
   onPushToast,
 }) => {
   const [scenes, setScenes] = useState<StudioScene[]>(DEFAULT_SCENES);
-  const [activeSceneId, setActiveSceneId] = useState<string>('sc_main');
-  const [programSceneId, setProgramSceneId] = useState<string>('sc_main');
+  const [activeSceneId, setActiveSceneId] = useState<string>('sc_winter');
+  const [programSceneId, setProgramSceneId] = useState<string>('sc_winter');
   const [selectedSourceId, setSelectedSourceId] = useState<string>('src_disp');
   const [studioMode, setStudioMode] = useState<boolean>(false);
   const [transitionType, setTransitionType] = useState<ObsTransitionKind>('fade');
@@ -237,7 +243,7 @@ export const LumaBroadcastStudioWindow: React.FC<LumaBroadcastStudioWindowProps>
   const [isStreaming, setIsStreaming] = useState(false);
   const [streamSeconds, setStreamSeconds] = useState(0);
   const [replayBufferActive, setReplayBufferActive] = useState(false);
-  const [virtualCamActive, setVirtualCamActive] = useState(false);
+
 
   // OBS Modals
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -267,7 +273,25 @@ export const LumaBroadcastStudioWindow: React.FC<LumaBroadcastStudioWindowProps>
   const micAnalyserRef = useRef<AnalyserNode | null>(null);
   const desktopAnalyserRef = useRef<AnalyserNode | null>(null);
   const mediaRecRef = useRef<MediaRecorder | null>(null);
-  const recChunksRef = useRef<Blob[]>([]);
+  const outputs = useRef<Partial<Record<'record'|'stream',Awaited<ReturnType<typeof beginProgram>>>>>({});
+  const [liveStatus, reportLive] = useState('');
+  const [recStatus, reportRec] = useState('');
+  const [dimensions,lockDimensions] = useState<number[]>();
+  const mounted = useRef(false);
+  const starting = useRef(new Set<string>());
+  const inputs = () => ({mic:micStreamRef.current,desktop:displayStreamRef.current});
+  useEffect(()=>{
+    mounted.current=true;
+    return ()=>{
+      mounted.current=false;
+      outputs.current.record?.stop();
+      outputs.current.stream?.stop();
+      if(replayRecRef.current?.state==='recording')replayRecRef.current.stop();
+    };
+  },[]);
+  useEffect(()=>{
+    for(const output of Object.values(outputs.current))output?.update(inputs(),audioTracks);
+  },[micActive,displayAudioActive,audioTracks]);
   const replayChunksRef = useRef<Blob[]>([]);
   const replayRecRef = useRef<MediaRecorder | null>(null);
   const collectionImportRef = useRef<HTMLInputElement | null>(null);
@@ -341,7 +365,11 @@ export const LumaBroadcastStudioWindow: React.FC<LumaBroadcastStudioWindowProps>
       }
       if (sRes?.ok) {
         const sd = await sRes.json();
-        if (Array.isArray(sd?.scenes) && sd.scenes.length > 0) setScenes(sd.scenes);
+        if (Array.isArray(sd?.scenes) && sd.scenes.length > 0) {
+          const first=sd.scenes[0].id;
+          setScenes(sd.scenes.some((s:StudioScene)=>s.id===winter.id)?sd.scenes:[...sd.scenes,winter]);
+          setActiveSceneId(first);setProgramSceneId(first);
+        }
         if (sd?.config) setConfig((prev) => ({ ...prev, ...sd.config }));
         if (Array.isArray(sd?.audioTracks) && sd.audioTracks.length > 0) {
           setAudioTracks(
@@ -442,7 +470,7 @@ export const LumaBroadcastStudioWindow: React.FC<LumaBroadcastStudioWindowProps>
       void fetch('/api/kernel/broadcast/state', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ scenes, config, audioTracks }),
+        body: JSON.stringify({ scenes, config:{...config,stream_key:""}, audioTracks }),
       }).catch(() => {});
     }, 900);
     return () => window.clearTimeout(id);
@@ -461,16 +489,6 @@ export const LumaBroadcastStudioWindow: React.FC<LumaBroadcastStudioWindowProps>
   }, [isStreaming]);
 
   const meterSampleBufRef = useRef<Float32Array<ArrayBuffer> | null>(null);
-  const recBlobUrlsRef = useRef<Set<string>>(new Set());
-
-  useEffect(() => {
-    const urls = recBlobUrlsRef.current;
-    return () => {
-      urls.forEach((u) => URL.revokeObjectURL(u));
-      urls.clear();
-    };
-  }, []);
-
   useEffect(() => {
     if (!micActive && !displayAudioActive) {
       const zeroed: Record<string, MeterReading> = {};
@@ -679,6 +697,9 @@ export const LumaBroadcastStudioWindow: React.FC<LumaBroadcastStudioWindowProps>
             ctx.textAlign = 'center';
             ctx.fillText(src.chromaKey ? 'Камера (Хромакей)' : 'Вебкамера', rx + rw / 2, ry + rh / 2 + 6);
           }
+        } else if (src.id==='src_winter'){
+          ctx.translate(rx,ry);
+          drawWinterScene(ctx,rw,rh,nowTs/1000);
         } else if (src.kind === 'color') {
           ctx.fillStyle = src.colorValue || '#1e293b';
           ctx.fillRect(rx, ry, rw, rh);
@@ -761,24 +782,6 @@ export const LumaBroadcastStudioWindow: React.FC<LumaBroadcastStudioWindowProps>
         }
       }
 
-      if (showLiveBadge && (isRecording || isStreaming)) {
-        ctx.save();
-        ctx.fillStyle = 'rgba(0,0,0,0.65)';
-        ctx.fillRect(W - 225, 14, 210, 32);
-        ctx.fillStyle = isStreaming ? '#ef4444' : '#f43f5e';
-        ctx.beginPath();
-        ctx.arc(W - 206, 30, 6, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = '#ffffff';
-        ctx.font = '700 13px monospace';
-        ctx.textAlign = 'left';
-        ctx.fillText(
-          `${isStreaming ? 'LIVE' : 'REC'} ${config.video_codec.toUpperCase()}`,
-          W - 192,
-          35
-        );
-        ctx.restore();
-      }
     },
     [displayActive, webcamActive, selectedSourceId, isRecording, isStreaming, config, monitors]
   );
@@ -789,8 +792,13 @@ export const LumaBroadcastStudioWindow: React.FC<LumaBroadcastStudioWindowProps>
       const t0 = performance.now();
       const p = perfStatsRef.current;
 
-      const targetFrameMs = 1000 / Math.min(60, Math.max(10, config.fps || 60));
+      const capturing = Object.keys(outputs.current).length>0 || replayBufferActive;
+      const targetFrameMs=1000/Math.min(capturing?60:30, Math.max(10,config.fps||60));
       const dt = now - p.lastFrameTs;
+      if(dt+0.8 < targetFrameMs || (!capturing && (document.hidden||!programCanvasRef.current?.getClientRects().length))) {
+        raf = requestAnimationFrame(render);
+        return;
+      }
       p.lastFrameTs = now;
       p.totalFrames += 1;
       if (dt > targetFrameMs * 1.65 && dt < 2000) {
@@ -804,7 +812,7 @@ export const LumaBroadcastStudioWindow: React.FC<LumaBroadcastStudioWindowProps>
         drawSceneToCanvas(
           programCanvasRef.current,
           studioMode ? programScene : activeScene,
-          !studioMode,
+          false,
           true,
           now
         );
@@ -828,7 +836,7 @@ export const LumaBroadcastStudioWindow: React.FC<LumaBroadcastStudioWindowProps>
     };
     raf = requestAnimationFrame(render);
     return () => cancelAnimationFrame(raf);
-  }, [activeScene, programScene, studioMode, config.fps, drawSceneToCanvas]);
+  }, [activeScene, programScene, studioMode, config.fps, replayBufferActive,drawSceneToCanvas]);
 
   const handleCanvasPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const cvs = e.currentTarget;
@@ -913,6 +921,7 @@ export const LumaBroadcastStudioWindow: React.FC<LumaBroadcastStudioWindowProps>
           setDisplayAudioActive(false);
         }
       }
+      if (!stream.getAudioTracks().length) onPushToast('Системный звук', 'Источник не передал звук. При выборе экрана включите передачу аудио.', 'warning');
       stream.getVideoTracks()[0]?.addEventListener('ended', () => {
         displayStreamRef.current?.getTracks().forEach((tr) => tr.stop());
         displayStreamRef.current = null;
@@ -1002,7 +1011,7 @@ export const LumaBroadcastStudioWindow: React.FC<LumaBroadcastStudioWindowProps>
       collection: collectionName,
       exported_at: new Date().toISOString(),
       scenes,
-      config,
+      config:{...config,stream_key:""},
       audioTracks,
     };
     const blob = new Blob([JSON.stringify(bundle, null, 2)], { type: 'application/json' });
@@ -1055,160 +1064,68 @@ export const LumaBroadcastStudioWindow: React.FC<LumaBroadcastStudioWindowProps>
     return { mime: 'video/webm', ext: 'webm' };
   };
 
-  const toggleRecording = async () => {
-    if (isRecording) {
-      void fetch('/api/kernel/broadcast/native-record', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'stop' }),
-      })
-        .then((r) => r.json())
-        .then((d) => {
-          if (Array.isArray(d?.recordings)) setRecordings(d.recordings);
-        })
-        .catch(() => {});
-
-      if (mediaRecRef.current && mediaRecRef.current.state !== 'inactive') {
-        mediaRecRef.current.stop();
-      }
-      liveBitrateRef.current = { kbps: 0, totalBytes: 0 };
-      setIsRecording(false);
-      setIsPaused(false);
+  const toggleOutput = async (kind:'record'|'stream') => {
+    const live=kind==='stream';
+    const report=live?reportLive:reportRec;
+    if(starting.current.has(kind))return;
+    const running=outputs.current[kind];
+    if(running){
+      report('Завершение…');
+      running.stop();
+      if(!live)mediaRecRef.current=null;
       return;
     }
-
-    if (ffmpegAvailable && !displayActive && !webcamActive) {
-      try {
-        const r = await fetch('/api/kernel/broadcast/native-record', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ action: 'start', config }),
-        });
-        const d = await r.json();
-        if (d?.ok) {
-          setRecSeconds(0);
-          setIsRecording(true);
-          setIsPaused(false);
-          liveBitrateRef.current = { kbps: config.video_bitrate_kbps, totalBytes: 0 };
-          onPushToast('Luma Broadcast Studio', `Нативная запись (${config.video_codec.toUpperCase()} · ${config.container.toUpperCase()}) запущена`, 'success');
-          return;
-        }
-      } catch {
-        /* fallback */
-      }
+    const canvas=programCanvasRef.current;
+    if(!canvas)return;
+    if(live&&!config.stream_server.trim()){
+      setSettingsTab('stream');setSettingsOpen(true);return;
     }
-
-    const cvs = programCanvasRef.current;
-    if (!cvs) return;
-    try {
-      const stream = cvs.captureStream(Math.min(60, config.fps));
-      if (micStreamRef.current && !audioTracks.find((t) => t.kind === 'mic')?.muted) {
-        micStreamRef.current.getAudioTracks().forEach((t) => stream.addTrack(t));
-      }
-      if (displayStreamRef.current && !audioTracks.find((t) => t.kind === 'desktop')?.muted) {
-        displayStreamRef.current.getAudioTracks().forEach((t) => stream.addTrack(t));
-      }
-      const { mime, ext } = pickBrowserMime();
-      const targetBps = Math.max(
-        1500,
-        config.output_mode === 'advanced' ? config.rec_bitrate_kbps : config.video_bitrate_kbps
-      );
-      const mr = new MediaRecorder(stream, {
-        mimeType: mime,
-        videoBitsPerSecond: targetBps * 1000,
-        audioBitsPerSecond: Math.max(96, config.audio_bitrate_kbps) * 1000,
-      });
-      recChunksRef.current = [];
-      liveBitrateRef.current = { kbps: 0, totalBytes: 0 };
-      mr.ondataavailable = (ev) => {
-        if (ev.data && ev.data.size > 0) {
-          recChunksRef.current.push(ev.data);
-          liveBitrateRef.current = {
-            kbps: Math.round((ev.data.size * 8) / 1000),
-            totalBytes: liveBitrateRef.current.totalBytes + ev.data.size,
-          };
-        }
-      };
-      mr.onstop = async () => {
-        const blob = new Blob(recChunksRef.current, { type: mime });
-        const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
-        const fileName = `LumaStudio_${stamp}_${config.video_codec}.${ext}`;
-        liveBitrateRef.current = { kbps: 0, totalBytes: 0 };
-        try {
-          const resp = await fetch(`/api/kernel/broadcast/save-blob?name=${encodeURIComponent(fileName)}`, {
-            method: 'POST',
-            body: blob,
-          });
-          const resData = await resp.json();
-          if (resData?.ok) {
-            if (Array.isArray(resData.recordings)) setRecordings(resData.recordings);
-            onPushToast('Запись сохранена', `${fileName} (${(blob.size / (1024 * 1024)).toFixed(2)} МБ)`, 'success');
-            return;
+    starting.current.add(kind);
+    report(live?'Проверка подключения…':'Подготовка…');
+    let confirmed=false;
+    try{
+      const output=await beginProgram(canvas, config,kind,inputs(),audioTracks,{
+        progress(frames,kbps,totalBytes){
+          if(live||!outputs.current.stream)liveBitrateRef.current={kbps,totalBytes};
+          if(frames>0){
+            report((live?'Эфир':'Запись')+' · '+frames+' кадров');
+            if(!confirmed&&live){
+              setIsStreaming(true);setStreamSeconds(0);
+              if(config.auto_record_on_stream&&!outputs.current.record)void toggleOutput('record');
+            }
+            confirmed=true;
           }
-        } catch {
-          /* fallback download */
+        },
+        completed(file,error){
+          delete outputs.current[kind];
+          if(!Object.keys(outputs.current).length){
+            lockDimensions(undefined);
+            liveBitrateRef.current={kbps:0,totalBytes:0};
+          }
+          report(error||'');
+          if(live)setIsStreaming(false);
+          else{setIsRecording(false);setIsPaused(false);mediaRecRef.current=null}
+          if(error)onPushToast('Creative Studio',error,'warning');
+          else if(file){
+            onPushToast('Запись сохранена',file,'success');
+            void fetch('/api/kernel/broadcast/recordings').then(r=>r.json()).then(d=>setRecordings(d.recordings||[])).catch(()=>{});
+          }else onPushToast('Трансляция','Вывод FFmpeg завершён','info');
         }
-        const recUrl = URL.createObjectURL(blob);
-        recBlobUrlsRef.current.add(recUrl);
-        const a = document.createElement('a');
-        a.href = recUrl;
-        a.download = fileName;
-        a.click();
-        window.setTimeout(() => {
-          URL.revokeObjectURL(recUrl);
-          recBlobUrlsRef.current.delete(recUrl);
-        }, 4000);
-        onPushToast('Запись сохранена', fileName, 'success');
-      };
-      mr.start(1000);
-      mediaRecRef.current = mr;
-      setRecSeconds(0);
-      setIsRecording(true);
-      setIsPaused(false);
-      onPushToast('Luma Broadcast Studio', `Запись запущена (${mime} · ${targetBps} kbps)`, 'success');
-    } catch {
-      onPushToast('Luma Broadcast Studio', 'Не удалось инициализировать кодек записи', 'warning');
-    }
-  };
-
-  const toggleStream = async () => {
-    if (isStreaming) {
-      await fetch('/api/kernel/broadcast/stream', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'stop' }),
-      }).catch(() => {});
-      setIsStreaming(false);
-      onPushToast('Трансляция завершена', 'Эфир остановлен', 'info');
-      return;
-    }
-    if (!config.stream_server.trim()) {
-      setSettingsTab('stream');
-      setSettingsOpen(true);
-      onPushToast('Трансляция', 'Укажите RTMP/SRT сервер и ключ потока', 'warning');
-      return;
-    }
-    try {
-      const r = await fetch('/api/kernel/broadcast/stream', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'start', config }),
       });
-      const d = await r.json();
-      if (d?.ok) {
-        setStreamSeconds(0);
-        setIsStreaming(true);
-        if (config.auto_record_on_stream && !isRecording) {
-          void toggleRecording();
-        }
-        onPushToast('Эфир запущен', `${config.stream_service} · ${config.stream_proto} · ${config.video_bitrate_kbps} kbps`, 'success');
-      } else {
-        onPushToast('Трансляция', d?.error || 'Для прямого RTMP/SRT установите FFmpeg в систему', 'warning');
-      }
-    } catch {
-      onPushToast('Трансляция', 'Ошибка запуска трансляции', 'warning');
-    }
+      if(!mounted.current){output.stop();return}
+      outputs.current[kind]=output;
+      lockDimensions([canvas.width,canvas.height]);
+      if(!live){
+        mediaRecRef.current=output.recorder;
+        setRecSeconds(0);setIsRecording(true);setIsPaused(false);report('Запись сцены');
+      }else report('Подключение…');
+    }catch(e){
+      report((e as Error).message);
+      onPushToast('Creative Studio',(e as Error).message,'warning');
+    }finally{starting.current.delete(kind)}
   };
+  const toggleRecording = () => toggleOutput('record');
+  const toggleStream = () => toggleOutput('stream');
 
   const toggleReplayBuffer = () => {
     if (replayBufferActive) {
@@ -1277,7 +1194,7 @@ export const LumaBroadcastStudioWindow: React.FC<LumaBroadcastStudioWindowProps>
         void toggleRecording();
       } else if (matchKeyboardCombo(e, hk.pause_record) && isRecording) {
         e.preventDefault();
-        if (mediaRecRef.current) {
+        if (mediaRecRef.current && mediaRecRef.current.state!=='inactive') {
           if (isPaused) mediaRecRef.current.resume();
           else mediaRecRef.current.pause();
         }
@@ -1412,7 +1329,7 @@ export const LumaBroadcastStudioWindow: React.FC<LumaBroadcastStudioWindowProps>
   const panelCls = isDark ? 'bg-[#12151f] border-white/10' : 'bg-white border-zinc-200';
 
   return (
-    <div className={`h-full w-full flex flex-col overflow-hidden text-xs ${isDark ? 'bg-[#0a0c12] text-zinc-100' : 'bg-zinc-100 text-zinc-900'}`}>
+    <div className={`h-full w-full flex flex-col overflow-auto text-xs ${isDark ? 'bg-[#0a0c12] text-zinc-100' : 'bg-zinc-100 text-zinc-900'}`}>
       <video ref={displayVideoRef} className="hidden" muted playsInline />
       <video ref={webcamVideoRef} className="hidden" muted playsInline />
       <input
@@ -1474,9 +1391,9 @@ export const LumaBroadcastStudioWindow: React.FC<LumaBroadcastStudioWindowProps>
             <Radio className="w-4 h-4" />
           </span>
           <div>
-            <div className="font-black text-xs leading-none">Luma Broadcast Studio 2.0.4</div>
+            <div className="font-black text-xs leading-none">Luma Broadcast Studio H26.12.13</div>
             <div className="text-[10px] opacity-60 mt-0.5 font-mono">
-              {config.video_codec.toUpperCase()} · {config.container.toUpperCase()} · {config.width}×{config.height} @ {config.fps} FPS
+              {isStreaming?"H.264":config.container==="webm"?"VP8":config.video_codec.toUpperCase()} · {config.container.toUpperCase()} · {config.width}×{config.height} @ {Math.min(60,config.fps)} FPS
             </div>
           </div>
         </div>
@@ -1583,8 +1500,8 @@ export const LumaBroadcastStudioWindow: React.FC<LumaBroadcastStudioWindowProps>
           <div className="relative w-full flex-1 flex items-center justify-center min-h-0">
             <canvas
               ref={programCanvasRef}
-              width={1280}
-              height={720}
+              width={dimensions?.[0] ?? Math.min(3840,config.width)}
+              height={dimensions?.[1] ?? Math.min(2160,config.height)}
               onPointerDown={!studioMode ? handleCanvasPointerDown : undefined}
               onPointerMove={!studioMode ? handleCanvasPointerMove : undefined}
               onPointerUp={!studioMode ? handleCanvasPointerUp : undefined}
@@ -1613,7 +1530,7 @@ export const LumaBroadcastStudioWindow: React.FC<LumaBroadcastStudioWindowProps>
               <div className="pt-1.5 border-t border-white/10 text-[10px] space-y-1 opacity-75">
                 <div>GPU: {telemetry.gpuName || 'Авто'}</div>
                 <div>Кодек: {config.video_codec} ({config.rate_control})</div>
-                <div>Движок: {ffmpegAvailable ? 'FFmpeg HW' : 'Canvas + WebAudio'}</div>
+                <div>Движок: {ffmpegAvailable ? 'FFmpeg' : 'Canvas + WebAudio'}</div>
                 <div>Мониторов: {monitors.length} · Аудио: {audioOutputs.length}/{audioInputs.length}</div>
               </div>
             </div>
@@ -1738,9 +1655,9 @@ export const LumaBroadcastStudioWindow: React.FC<LumaBroadcastStudioWindowProps>
       </div>
 
       {/* Bottom 5-Dock OBS Deck: Scenes | Sources (with Z-Order & Duplicate) | Audio Mixer | Transitions | Controls */}
-      <div className="h-56 shrink-0 border-t border-white/10 p-2 grid grid-cols-2 lg:grid-cols-5 gap-2 overflow-y-auto">
+      <div className="h-60 shrink-0 border-t border-white/10 p-2 grid grid-cols-2 md:grid-cols-5 gap-2 overflow-y-auto">
         {/* Dock 1: Scenes */}
-        <div className={`rounded-xl border flex flex-col overflow-hidden ${panelCls}`}>
+        <div className={`rounded-xl border flex flex-col overflow-auto ${panelCls}`}>
           <div className="px-2.5 py-1.5 border-b border-white/10 flex items-center justify-between font-bold text-[11px]">
             <span className="flex items-center gap-1.5"><Layers className="w-3.5 h-3.5 text-sky-400" /> Сцены</span>
             <button type="button" onClick={addScene} className="p-0.5 rounded hover:bg-white/10 cursor-pointer" title="Добавить сцену">
@@ -1861,7 +1778,7 @@ export const LumaBroadcastStudioWindow: React.FC<LumaBroadcastStudioWindowProps>
         </div>
 
         {/* Dock 3: Real dBFS Audio Mixer */}
-        <div className={`rounded-xl border flex flex-col overflow-hidden ${panelCls}`}>
+        <div className={`rounded-xl border flex flex-col overflow-auto ${panelCls}`}>
           <div className="px-2.5 py-1.5 border-b border-white/10 flex items-center justify-between font-bold text-[11px]">
             <span className="flex items-center gap-1.5"><Volume2 className="w-3.5 h-3.5 text-emerald-400" /> Микшер аудио</span>
             <button type="button" onClick={() => setAdvAudioOpen(true)} className="text-[10px] text-sky-400 hover:underline cursor-pointer">
@@ -1951,7 +1868,7 @@ export const LumaBroadcastStudioWindow: React.FC<LumaBroadcastStudioWindowProps>
         </div>
 
         {/* Dock 4: OBS Scene Transitions (Fade, Cut, Slide, Wipe, Luma Wipe, Stinger) & Replay */}
-        <div className={`rounded-xl border flex flex-col overflow-hidden ${panelCls}`}>
+        <div className={`rounded-xl border flex flex-col overflow-auto ${panelCls}`}>
           <div className="px-2.5 py-1.5 border-b border-white/10 font-bold text-[11px] flex items-center gap-1.5">
             <Film className="w-3.5 h-3.5 text-amber-400" /> Переходы сцен
           </div>
@@ -1995,11 +1912,14 @@ export const LumaBroadcastStudioWindow: React.FC<LumaBroadcastStudioWindowProps>
         </div>
 
         {/* Dock 5: OBS Controls */}
-        <div className={`rounded-xl border flex flex-col overflow-hidden ${panelCls}`}>
+        <div className={`rounded-xl border flex flex-col overflow-auto ${panelCls}`}>
           <div className="px-2.5 py-1.5 border-b border-white/10 font-bold text-[11px] flex items-center gap-1.5">
             <Settings className="w-3.5 h-3.5 text-rose-400" /> Управление
           </div>
           <div className="p-2 space-y-1.5 flex-1 overflow-y-auto">
+            <div className="text-[10px] leading-4 text-cyan-300 break-words" role="status">
+              {liveStatus||'Эфир · FFmpeg H.264 + AAC'}<br/>{recStatus|| (ffmpegAvailable?'Запись сцены · FFmpeg':'Для записи и эфира нужен FFmpeg')}
+            </div>
             <button
               type="button"
               onClick={() => void toggleStream()}
@@ -2007,7 +1927,7 @@ export const LumaBroadcastStudioWindow: React.FC<LumaBroadcastStudioWindowProps>
                 isStreaming ? 'bg-rose-600 text-white animate-pulse' : 'bg-white/[0.08] hover:bg-rose-500/30'
               }`}
             >
-              <Radio className="w-3.5 h-3.5" /> {isStreaming ? `Стоп эфир (${formatSec(streamSeconds)})` : 'Запустить трансляцию'}
+              <Radio className="w-3.5 h-3.5" /> {isStreaming ? `Стоп эфир (${formatSec(streamSeconds)})` : outputs.current.stream?'Отменить подключение':'Запустить трансляцию'}
             </button>
 
             <div className="flex gap-1">
@@ -2025,7 +1945,7 @@ export const LumaBroadcastStudioWindow: React.FC<LumaBroadcastStudioWindowProps>
                 <button
                   type="button"
                   onClick={() => {
-                    if (mediaRecRef.current) {
+                    if (mediaRecRef.current && mediaRecRef.current.state!=='inactive') {
                       if (isPaused) mediaRecRef.current.resume();
                       else mediaRecRef.current.pause();
                     }
@@ -2039,18 +1959,7 @@ export const LumaBroadcastStudioWindow: React.FC<LumaBroadcastStudioWindowProps>
               )}
             </div>
 
-            <button
-              type="button"
-              onClick={() => {
-                setVirtualCamActive((v) => !v);
-                onPushToast('Виртуальная камера', !virtualCamActive ? 'Виртуальная камера Luma активирована' : 'Отключена', 'info');
-              }}
-              className={`w-full py-1 rounded-lg text-[10.5px] font-bold flex items-center justify-center gap-1 cursor-pointer ${
-                virtualCamActive ? 'bg-violet-500 text-white' : 'bg-white/[0.06] hover:bg-white/12'
-              }`}
-            >
-              <Camera className="w-3 h-3" /> {virtualCamActive ? 'Вирт. камера ВКЛ' : 'Виртуальная камера'}
-            </button>
+            <button type="button" className="py-1 rounded-lg bg-white/10 hover:bg-white/20" onClick={takeOutputScreenshot}>Снимок программы</button>
 
             <div className="flex gap-1">
               <button

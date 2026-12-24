@@ -316,7 +316,7 @@ func getIslandV2MediaState(kernel *LumaKernel) IslandV2MediaState {
 	if m.Title != "" && (key != cachedKey || (thumb == "" && time.Since(lastFetch) > 8*time.Second)) {
 		// Fast path: check thumbnail already captured inside the persistent WinRT SMTC watcher (0 extra PowerShell spawns!)
 		if rawFast := kernel.probe.GetCachedMediaThumbnail(key); len(rawFast) > 64 {
-			newThumb := "data:image/png;base64," + base64.StdEncoding.EncodeToString(rawFast)
+			newThumb := "data:" + http.DetectContentType(rawFast) + ";base64," + base64.StdEncoding.EncodeToString(rawFast)
 			newHex := extractDominantHexFromImageBytes(rawFast)
 			islandThumbMu.Lock()
 			islandThumbKey = key
@@ -330,13 +330,15 @@ func getIslandV2MediaState(kernel *LumaKernel) IslandV2MediaState {
 			islandThumbMu.Lock()
 			islandThumbKey = key
 			islandThumbFetched = time.Now()
+			thumb, domHex = "", deterministicAlbumColor(m.Title)
+			islandThumbBase64, islandThumbDomHex = thumb, domHex
 			islandThumbMu.Unlock()
 			go func(k, title string) {
 				rawImg := fetchWindowsGSMTCThumbnailOS()
 				newThumb := ""
 				newHex := deterministicAlbumColor(title)
 				if len(rawImg) > 64 {
-					newThumb = "data:image/png;base64," + base64.StdEncoding.EncodeToString(rawImg)
+					newThumb = "data:" + http.DetectContentType(rawImg) + ";base64," + base64.StdEncoding.EncodeToString(rawImg)
 					newHex = extractDominantHexFromImageBytes(rawImg)
 				}
 				islandThumbMu.Lock()
@@ -384,26 +386,15 @@ func getIslandV2MediaState(kernel *LumaKernel) IslandV2MediaState {
 // ---------- 3. NotificationProvider & Incoming Call State ----------
 
 type islandV2NotifState struct {
-	mu            sync.RWMutex
-	dismissedIDs  map[string]bool
-	activeCall    IslandV2Call
-	customNotifs  []IslandV2Notification
-	replyLog      []map[string]interface{}
-	simDownloads  []IslandV2Download
+	mu           sync.RWMutex
+	dismissedIDs map[string]bool
+	activeCall   IslandV2Call
+	customNotifs []IslandV2Notification
+	simDownloads []IslandV2Download
 }
 
 var islandNotifStore = &islandV2NotifState{
 	dismissedIDs: map[string]bool{},
-}
-
-func isCallNotification(app, title, body string) bool {
-	s := strings.ToLower(app + " " + title + " " + body)
-	hasApp := strings.Contains(s, "telegram") || strings.Contains(s, "discord") ||
-		strings.Contains(s, "phone") || strings.Contains(s, "связь с телефоном") ||
-		strings.Contains(s, "whatsapp") || strings.Contains(s, "teams") || strings.Contains(s, "zoom")
-	hasCallWord := strings.Contains(s, "входящий звонок") || strings.Contains(s, "incoming call") ||
-		strings.Contains(s, "звонит") || strings.Contains(s, "calling you") || strings.Contains(s, "видеозвонок")
-	return hasApp && hasCallWord
 }
 
 func collectIslandV2Notifications(notifBridge *OSNotificationBridge) ([]IslandV2Notification, IslandV2Call) {
@@ -427,25 +418,7 @@ func collectIslandV2Notifications(notifBridge *OSNotificationBridge) ([]IslandV2
 			if dismissedCopy[it.ID] {
 				continue
 			}
-			if !call.Active && isCallNotification(it.App, it.Title, it.Body) {
-				call = IslandV2Call{
-					Active:      true,
-					ID:          it.ID,
-					App:         it.App,
-					Caller:      firstNonEmpty(it.Sender, it.Title, it.App),
-					Subtitle:    firstNonEmpty(it.Body, "Входящий звонок"),
-					Avatar:      it.AvatarURL,
-					State:       "incoming",
-					StartedAtMs: it.Timestamp,
-				}
-				continue
-			}
-			canReply := strings.Contains(strings.ToLower(it.App), "telegram") ||
-				strings.Contains(strings.ToLower(it.App), "discord") ||
-				strings.Contains(strings.ToLower(it.App), "whatsapp") ||
-				strings.Contains(strings.ToLower(it.App), "vk") ||
-				strings.Contains(strings.ToLower(it.App), "sms") ||
-				strings.Contains(strings.ToLower(it.App), "phone")
+			// Windows notifications have no proven call-control capability.
 			out = append(out, IslandV2Notification{
 				ID:         it.ID,
 				App:        firstNonEmpty(it.App, "Windows"),
@@ -454,7 +427,7 @@ func collectIslandV2Notifications(notifBridge *OSNotificationBridge) ([]IslandV2
 				Body:       it.Body,
 				Avatar:     it.AvatarURL,
 				Timestamp:  it.Timestamp,
-				CanReply:   canReply,
+				CanReply:   false,
 				WinNotifID: it.WinNotifID,
 			})
 		}

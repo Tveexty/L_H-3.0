@@ -36,6 +36,24 @@ export interface LumaNotesCanvasWindowProps {
   onPushToast: (title: string, msg: string, level?: 'info' | 'success' | 'warning') => void;
 }
 
+// Serialize mutations across quick close/reopen. Failed edits remain recoverable in this session.
+let writes = Promise.resolve();
+const drafts = new Map<string, NoteCanvasItem>();
+function enqueueNote(body: { action: 'save'; note: NoteCanvasItem } | { action: 'delete'; id: string }) {
+  const result = writes.then(async () => {
+    const res = await fetch('/api/kernel/notes', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    if (!res.ok || !(await res.json()).ok) throw new Error('notes');
+    if (body.action === 'save' && drafts.get(body.note.id) === body.note) drafts.delete(body.note.id);
+    if (body.action === 'delete') drafts.delete(body.id);
+  });
+  writes = result.catch(() => {});
+  return result;
+}
+
 const PEN_COLORS = ['#38bdf8', '#f43f5e', '#f59e0b', '#10b981', '#a855f7', '#ffffff', '#111827'];
 
 export const LumaNotesCanvasWindow: React.FC<LumaNotesCanvasWindowProps> = ({ isDark, onPushToast }) => {
@@ -55,27 +73,73 @@ export const LumaNotesCanvasWindow: React.FC<LumaNotesCanvasWindowProps> = ({ is
   });
   const fileRef = useRef<HTMLInputElement>(null);
 
-  const loadNotes = async () => {
-    try {
-      const r = await fetch('/api/kernel/notes');
-      if (r.ok) {
-        const d = await r.json();
-        if (Array.isArray(d?.notes)) {
-          setNotes(d.notes);
-          if (!activeId && d.notes.length > 0) setActiveId(d.notes[0].id);
-        }
-      }
-    } catch {
-      /* offline */
-    }
+  const timers = useRef(new Map<string, number>());
+  const edited = useRef(new Set<string>());
+  const flush = (id: string) => {
+    const timer = timers.current.get(id);
+    if (timer === undefined) return;
+    clearTimeout(timer);
+    timers.current.delete(id);
+    const note = drafts.get(id);
+    if (note)
+      void enqueueNote({ action: 'save', note }).catch(() =>
+        onPushToast('Luma Notes', 'Не удалось сохранить заметку. Повторите сохранение до выхода из Luma.', 'warning'),
+      );
   };
 
   useEffect(() => {
-    void loadNotes();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    let disposed = false;
+    async function load() {
+      await writes;
+      let saved: NoteCanvasItem[] = [];
+      try {
+        const res = await fetch('/api/kernel/notes', { cache: 'no-store' });
+        if (!res.ok) throw new Error();
+        const body = await res.json();
+        if (!body.ok || !Array.isArray(body.notes)) throw new Error();
+        saved = body.notes;
+      } catch {
+        if (!disposed) onPushToast('Luma Notes', 'Не удалось загрузить заметки с диска', 'warning');
+      }
+      if (disposed) return;
+      setNotes((current) => {
+        const merged = new Map(saved.map((n) => [n.id, n]));
+        for (const n of drafts.values()) merged.set(n.id, n);
+        for (const n of current) if (edited.current.has(n.id)) merged.set(n.id, n);
+        return Array.from(merged.values());
+      });
+    }
+    void load();
+    const flushAll = () => Array.from(timers.current.keys()).forEach(flush);
+    window.addEventListener('pagehide', flushAll);
+    return () => {
+      disposed = true;
+      window.removeEventListener('pagehide', flushAll);
+      flushAll();
+    };
   }, []);
 
+  const editText = (note: NoteCanvasItem) => {
+    edited.current.add(note.id);
+    drafts.set(note.id, note);
+    setNotes((prev) => prev.map((n) => (n.id === note.id ? note : n)));
+    clearTimeout(timers.current.get(note.id));
+    timers.current.set(
+      note.id,
+      window.setTimeout(() => flush(note.id), 350),
+    );
+  };
+
   const activeNote = notes.find((n) => n.id === activeId) || notes[0] || null;
+
+  useEffect(() => {
+    setUndoStack([]);
+    drawingRef.current.active = false;
+    const id = activeNote?.id;
+    return () => {
+      if (id) flush(id);
+    };
+  }, [activeNote?.id]);
 
   // Hydrate canvas layer when switching note or tab
   useEffect(() => {
@@ -85,16 +149,18 @@ export const LumaNotesCanvasWindow: React.FC<LumaNotesCanvasWindowProps> = ({ is
     if (!ctx) return;
     ctx.clearRect(0, 0, canvas.width, canvas.height);
 
+    let disposed = false;
     const drawLayer = () => {
       if (!activeNote.canvas_data_url) return;
       const img = new Image();
-      img.onload = () => ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      img.onload = () => !disposed && ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
       img.src = activeNote.canvas_data_url;
     };
 
     if (activeNote.canvas_bg_image) {
       const bg = new Image();
       bg.onload = () => {
+        if (disposed) return;
         ctx.drawImage(bg, 0, 0, canvas.width, canvas.height);
         drawLayer();
       };
@@ -102,23 +168,22 @@ export const LumaNotesCanvasWindow: React.FC<LumaNotesCanvasWindowProps> = ({ is
     } else {
       drawLayer();
     }
+    return () => {
+      disposed = true;
+    };
   }, [tab, activeNote?.id, activeNote?.canvas_bg_image]);
 
   const saveNoteToBackend = async (updated: NoteCanvasItem, silent = false) => {
+    clearTimeout(timers.current.get(updated.id));
+    timers.current.delete(updated.id);
+    edited.current.add(updated.id);
+    drafts.set(updated.id, updated);
     setNotes((prev) => prev.map((n) => (n.id === updated.id ? updated : n)));
     try {
-      const r = await fetch('/api/kernel/notes', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'save', note: updated }),
-      });
-      if (r.ok) {
-        const d = await r.json();
-        if (Array.isArray(d?.notes)) setNotes(d.notes);
-        if (!silent) onPushToast('Luma Notes', 'Заметка сохранена в %AppData%\\LumaOS\\', 'success');
-      }
+      await enqueueNote({ action: 'save', note: updated });
+      if (!silent) onPushToast('Luma Notes', 'Заметка сохранена', 'success');
     } catch {
-      /* ignore */
+      onPushToast('Luma Notes', 'Запись не выполнена. Проверьте свободное место и повторите сохранение.', 'warning');
     }
   };
 
@@ -140,13 +205,14 @@ export const LumaNotesCanvasWindow: React.FC<LumaNotesCanvasWindowProps> = ({ is
   };
 
   const deleteNote = async (id: string) => {
-    setNotes((prev) => prev.filter((n) => n.id !== id));
-    if (activeId === id) setActiveId('');
-    await fetch('/api/kernel/notes', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'delete', id }),
-    }).catch(() => {});
+    flush(id);
+    try {
+      await enqueueNote({ action: 'delete', id });
+      setNotes((prev) => prev.filter((n) => n.id !== id));
+      if (activeId === id) setActiveId('');
+    } catch {
+      onPushToast('Luma Notes', 'Не удалось удалить заметку', 'warning');
+    }
   };
 
   const insertImageIntoNote = (dataUrl: string, setAsCanvasBg = false) => {
@@ -291,17 +357,20 @@ export const LumaNotesCanvasWindow: React.FC<LumaNotesCanvasWindowProps> = ({ is
   };
 
   const handleUndo = () => {
-    if (!canvasRef.current || undoStack.length === 0) return;
+    if (!activeNote || !canvasRef.current || undoStack.length === 0) return;
     const last = undoStack[undoStack.length - 1];
     setUndoStack((prev) => prev.slice(0, -1));
-    const ctx = canvasRef.current.getContext('2d');
+    const canvas = canvasRef.current;
+    const ctx = canvas.getContext('2d');
     if (!ctx) return;
     const img = new Image();
     img.onload = () => {
-      ctx.clearRect(0, 0, canvasRef.current!.width, canvasRef.current!.height);
+      if (canvasRef.current !== canvas) return;
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
       ctx.drawImage(img, 0, 0);
     };
     img.src = last;
+    void saveNoteToBackend({ ...activeNote, canvas_data_url: last }, true);
   };
 
   return (
@@ -351,8 +420,8 @@ export const LumaNotesCanvasWindow: React.FC<LumaNotesCanvasWindowProps> = ({ is
                 activeNote?.id === n.id
                   ? 'border-sky-400/60 bg-sky-500/15'
                   : isDark
-                  ? 'border-white/[0.06] bg-white/[0.03] hover:bg-white/[0.06]'
-                  : 'border-zinc-200 bg-white hover:bg-zinc-100'
+                    ? 'border-white/[0.06] bg-white/[0.03] hover:bg-white/[0.06]'
+                    : 'border-zinc-200 bg-white hover:bg-zinc-100'
               }`}
             >
               <div className="flex items-center justify-between gap-1">
@@ -377,11 +446,8 @@ export const LumaNotesCanvasWindow: React.FC<LumaNotesCanvasWindowProps> = ({ is
           >
             <input
               value={activeNote.title}
-              onChange={(e) =>
-                setNotes((prev) =>
-                  prev.map((n) => (n.id === activeNote.id ? { ...n, title: e.target.value } : n))
-                )
-              }
+              onChange={(e) => editText({ ...activeNote, title: e.target.value })}
+              onBlur={() => flush(activeNote.id)}
               className="flex-1 min-w-[160px] bg-transparent font-extrabold text-sm outline-none"
               placeholder="Заголовок заметки..."
             />
@@ -445,17 +511,15 @@ export const LumaNotesCanvasWindow: React.FC<LumaNotesCanvasWindowProps> = ({ is
             <div className="flex-1 overflow-y-auto p-4 space-y-4">
               <textarea
                 value={activeNote.content}
-                onChange={(e) =>
-                  setNotes((prev) =>
-                    prev.map((n) => (n.id === activeNote.id ? { ...n, content: e.target.value } : n))
-                  )
-                }
-                placeholder="Пишите заметки, вставляйте скриншоты через Ctrl + V или перетащите картинку сюда..."
+                onChange={(e) => editText({ ...activeNote, content: e.target.value })}
+                onBlur={() => flush(activeNote.id)}
                 className="w-full min-h-[200px] bg-transparent text-[13px] leading-relaxed outline-none resize-none"
               />
               {(activeNote.images || []).length > 0 && (
                 <div className="space-y-2">
-                  <div className="text-[11px] font-bold opacity-65">Прикреплённые скриншоты (нажмите, чтобы рисовать поверх):</div>
+                  <div className="text-[11px] font-bold opacity-65">
+                    Прикреплённые скриншоты (нажмите, чтобы рисовать поверх):
+                  </div>
                   <div className="grid grid-cols-2 gap-3">
                     {activeNote.images.map((src, idx) => (
                       <div
@@ -501,8 +565,8 @@ export const LumaNotesCanvasWindow: React.FC<LumaNotesCanvasWindowProps> = ({ is
                         tool === id
                           ? 'bg-sky-500 text-white'
                           : isDark
-                          ? 'hover:bg-white/10 text-zinc-300'
-                          : 'hover:bg-slate-200 text-slate-700'
+                            ? 'hover:bg-white/10 text-zinc-300'
+                            : 'hover:bg-slate-200 text-slate-700'
                       }`}
                     >
                       {ic}
@@ -538,7 +602,9 @@ export const LumaNotesCanvasWindow: React.FC<LumaNotesCanvasWindowProps> = ({ is
                     onClick={handleUndo}
                     title="Отменить"
                     className={`p-1.5 rounded-lg cursor-pointer transition ${
-                      isDark ? 'bg-white/10 hover:bg-white/20 text-white' : 'bg-slate-200 hover:bg-slate-300 text-slate-800'
+                      isDark
+                        ? 'bg-white/10 hover:bg-white/20 text-white'
+                        : 'bg-slate-200 hover:bg-slate-300 text-slate-800'
                     }`}
                   >
                     <Undo2 className="w-3.5 h-3.5" />
@@ -553,7 +619,9 @@ export const LumaNotesCanvasWindow: React.FC<LumaNotesCanvasWindowProps> = ({ is
                       }
                     }}
                     className={`px-2 py-1 rounded-lg text-[11px] font-bold cursor-pointer ${
-                      isDark ? 'bg-rose-500/20 text-rose-300 hover:bg-rose-500/30' : 'bg-rose-100 text-rose-700 hover:bg-rose-200'
+                      isDark
+                        ? 'bg-rose-500/20 text-rose-300 hover:bg-rose-500/30'
+                        : 'bg-rose-100 text-rose-700 hover:bg-rose-200'
                     }`}
                   >
                     Очистить
@@ -567,6 +635,7 @@ export const LumaNotesCanvasWindow: React.FC<LumaNotesCanvasWindowProps> = ({ is
                 }`}
               >
                 <canvas
+                  key={activeNote.id}
                   ref={canvasRef}
                   width={960}
                   height={560}

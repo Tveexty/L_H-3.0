@@ -26,6 +26,9 @@ export interface VideoClip {
   name: string;
   kind: 'demo' | 'video' | 'image' | 'ai_scene' | 'freeze';
   srcUrl?: string;
+  winter?:boolean;
+  sourceStart?: number;
+  muted?: boolean;
   color: string;
   secondaryColor?: string;
   startSec: number;
@@ -238,15 +241,16 @@ export const DESIGN_STUDIO_PRESETS = [
 ];
 
 // Real offline WebAudio synthesizer for built-in Music, SFX & Text-to-SFX (Seed Audio)
-export function playProceduralAudio(presetOrPrompt: string, voiceFilter: VoiceFilterKind = 'normal') {
+export function playProceduralAudio(presetOrPrompt: string, voiceFilter: VoiceFilterKind = 'normal', mix?: {ctx: OfflineAudioContext; destination:AudioNode; start:number}) {
   try {
     const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
     if (!AudioCtx) return;
-    const ctx = new AudioCtx();
-    const now = ctx.currentTime;
+    const ctx = mix?.ctx ?? new AudioCtx();
+    if(ctx instanceof AudioContext)window.setTimeout(()=>void ctx.close(),5000);
+    const now = mix?.start ?? ctx.currentTime;
     const master = ctx.createGain();
     master.gain.setValueAtTime(0.24, now);
-    master.connect(ctx.destination);
+    master.connect(mix?.destination ?? ctx.destination);
 
     const low = presetOrPrompt.toLowerCase();
     const pitchMul = voiceFilter === 'chipmunk' ? 1.5 : voiceFilter === 'deep_bass' ? 0.65 : 1;
@@ -315,26 +319,6 @@ export function playProceduralAudio(presetOrPrompt: string, voiceFilter: VoiceFi
   } catch {
     // ignore WebAudio autoplay restrictions
   }
-}
-
-// Fast built-in caption translator dictionary + sentence helper
-const CAPTION_DICT_EN: Record<string, string> = {
-  'привет': 'Hello', 'добро пожаловать': 'Welcome', 'новый титр': 'New Caption',
-  'сохрани': 'Save this', 'подпишись': 'Subscribe', 'секрет': 'Secret',
-  'фишки': 'Tips', 'фокус': 'Focus', 'обзор': 'Review', 'видео': 'Video',
-  'главный': 'Main', 'как': 'How', 'почему': 'Why', 'сегодня': 'Today',
-};
-
-export function translateCaptionText(text: string, targetLang: 'en' | 'ru' | 'es' | 'de'): string {
-  if (targetLang === 'ru') return text;
-  let out = text;
-  if (targetLang === 'en') {
-    Object.entries(CAPTION_DICT_EN).forEach(([k, v]) => {
-      out = out.replace(new RegExp(k, 'gi'), v);
-    });
-    return out === text ? `[EN] ${text}` : out;
-  }
-  return `[${targetLang.toUpperCase()}] ${text}`;
 }
 
 export function speedCurveMultiplier(curve: SpeedCurveKind, pct: number): number {

@@ -3,9 +3,13 @@ import {
   Bell, BellOff, CheckCheck, Clock, ExternalLink, Info, MessageCircle,
   Search, Send, Trash2, X,
 } from 'lucide-react';
+import { PhoneReply } from './PhoneReply';
+import type { PhoneNotification } from '../utils/mobile';
 import { CarbonNotificationItem } from './LumaCarbonControlHub';
 
 export interface ShadeNotificationItem extends CarbonNotificationItem {
+  phone?: PhoneNotification;
+  windows?: { app_key: string; app_aumid: string };
   appName?: string;
   dateLabel?: string;
   timestamp?: number;
@@ -23,9 +27,10 @@ interface LumaNotificationShadeProps {
   onDismiss: (id: string) => void;
   onOpenMessenger: (item: ShadeNotificationItem) => void;
   onSendTest: () => void;
+  windowsAccess?: string;
 }
 
-type FilterKey = 'all' | 'telegram' | 'whatsapp' | 'discord' | 'browser' | 'system';
+type FilterKey = 'android' | 'all' | 'telegram' | 'whatsapp' | 'vk' | 'viber' | 'discord' | 'browser' | 'system';
 
 function formatRelativeWhen(item: ShadeNotificationItem): string {
   const ts = item.timestamp || 0;
@@ -62,6 +67,9 @@ function appBadgeInfo(item: ShadeNotificationItem): { label: string; grad: strin
         grad: 'from-sky-400 to-blue-600',
         pill: 'bg-sky-500/15 text-sky-400 border-sky-400/30',
       };
+    case 'vk':
+    case 'viber':
+      return {label:item.source==='vk'?'VK':'Viber',grad:item.source==='vk'?'from-sky-400 to-blue-600':'from-purple-400 to-violet-600',pill:'bg-indigo-400/15 text-indigo-400'};
     case 'whatsapp':
       return {
         label: item.appName || 'WhatsApp',
@@ -90,7 +98,7 @@ function appBadgeInfo(item: ShadeNotificationItem): { label: string; grad: strin
 }
 
 /**
- * Luma OS 1.5.4 (Carbon) — Full Notification Shade («Шторка уведомлений»).
+ * Luma OS 1.5.4 (Carbon) — Full Notification Shade («Центр уведомлений»).
  * Shows ONLY real incoming messages with WHO wrote, WHAT they wrote, and WHEN they wrote — zero muted-channel spam!
  */
 export const LumaNotificationShade: React.FC<LumaNotificationShadeProps> = ({
@@ -105,21 +113,37 @@ export const LumaNotificationShade: React.FC<LumaNotificationShadeProps> = ({
   onDismiss,
   onOpenMessenger,
   onSendTest,
+  windowsAccess,
 }) => {
   const [filter, setFilter] = useState<FilterKey>('all');
   const [query, setQuery] = useState('');
   const [showTip, setShowTip] = useState(false);
+  const [checking, setChecking] = useState(false);
+  const [requestError, setRequestError] = useState(false);
+  const checkAccess = async () => {
+    setChecking(true);
+    setRequestError(false);
+    try {
+      const response = await fetch('/api/kernel/notifications/request-access', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}',
+      });
+      if (!response.ok || !(await response.json()).ok) setRequestError(true);
+    } catch { setRequestError(true); }
+    finally { setChecking(false); }
+  };
 
   const counts = useMemo(() => {
     const map: Record<FilterKey, number> = {
       all: notifications.length,
+      android: 0,
       telegram: 0,
-      whatsapp: 0,
+      whatsapp: 0, vk:0,viber:0,
       discord: 0,
       browser: 0,
       system: 0,
     };
     for (const n of notifications) {
+      if (n.phone) map.android++;
       if (n.source in map) map[n.source as FilterKey]++;
     }
     return map;
@@ -128,9 +152,10 @@ export const LumaNotificationShade: React.FC<LumaNotificationShadeProps> = ({
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     return notifications.filter((n) => {
-      if (filter !== 'all' && n.source !== filter) return false;
+      if (filter === 'android' ? !n.phone : filter !== 'all' && n.source !== filter) return false;
       if (!q) return true;
       return (
+        (n.appName || '').toLowerCase().includes(q) ||
         (n.sender || '').toLowerCase().includes(q) ||
         (n.chat || '').toLowerCase().includes(q) ||
         (n.body || '').toLowerCase().includes(q) ||
@@ -164,14 +189,14 @@ export const LumaNotificationShade: React.FC<LumaNotificationShadeProps> = ({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className={`w-full max-w-[430px] h-full rounded-[26px] border shadow-[0_32px_100px_rgba(0,0,0,0.6)] flex flex-col overflow-hidden backdrop-blur-3xl animate-in slide-in-from-right-8 duration-200 ${
+        className={`w-full max-w-[452px] h-full rounded-[26px] border shadow-[0_32px_100px_rgba(0,0,0,0.6)] flex flex-col overflow-hidden backdrop-blur-3xl animate-in slide-in-from-right-8 duration-200 ${
           isDark
             ? 'bg-[#0b0f18]/94 border-white/15 text-white'
             : 'bg-white/95 border-slate-300 text-slate-900'
         }`}
       >
         {/* Top Header */}
-        <div className={`px-4 pt-4 pb-3 border-b space-y-3 ${isDark ? 'border-white/10' : 'border-slate-200'}`}>
+        <div className={`px-4 pt-4 pb-3 border-b space-y-3 max-h-[55%] overflow-y-auto shrink-0 ${isDark ? 'border-white/10' : 'border-slate-200'}`}>
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2.5">
               <div className="w-9 h-9 rounded-2xl bg-gradient-to-br from-[var(--luma-accent)] to-sky-500 text-white flex items-center justify-center shadow-lg shadow-[var(--luma-accent)]/25">
@@ -179,7 +204,7 @@ export const LumaNotificationShade: React.FC<LumaNotificationShadeProps> = ({
               </div>
               <div>
                 <div className="text-sm font-extrabold tracking-tight flex items-center gap-2">
-                  <span>Шторка уведомлений</span>
+                  <span>Центр уведомлений</span>
                   {unreadCount > 0 && (
                     <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[var(--luma-accent)] text-white">
                       {unreadCount}
@@ -187,7 +212,7 @@ export const LumaNotificationShade: React.FC<LumaNotificationShadeProps> = ({
                   )}
                 </div>
                 <div className={`text-[11px] ${isDark ? 'text-white/55' : 'text-slate-500'}`}>
-                  Кто, что и когда написал · без спама из мута
+                  Windows и Android
                 </div>
               </div>
             </div>
@@ -228,7 +253,7 @@ export const LumaNotificationShade: React.FC<LumaNotificationShadeProps> = ({
             <input
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Поиск по отправителю, чату или тексту..."
+              placeholder="Приложение, отправитель или текст…"
               className="bg-transparent outline-none flex-1 text-xs placeholder:opacity-50"
             />
             {query && (
@@ -239,14 +264,15 @@ export const LumaNotificationShade: React.FC<LumaNotificationShadeProps> = ({
           </div>
 
           {/* App Filter Pills */}
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 text-[11px]">
+          <div className="flex flex-wrap items-center gap-1.5 pb-0.5 text-[11px]">
             {(
               [
                 ['all', 'Все'],
+                ['android', 'Android'],
                 ['telegram', 'Telegram'],
                 ['whatsapp', 'WhatsApp'],
                 ['discord', 'Discord'],
-                ['browser', 'VK / Web'],
+                ['vk','VK'],['viber','Viber'],['browser','Web'],
                 ['system', 'Другие'],
               ] as const
             ).map(([k, lbl]) => {
@@ -271,7 +297,7 @@ export const LumaNotificationShade: React.FC<LumaNotificationShadeProps> = ({
           </div>
 
           {/* Action Bar */}
-          <div className="flex items-center justify-between text-[11px]">
+          <div className="flex items-center flex-wrap gap-1 justify-between text-[11px]">
             <div className="flex items-center gap-2">
               {unreadCount > 0 && (
                 <button
@@ -279,7 +305,7 @@ export const LumaNotificationShade: React.FC<LumaNotificationShadeProps> = ({
                   onClick={onMarkAllRead}
                   className="inline-flex items-center gap-1 text-[var(--luma-accent)] font-semibold hover:underline cursor-pointer"
                 >
-                  <CheckCheck className="w-3.5 h-3.5" /> Прочитать все
+                  <CheckCheck className="w-3.5 h-3.5" /> Отметить все
                 </button>
               )}
               <button
@@ -306,7 +332,7 @@ export const LumaNotificationShade: React.FC<LumaNotificationShadeProps> = ({
                   onClick={onClearAll}
                   className="inline-flex items-center gap-1 text-rose-400 hover:text-rose-300 font-semibold cursor-pointer"
                 >
-                  <Trash2 className="w-3 h-3" /> Очистить
+                  <Trash2 className="w-3 h-3" /> Скрыть все
                 </button>
               )}
             </div>
@@ -318,9 +344,12 @@ export const LumaNotificationShade: React.FC<LumaNotificationShadeProps> = ({
                 isDark ? 'bg-sky-500/10 border-sky-400/25 text-sky-200' : 'bg-sky-50 border-sky-200 text-sky-900'
               }`}
             >
-              Шторка показывает <strong>только реальные входящие сообщения</strong> от людей и активных чатов (каналы в муте полностью игнорируются).
-              Чтобы Telegram Desktop передавал имя отправителя, текст и аватарку, включите в Telegram:{' '}
-              <strong>Настройки → Уведомления → Использовать уведомления Windows</strong>.
+              <p><b>Windows · </b>{windowsAccess === 'allowed' ? 'Доступ WinRT разрешён.' : windowsAccess === 'denied' ? 'Доступ WinRT запрещён.' : 'Доступ WinRT не подтверждён.'} В Telegram Desktop включите системные уведомления Windows.</p>
+              {windowsAccess !== 'allowed' && <button type="button" disabled={checking} className="font-semibold underline underline-offset-2" onClick={checkAccess}>
+                {checking ? 'Проверка…' : 'Повторить запрос доступа Windows'}
+              </button>}
+              {requestError && <p role="alert">Нет связи с ядром Luma OS</p>}
+              <p className="mt-1"><b>Android · </b>После сопряжения выберите «Уведомления на ПК» в Luma Connect на телефоне. Скрытие карточки в Luma сохраняет уведомление на самом устройстве.</p>
             </div>
           )}
         </div>
@@ -332,9 +361,11 @@ export const LumaNotificationShade: React.FC<LumaNotificationShadeProps> = ({
               <div className={`w-14 h-14 rounded-3xl flex items-center justify-center ${isDark ? 'bg-white/5' : 'bg-slate-100'}`}>
                 <MessageCircle className="w-7 h-7 opacity-35" />
               </div>
-              <div className="text-sm font-bold">Новых сообщений нет</div>
+              <div className="text-sm font-bold">{query ? 'Ничего не найдено' : 'Нет уведомлений'}</div>
               <div className={`text-xs max-w-xs leading-relaxed ${isDark ? 'text-white/55' : 'text-slate-500'}`}>
-                Когда вам напишут в Telegram, WhatsApp, Discord или VK, здесь сразу появится карточка: кто написал, точный текст и время.
+                {query ? 'Проверьте запрос или выберите другой фильтр.' : filter === 'android'
+                  ? 'Подключите телефон и выберите приложения в Luma Connect → Уведомления на ПК.'
+                  : 'Здесь появятся сообщения из приложений Windows и с подключённого телефона.'}
               </div>
             </div>
           ) : (
@@ -370,8 +401,8 @@ export const LumaNotificationShade: React.FC<LumaNotificationShadeProps> = ({
                           e.stopPropagation();
                           onDismiss(item.id);
                         }}
-                        title="Убрать"
-                        className="absolute top-2.5 right-2.5 opacity-0 group-hover:opacity-100 p-1 rounded-lg hover:bg-rose-500/20 text-rose-400 transition cursor-pointer"
+                        title="Скрыть в Luma" aria-label="Скрыть в Luma"
+                        className="absolute top-2.5 right-2.5 opacity-60 group-hover:opacity-100 focus:opacity-100 p-1 rounded-lg hover:bg-rose-500/20 text-rose-400 transition cursor-pointer"
                       >
                         <X className="w-3.5 h-3.5" />
                       </button>
@@ -422,17 +453,20 @@ export const LumaNotificationShade: React.FC<LumaNotificationShadeProps> = ({
                           <div className="mt-2 flex items-center justify-between gap-2 text-[10px]">
                             <div className="flex items-center gap-1.5">
                               <span className={`px-1.5 py-0.5 rounded-md border font-bold ${badge.pill}`}>
-                                {badge.label}
+                                {badge.label}{item.phone ? ' · Android' : ''}
                               </span>
                               <span className={`inline-flex items-center gap-1 font-mono ${isDark ? 'text-white/50' : 'text-slate-500'}`}>
                                 <Clock className="w-2.5 h-2.5" />
                                 {formatRelativeWhen(item)}
                               </span>
                             </div>
-                            <span className="opacity-0 group-hover:opacity-100 inline-flex items-center gap-0.5 text-[var(--luma-accent)] font-semibold transition">
-                              Открыть <ExternalLink className="w-2.5 h-2.5" />
-                            </span>
+                            {item.windows && (
+                              <span className="opacity-0 group-hover:opacity-100 inline-flex items-center gap-0.5 text-[var(--luma-accent)] font-semibold transition">
+                                Открыть <ExternalLink className="w-2.5 h-2.5" />
+                              </span>
+                            )}
                           </div>
+                          {item.phone && <PhoneReply message={item.phone} />}
                         </div>
                       </div>
                     </div>

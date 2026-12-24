@@ -1,3 +1,8 @@
+import { DesktopLockOverlay, DesktopLockSettings } from './components/DesktopLock';
+import { WidgetStudio } from './components/WidgetStudio';
+import { isRecipe } from './utils/widgetStudio';
+import { mobile,waitForPhone } from './utils/mobile';
+import { usePhoneFeed } from './utils/phoneFeed';
 /**
  * @license
  * SPDX-License-Identifier: Apache-2.0
@@ -5,9 +10,10 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { LumaModularAppHost } from './components/LumaModularAppHost';
-import { LumaBrowserWindow } from './components/LumaBrowserWindow';
-import { LumaAutonomyPanel } from './components/LumaAutonomyPanel';
+
+
 import { LumaVoiceAssistant } from './components/LumaVoiceAssistant';
+import {useWinter,WinterSettings,WinterEffects} from './components/WinterHorizon';
 import { DynamicIslandOverlay } from './island/DynamicIslandOverlay';
 import { DynamicIslandSettingsPanel } from './island/DynamicIslandSettingsPanel';
 import {
@@ -47,7 +53,6 @@ import {
   FileCode,
   FileText,
   Film,
-  Flag,
   Folder,
   FolderOpen,
   FolderPlus,
@@ -155,7 +160,6 @@ import {
   RollbackReleaseItem,
   ThemeKey,
   THEMES,
-  VERSION_HISTORY,
   WindowsNotificationItem,
   WirelessBatteryInfo,
   WorkspacePreset,
@@ -165,28 +169,22 @@ import { DesignStyle, DexWindow, SnapZone, TaskbarPosition, WindowControlsStyle 
 import { AI20UICommand, LumaAI20Drawer } from './components/LumaAI20Drawer';
 import { LumaTopStatusBar } from './components/LumaTopStatusBar';
 import { LumaStartMenu20 } from './components/LumaStartMenu20';
-import { LumaFolderLauncher } from './components/LumaFolderLauncher';
-import { LumaCalendarNotifPopup, PopupNotificationItem } from './components/LumaCalendarNotifPopup';
-import { LumaControlCenter20 } from './components/LumaControlCenter20';
+
+import type { PopupNotificationItem } from './components/LumaCalendarNotifPopup';
+
 import { loadAODConfig, LumaAODConfig, LumaAODOverlay, saveAODConfig } from './components/LumaAODOverlay';
-import { LumaDisplayBrightnessPanel } from './components/LumaDisplayBrightnessPanel';
-import { LumaBattery20Panel } from './components/LumaBattery20Panel';
-import { LumaSystem20Panel } from './components/LumaSystem20Panel';
-import { LumaVPNPanel } from './components/LumaVPNPanel';
-import { LumaFaceIDPanel } from './components/LumaFaceIDPanel';
+
+
+
+
+
 import { analyzeFaceFrame } from './utils/faceBiometrics';
-import { CustomHotkeyBinding, LumaHotkeysEditorPanel } from './components/LumaHotkeysEditorPanel';
-import { LumaAI20SettingsPanel } from './components/LumaAI20SettingsPanel';
-import { LumaBatteryPanel } from './components/LumaBatteryPanel';
+import type { CustomHotkeyBinding } from './components/LumaHotkeysEditorPanel';
+
+
 import type { CustomSystemAppSpec } from './components/LumaAppBuilderModal';
-import {
-  BluetoothDeviceItem,
-  BluetoothStatusSnapshot,
-  LumaBluetoothPickerPanel,
-  LumaWifiPickerPanel,
-  WifiStatusSnapshot,
-} from './components/LumaConnectivityPicker';
-import { EthernetStatusSnapshot, LumaEthernetPanel } from './components/LumaEthernetPanel';
+import type { BluetoothDeviceItem, BluetoothStatusSnapshot, WifiStatusSnapshot } from './components/LumaConnectivityPicker';
+import type { EthernetStatusSnapshot } from './components/LumaEthernetPanel';
 import {
   CarbonNotificationItem,
   SystemFeaturesMap,
@@ -197,7 +195,7 @@ import {
   OneUIPanelVisualConfig,
 } from './components/LumaOneUIPanelEngine';
 // LumaSystemLockScreen permanently removed in 2.0.4b — Win+L always uses native Windows lock without custom password prompts
-import { LumaNotificationShade, ShadeNotificationItem } from './components/LumaNotificationShade';
+import type { ShadeNotificationItem } from './components/LumaNotificationShade';
 import { LumaClockRenderer } from './components/LumaClockRenderer';
 import { CustomUserWidgetSpec, LumaCustomWidgetBuilder } from './components/LumaCustomWidgetBuilder';
 import {
@@ -226,28 +224,22 @@ import {
   LumaGestureConfig,
   LumaRmbMenuConfig,
 } from './components/LumaAccessibilityGesturesPanel';
-import { LumaHeliumEasterEggModal } from './components/LumaHeliumEasterEgg';
-import { LumaMouseDpiPanel } from './components/LumaMouseDpiPanel';
-import { LumaPrivateVaultOverlay } from './components/LumaPrivateVaultOverlay';
+
+
+
 import { DEFAULT_SCENARIOS, LumaScenarioRule, LumaScenariosWindow } from './components/LumaScenariosWindow';
-import { LumaSecurityPanel } from './components/LumaSecurityPanel';
-import {
-  BluetoothSettingsPanel,
-  KernelUIPanel,
+
+import type {
   PowerProfile,
-  PropertiesModal,
   PropertiesTarget,
-  SettingsAppsListPanel,
-  SettingsNotificationsPanel,
-  StorageMemoryPanel,
 } from './components/LumaSettingsExtra';
-import { LumaSpotlight } from './components/LumaSpotlight';
-import { LumaTerminalWindow } from './components/LumaTerminalWindow';
+
+
 import { LumaUpdateCinemaOverlay } from './components/LumaUpdateCinemaOverlay';
 import { AltTabEntry, LumaAltTabSwitcher } from './components/LumaAltTabSwitcher';
 import { LumaDevHudOverlay } from './components/LumaDevHudOverlay';
-import { LumaNovaPanel } from './components/LumaNovaPanel';
-import { LumaRamOptimizerCard, LumaVirtualMemoryPanel } from './components/LumaVirtualMemoryPanel';
+
+
 import {
   LumaCore2PluginsPanel,
   LumaFluorineVisualPanel,
@@ -267,9 +259,9 @@ import {
   SmartDockStatus,
 } from './components/LumaSmartDock';
 import { SmartContextMenu } from './components/SmartContextMenu';
-import { LumaWindowRulesPanel } from './components/LumaWindowRulesPanel';
+
 import { LumaDropShelf } from './components/LumaDropShelf';
-import { LumaSmartClipboardModal } from './components/LumaSmartClipboardModal';
+
 import { LumaOxygenOSD } from './components/LumaOxygenOSD';
 import {
   LumaWirelessBatteryFlyout,
@@ -283,7 +275,7 @@ import {
   LumaModularPanelBar,
   ModularPanelConfig,
 } from './components/LumaModularPanelBar';
-import { LumaMiracastPanel } from './components/LumaMiracastPanel';
+
 import {
   DepthWidgetsConfig,
   loadDepthWidgetsConfig,
@@ -298,7 +290,7 @@ import {
   SavedSnapLayout,
   SavedWindowPlacement,
 } from './components/LumaWindowSnappingBar';
-import { LumaWatchdogPanel } from './components/LumaWatchdogPanel';
+
 import {
   DEFAULT_WALLPAPER_CLOCK_CONFIG,
   LumaWallpaperClock,
@@ -311,7 +303,7 @@ import {
   LumaWallpaperEnginePanel,
   LumaWallpaperEngineSurface,
 } from './components/LumaWallpaperEnginePanel';
-import { LumaSettingsBackupPanel } from './components/LumaSettingsBackupPanel';
+
 import { getLangLocale, LUMA_LANGUAGES, LumaLangCode, tr } from './i18n/translations';
 import { useLumaAutoTranslate } from './i18n/LumaAutoTranslator';
 
@@ -376,6 +368,43 @@ function withLazyWindow<T extends React.ComponentType<any>>(
   return Wrapped;
 }
 
+const LumaRoadmapPanel = withLazyWindow(() => import('./components/LumaRoadmapPanel'));
+const LumaAutonomyPanel = withLazyWindow(() => import('./components/LumaAutonomyPanel').then(m=>({default:m.LumaAutonomyPanel})));
+const LumaBrowserWindow = withLazyWindow(() => import('./components/LumaBrowserWindow').then(m=>({default:m.LumaBrowserWindow})));
+const LumaDisplayBrightnessPanel = withLazyWindow(() => import('./components/LumaDisplayBrightnessPanel').then(m=>({default:m.LumaDisplayBrightnessPanel})));
+const LumaBattery20Panel = withLazyWindow(() => import('./components/LumaBattery20Panel').then(m=>({default:m.LumaBattery20Panel})));
+const LumaSystem20Panel = withLazyWindow(() => import('./components/LumaSystem20Panel').then(m=>({default:m.LumaSystem20Panel})));
+const LumaVPNPanel = withLazyWindow(() => import('./components/LumaVPNPanel').then(m=>({default:m.LumaVPNPanel})));
+const LumaFaceIDPanel = withLazyWindow(() => import('./components/LumaFaceIDPanel').then(m=>({default:m.LumaFaceIDPanel})));
+const LumaAI20SettingsPanel = withLazyWindow(() => import('./components/LumaAI20SettingsPanel').then(m=>({default:m.LumaAI20SettingsPanel})));
+const LumaBatteryPanel = withLazyWindow(() => import('./components/LumaBatteryPanel').then(m=>({default:m.LumaBatteryPanel})));
+const LumaMouseDpiPanel = withLazyWindow(() => import('./components/LumaMouseDpiPanel').then(m=>({default:m.LumaMouseDpiPanel})));
+const LumaSecurityPanel = withLazyWindow(() => import('./components/LumaSecurityPanel').then(m=>({default:m.LumaSecurityPanel})));
+const LumaTerminalWindow = withLazyWindow(() => import('./components/LumaTerminalWindow').then(m=>({default:m.LumaTerminalWindow})));
+const LumaNovaPanel = withLazyWindow(() => import('./components/LumaNovaPanel').then(m=>({default:m.LumaNovaPanel})));
+const LumaWindowRulesPanel = withLazyWindow(() => import('./components/LumaWindowRulesPanel').then(m=>({default:m.LumaWindowRulesPanel})));
+const LumaMiracastPanel = withLazyWindow(() => import('./components/LumaMiracastPanel').then(m=>({default:m.LumaMiracastPanel})));
+const LumaWatchdogPanel = withLazyWindow(() => import('./components/LumaWatchdogPanel').then(m=>({default:m.LumaWatchdogPanel})));
+const LumaSettingsBackupPanel = withLazyWindow(() => import('./components/LumaSettingsBackupPanel').then(m=>({default:m.LumaSettingsBackupPanel})));
+const LumaControlCenter20 = withLazyWindow(() => import('./components/LumaControlCenter20').then(m=>({default:m.LumaControlCenter20})));
+const LumaFolderLauncher = withLazyWindow(() => import('./components/LumaFolderLauncher').then(m=>({default:m.LumaFolderLauncher})));
+const LumaCalendarNotifPopup = withLazyWindow(() => import('./components/LumaCalendarNotifPopup').then(m=>({default:m.LumaCalendarNotifPopup})));
+const LumaHeliumEasterEggModal = withLazyWindow(() => import('./components/LumaHeliumEasterEgg').then(m=>({default:m.LumaHeliumEasterEggModal})));
+const LumaPrivateVaultOverlay = withLazyWindow(() => import('./components/LumaPrivateVaultOverlay').then(m=>({default:m.LumaPrivateVaultOverlay})));
+const LumaSpotlight = withLazyWindow(() => import('./components/LumaSpotlight').then(m=>({default:m.LumaSpotlight})));
+const LumaNotificationShade = withLazyWindow(() => import('./components/LumaNotificationShade').then(m=>({default:m.LumaNotificationShade})));
+const PropertiesModal = withLazyWindow(() => import('./components/LumaSettingsExtra').then(m => ({ default: m.PropertiesModal })));
+const BluetoothSettingsPanel = withLazyWindow(() => import('./components/LumaSettingsExtra').then(m=>({default:m.BluetoothSettingsPanel})));
+const KernelUIPanel = withLazyWindow(() => import('./components/LumaSettingsExtra').then(m=>({default:m.KernelUIPanel})));
+const SettingsAppsListPanel = withLazyWindow(() => import('./components/LumaSettingsExtra').then(m=>({default:m.SettingsAppsListPanel})));
+const SettingsNotificationsPanel = withLazyWindow(() => import('./components/LumaSettingsExtra').then(m=>({default:m.SettingsNotificationsPanel})));
+const StorageMemoryPanel = withLazyWindow(() => import('./components/LumaSettingsExtra').then(m=>({default:m.StorageMemoryPanel})));
+const LumaHotkeysEditorPanel = withLazyWindow(() => import('./components/LumaHotkeysEditorPanel').then(m => ({ default: m.LumaHotkeysEditorPanel })));
+const LumaEthernetPanel = withLazyWindow(() => import('./components/LumaEthernetPanel').then(m => ({ default: m.LumaEthernetPanel })));
+const LumaVirtualMemoryPanel = withLazyWindow(() => import('./components/LumaVirtualMemoryPanel').then(m => ({ default: m.LumaVirtualMemoryPanel })));
+const LumaRamOptimizerCard = withLazyWindow(() => import('./components/LumaVirtualMemoryPanel').then(m => ({ default: m.LumaRamOptimizerCard })));
+const LumaWifiPickerPanel = withLazyWindow(() => import('./components/LumaConnectivityPicker').then(m => ({ default: m.LumaWifiPickerPanel })));
+const LumaSmartClipboardModal = withLazyWindow(() => import('./components/LumaSmartClipboardModal').then(m => ({ default: m.LumaSmartClipboardModal })));
 const LumaOfficeSuiteWindow = withLazyWindow(() =>
   import('./components/LumaOfficeSuiteWindow').then((m) => ({ default: m.LumaOfficeSuiteWindow }))
 );
@@ -918,7 +947,7 @@ export default function App() {
   const [voiceAssistantOpen, setVoiceAssistantOpen] = useState<boolean>(false);
   const [browserInitialUrl, setBrowserInitialUrl] = useState<string | null>(null);
   const [customSystemApps, setCustomSystemApps] = useState<CustomSystemAppSpec[]>([]);
-  const [openCustomApps, setOpenCustomApps] = useState<{ id: string; z: number; reloadKey: number }[]>([]);
+  const [openCustomApps, setOpenCustomApps] = useState<{ id: string; z: number; minimized?: boolean; reloadKey: number }[]>([]);
 
   useEffect(() => {
     const syncUninstalledApps = async () => {
@@ -947,7 +976,7 @@ export default function App() {
     setOpenCustomApps((prev) => {
       const existing = prev.find((w) => w.id === appId);
       if (existing) {
-        return prev.map((w) => (w.id === appId ? { ...w, z: nextZ } : w));
+        return prev.map((w) => (w.id === appId ? { ...w, z: nextZ, minimized: false } : w));
       }
       return [...prev, { id: appId, z: nextZ, reloadKey: Date.now() }];
     });
@@ -1086,6 +1115,7 @@ export default function App() {
   const [cardColumns, setCardColumns] = useState<number>(savedState?.cardColumns ?? 4);
   const [showPluginsInGrid, setShowPluginsInGrid] = useState<boolean>(savedState?.showPluginsInGrid ?? true);
   const [desktopCols, setDesktopCols] = useState<DesktopGridCols>(savedState?.desktopCols === 20 ? 20 : 22);
+  const winter = useWinter();
   const [wallpaper, setWallpaper] = useState<WallpaperStyle>(savedState?.wallpaper || 'dots');
   const [desktopEditMode, setDesktopEditMode] = useState<boolean>(false);
   const [taskbarPosition, setTaskbarPosition] = useState<TaskbarPosition>(
@@ -1105,6 +1135,14 @@ export default function App() {
     }
     setTaskbarHoverOpen(true);
   };
+
+  useEffect(() => {
+    setTaskbarHoverOpen(false);
+    return () => {
+      if (taskbarHideTimerRef.current !== null) window.clearTimeout(taskbarHideTimerRef.current);
+      taskbarHideTimerRef.current = null;
+    };
+  }, [taskbarAutoHide, taskbarPosition]);
 
   const scheduleTaskbarHoverClose = () => {
     if (!taskbarAutoHide) return;
@@ -1673,7 +1711,24 @@ export default function App() {
     setWindowMruMap((prev) => ({ ...prev, [key]: now }));
   }, []);
   const [incomingBanner, setIncomingBanner] = useState<ShadeNotificationItem | null>(null);
-  const incomingBannerTimerRef = useRef<number | null>(null);
+  const [bannerVersion,setBannerVersion]=useState(0);
+  const bannerQueue=useRef<ShadeNotificationItem[]>([]);
+  const showBanners=(items:ShadeNotificationItem[])=>{
+    bannerQueue.current.push(...items);
+    bannerQueue.current=bannerQueue.current.slice(0,30);
+    setBannerVersion(v=>v+1);
+  };
+  useEffect(()=>{
+    if(!incomingBanner){
+      const next=bannerQueue.current.shift();
+      if(next)setIncomingBanner(next);
+    }
+  },[incomingBanner,bannerVersion]);
+  useEffect(()=>{
+    if(!incomingBanner)return;
+    const timeout=window.setTimeout(()=>setIncomingBanner(null),4500);
+    return ()=>clearTimeout(timeout)
+  },[incomingBanner]);
   const osNotifBootedRef = useRef<boolean>(false);
   const winDSavedOpenRef = useRef<DexWinId[]>([]);
 
@@ -1761,15 +1816,17 @@ export default function App() {
   const [recordingActive, setRecordingActive] = useState<boolean>(false);
   const [recordingSeconds, setRecordingSeconds] = useState<number>(0);
   const [monitorModeLabel, setMonitorModeLabel] = useState<string>('Экран 1 · Luma OS');
+  const phoneFeed = usePhoneFeed();
+  const [windowsAccess, setWindowsAccess] = useState('');
   const [phoneSync, setPhoneSync] = useState<{
     paired: boolean;
     deviceName: string;
     battery: number;
-    incomingCall: { contact: string; phone: string } | null;
+    incomingCall: { contact: string; phone: string; id: string; active:boolean; since:number } | null;
   }>({
     paired: false,
     deviceName: 'Смартфон Luma',
-    battery: 88,
+    battery: 0,
     incomingCall: null,
   });
   const [ebookMode, setEbookMode] = useState<boolean>(() => {
@@ -1886,21 +1943,42 @@ export default function App() {
         if (Array.isArray(d?.bindings)) setCustomHotkeys(d.bindings);
       })
       .catch(() => {});
-    fetch('/api/kernel/connect2/status')
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => {
-        if (d?.connect) {
-          const ac = d.connect.active_call;
-          setPhoneSync({
-            paired: Boolean(d.connect.paired),
-            deviceName: d.connect.device_name || 'Смартфон Luma',
-            battery: Number(d.connect.battery_pct || 88),
-            incomingCall: ac && ac.status === 'ringing' ? { contact: ac.contact, phone: ac.phone } : null,
-          });
-        }
-      })
-      .catch(() => {});
   }, []);
+
+  useEffect(()=>{
+    let disposed=false, timer=0;
+    async function poll(){
+      let delay=5000;
+      try{
+        const link = await mobile();
+        const {online,phone,paired}=link;
+        if (!phone || typeof online !== "boolean") throw new Error("Luma Connect недоступен");
+        if(disposed)return;
+        if (paired) delay = 1500;
+        const fresh = phoneFeed.sync(link);
+        if (fresh && notificationAlerts.current && !dndEnabledNotifRef.current) {
+          // Keep personal text out of transient banners and the native overlay.
+          showBanners([{id:fresh.id,source:'system',sender:fresh.appName+' · Android',title:'Luma Connect',body:'Новое сообщение на телефоне',time:fresh.time}]);
+        }
+        const call=online&&phone.CallID&&['ringing','active'].includes(phone.Call)?{id:phone.CallID,contact:phone.Call==='active'?'Разговор на телефоне':'Входящий звонок',phone:phone.Device,active:phone.Call==='active',since:Date.now()}:null;
+        setPhoneSync(old=>old.paired===online && old.incomingCall?.id===call?.id && old.incomingCall?.active===call?.active && old.battery===phone.Battery && old.deviceName===phone.Device?old:{
+          paired:online,deviceName:phone.Device,battery:phone.Battery,incomingCall:old.incomingCall?.id===call?.id&&old.incomingCall?.active===call?.active?old.incomingCall:call
+        });
+      } catch {
+        if (disposed) return;
+        phoneFeed.sync();
+        setPhoneSync(old => old.paired ? { ...old, paired:false, incomingCall:null } : old);
+      }
+      finally{if(!disposed)timer=window.setTimeout(poll,delay)}
+    }
+    void poll();
+    return ()=>{disposed=true;window.clearTimeout(timer)};
+  },[]);
+  const controlCall=async(kind:string)=>{
+    if(!phoneSync.incomingCall)return;
+    try{await waitForPhone(await mobile(kind,phoneSync.incomingCall.id));pushToast('Luma Connect','Телефон принял команду','info')}
+    catch(e){pushToast('Luma Connect',String(e),'warning')}
+  };
 
   // --- Lithium 1.2 Easter Egg & Power Confirmation Modal ---
   const [easterEggOpen, setEasterEggOpen] = useState<boolean>(false);
@@ -2315,20 +2393,15 @@ export default function App() {
       privateVault: true,
     };
   });
-  const [hubNotifications, setHubNotifications] = useState<ShadeNotificationItem[]>([
-    {
-      id: 'notif_oxygen_welcome_175',
-      source: 'system',
-      appName: 'Luma OS 1.9',
-      sender: 'Luma OS 2.0 Horizon',
-      title: 'Добро пожаловать в Luma OS 2.0 (Horizon · LumaCore 3.0)!',
-      body: 'Аппаратное управление экраном, защищённый Ethernet без влияния на Wi-Fi, обновлённый Luma Face ID v2, студия Luma AI 2.0 и мгновенная навигация ПКМ = Назад.',
-      time: new Date().toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' }),
-      dateLabel: 'Сегодня',
-      timestamp: Date.now(),
-      unread: true,
-    },
-  ]);
+  const [localNotifications, setHubNotifications] = useState<ShadeNotificationItem[]>([]);
+  const hubNotifications = useMemo(() => [...phoneFeed.cards, ...localNotifications]
+    .sort((a,b) => (b.timestamp || 0) - (a.timestamp || 0)), [phoneFeed.cards,localNotifications]);
+  const hideAllCards = () => {
+    bannerQueue.current=[];
+    phoneFeed.hide();
+    setHubNotifications([]);
+    setIncomingBanner(null);
+  };
   const [nightLightLevel, setNightLightLevel] = useState<number>(() => {
     try {
       const n = Number(localStorage.getItem('luma_night_light_v151') || '0');
@@ -2363,6 +2436,9 @@ export default function App() {
   const seenOsNotifIdsRef = useRef<Set<string>>(new Set());
   const osNotifSinceRef = useRef<number>(0);
   const [customWidgetModal, setCustomWidgetModal] = useState<{
+    prompt?: string;
+    manual?: boolean;
+    error?: string;
     open: boolean;
     editWidgetId?: string;
     spec?: CustomUserWidgetSpec | null;
@@ -2958,6 +3034,12 @@ export default function App() {
     return true;
   };
   const [settingsSearch, setSettingsSearch] = useState<string>('');
+  const [versionHistory,setVersionHistory]=useState<Record<string,string[]>>();
+  useEffect(()=>{
+    if(settingsTab!=='about'||versionHistory)return;
+    void import('./data/versionHistory').then(m=>setVersionHistory(m.VERSION_HISTORY))
+      .catch(()=>pushToast('История версий','Не удалось загрузить журнал изменений','warning'));
+  },[settingsTab,versionHistory]);
   const [changelogFilter, setChangelogFilter] = useState<string>('all');
   const [githubAutoUpdate, setGithubAutoUpdate] = useState<boolean>(savedState?.githubAutoUpdate ?? true);
   const [githubRepoUrl, setGithubRepoUrl] = useState<string>(
@@ -3033,6 +3115,7 @@ export default function App() {
     logKernelEvent(title, message, type === 'warning' ? 'warn' : type === 'success' ? 'success' : 'info');
     setHubNotifications((prev) => [
       {
+        timestamp: Date.now(),
         id: `hn_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
         source: title.toLowerCase().includes('telegram') ? 'telegram' : 'system',
         sender: title,
@@ -3176,7 +3259,7 @@ export default function App() {
           });
           const d = await r.json().catch(() => null);
           if (d?.launched) {
-            pushToast('Luma Browser 2.1.2', 'Открыт как отдельное приложение', 'success');
+            pushToast('Luma Browser 3.0.0', 'Открыт как отдельное приложение', 'success');
             return;
           }
         } catch {
@@ -3229,7 +3312,7 @@ export default function App() {
         });
         const d = await r.json().catch(() => null);
         if (d?.launched) {
-          pushToast('Luma Browser 2.1.2', 'Ссылка открыта в отдельном окне Luma Browser', 'success');
+          pushToast('Luma Browser 3.0.0', 'Ссылка открыта в отдельном окне Luma Browser', 'success');
           return;
         }
       } catch {
@@ -3267,19 +3350,18 @@ export default function App() {
     return () => window.removeEventListener('message', onAppApiMsg);
   }, []);
 
-  const handleTogglePrivateDesktop = () => {
-    setPrivateDesktopActive((prev) => {
-      const next = !prev;
-      pushToast(
-        'Приватный рабочий стол',
-        next
-          ? 'Активирован изолированный приватный контур (защита Luma Face ID)'
-          : 'Возврат на основной рабочий стол',
-        next ? 'success' : 'info'
-      );
-      return next;
-    });
+  const [faceGate,setFaceGate]=useState(false);
+  const enterVault=()=>{setFaceGate(false); setPrivateDesktopActive(true); setVaultOpen(true)};
+  const requestVault=async()=>{
+    try {
+      const r=await fetch('/api/kernel/faceid/status',{cache:'no-store'});
+      const d=await r.json();
+      if(!r.ok||!d.faceid)throw new Error();
+      if(d.faceid.enrolled && d.faceid.unlock_private_desktop)setFaceGate(true);
+      else enterVault();
+    }catch{pushToast('Face ID','Не удалось проверить настройки доступа','warning')}
   };
+  const handleTogglePrivateDesktop=()=>{void requestVault()};
 
   const handleToggleVpnQuick = async () => {
     try {
@@ -4956,6 +5038,22 @@ export default function App() {
     };
 
     const onKeyDown = (e: KeyboardEvent) => {
+      if(e.altKey && e.shiftKey && !e.ctrlKey && !e.metaKey && ['KeyC','KeyB'].includes(e.code)){
+        e.preventDefault();openWindow(e.code==='KeyC'?'cut_studio':'broadcast_studio');return;
+      }
+      if (e.altKey && e.shiftKey && !e.ctrlKey && !e.metaKey && e.code === 'KeyL') {
+        e.preventDefault();
+        openWindow('settings', 'faceid');
+        return;
+      }
+      if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && e.code === 'KeyJ') {
+        e.preventDefault();
+        setCustomWidgetModal(prev => prev.open ? prev : { open:true, spec:null });
+        setStartMenuOpen(false);
+        setNotifShadeOpen(false);
+        setAi20Open(false);
+        return;
+      }
       if (e.key === 'F11') {
         e.preventDefault();
         handleToggleFullscreen();
@@ -5786,12 +5884,35 @@ export default function App() {
     }
   }, [dynamicIslandEnabled, islandPinOverAllWindows, islandShowNotifications]);
 
+  const notificationAlerts = useRef(notificationsEnabled);
+  notificationAlerts.current = notificationsEnabled;
+  useEffect(() => {
+    if (dndEnabled || !notificationsEnabled ||
+        (incomingBanner?.id.startsWith('phone-') && !phoneFeed.cards.some(item => item.id === incomingBanner.id))) {
+      setIncomingBanner(null);
+    }
+  }, [phoneFeed.cards, dndEnabled, notificationsEnabled, incomingBanner]);
   const dndEnabledNotifRef = useRef(dndEnabled);
   const isMutedNotifRef = useRef(isMuted);
   const triggerIslandPulseNotifRef = useRef(triggerIslandPulse);
   dndEnabledNotifRef.current = dndEnabled;
   isMutedNotifRef.current = isMuted;
   triggerIslandPulseNotifRef.current = triggerIslandPulse;
+
+  const focusNotification = async (item: ShadeNotificationItem) => {
+    if (!item.windows) return;
+    try {
+      const r = await fetch('/api/kernel/notifications/focus', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...item.windows, id: item.id, app: item.appName, title: item.title }),
+      });
+      if (r.ok && (await r.json()).focused) {
+        setNotifShadeOpen(false);
+        return;
+      }
+    } catch { /* The card stays available when Windows cannot focus its source. */ }
+    pushToast('Уведомления', 'Не удалось открыть окно приложения. Проверьте, запущено ли оно.', 'info');
+  };
 
   // --- Clean Zero-Spam Messenger Notification Poller (1.5.4: WHO, WHAT & WHEN — No Muted Channel "+4"!) ---
   useEffect(() => {
@@ -5824,18 +5945,22 @@ export default function App() {
       const k = (key || '').toLowerCase();
       if (k === 'telegram') return 'telegram';
       if (k === 'discord') return 'discord';
-      if (k === 'whatsapp' || k === 'viber') return 'whatsapp';
-      if (k === 'browser' || k === 'vk') return 'browser';
+      if(k==='whatsapp'||k==='viber'||k==='vk'||k==='browser')return k;
       return 'system';
     };
 
+    let polling = false;
     const pollOsNotifications = async () => {
+      if (polling) return;
+      polling = true;
       try {
         const since = osNotifSinceRef.current;
         const querySince = since > 4000 ? since - 4000 : 0;
-        const r = await fetch(`/api/kernel/notifications/os${querySince > 0 ? `?since=${querySince}` : ''}`);
+        const r = await fetch(`/api/kernel/notifications/os${querySince > 0 ? `?since=${querySince}` : ''}`, { cache: 'no-store', signal: AbortSignal.timeout(5000) });
         if (!r.ok || !active) return;
         const d = await r.json();
+        if (!active) return;
+        setWindowsAccess(String(d?.diagnostics?.winrt_access_status || ''));
         const list = Array.isArray(d?.notifications) ? d.notifications : [];
         if (list.length === 0) {
           osNotifBootedRef.current = true;
@@ -5855,6 +5980,9 @@ export default function App() {
             id,
             source: mapAppKeyToSource(item.app_key || item.app || ''),
             appName: item.app || undefined,
+            windows: item.source === 'manual' ? undefined : {
+              app_key: String(item.app_key || ''), app_aumid: String(item.app_aumid || ''),
+            },
             sender: item.sender || item.title || item.app || 'Сообщение',
             chat: item.chat || undefined,
             title: item.title || item.app || 'Новое сообщение',
@@ -5875,7 +6003,7 @@ export default function App() {
           setHubNotifications((prev) => [...fresh, ...prev].slice(0, 120));
           const latest = fresh[0];
           const isBrandNew = wasBooted || Date.now() - maxCursor < 30000;
-          if (!dndEnabledNotifRef.current && isBrandNew) {
+          if (notificationAlerts.current && !dndEnabledNotifRef.current && isBrandNew) {
             // 1. Elastic rubber-band Luma Capsule alert
             triggerIslandPulseNotifRef.current(
               latest.chat && latest.chat !== latest.sender ? `${latest.sender} → ${latest.chat}` : latest.sender,
@@ -5883,18 +6011,15 @@ export default function App() {
               latest.source
             );
             // 2. Crisp floating incoming messenger card
-            setIncomingBanner(latest);
-            if (incomingBannerTimerRef.current) window.clearTimeout(incomingBannerTimerRef.current);
-            incomingBannerTimerRef.current = window.setTimeout(() => {
-              setIncomingBanner(null);
-              incomingBannerTimerRef.current = null;
-            }, 6500);
+            showBanners(fresh.filter(n=>wasBooted||Date.now()-(n.timestamp||0)<30000));
             // 3. Soft notification chime
             if (!isMutedNotifRef.current) playIncomingChime();
           }
         }
       } catch {
         // kernel offline / standalone preview
+      } finally {
+        polling = false;
       }
     };
 
@@ -5919,7 +6044,7 @@ export default function App() {
       } else if (action === 'open_hub') {
         setControlCenterOpen((v) => !v);
       } else if (action === 'open_vault') {
-        setVaultOpen(true);
+        void requestVault();
       } else if (action === 'open_spotlight') {
         setSpotlightOpen(true);
       }
@@ -7231,6 +7356,7 @@ export default function App() {
     action: 'lock' | 'sleep' | 'hibernate' | 'shutdown' | 'restart' | 'signout' | 'exit_luma' | 'recycle_bin'
   ) => {
     if (action === 'lock') {
+      window.dispatchEvent(new Event('luma-winter-lock'));
       setCarbonHubOpen(false);
       setStartMenuOpen(false);
       setControlCenterOpen(false);
@@ -7244,13 +7370,13 @@ export default function App() {
         body: JSON.stringify({ action }),
       });
       const d = await r.json().catch(() => ({}));
-      if (r.ok && d?.ok !== false) {
-        pushToast('Питание', d?.detail || `Выполнено: ${action}`, 'info');
+      if (r.ok && d?.ok === true) {
+        pushToast('Питание', action === 'lock' ? 'Запрос блокировки передан Windows' : d?.detail || `Выполнено: ${action}`, 'info');
       } else {
         pushToast('Питание', d?.error || `Не удалось выполнить: ${action}`, 'warning');
       }
     } catch {
-      pushToast('Питание', 'Доступно при запуске LumaOS_2.0.5_Pro.exe', 'info');
+      pushToast('Питание', 'Ядро Luma OS не ответило на запрос', 'warning');
     }
   };
 
@@ -7279,8 +7405,7 @@ export default function App() {
   }, []);
 
   const handleApplyShellMode = async (next: ShellModeState) => {
-    setShellMode(next);
-    setWinKeyToLuma(next.replace_hotkeys);
+
     setShellModeSaving(true);
     try {
       const r = await fetch('/api/kernel/shell-mode', {
@@ -7293,6 +7418,7 @@ export default function App() {
         }),
       });
       const d = await r.json();
+      if (!r.ok || !d?.ok || !d.config) throw new Error();
       if (d?.ok && d?.config) {
         setShellMode(d.config);
         if (typeof d.config.replace_hotkeys === 'boolean') {
@@ -7307,7 +7433,7 @@ export default function App() {
         );
       }
     } catch {
-      pushToast('Оболочка Windows', 'Настройки сохранены (активируются в LumaOS_1.9_Pro.exe)', 'info');
+      pushToast('Оболочка Windows', 'Не удалось применить параметры оболочки', 'warning');
     } finally {
       setShellModeSaving(false);
     }
@@ -7315,8 +7441,11 @@ export default function App() {
 
   const handleRestoreWindowsTaskbar = async () => {
     try {
-      const r = await fetch('/api/kernel/shell-restore', { method: 'POST' });
+      const r = await fetch('/api/kernel/shell-restore', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}',
+      });
       const d = await r.json();
+      if (!r.ok || !d?.ok || d.config?.hide_windows_taskbar !== false) throw new Error();
       if (d?.ok && d?.config) {
         setShellMode(d.config);
         if (typeof d.config.replace_hotkeys === 'boolean') {
@@ -7325,7 +7454,7 @@ export default function App() {
       }
       pushToast('Оболочка Windows', 'Панель задач, горячие клавиши и жесты тачпада Windows восстановлены', 'success');
     } catch {
-      // ignore
+      pushToast('Оболочка Windows', 'Не удалось подтвердить восстановление. Попробуйте Ctrl+Alt+Shift+W', 'warning');
     }
   };
 
@@ -8739,6 +8868,9 @@ export default function App() {
     !taskbarAutoHide ||
     taskbarHoverOpen ||
     resizingTaskbar ||
+    Boolean(draggedBarElement || draggedTaskbarId || trayItemCtxMenu) ||
+    trayOverflowOpen ||
+    carbonHubOpen ||
     startMenuOpen ||
     controlCenterOpen ||
     taskListOpen ||
@@ -8750,6 +8882,22 @@ export default function App() {
     Boolean(barElementCtxMenu) ||
     Boolean(taskbarAppMenuId) ||
     taskbarHostWinPid !== null;
+  const topTaskbarInset = taskbarPosition === 'top' && isTaskbarShown
+    ? taskbarSizePx + (designStyle === 'matrix' ? 0 : 8)
+    : 0;
+  // A floating bar may never receive pointerleave when the pointer exits through its outer gap.
+  useEffect(() => {
+    if (!taskbarAutoHide || !taskbarHoverOpen) return;
+    const onMove = (event: PointerEvent) => {
+      const distance = taskbarPosition === 'top' ? event.clientY
+        : taskbarPosition === 'bottom' ? window.innerHeight - event.clientY
+        : taskbarPosition === 'left' ? event.clientX : window.innerWidth - event.clientX;
+      if (distance > taskbarSizePx + 10 && taskbarHideTimerRef.current === null) scheduleTaskbarHoverClose();
+      if (distance <= 12 && taskbarHideTimerRef.current !== null) openTaskbarHover();
+    };
+    window.addEventListener('pointermove', onMove, { passive: true });
+    return () => window.removeEventListener('pointermove', onMove);
+  }, [taskbarAutoHide, taskbarHoverOpen, taskbarPosition, taskbarSizePx]);
   const effectiveTaskbarSizePx = taskbarAutoHide ? 0 : taskbarSizePx;
 
   const handleTaskbarContextMenu = (e: React.MouseEvent) => {
@@ -9208,7 +9356,7 @@ export default function App() {
           recordingActive={recordingActive}
           recordingSeconds={recordingSeconds}
           monitorModeLabel={monitorModeLabel}
-          incomingCall={phoneSync.incomingCall}
+          incomingCall={phoneSync.incomingCall?.active?null:phoneSync.incomingCall}
           onToggleWifi={() => void handleToggleWifi(!(wifiStatus ? wifiStatus.enabled : true))}
           onToggleBluetooth={() => void handleToggleBluetoothRadio(!(btStatus ? btStatus.enabled : hubBluetoothEnabled))}
           onToggleVpn={() => void handleToggleVpnQuick()}
@@ -9217,25 +9365,8 @@ export default function App() {
             pushToast('Запись экрана', 'Запись экрана остановлена и сохранена', 'success');
           }}
           onOpenMonitorSettings={() => openWindow('settings', 'display_brightness')}
-          onAnswerCall={() => {
-            void fetch('/api/kernel/connect2/call', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ action: 'answer' }),
-            }).catch(() => {});
-            setPhoneSync((prev) => ({ ...prev, incomingCall: null }));
-            openWindow('superdevice');
-            pushToast('Luma Connect', 'Вызов принят через гарнитуру ПК', 'success');
-          }}
-          onRejectCall={() => {
-            void fetch('/api/kernel/connect2/call', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ action: 'reject' }),
-            }).catch(() => {});
-            setPhoneSync((prev) => ({ ...prev, incomingCall: null }));
-            pushToast('Luma Connect', 'Входящий вызов отклонён', 'info');
-          }}
+          onAnswerCall={()=>void controlCall('answer')}
+          onRejectCall={()=>void controlCall('reject')}
           onOpenPrivateDesktop={handleTogglePrivateDesktop}
           privateDesktopActive={privateDesktopActive}
         />
@@ -9330,11 +9461,11 @@ export default function App() {
         }
         locale={locale}
         taskbarSizePx={effectiveTaskbarSizePx}
-        wallpaperImageUrl={wallpaperImageUrl}
+        wallpaperImageUrl={winter.wallpaper || wallpaperImageUrl}
         wallpaperBlur={wallpaperBlur}
         wallpaperDim={wallpaperDim}
         wallpaperTransition={wallpaperTransition}
-        liveWallpaper={liveWallpaper}
+        liveWallpaper={winter.wallpaper ? '' : liveWallpaper}
         aiEnabled={aiEnabled}
         iconSizePx={iconSizePx}
         onActivityPulse={(title, detail, icon) => triggerIslandPulse(title, detail, icon || 'info')}
@@ -9348,7 +9479,12 @@ export default function App() {
           setCustomWidgetModal({ open: true, editWidgetId, spec: spec || null })
         }
         pendingCustomWidget={pendingCustomWidget}
-        onConsumePendingCustomWidget={() => setPendingCustomWidget(null)}
+        onConsumePendingCustomWidget={(error) => {
+          setPendingCustomWidget(null);
+          if (pendingCustomWidget?.spec.studio) {
+            setCustomWidgetModal(prev => error ? { ...prev, error } : {open:false, spec:null});
+          }
+        }}
         onQuickLook={openQuickLook}
         rmbConfig={rmbConfig}
         onOpenLensSearch={() => setLensSearchOpen(true)}
@@ -9362,7 +9498,7 @@ export default function App() {
           pushToast('Стиль оболочки', `Выбран стиль: ${next === 'nova' ? 'Luma Glass' : next === 'glass' ? 'Стекло' : 'Классика'}`, 'info');
         }}
         wallpaperEngineOverlay={
-          wallpaperEngineCfg?.enabled ? <LumaWallpaperEngineSurface config={wallpaperEngineCfg} /> : null
+          !winter.wallpaper && wallpaperEngineCfg?.enabled ? <LumaWallpaperEngineSurface config={wallpaperEngineCfg} /> : null
         }
         dayCycleOverlay={
           <LumaDayCycleAtmosphere
@@ -9540,7 +9676,12 @@ export default function App() {
       )}
 
       {/* LAYER 2: DYNAMIC ISLAND 2.0 (BETA H26.12.2 · ARUSAKY v1.7.4 REFERENCE) */}
+      {winter.enabled && <WinterEffects opts={winter.opts}/>}
       <DynamicIslandOverlay
+        phoneCall={phoneSync.incomingCall?{active:true,id:phoneSync.incomingCall.id,app:'Luma Connect',caller:phoneSync.incomingCall.contact,
+          subtitle:phoneSync.deviceName,state:phoneSync.incomingCall.active?'active':'incoming',started_at_ms:phoneSync.incomingCall.since}:undefined}
+        onPhoneAction={action=>void controlCall(action==='accept'?'answer':action)}
+        topInset={topTaskbarInset + (dualTaskbarMode ? 44 : 0)}
         systemAccentHex={customAccentOverride || currentTheme.accentHex}
         volume={volume}
         isMuted={isMuted}
@@ -10111,7 +10252,8 @@ export default function App() {
       )}
 
       {/* WINDOW 2: LUMA TERMINAL PRO */}
-      {isWinVisible('terminal') && (
+      {windows.terminal.open && (
+        <React.Activity mode={isWinVisible('terminal') ? 'visible' : 'hidden'}>
         <DexWindow
           id="terminal"
           title={t('terminal', 'Терминал Luma Pro')}
@@ -10168,6 +10310,7 @@ export default function App() {
           />
           </LumaModularAppHost>
         </DexWindow>
+        </React.Activity>
       )}
 
       {/* WINDOW 3: SESSION TRACKER & LIMITS 2.0 */}
@@ -10871,7 +11014,7 @@ export default function App() {
             <LumaModularAppHost appId="connect20">
             <LumaConnect20Window
               isDark={isDark}
-              onStatusSync={setPhoneSync}
+
               onPushToast={pushToast}
             />
           </LumaModularAppHost>
@@ -10919,7 +11062,7 @@ export default function App() {
           <DexWindow
             id="app_store"
             title="Магазин приложений Luma"
-            subtitle="23 автономных дополнения · Выборочное обновление 1–3 модулей без смены версии ОС"
+            subtitle="Обновление доступно для модулей с опубликованным пакетом"
             icon={<ShoppingBag className="w-4 h-4 text-cyan-400" />}
             isDark={isDark}
             designStyle={designStyle}
@@ -10939,7 +11082,7 @@ export default function App() {
           >
             <LumaAppStoreWindow
               isDark={isDark}
-              osVersion={liveSystem?.version || '2.1.2'}
+              osVersion={liveSystem?.version || '2.2.0'}
               onLaunchApp={(appId) => openWindow(appId)}
               onUninstalledIdsChange={setUninstalledStoreApps}
               onPushToast={pushToast}
@@ -10953,7 +11096,7 @@ export default function App() {
         <div style={{ display: isWinVisible('luma_browser') ? 'contents' : 'none' }}>
           <DexWindow
             id="luma_browser"
-            title="Luma Browser 2.1.2"
+            title="Luma Browser 3.0.0"
             subtitle="Отдельный браузер LumaBrowser.exe · Вкладки × · Импорт Chrome/Яндекс · Пароли DPAPI · AI-звезда Gemini"
             icon={<Globe className="w-4 h-4 text-blue-400" />}
             isDark={isDark}
@@ -10987,8 +11130,8 @@ export default function App() {
         const spec = customSystemApps.find((a) => a.id === winEntry.id);
         if (!spec) return null;
         return (
+          <div key={`custom_win_${spec.id}`} style={{ display: winEntry.minimized ? 'none' : 'contents' }}>
           <DexWindow
-            key={`custom_win_${spec.id}`}
             id={`custom_${spec.id}`}
             title={spec.name}
             subtitle={`Пользовательское приложение v${spec.version || '1.0.0'} · ${spec.author || 'Luma Code Studio'} · window.LumaAppAPI`}
@@ -11009,7 +11152,7 @@ export default function App() {
               const nz = zCounterRef.current;
               setOpenCustomApps((prev) => prev.map((w) => (w.id === spec.id ? { ...w, z: nz } : w)));
             }}
-            onMinimize={() => setOpenCustomApps((prev) => prev.filter((w) => w.id !== spec.id))}
+            onMinimize={() => setOpenCustomApps((prev) => prev.map((w) => w.id === spec.id ? { ...w, minimized: true } : w))}
             onClose={() => setOpenCustomApps((prev) => prev.filter((w) => w.id !== spec.id))}
           >
             <div className="h-full w-full flex flex-col bg-[#0b0f1a] overflow-hidden">
@@ -11050,6 +11193,7 @@ export default function App() {
               />
             </div>
           </DexWindow>
+          </div>
         );
       })}
 
@@ -11170,7 +11314,7 @@ export default function App() {
                     </div>
                     <div className="min-w-0 flex-1">
                       <div className="text-[11px] font-bold truncate">{customDeviceName || liveSystem?.hostname || 'Luma PC'}</div>
-                      <div className={`text-[10px] truncate ${mutedCls}`}>Luma OS 2.1.0 · LumaCore-RS 4.0</div>
+                      <div className={`text-[10px] truncate ${mutedCls}`}>Luma OS {liveSystem?.version || '2.2.0'} · LumaCore-RS 4.0</div>
                     </div>
                   </button>
                 </div>
@@ -11193,7 +11337,7 @@ export default function App() {
                       items: [
                         ['appearance', 'Рабочий стол и обои', <Palette className="w-3.5 h-3.5 text-white" />, 'bg-violet-500', 'темы обои horizon nebula flow живые виджеты прозрачность акцент фон wallpaper'],
                         ['display_brightness', 'Экран и яркость · AOD', <Sun className="w-3.5 h-3.5 text-white" />, 'bg-amber-500', 'экран яркость монитор мультимонитор гибрид защита зрения ebook электронная книга шрифт масштаб aod always on display'],
-                        ['island', 'Dynamic Island 2.0 (Beta)', <Disc3 className="w-3.5 h-3.5 text-white" />, 'bg-fuchsia-600', 'динамический остров dynamic island 2.0 liquid glass пружина пузырь тексты lrclib жесты'],
+                        ['island', 'Dynamic Island 2.0', <Disc3 className="w-3.5 h-3.5 text-white" />, 'bg-fuchsia-600', 'динамический остров dynamic island 2.0 liquid glass пружина пузырь тексты lrclib жесты'],
                         ['notifications', 'Уведомления и статус-бар', <Bell className="w-3.5 h-3.5 text-white" />, 'bg-rose-500', 'уведомления оповещения звук dnd не беспокоить статус-бар'],
                         ['taskbar', 'Панель задач и управления', <LayoutPanelLeft className="w-3.5 h-3.5 text-white" />, 'bg-cyan-600', 'панель задач папка luma dock автоскрытие конструктор'],
                       ],
@@ -11231,7 +11375,7 @@ export default function App() {
                         ['plugins', 'Плагины и SDK v3.0', <LayoutGrid className="w-3.5 h-3.5 text-white" />, 'bg-fuchsia-600', 'плагины sdk расширения'],
                         ['backup_restore', 'Экспорт и импорт настроек', <Download className="w-3.5 h-3.5 text-white" />, 'bg-indigo-500', 'экспорт импорт бэкап резервная копия настройки перенос json сохранить восстановить'],
                         ['updater', 'Обновления и откат', <Stethoscope className="w-3.5 h-3.5 text-white" />, 'bg-sky-500', 'обновления откат версии github ota'],
-                        ['about', 'О системе', <Info className="w-3.5 h-3.5 text-white" />, 'bg-slate-600', 'о системе версия 2.0 horizon история изменений'],
+                        ['about', 'О системе', <Info className="w-3.5 h-3.5 text-white" />, 'bg-slate-600', 'о системе версия 2.2 3.0 horizon история изменений планы развития дорожная карта роудмап roadmap'],
                       ],
                     },
                   ] as { group: string; items: [SettingsTabId, string, React.ReactNode, string, string][] }[]
@@ -11338,18 +11482,22 @@ export default function App() {
               )}
 
               {settingsTab === 'faceid' && (
-                <LumaFaceIDPanel isDark={isDark} onPushToast={pushToast} />
+                <div className="space-y-4">
+                  <DesktopLockSettings lock={() => void handleExecutePowerAction('lock')} />
+                  <LumaFaceIDPanel isDark={isDark} onPushToast={pushToast} />
+                </div>
               )}
 
               {settingsTab === 'system_20' && (
                 <LumaSystem20Panel
+                  use24h={timeFormat==="24"} setUse24h={on=>setTimeFormat(on?"24":"12")}
                   isDark={isDark}
                   langLabel={LUMA_LANGUAGES.find((l) => l.code === lang)?.name || 'Русский'}
                   regionLabel={liveSystem?.location?.city || 'Локально'}
                   onOpenLanguage={() => setSettingsTab('language')}
                   onOpenGestures={() => setSettingsTab('navigation')}
                   onOpenAI2Settings={() => setSettingsTab('ai_settings')}
-                  onOpenBackup={() => setSettingsTab('updater')}
+                  onOpenBackup={() => setSettingsTab('backup_restore')}
                   onOpenDevMode={() => setSettingsTab('kernel_ui')}
                   onResetSettings={() => {
                     setTextSizePct(100);
@@ -11357,7 +11505,7 @@ export default function App() {
                     setUiScale(100);
                     setEbookMode(false);
                     setNightLightLevel(0);
-                    pushToast('Настройки Luma OS 2.0', 'Параметры отображения и системы сброшены по умолчанию', 'info');
+                    pushToast('Настройки Luma OS 2.0', 'Сброшены параметры текста, масштаба и подсветки', 'info');
                   }}
                   onPushToast={pushToast}
                 />
@@ -11374,7 +11522,7 @@ export default function App() {
               {settingsTab === 'superdevice_settings' && (
                 <LumaConnect20Window
                   isDark={isDark}
-                  onStatusSync={setPhoneSync}
+
                   onPushToast={pushToast}
                 />
               )}
@@ -12745,7 +12893,7 @@ export default function App() {
                       <label className={`flex items-center justify-between gap-2.5 p-2.5 rounded-xl border cursor-pointer ${btnCls}`}>
                         <div>
                           <div className="text-xs font-bold">Авто-скрытие визуального шума</div>
-                          <div className={`text-[10px] ${mutedCls}`}>Уводит верхнюю панель, Island и Dock через 2.6с в видео/F11</div>
+                          <div className={`text-[10px] ${mutedCls}`}>Скрывает верхнюю строку и Island через 2,6 с в видео/F11. Панель задач настраивается отдельно.</div>
                         </div>
                         <input
                           type="checkbox"
@@ -13292,14 +13440,14 @@ export default function App() {
                         id: `notif_${Date.now()}`,
                         app: 'LumaCore',
                         icon: 'Bell',
-                        title: `Проверка уведомлений Luma OS ${liveSystem?.version || 'H26.12.8'}`,
-                        message: `Система оповещений Luma OS ${liveSystem?.version || 'H26.12.8'} работает штатно.`,
+                        title: `Проверка уведомлений Luma OS ${liveSystem?.version || '2.2.0'}`,
+                        message: `Система оповещений Luma OS ${liveSystem?.version || '2.2.0'} работает штатно.`,
                         time: tStr,
                         unread: true,
                       },
                       ...prev,
                     ]);
-                    pushToast(`Luma OS ${liveSystem?.version || 'H26.12.8'}`, 'Тестовое уведомление доставлено', 'success');
+                    pushToast(`Luma OS ${liveSystem?.version || '2.2.0'}`, 'Тестовое уведомление доставлено', 'success');
                   }}
                   surfaceCls={surfaceCls}
                   btnCls={btnCls}
@@ -13356,7 +13504,7 @@ export default function App() {
 
               {settingsTab === 'appearance' && (
                 <div className="space-y-4">
-                  {/* Luma OS 2.0.2: Full Windows Desktop Live Mirror Toggle */}
+                  <WinterSettings winter={winter}/>
                   <div className={`p-4 rounded-2xl border flex flex-wrap items-center justify-between gap-3 ${surfaceCls}`}>
                     <div>
                       <div className="text-sm font-bold flex items-center gap-2">
@@ -13398,7 +13546,7 @@ export default function App() {
                     config={wallpaperClock}
                     onChange={setWallpaperClock}
                     isDark={isDark}
-                    wallpaperImageUrl={wallpaperImageUrl}
+                    wallpaperImageUrl={winter.wallpaper || wallpaperImageUrl}
                     accentHex={customAccentOverride || currentTheme.accentHex}
                   />
 
@@ -14439,7 +14587,7 @@ export default function App() {
                     config={wallpaperClock}
                     onChange={setWallpaperClock}
                     isDark={isDark}
-                    wallpaperImageUrl={wallpaperImageUrl}
+                    wallpaperImageUrl={winter.wallpaper || wallpaperImageUrl}
                     accentHex={customAccentOverride || currentTheme.accentHex}
                   />
 
@@ -14635,7 +14783,7 @@ export default function App() {
                           </span>
                         </div>
                         <div className={`text-xs mt-0.5 ${mutedCls}`}>
-                          Еженедельные стабильные релизы <b>2.x.x</b> + личный бета-канал <b>H26.12.x</b> (26 год · 12 месяц · сборка N) для тестирования новых задач и нового Dynamic Island.
+                          Еженедельные стабильные релизы <b>2.x.x</b> + личный бета-канал <b>H26.12.x</b> (26 год · 12 месяц · сборка N) для тестирования новых функций.
                         </div>
                       </div>
                       <button
@@ -14684,7 +14832,7 @@ export default function App() {
                           <StatusPill active={updateChannel === 'beta'} />
                         </div>
                         <div className={`text-[11px] mt-1 ${mutedCls}`}>
-                          Тестовые сборки H26.12.x (актуальная H26.12.8) сразу из GitHub (beta_manifest.json).
+                          Тестовые сборки H26.12.x (актуальная H26.12.13) сразу из GitHub (beta_manifest.json).
                         </div>
                       </button>
                     </div>
@@ -14695,7 +14843,7 @@ export default function App() {
                           <div>
                             <div className="font-extrabold flex items-center gap-2 flex-wrap">
                               <span className="text-fuchsia-300">
-                                Доступная бета-сборка: {betaInfo.latest_beta_version || 'H26.12.8'}
+                                Доступная бета-сборка: {betaInfo.latest_beta_version || 'H26.12.13'}
                               </span>
                               {betaInfo.build_date && (
                                 <span className="text-[10px] font-mono opacity-65">{betaInfo.build_date}</span>
@@ -14713,7 +14861,7 @@ export default function App() {
                                 onClick={() =>
                                   void handleStartGitHubUpdate(
                                     betaInfo.download_url,
-                                    betaInfo.latest_beta_version || 'H26.12.8'
+                                    betaInfo.latest_beta_version || 'H26.12.13'
                                   )
                                 }
                                 className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-fuchsia-600 to-violet-600 hover:brightness-110 text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
@@ -14721,7 +14869,7 @@ export default function App() {
                                 <Download className="w-3.5 h-3.5" />
                                 {liveSystem?.is_beta && liveSystem.version === betaInfo.latest_beta_version
                                   ? `Переустановить ${betaInfo.latest_beta_version}`
-                                  : `Установить Бета-клиент ${betaInfo.latest_beta_version || 'H26.12.8'}`}
+                                  : `Установить Бета-клиент ${betaInfo.latest_beta_version || 'H26.12.13'}`}
                               </button>
                             )}
                             {liveSystem?.is_beta && (
@@ -15062,16 +15210,16 @@ export default function App() {
               {settingsTab === 'about' && (() => {
                 const isRunningBeta = Boolean(liveSystem?.is_beta);
                 const activeBuildVer = isRunningBeta
-                  ? (liveSystem?.version || 'H26.12.8')
-                  : (liveSystem?.version || '2.1.2');
+                  ? (liveSystem?.version || '2.2.0')
+                  : (liveSystem?.version || '2.2.0');
                 const proDownloadHref = isRunningBeta
                   ? `/beta/LumaOS_${activeBuildVer}_Pro.exe`
-                  : '/LumaOS_2.1.2_Pro.exe';
+                  : '/LumaOS_2.2.0_Pro.exe';
                 const baseDownloadHref = isRunningBeta
                   ? `/beta/LumaOS_${activeBuildVer}_Base.exe`
-                  : '/LumaOS_2.1.2_Base.exe';
-                const allVersionKeys = Object.keys(VERSION_HISTORY);
-                const filteredEntries = Object.entries(VERSION_HISTORY).filter(([ver]) => {
+                  : '/LumaOS_2.2.0_Base.exe';
+                const allVersionKeys = Object.keys(versionHistory??{});
+                const filteredEntries = Object.entries(versionHistory??{}).filter(([ver]) => {
                   if (changelogFilter === 'all') return true;
                   if (changelogFilter === '__beta__') return ver.startsWith('H26.');
                   if (changelogFilter === '__stable__') return !ver.startsWith('H26.');
@@ -15101,7 +15249,7 @@ export default function App() {
                           )}
                         </div>
                         <div className={`text-xs mt-1 leading-relaxed ${mutedCls}`}>
-                          Гибридное Rust-ядро LumaCore-RS 4.0 · Luma Browser 2.1.2 (вкладки ×, импорт Chrome и Яндекс, хранилище паролей DPAPI/CSV, AI-звезда Gemini) · Всегда сгруппированная папка «Luma» и статичные перетаскиваемые приложения на панели задач · Luma Voice (Alt+V) · CircleX Search
+                          Гибридное Rust-ядро LumaCore-RS 4.0 · Luma Browser 3.0.0 (вкладки ×, импорт Chrome и Яндекс, хранилище паролей DPAPI/CSV, AI-звезда Gemini) · Всегда сгруппированная папка «Luma» и статичные перетаскиваемые приложения на панели задач · Luma Voice (Alt+V) · CircleX Search
                         </div>
                       </div>
                       <div className="flex flex-wrap items-center gap-2">
@@ -15144,9 +15292,9 @@ export default function App() {
                         <div className="font-black text-xs mb-1">Luma OS {activeBuildVer} Base (Без UAC)</div>
                         <ul className={`space-y-1 ${mutedCls}`}>
                           <li>• Гибридное ядро Rust LumaCore-RS 4.0 + вечное сохранение всех настроек на диске</li>
-                          <li>• Luma Browser 2.1.2 (вкладки ×, импорт Chrome/Яндекс, пароли DPAPI/CSV, AI-звезда Gemini)</li>
+                          <li>• Luma Browser 3.0.0 (вкладки ×, импорт Chrome/Яндекс, пароли DPAPI/CSV, AI-звезда Gemini)</li>
                           <li>• Центр автономности (смена браузера, обработчики файлов) + CircleX Search</li>
-                          <li>• Все 23 автономных приложения (обновление отдельно от ОС) без запроса UAC</li>
+                          <li>• Отдельное обновление приложений с опубликованным пакетом</li>
                         </ul>
                       </div>
                       <div className={`p-3 rounded-xl border ${editionInfo.is_pro ? 'border-blue-400/70 bg-blue-600/15' : 'border-white/10 bg-white/[0.03]'}`}>
@@ -15163,49 +15311,7 @@ export default function App() {
                     </div>
                   </div>
 
-                  {/* Roadmap 2.1.2 → 2.5.0 */}
-                  <div className={`p-4 rounded-2xl border space-y-2.5 ${surfaceCls}`}>
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="text-xs font-black uppercase tracking-wider flex items-center gap-2">
-                        <Flag className="w-4 h-4 text-violet-400" /> Дорожная карта развития Luma OS (2.1.2 → 2.5.0)
-                      </div>
-                      <a
-                        href="https://github.com/Tveexty/L_H-3.0/blob/main/docs/ROADMAP_2.5.0.md"
-                        target="_blank"
-                        rel="noreferrer"
-                        className="text-[11px] font-bold text-sky-400 hover:underline inline-flex items-center gap-1"
-                      >
-                        ROADMAP_2.5.0.md <ExternalLink className="w-3 h-3" />
-                      </a>
-                    </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-5 gap-2 text-[11px]">
-                      {[
-                        { ver: '2.1.2', title: 'Browser + Dock', desc: 'Вкладки ×, Chrome/Яндекс, AI-звезда, статичный Dock', current: true },
-                        { ver: '2.2.0', title: 'Deep Web', desc: 'Расширения MV3, профили, PiP и облачный синк', current: false },
-                        { ver: '2.3.0', title: 'Voice AI 3', desc: 'Офлайн Whisper STT, нейро-TTS, голосовые макросы', current: false },
-                        { ver: '2.4.0', title: 'True Modular', desc: 'Подписанные .lapp-пакеты Ed25519 и SDK v5.0 WASM', current: false },
-                        { ver: '2.5.0', title: 'Pure Rust', desc: 'wgpu-композитор 240 Hz, <120 МБ RAM, E2EE синк', current: false },
-                      ].map((step) => (
-                        <div
-                          key={step.ver}
-                          className={`p-2.5 rounded-xl border ${
-                            step.current
-                              ? 'border-blue-400/70 bg-blue-500/15'
-                              : isDark
-                              ? 'border-white/10 bg-white/[0.02]'
-                              : 'border-slate-200 bg-slate-50'
-                          }`}
-                        >
-                          <div className="font-mono font-black text-xs flex items-center justify-between">
-                            <span>v{step.ver}</span>
-                            {step.current && <span className="text-[9px] px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300">СЕЙЧАС</span>}
-                          </div>
-                          <div className="font-bold text-[11px] mt-0.5">{step.title}</div>
-                          <div className={`text-[10px] leading-snug mt-0.5 ${mutedCls}`}>{step.desc}</div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
+                  <LumaRoadmapPanel isDark={isDark} surfaceCls={surfaceCls} />
 
                   {/* Clean Compact Patch Notes Navigation Bar */}
                   <div className={`p-3.5 rounded-2xl border space-y-2.5 ${surfaceCls}`}>
@@ -15744,7 +15850,8 @@ export default function App() {
       )}
 
       {/* WINDOW: NATIVE LUMA CALCULATOR (STANDARD / SCIENTIFIC / PROGRAMMER / CONVERTER) */}
-      {isWinVisible('calculator') && (
+      {windows.calculator.open && (
+        <React.Activity mode={isWinVisible('calculator') ? 'visible' : 'hidden'}>
         <DexWindow
           id="calculator"
           title={t('calculator', 'Калькулятор Luma')}
@@ -15772,6 +15879,7 @@ export default function App() {
             <LumaCalculatorWindow isDark={isDark} lang={lang} />
           </LumaModularAppHost>
         </DexWindow>
+        </React.Activity>
       )}
 
       {/* WINDOW: NATIVE LUMA CALENDAR (Luma OS 1.4 Boron) */}
@@ -15813,7 +15921,9 @@ export default function App() {
       {/* Invisible edge hover sensor + subtle handle indicator when taskbar is auto-hidden */}
       {taskbarAutoHide && !isTaskbarShown && (
         <div
-          onMouseEnter={openTaskbarHover}
+          data-taskbar-reveal={taskbarPosition}
+          onPointerEnter={openTaskbarHover}
+          onPointerDown={openTaskbarHover}
           onClick={openTaskbarHover}
           title="Наведите курсор, чтобы показать панель задач"
           className={`fixed z-[8950] flex items-center justify-center cursor-pointer transition-opacity ${
@@ -15838,17 +15948,16 @@ export default function App() {
         <aside
           onClick={(e) => e.stopPropagation()}
           onContextMenu={handleTaskbarContextMenu}
-          onMouseEnter={openTaskbarHover}
-          onMouseLeave={scheduleTaskbarHoverClose}
+          data-luma-taskbar={taskbarPosition}
+          onPointerEnter={openTaskbarHover}
+          onPointerLeave={scheduleTaskbarHoverClose}
+          onFocus={openTaskbarHover}
+          onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) scheduleTaskbarHoverClose(); }}
           style={{ width: `${taskbarSizePx}px` }}
           className={`fixed inset-y-0 z-[8900] flex flex-col items-center justify-between py-2.5 gap-2 luma-noise-surface ${
             taskbarPosition === 'right' ? 'right-0 border-l' : 'left-0 border-r'
           } ${
-            visualNoiseHidden
-              ? taskbarPosition === 'right'
-                ? 'luma-noise-hidden-right'
-                : 'luma-noise-hidden-left'
-              : isTaskbarShown
+            isTaskbarShown
               ? 'translate-x-0'
               : taskbarPosition === 'right'
               ? 'translate-x-full pointer-events-none'
@@ -16324,7 +16433,7 @@ export default function App() {
               </button>
             )}
 
-            {/* Luma OS H26.12.8: System Tray Hidden Icons Overflow Chevron (^) */}
+            {/* Luma OS H26.12.10: System Tray Hidden Icons Overflow Chevron (^) */}
             <TrayOverflowChevronButton
               open={trayOverflowOpen}
               isDark={isDark}
@@ -16463,8 +16572,11 @@ export default function App() {
           ref={taskbarFooterRef}
           onClick={(e) => e.stopPropagation()}
           onContextMenu={handleTaskbarContextMenu}
-          onMouseEnter={openTaskbarHover}
-          onMouseLeave={scheduleTaskbarHoverClose}
+          data-luma-taskbar={taskbarPosition}
+          onPointerEnter={openTaskbarHover}
+          onPointerLeave={scheduleTaskbarHoverClose}
+          onFocus={openTaskbarHover}
+          onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) scheduleTaskbarHoverClose(); }}
           onDragOver={(e) => {
             if (draggedBarElement) e.preventDefault();
           }}
@@ -16494,11 +16606,7 @@ export default function App() {
               ? 'top-2 inset-x-5 rounded-[26px] border shadow-[0_18px_50px_rgba(0,0,0,0.48)]'
               : 'bottom-2 inset-x-5 rounded-[26px] border shadow-[0_18px_50px_rgba(0,0,0,0.52)]'
           } ${
-            visualNoiseHidden
-              ? taskbarPosition === 'top'
-                ? 'luma-noise-hidden-top'
-                : 'luma-noise-hidden-bottom'
-              : isTaskbarShown
+            isTaskbarShown
               ? 'translate-y-0'
               : taskbarPosition === 'top'
               ? '-translate-y-[calc(100%+16px)] pointer-events-none'
@@ -17433,7 +17541,7 @@ export default function App() {
             if (elId === 'tray_cc') {
               return (
                 <React.Fragment key={elId}>
-                  {/* Luma OS H26.12.8: Small Compact Hidden Tray Icons Overflow Chevron Button (^) */}
+                  {/* Luma OS H26.12.10: Small Compact Hidden Tray Icons Overflow Chevron Button (^) */}
                   <TrayOverflowChevronButton
                     open={trayOverflowOpen}
                     isDark={isDark}
@@ -17686,6 +17794,7 @@ export default function App() {
       {dualTaskbarMode && (
         <header
           onClick={(e) => e.stopPropagation()}
+          style={{ top: topTaskbarInset }}
           className={`fixed top-0 inset-x-0 h-11 z-[8900] px-3 border-b flex items-center justify-between gap-2 select-none luma-noise-surface ${
             visualNoiseHidden ? 'luma-noise-hidden-top' : ''
           } ${taskbarGlassCls}`}
@@ -17719,7 +17828,7 @@ export default function App() {
             </button>
             {enabledFeatures.privateVault && (
               <button
-                onClick={() => setVaultOpen(true)}
+                onClick={() => void requestVault()}
                 title="Суперконфиденциальность (Приватный стол AES-256)"
                 className="h-8 px-2.5 rounded-xl border border-emerald-400/30 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20 flex items-center gap-1.5 text-[11px] font-semibold cursor-pointer"
               >
@@ -19143,6 +19252,8 @@ export default function App() {
 
       {/* ==================== LUMA OS 2.0 SHELL SURFACES: START MENU, FOLDER LAUNCHER, CALENDAR+NOTIF, CONTROL CENTER 2.0, AI 2.0 DRAWER, AOD ==================== */}
       <LumaStartMenu20
+        taskbarPosition={taskbarPosition}
+        taskbarSize={taskbarSizePx}
         open={startMenuOpen}
         onClose={() => setStartMenuOpen(false)}
         isDark={isDark}
@@ -19196,7 +19307,7 @@ export default function App() {
         }}
       />
 
-      <LumaFolderLauncher
+      {folderLauncherOpen && <LumaFolderLauncher
         open={folderLauncherOpen}
         onClose={() => setFolderLauncherOpen(false)}
         isDark={isDark}
@@ -19205,9 +19316,9 @@ export default function App() {
         onOpenWindow={(win) => openWindow(win as DexWinId)}
         onOpenSettingsTab={(tab) => openWindow('settings', tab as SettingsTabId)}
         onOpenAI={() => setAi20Open(true)}
-      />
+      />}
 
-      <LumaCalendarNotifPopup
+      {calendarNotifOpen && <LumaCalendarNotifPopup
         open={calendarNotifOpen}
         onClose={() => setCalendarNotifOpen(false)}
         isDark={isDark}
@@ -19217,22 +19328,14 @@ export default function App() {
           title: n.title,
           body: n.body,
           time: n.time,
-          fromPhone: /телефон|sms|звонок|connect|смартфон/i.test(`${n.appName || ''} ${n.title}`),
+          fromPhone: Boolean(n.phone) || /телефон|sms|звонок|connect|смартфон/i.test(`${n.appName || ''} ${n.title}`),
         }))}
-        onClearAll={() => setHubNotifications([])}
-        onQuickReply={(notif, text) => {
-          void fetch('/api/kernel/connect2/sms', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ phone: notif.phoneNumber || '+7 916 555-82-19', text, sim: 1 }),
-          }).catch(() => {});
-          pushToast('Быстрый ответ отправлен', `${notif.title}: ${text}`, 'success');
-        }}
+        onClearAll={hideAllCards}
         onOpenNotificationSettings={() => openWindow('settings', 'notifications')}
         onOpenDateTimeSettings={() => openWindow('settings', 'system_20')}
-      />
+      />}
 
-      <LumaControlCenter20
+      {controlCenterOpen && <LumaControlCenter20
         open={controlCenterOpen}
         onClose={() => setControlCenterOpen(false)}
         isDark={isDark}
@@ -19298,17 +19401,20 @@ export default function App() {
         onOpenScenarios={() => openWindow('scenarios')}
         onOpenCast={() => openWindow('settings', 'graphics')}
         onPushToast={pushToast}
-      />
+      />}
 
       <LumaAI20Drawer
         open={ai20Open}
         onClose={() => setAi20Open(false)}
         isDark={isDark}
+        onWidget={(prompt) => {setAi20Open(false);setCustomWidgetModal({open:true,prompt,spec:null})}}
+        onModels={()=>{setAi20Open(false);openWindow('settings','ai_settings')}}
         onExecuteUICommand={handleAI20UICommand}
         onTriggerScreenCapture={() => setLensSearchOpen(true)}
         onPushToast={pushToast}
       />
 
+      <DesktopLockOverlay onError={message => pushToast('Блокировка Windows', message, 'warning')} />
       <LumaAODOverlay
         active={aodActive}
         config={aodConfig}
@@ -19611,7 +19717,7 @@ export default function App() {
       )}
 
       {/* ==================== PROPERTIES MODAL (APP / FILE WEIGHT, DOWNLOAD DATE, PATH, DELETE) ==================== */}
-      <PropertiesModal
+      {propertiesTarget && <PropertiesModal
         target={propertiesTarget}
         onClose={() => setPropertiesTarget(null)}
         onLaunchApp={handleLaunchApp}
@@ -19620,10 +19726,10 @@ export default function App() {
         btnCls={btnCls}
         mutedCls={mutedCls}
         isDark={isDark}
-      />
+      />}
 
       {/* ==================== LUMA UNIFIED SEARCH (ALT+R) ==================== */}
-      <LumaSpotlight
+      {spotlightOpen && <LumaSpotlight
         open={spotlightOpen}
         onClose={() => setSpotlightOpen(false)}
         isDark={isDark}
@@ -19651,7 +19757,7 @@ export default function App() {
         }}
         onOpenWindow={(w) => openWindow(w as DexWinId)}
         onOpenSettingsTab={(tab) => openWindow('settings', tab as SettingsTabId)}
-        onOpenVault={() => setVaultOpen(true)}
+        onOpenVault={() => void requestVault()}
         onOpenControlHub={() => setControlCenterOpen(true)}
         onOpenCustomWidgetBuilder={() => setCustomWidgetModal({ open: true, spec: null })}
         onRunCommand={handleRunTerminalCommand}
@@ -19671,83 +19777,71 @@ export default function App() {
         onOpenShelf={() => window.dispatchEvent(new CustomEvent('luma-toggle-shelf'))}
         onOpenSnapBar={() => setSnapBarOpen(true)}
         onPushToast={pushToast}
-      />
+      />}
 
       {/* Legacy 1.9 CarbonControlHub removed — unified lower-screen LumaControlCenter20 handles all Control Center & Live Windows Notifications */}
 
       {/* Custom Win+L Lock Screen permanently removed in 2.0.4b — Win+L always uses native Windows LockWorkStation */}
 
       {/* ==================== LUMA OS 1.5.4 FULL NOTIFICATION SHADE («ШТОРКА УВЕДОМЛЕНИЙ» · ALT+N) ==================== */}
-      <LumaNotificationShade
+      {notifShadeOpen && <LumaNotificationShade
         open={notifShadeOpen}
         isDark={isDark}
         notifications={hubNotifications}
         dndEnabled={dndEnabled}
         onToggleDnd={() => setDndEnabled((v) => !v)}
         onClose={() => setNotifShadeOpen(false)}
-        onClearAll={() => {
-          setHubNotifications([]);
-          void fetch('/api/kernel/notifications/os', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ action: 'clear' }),
-          }).catch(() => {});
-        }}
+        windowsAccess={windowsAccess}
+        onClearAll={hideAllCards}
         onMarkAllRead={() => {
+          phoneFeed.mark();
           setHubNotifications((prev) => prev.map((n) => ({ ...n, unread: false })));
         }}
         onDismiss={(id) => {
+          bannerQueue.current=bannerQueue.current.filter(item=>item.id!==id);
+          if (id.startsWith('phone-')) phoneFeed.hide(id);
+          else if(hubNotifications.some(n=>n.id===id&&n.windows)){
+            void fetch('/api/kernel/notifications/dismiss',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id})})
+              .then(async r=>{if(!r.ok||!(await r.json()).removed)throw Error()})
+              .catch(()=>pushToast('Уведомления','Карточка скрыта только в Luma.','warning'))
+          }
+          if (incomingBanner?.id === id) setIncomingBanner(null);
           setHubNotifications((prev) => prev.filter((n) => n.id !== id));
         }}
         onOpenMessenger={(item) => {
-          setHubNotifications((prev) => prev.map((n) => (n.id === item.id ? { ...n, unread: false } : n)));
-          setNotifShadeOpen(false);
-          const src = item.source;
-          const match = hostWindows.find((hw) => {
-            const txt = `${hw.name} ${hw.title} ${hw.friendly_name || ''}`.toLowerCase();
-            if (src === 'telegram') return txt.includes('telegram') || txt.includes('ayugram');
-            if (src === 'whatsapp') return txt.includes('whatsapp');
-            if (src === 'discord') return txt.includes('discord');
-            if (src === 'browser') return txt.includes('chrome') || txt.includes('edge') || txt.includes('yandex') || txt.includes('firefox') || txt.includes('opera');
-            return false;
-          });
-          if (match?.pid) {
-            void handleFocusHostWindow(match.pid);
+          if (item.phone) {
+            phoneFeed.mark(item.id);
+            return;
           }
+          setHubNotifications((prev) => prev.map((n) => (n.id === item.id ? { ...n, unread: false } : n)));
+          void focusNotification(item);
         }}
         onSendTest={() => {
           void fetch('/api/kernel/notifications/os', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
-              app: 'Telegram',
-              sender: 'Дмитрий',
-              chat: 'Личный чат',
-              title: 'Дмитрий',
-              body: 'Привет! Погнали тестить Luma OS 1.6.2 Nitrogen — шторка, AI 5.0 и Умный Dock работают мгновенно.',
+              app: 'Luma OS',
+              sender: 'Проверка уведомлений',
+              title: 'Тест Luma OS',
+              body: 'Центр уведомлений работает. Это локальная проверка без отправки в мессенджер.',
             }),
           }).catch(() => {});
         }}
-      />
+      />}
 
       {/* ==================== LIVE FLOATING INCOMING MESSENGER BANNER (TELEGRAM / WHATSAPP / DISCORD / VK) ==================== */}
       {incomingBanner && (
         <div
           onClick={() => {
-            const src = incomingBanner.source;
-            setIncomingBanner(null);
-            const match = hostWindows.find((hw) => {
-              const txt = `${hw.name} ${hw.title} ${hw.friendly_name || ''}`.toLowerCase();
-              if (src === 'telegram') return txt.includes('telegram') || txt.includes('ayugram');
-              if (src === 'whatsapp') return txt.includes('whatsapp');
-              if (src === 'discord') return txt.includes('discord');
-              return false;
-            });
-            if (match?.pid) {
-              void handleFocusHostWindow(match.pid);
-            } else {
+            if (incomingBanner.id.startsWith('phone-')) {
+              setIncomingBanner(null);
               setNotifShadeOpen(true);
+              return;
             }
+            setIncomingBanner(null);
+            setNotifShadeOpen(true);
+            void focusNotification(incomingBanner);
           }}
           className={`fixed top-14 right-4 z-[9950] w-[340px] max-w-[calc(100vw-2rem)] rounded-2xl border p-3.5 shadow-[0_24px_64px_rgba(0,0,0,0.55)] backdrop-blur-2xl cursor-pointer transition-all animate-in slide-in-from-right-6 fade-in duration-200 ${
             isDark
@@ -19791,7 +19885,7 @@ export default function App() {
               </div>
               <div className="mt-1.5 flex items-center justify-between text-[10px]">
                 <span className="px-1.5 py-0.5 rounded bg-[var(--luma-accent)]/15 text-[var(--luma-accent)] font-bold uppercase">
-                  {incomingBanner.source === 'telegram'
+                  {incomingBanner.id.startsWith('phone-') ? 'Luma Connect' : incomingBanner.source === 'telegram'
                     ? 'Telegram'
                     : incomingBanner.source === 'whatsapp'
                     ? 'WhatsApp'
@@ -19819,9 +19913,15 @@ export default function App() {
       {/* Hardware Eye Care warmth / color profile is now applied OS-wide via Win32 SetDeviceGammaRamp */}
 
       {/* ==================== SUPER-CONFIDENTIALITY AES-256-GCM ISOLATED PRIVATE DESKTOP ==================== */}
-      <LumaPrivateVaultOverlay
+      {faceGate && <div className="fixed inset-0 z-[999999] grid place-items-center bg-black/75 p-4">
+        <div role="dialog" aria-label="Проверка лица" className="bg-zinc-950 text-white rounded-3xl p-5 max-w-xl max-h-full overflow-auto">
+          <button className="mb-3 text-sky-300" onClick={()=>setFaceGate(false)}>Отмена</button>
+          <LumaFaceIDPanel isDark onPushToast={pushToast} onVerified={enterVault}/>
+        </div>
+      </div>}
+      {vaultOpen && <LumaPrivateVaultOverlay
         open={vaultOpen}
-        onClose={() => setVaultOpen(false)}
+        onClose={() => {setVaultOpen(false);setPrivateDesktopActive(false)}}
         onLaunchTarget={(target) => {
           void fetch('/api/kernel/launch', {
             method: 'POST',
@@ -19830,7 +19930,7 @@ export default function App() {
           }).catch(() => {});
         }}
         onNotify={(title, msg, kind) => pushToast(title, msg, kind === 'warn' ? 'warning' : kind || 'info')}
-      />
+      />}
 
       {/* ==================== NATIVE CUSTOM ALT+TAB WINDOW SWITCHER (TOPMOST OVER ALL WINDOWS) ==================== */}
       <LumaAltTabSwitcher
@@ -20030,8 +20130,21 @@ export default function App() {
       />
 
       {/* ==================== CUSTOM USER WIDGET BUILDER (PHOTO + LIVE JS SCRIPT) ==================== */}
+      {customWidgetModal.open && !customWidgetModal.manual &&
+        (!customWidgetModal.spec || isRecipe(customWidgetModal.spec.studio)) && (
+        <WidgetStudio
+          initial={customWidgetModal.spec}
+          prompt={customWidgetModal.prompt}
+          placementError={customWidgetModal.error}
+          live={{cpu_percent:liveSystem?.cpu_percent, ram_percent:liveSystem?.ram_percent,
+            gpu_percent:liveSystem?.gpu_percent, battery_pct:liveSystem?.battery_percent}}
+          manual={() => setCustomWidgetModal({open:true,manual:true,spec:null})}
+          close={() => setCustomWidgetModal({ open:false, spec:null })}
+          save={spec => setPendingCustomWidget({seq:Date.now(), editWidgetId:customWidgetModal.editWidgetId, spec})}
+        />
+      )}
       <LumaCustomWidgetBuilder
-        open={customWidgetModal.open}
+        open={customWidgetModal.open && Boolean(customWidgetModal.manual || (customWidgetModal.spec && !isRecipe(customWidgetModal.spec.studio)))}
         isDark={isDark}
         initialSpec={customWidgetModal.spec}
         previewCtx={{
@@ -20448,7 +20561,7 @@ export default function App() {
       />
 
       {/* ==================== LUMA OS 1.9 (FLUORINE): SMART CLIPBOARD (WIN + V, 30 ITEMS) & LIQUID WINDOW SNAPPING ==================== */}
-      <LumaSmartClipboardModal
+      {smartClipboardOpen && <LumaSmartClipboardModal
         open={smartClipboardOpen}
         isDark={isDark}
         entries={clipboardHistory}
@@ -20485,7 +20598,7 @@ export default function App() {
           postClipboardBackend({ action: 'ocr_update', id, ocr_text: ocrText });
         }}
         onPushToast={pushToast}
-      />
+      />}
 
       <LumaWindowSnappingBar
         open={snapBarOpen}
@@ -20546,7 +20659,7 @@ export default function App() {
         onPushToast={pushToast}
       />
 
-      {/* ==================== LUMA OS BETA H26.12.8: SYSTEM TRAY HIDDEN ICONS OVERFLOW FLYOUT ==================== */}
+      {/* ==================== LUMA OS BETA H26.12.10: SYSTEM TRAY HIDDEN ICONS OVERFLOW FLYOUT ==================== */}
       <LumaTrayOverflowFlyout
         open={trayOverflowOpen}
         onClose={() => setTrayOverflowOpen(false)}
@@ -20636,7 +20749,7 @@ export default function App() {
       <LumaHarmonyTransferWave isDark={isDark} onPushToast={pushToast} />
 
       {/* ==================== OXYGEN 1.7.1 AWAKENING ANIMATION & PLAYABLE MINI-GAMES (NEW + CLASSIC) ==================== */}
-      <LumaHeliumEasterEggModal open={easterEggOpen} onClose={() => setEasterEggOpen(false)} />
+      {easterEggOpen && <LumaHeliumEasterEggModal open={easterEggOpen} onClose={() => setEasterEggOpen(false)} />}
 
       {/* ==================== LUMA OS 2.0 3D LIQUID GLASS UPDATE OVERLAY (DROPLET & WAVE) ==================== */}
       <LumaUpdateCinemaOverlay
@@ -20830,7 +20943,7 @@ export default function App() {
             <div className={`p-3 rounded-xl border border-emerald-500/35 bg-emerald-500/10 text-[11px] flex items-start gap-2`}>
               <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
               <span>
-                Текущая сборка <b>{liveSystem?.version || 'H26.12.8'}</b> будет автоматически сохранена в <code>%APPDATA%/LumaOS/versions</code>, а все ваши виджеты, папки, обои и настройки останутся на месте.
+                Текущая сборка <b>{liveSystem?.version || '2.2.0'}</b> будет автоматически сохранена в <code>%APPDATA%/LumaOS/versions</code>, а все ваши виджеты, папки, обои и настройки останутся на месте.
               </span>
             </div>
 

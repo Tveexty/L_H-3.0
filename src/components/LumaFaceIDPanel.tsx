@@ -27,10 +27,11 @@ interface FaceIDStatus {
 
 export interface LumaFaceIDPanelProps {
   isDark: boolean;
+  onVerified?: () => void;
   onPushToast: (title: string, msg: string, level?: 'info' | 'success' | 'warning') => void;
 }
 
-export const LumaFaceIDPanel: React.FC<LumaFaceIDPanelProps> = ({ isDark, onPushToast }) => {
+export const LumaFaceIDPanel: React.FC<LumaFaceIDPanelProps> = ({ isDark, onPushToast, onVerified }) => {
   const [status, setStatus] = useState<FaceIDStatus | null>(null);
   const [wizardMode, setWizardMode] = useState<'idle' | 'enroll' | 'verify'>('idle');
   const [progress, setProgress] = useState(0);
@@ -42,6 +43,9 @@ export const LumaFaceIDPanel: React.FC<LumaFaceIDPanelProps> = ({ isDark, onPush
   const workCanvasRef = useRef<HTMLCanvasElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
 
+  const active = useRef<AbortController | null>(null);
+  const [cameras, setCameras] = useState<MediaDeviceInfo[]>([]);
+  const [device, setDevice] = useState('');
   const loadStatus = async () => {
     try {
       const r = await fetch('/api/kernel/faceid/status');
@@ -56,7 +60,12 @@ export const LumaFaceIDPanel: React.FC<LumaFaceIDPanelProps> = ({ isDark, onPush
 
   useEffect(() => {
     void loadStatus();
+    navigator.mediaDevices
+      ?.enumerateDevices()
+      .then((items) => setCameras(items.filter((d) => d.kind === 'videoinput')))
+      .catch(() => {});
     return () => {
+      active.current?.abort();
       streamRef.current?.getTracks().forEach((t) => t.stop());
     };
   }, []);
@@ -68,6 +77,9 @@ export const LumaFaceIDPanel: React.FC<LumaFaceIDPanelProps> = ({ isDark, onPush
   };
 
   const runBiometricFlow = async (mode: 'enroll' | 'verify') => {
+    const controller = new AbortController();
+    active.current = controller;
+    const { signal } = controller;
     setCameraError('');
     setLastVerifyResult(null);
     setLiveAnalysis(null);
@@ -82,9 +94,17 @@ export const LumaFaceIDPanel: React.FC<LumaFaceIDPanelProps> = ({ isDark, onPush
         return;
       }
       const stream = await navigator.mediaDevices.getUserMedia({
-        video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: 'user' },
+        video: {
+          width: { ideal: 640 },
+          height: { ideal: 480 },
+          ...(device ? { deviceId: { exact: device } } : { facingMode: 'user' }),
+        },
         audio: false,
       });
+      if (signal.aborted) {
+        stream.getTracks().forEach((t) => t.stop());
+        return;
+      }
       streamRef.current = stream;
       if (videoRef.current) {
         videoRef.current.srcObject = stream;
@@ -93,6 +113,7 @@ export const LumaFaceIDPanel: React.FC<LumaFaceIDPanelProps> = ({ isDark, onPush
       // Give camera sensor 450ms to stabilize exposure & white balance
       await new Promise((r) => window.setTimeout(r, 450));
 
+      signal.throwIfAborted();
       if (!videoRef.current || !workCanvasRef.current) {
         setCameraError('Не удалось получить кадр с веб-камеры');
         stopCamera();
@@ -100,72 +121,46 @@ export const LumaFaceIDPanel: React.FC<LumaFaceIDPanelProps> = ({ isDark, onPush
         return;
       }
 
-      const capture = await captureBiometricSequence(videoRef.current, workCanvasRef.current, {
-        mode,
-        onStep: (p, msg, live) => {
+      let payload;
+      if (mode === 'verify' && status?.algorithm_version === 2) {
+        const old = await captureBiometricSequence(videoRef.current, workCanvasRef.current, {
+          mode,
+          onStep: (p, msg, live) => {
+            setProgress(p);
+            setStagePrompt(msg);
+            if (live) setLiveAnalysis(live);
+          },
+        });
+        if (!old.ok) throw new Error(old.reason);
+        payload = { embedding: old.bestEmbedding, liveness: old.liveness };
+      } else {
+        const { scanFace } = await import('../utils/neuralFace');
+        const frames = await scanFace(videoRef.current, signal, (p, msg) => {
           setProgress(p);
           setStagePrompt(msg);
-          if (live) setLiveAnalysis(live);
-        },
+        });
+        payload = mode === 'enroll' ? { version: 3, embeddings: frames } : { samples: frames };
+      }
+      signal.throwIfAborted();
+      const r = await fetch('/api/kernel/faceid/' + mode, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+        signal,
       });
-
-      if (!capture.ok) {
-        setProgress(100);
-        setStagePrompt(capture.reason);
-        setLastVerifyResult({ ok: false, msg: `Отклонено (0%): ${capture.reason}` });
-        onPushToast('Luma Face ID', capture.reason, 'warning');
-        return;
-      }
-
-      if (mode === 'enroll') {
-        const r = await fetch('/api/kernel/faceid/enroll', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            embeddings: capture.embeddings,
-            liveness: capture.liveness,
-          }),
-        });
-        const d = await r.json();
-        if (d?.ok) {
-          setStatus(d.faceid);
-          setProgress(100);
-          setStagePrompt('Готово! Лицо надёжно зарегистрировано (алгоритм v2 Anti-Occlusion)');
-          setLastVerifyResult({ ok: true, msg: d.message || 'Биометрический шаблон v2 сохранён' });
-          onPushToast('Luma Face ID', d.message || 'Биометрия сохранена локально', 'success');
-        } else {
-          setLastVerifyResult({ ok: false, msg: d?.error || 'Не удалось сохранить шаблон лица' });
-          onPushToast('Luma Face ID', d?.error || 'Ошибка регистрации', 'warning');
-        }
-      } else {
-        const r = await fetch('/api/kernel/faceid/verify', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            embedding: capture.bestEmbedding,
-            liveness: capture.liveness,
-          }),
-        });
-        const d = await r.json();
-        setProgress(100);
-        const simPct = Math.round(Math.max(0, Math.min(1, Number(d?.similarity || 0))) * 100);
-        if (d?.verified) {
-          setLastVerifyResult({
-            ok: true,
-            msg: `Лицо подтверждено (${simPct}% совпадение · Anti-Occlusion & Liveness OK)`,
-          });
-        } else {
-          setLastVerifyResult({
-            ok: false,
-            msg: `${d?.reason || 'Лицо не совпадает'} (${simPct}%)`,
-          });
-        }
-      }
-    } catch {
-      setCameraError('Нет доступа к веб-камере — разрешите доступ камере в настройках Windows');
+      const d = await r.json();
+      if (!r.ok || !d.ok || (mode === 'verify' && !d.verified))
+        throw new Error(d.error || d.reason || 'Проверка не пройдена');
+      if (d.faceid) setStatus(d.faceid);
+      setProgress(100);
+      setLastVerifyResult({ ok: true, msg: mode === 'enroll' ? 'Шаблон v3 сохранён на ПК' : 'Лицо подтверждено' });
+      if (mode === 'verify') onVerified?.();
+    } catch (e) {
+      if (!signal.aborted) setCameraError(e instanceof Error ? e.message : 'Не удалось проверить лицо');
     } finally {
       stopCamera();
-      window.setTimeout(() => setWizardMode('idle'), 900);
+      setWizardMode('idle');
+      active.current = null;
     }
   };
 
@@ -186,6 +181,7 @@ export const LumaFaceIDPanel: React.FC<LumaFaceIDPanelProps> = ({ isDark, onPush
   };
 
   const deleteFace = async () => {
+    if (!window.confirm('Удалить локальный шаблон лица?')) return;
     const r = await fetch('/api/kernel/faceid/delete', { method: 'POST' });
     if (r.ok) {
       const d = await r.json();
@@ -205,7 +201,22 @@ export const LumaFaceIDPanel: React.FC<LumaFaceIDPanelProps> = ({ isDark, onPush
     <div className="space-y-4 text-xs pb-6">
       <canvas ref={workCanvasRef} className="hidden" />
 
-      {/* Hero Scanner Card */}
+      {cameras.length > 1 && (
+        <select
+          aria-label="Камера"
+          className="rounded-xl bg-zinc-800 text-white p-2"
+          disabled={wizardMode !== 'idle'}
+          value={device}
+          onChange={(e) => setDevice(e.target.value)}
+        >
+          <option value="">Камера по умолчанию</option>
+          {cameras.map((c, i) => (
+            <option key={i} value={c.deviceId}>
+              {c.label || 'Камера ' + (i + 1)}
+            </option>
+          ))}
+        </select>
+      )}
       <div className={`rounded-[24px] border p-5 space-y-4 ${cardCls}`}>
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-4">
@@ -220,13 +231,13 @@ export const LumaFaceIDPanel: React.FC<LumaFaceIDPanelProps> = ({ isDark, onPush
             </div>
             <div>
               <div className="text-base font-extrabold flex items-center gap-2">
-                <span>Luma Face ID v2</span>
+                <span>Luma Face ID · Neural</span>
                 {status?.enrolled && <CheckCircle2 className="w-4 h-4 text-emerald-500" />}
               </div>
               <div className="text-xs opacity-75 mt-0.5">
                 {status?.enrolled
-                  ? `Настроено (${status.enrolled_at}) · 512-D HOG/LBP/DoG · Anti-Occlusion + Anti-Spoof`
-                  : 'Точное распознавание лица с проверкой открытых глаз, защитой от рук/фото и DPAPI'}
+                  ? `Настроено (${status.enrolled_at}) · v${status.algorithm_version}`
+                  : 'Локальная нейросеть · Поверните голову по подсказке'}
               </div>
               <div className="text-[10.5px] text-emerald-500 font-semibold mt-1 inline-flex items-center gap-1">
                 <Lock className="w-3 h-3" /> {status?.encryption_backend || 'Windows DPAPI (локально на ПК)'}
@@ -235,15 +246,17 @@ export const LumaFaceIDPanel: React.FC<LumaFaceIDPanelProps> = ({ isDark, onPush
           </div>
 
           <div className="flex items-center gap-2">
-            <button
-              type="button"
-              disabled={wizardMode !== 'idle'}
-              onClick={() => void runBiometricFlow('enroll')}
-              className="px-4 py-2 rounded-xl bg-[var(--luma-accent)] hover:opacity-90 disabled:opacity-50 text-white font-bold inline-flex items-center gap-1.5 cursor-pointer"
-            >
-              <Camera className="w-4 h-4" />
-              {status?.enrolled ? 'Пересканировать лицо' : 'Настроить Face ID'}
-            </button>
+            {!onVerified && (
+              <button
+                type="button"
+                disabled={wizardMode !== 'idle'}
+                onClick={() => void runBiometricFlow('enroll')}
+                className="px-4 py-2 rounded-xl bg-[var(--luma-accent)] hover:opacity-90 disabled:opacity-50 text-white font-bold inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Camera className="w-4 h-4" />
+                {status?.enrolled ? 'Пересканировать лицо' : 'Настроить Face ID'}
+              </button>
+            )}
             {status?.enrolled && (
               <>
                 <button
@@ -254,14 +267,17 @@ export const LumaFaceIDPanel: React.FC<LumaFaceIDPanelProps> = ({ isDark, onPush
                 >
                   Проверить
                 </button>
-                <button
-                  type="button"
-                  onClick={() => void deleteFace()}
-                  title="Удалить шаблон лица"
-                  className="p-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-500 cursor-pointer"
-                >
-                  <Trash2 className="w-4 h-4" />
-                </button>
+                {!onVerified && (
+                  <button
+                    disabled={wizardMode !== 'idle'}
+                    type="button"
+                    onClick={() => void deleteFace()}
+                    title="Удалить шаблон лица"
+                    className="p-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-500 cursor-pointer"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                )}
               </>
             )}
           </div>
@@ -269,7 +285,10 @@ export const LumaFaceIDPanel: React.FC<LumaFaceIDPanelProps> = ({ isDark, onPush
 
         {/* Circular Scanning Wizard with Real Live Occlusion Status */}
         {wizardMode !== 'idle' && (
-          <div className="p-5 rounded-2xl bg-zinc-950/90 text-white border border-sky-400/40 flex flex-col items-center gap-3">
+          <div
+            style={status?.low_light_screen_boost ? { boxShadow: 'inset 0 0 0 16px white' } : {}}
+            className="p-5 rounded-2xl bg-zinc-950/90 text-white border border-sky-400/40 flex flex-col items-center gap-3"
+          >
             <div
               className={`relative w-44 h-44 rounded-full p-1.5 transition-colors ${
                 liveAnalysis && !liveAnalysis.eyesVisible
@@ -286,18 +305,39 @@ export const LumaFaceIDPanel: React.FC<LumaFaceIDPanelProps> = ({ isDark, onPush
               </div>
             </div>
             <div className="w-full max-w-xs h-1.5 rounded-full bg-white/15 overflow-hidden">
-              <div style={{ width: `${progress}%` }} className="h-full bg-gradient-to-r from-sky-400 to-emerald-400 transition-all duration-300" />
+              <div
+                style={{ width: `${progress}%` }}
+                className="h-full bg-gradient-to-r from-sky-400 to-emerald-400 transition-all duration-300"
+              />
             </div>
-            <div className="text-xs font-semibold text-sky-300 text-center">{stagePrompt}</div>
+            <div className="text-xs font-semibold text-sky-300 text-center" aria-live="polite">
+              {stagePrompt}
+            </div>
+            <button
+              type="button"
+              className="rounded-xl bg-white/15 px-4 py-2 text-sm"
+              onClick={() => {
+                active.current?.abort();
+                stopCamera();
+              }}
+            >
+              Остановить камеру
+            </button>
             {liveAnalysis && (
               <div className="flex flex-wrap justify-center gap-2 text-[10.5px] font-mono">
-                <span className={`px-2 py-0.5 rounded-full ${liveAnalysis.faceDetected ? 'bg-emerald-500/25 text-emerald-300' : 'bg-rose-500/25 text-rose-300'}`}>
+                <span
+                  className={`px-2 py-0.5 rounded-full ${liveAnalysis.faceDetected ? 'bg-emerald-500/25 text-emerald-300' : 'bg-rose-500/25 text-rose-300'}`}
+                >
                   Лицо: {liveAnalysis.faceDetected ? 'OK' : 'НЕТ'}
                 </span>
-                <span className={`px-2 py-0.5 rounded-full ${liveAnalysis.eyesVisible ? 'bg-emerald-500/25 text-emerald-300' : 'bg-rose-500/25 text-rose-300'}`}>
+                <span
+                  className={`px-2 py-0.5 rounded-full ${liveAnalysis.eyesVisible ? 'bg-emerald-500/25 text-emerald-300' : 'bg-rose-500/25 text-rose-300'}`}
+                >
                   Глаза: {liveAnalysis.eyesVisible ? 'Видны' : 'Закрыты'}
                 </span>
-                <span className={`px-2 py-0.5 rounded-full ${liveAnalysis.occlusionScore <= 0.28 ? 'bg-sky-500/25 text-sky-300' : 'bg-rose-500/25 text-rose-300'}`}>
+                <span
+                  className={`px-2 py-0.5 rounded-full ${liveAnalysis.occlusionScore <= 0.28 ? 'bg-sky-500/25 text-sky-300' : 'bg-rose-500/25 text-rose-300'}`}
+                >
                   Перекрытие: {Math.round(liveAnalysis.occlusionScore * 100)}%
                 </span>
               </div>
@@ -320,91 +360,93 @@ export const LumaFaceIDPanel: React.FC<LumaFaceIDPanelProps> = ({ isDark, onPush
                 : 'bg-rose-500/15 border-rose-500/35 text-rose-500'
             }`}
           >
-            {lastVerifyResult.ok ? <ShieldCheck className="w-4 h-4 shrink-0" /> : <ShieldAlert className="w-4 h-4 shrink-0" />}
+            {lastVerifyResult.ok ? (
+              <ShieldCheck className="w-4 h-4 shrink-0" />
+            ) : (
+              <ShieldAlert className="w-4 h-4 shrink-0" />
+            )}
             <span>{lastVerifyResult.msg}</span>
           </div>
         )}
 
-        {/* 4-Stage Security Guarantee Strip */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1">
-          {[
-            ['1. Anti-Occlusion', 'Детекция глаз, бровей и симметрии — блокирует закрытие руками'],
-            ['2. 512-D HOG/LBP', 'Центрированный нулевой дескриптор + L2-дистанция'],
-            ['3. Live Anti-Spoof', 'Реальное движение между кадрами, моргание и 3D-параллакс'],
-            ['4. Windows DPAPI', 'Биометрические векторы зашифрованы локально на ПК'],
-          ].map(([t, d]) => (
-            <div key={t} className={`p-2.5 rounded-xl border ${softPill}`}>
-              <div className="font-bold text-[11px] text-[var(--luma-accent)]">{t}</div>
-              <div className="text-[10px] opacity-70 mt-0.5 leading-snug">{d}</div>
-            </div>
-          ))}
-        </div>
+        <p className="opacity-75">
+          Кадры остаются на устройстве. Поворот головы помогает отличить статичный кадр, но обычная камера не заменяет
+          Windows Hello. Пароль сейфа по-прежнему нужен, если он настроен.
+        </p>
       </div>
-
-      {/* Recognition Settings */}
-      <div className={`rounded-2xl border divide-y ${rowDiv} ${cardCls}`}>
-        <div className="px-4 py-3.5 flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <div className="font-bold">Строгость распознавания</div>
-            <div className="text-[11px] opacity-65">Порог совпадения 512-D HOG/LBP/DoG дескриптора и L2-дистанции</div>
+      {!onVerified && (
+        <div className={`rounded-2xl border divide-y ${rowDiv} ${cardCls}`}>
+          <div className="px-4 py-3.5 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div className="font-bold">Строгость распознавания</div>
+              <div className="text-[11px] opacity-65">Для старого профиля v2 доступно повторное сканирование в v3</div>
+            </div>
+            <div className="flex gap-1.5">
+              {(
+                [
+                  ['standard', 'Стандарт'],
+                  ['high', 'Высокая'],
+                  ['strict', 'Строгая'],
+                ] as const
+              ).map(([id, lbl]) => (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => void updateCfg({ strictness: id })}
+                  className={`px-3 py-1.5 rounded-xl font-bold cursor-pointer transition ${
+                    status?.strictness === id
+                      ? 'bg-[var(--luma-accent)] text-white'
+                      : isDark
+                        ? 'bg-white/10 hover:bg-white/15'
+                        : 'bg-zinc-100 hover:bg-zinc-200'
+                  }`}
+                >
+                  {lbl}
+                </button>
+              ))}
+            </div>
           </div>
-          <div className="flex gap-1.5">
-            {(
+
+          {(
+            [
               [
-                ['standard', 'Стандарт'],
-                ['high', 'Высокая'],
-                ['strict', 'Строгая'],
-              ] as const
-            ).map(([id, lbl]) => (
-              <button
-                key={id}
-                type="button"
-                onClick={() => void updateCfg({ strictness: id })}
-                className={`px-3 py-1.5 rounded-xl font-bold cursor-pointer transition ${
-                  status?.strictness === id
-                    ? 'bg-[var(--luma-accent)] text-white'
-                    : isDark
-                    ? 'bg-white/10 hover:bg-white/15'
-                    : 'bg-zinc-100 hover:bg-zinc-200'
-                }`}
-              >
-                {lbl}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {(
-          [
-            ['auto_unlock_desktop', 'Автоматический вход с экрана блокировки (Win + L)', 'Мгновенная разблокировка при подтверждении владельца'],
-            ['unlock_private_desktop', 'Разблокировка Приватного рабочего стола по лицу', 'Быстрый вход в изолированное рабочее пространство'],
-            ['require_blink_and_motion', 'Строгая проверка живости (Anti-Spoofing)', 'Требовать реальное движение / моргание для защиты от фото и видео'],
-            ['low_light_screen_boost', 'Подсветка лица экраном в темноте', 'Мягкое освещение для стабильной работы камеры вечером'],
-          ] as const
-        ).map(([field, title, desc]) => {
-          const val = Boolean(status?.[field]);
-          return (
-            <div key={field} className="px-4 py-3.5 flex items-center justify-between gap-3">
-              <div>
-                <div className="font-semibold flex items-center gap-1.5">
-                  <Eye className="w-3.5 h-3.5 text-[var(--luma-accent)]" />
-                  <span>{title}</span>
+                'unlock_private_desktop',
+                'Разблокировка Приватного рабочего стола по лицу',
+                'Дополнительная проверка при открытии сейфа Luma',
+              ],
+              [
+                'low_light_screen_boost',
+                'Подсветка лица экраном в темноте',
+                'Мягкое освещение для стабильной работы камеры вечером',
+              ],
+            ] as const
+          ).map(([field, title, desc]) => {
+            const val = Boolean(status?.[field]);
+            return (
+              <div key={field} className="px-4 py-3.5 flex items-center justify-between gap-3">
+                <div>
+                  <div className="font-semibold flex items-center gap-1.5">
+                    <Eye className="w-3.5 h-3.5 text-[var(--luma-accent)]" />
+                    <span>{title}</span>
+                  </div>
+                  <div className="text-[11px] opacity-65 mt-0.5">{desc}</div>
                 </div>
-                <div className="text-[11px] opacity-65 mt-0.5">{desc}</div>
+                <button
+                  type="button"
+                  onClick={() => void updateCfg({ [field]: !val })}
+                  className={`w-11 h-6 rounded-full p-0.5 transition cursor-pointer shrink-0 ${
+                    val ? 'bg-[var(--luma-accent)]' : isDark ? 'bg-zinc-600' : 'bg-zinc-300'
+                  }`}
+                >
+                  <div
+                    className={`w-5 h-5 rounded-full bg-white transition-transform shadow-sm ${val ? 'translate-x-5' : ''}`}
+                  />
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={() => void updateCfg({ [field]: !val })}
-                className={`w-11 h-6 rounded-full p-0.5 transition cursor-pointer shrink-0 ${
-                  val ? 'bg-[var(--luma-accent)]' : isDark ? 'bg-zinc-600' : 'bg-zinc-300'
-                }`}
-              >
-                <div className={`w-5 h-5 rounded-full bg-white transition-transform shadow-sm ${val ? 'translate-x-5' : ''}`} />
-              </button>
-            </div>
-          );
-        })}
-      </div>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 };

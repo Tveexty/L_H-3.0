@@ -470,6 +470,18 @@ const DexWindowInner: React.FC<DexWindowProps> = ({
     return () => window.removeEventListener('resize', onResize);
   }, []);
 
+  // Keep restored windows reachable after a monitor, scaling or taskbar change.
+  useEffect(() => {
+    const { padTop, padBottom, padLeft, padRight } = getInsets();
+    setRect(prev => {
+      const w = Math.min(prev.w, Math.max(1, vpSize.w - padLeft - padRight));
+      const h = Math.min(prev.h, Math.max(1, vpSize.h - padTop - padBottom));
+      const x = Math.max(padLeft, Math.min(prev.x, vpSize.w - padRight - w));
+      const y = Math.max(padTop, Math.min(prev.y, vpSize.h - padBottom - h));
+      return w === prev.w && h === prev.h && x === prev.x && y === prev.y ? prev : { x, y, w, h };
+    });
+  }, [vpSize.w, vpSize.h, taskbarPosition, taskbarSizePx, topBarOffsetPx]);
+
   const startDrag = (e: React.PointerEvent) => {
     if ((e.target as HTMLElement).closest('button')) return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;

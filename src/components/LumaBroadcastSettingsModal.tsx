@@ -254,7 +254,7 @@ export const DEFAULT_CONFIG: BroadcastConfig = {
   ignore_streaming_limits: false,
 
   output_mode: 'advanced',
-  video_codec: 'h264_nvenc',
+  video_codec: 'libx264',
   rec_video_codec: 'same_as_stream',
   audio_codec: 'aac',
   container: 'mkv',
@@ -415,7 +415,7 @@ const STREAM_SERVICES: {
   },
   {
     id: 'Custom',
-    label: 'Пользовательский (RTMP / RTMPS / SRT / WHIP)',
+    label: 'Пользовательский (RTMP / RTMPS / SRT)',
     proto: 'RTMP',
     servers: [
       { label: 'Локальный SRT', url: 'srt://127.0.0.1:9000?mode=caller' },
@@ -483,7 +483,7 @@ export const LumaBroadcastSettingsModal: React.FC<{
 
   if (!open) return null;
 
-  const videoCodecs = codecs.filter((c) => c.kind === 'video');
+  const videoCodecs = codecs.filter((c) => c.kind === 'video' && ['libx264','libx265','h264_nvenc','hevc_nvenc','h264_qsv','h264_amf','hevc_qsv','hevc_amf'].includes(c.id));
   const audioCodecs = codecs.filter((c) => c.kind === 'audio');
   const inputCls = isDark
     ? 'w-full px-2.5 py-1.5 rounded-lg bg-[#0c0f17] border border-white/15 text-xs text-white outline-none focus:border-sky-500'
@@ -551,7 +551,7 @@ export const LumaBroadcastSettingsModal: React.FC<{
             <div>
               <div className="font-black text-sm leading-tight">Настройки Luma Broadcast Studio</div>
               <div className="text-[10.5px] opacity-60">
-                Полная совместимость с профилем настроек OBS Studio · {videoCodecs.length} видео / {audioCodecs.length} аудио кодеков
+                Эфир H.264 + AAC · Запись H.264 / HEVC + AAC или WebM + Opus · Расширенные параметры профиля поддерживаются частично
               </div>
             </div>
           </div>
@@ -560,7 +560,7 @@ export const LumaBroadcastSettingsModal: React.FC<{
               type="button"
               onClick={() => {
                 onRefreshHardware();
-                onPushToast('Оборудование обновлено', 'Обновлены мониторы, кодеки и аудиоустройства Windows', 'info');
+                onPushToast('Поиск оборудования', 'Запрошен список мониторов, кодеков и аудиоустройств Windows', 'info');
               }}
               className="px-2.5 py-1 rounded-lg bg-white/[0.07] hover:bg-white/15 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
             >
@@ -706,7 +706,7 @@ export const LumaBroadcastSettingsModal: React.FC<{
                   <label className="space-y-1">
                     <span className="text-[11px] font-bold opacity-75">Протокол передачи</span>
                     <select value={config.stream_proto} onChange={(e) => patch({ stream_proto: e.target.value })} className={inputCls}>
-                      {['RTMP', 'RTMPS', 'SRT', 'RIST', 'WHIP'].map((p) => (
+                      {['RTMP', 'RTMPS', 'SRT'].map((p) => (
                         <option key={p} value={p}>{p}</option>
                       ))}
                     </select>
@@ -847,7 +847,7 @@ export const LumaBroadcastSettingsModal: React.FC<{
                         <label className="space-y-1">
                           <span className="text-[11px] font-bold opacity-75">Формат записи (контейнер)</span>
                           <select value={config.container} onChange={(e) => patch({ container: e.target.value })} className={inputCls}>
-                            {['mkv', 'mp4', 'fmp4', 'mov', 'webm', 'flv', 'ts', 'avi'].map((x) => <option key={x} value={x}>{x.toUpperCase()}</option>)}
+                            {['mkv', 'mp4', 'fmp4', 'mov', 'webm'].map((x) => <option key={x} value={x}>{x.toUpperCase()}</option>)}
                           </select>
                         </label>
                       </div>
@@ -1016,9 +1016,6 @@ export const LumaBroadcastSettingsModal: React.FC<{
                               <option value="fmp4">Фрагментированный MP4 (.mp4)</option>
                               <option value="mov">QuickTime (.mov)</option>
                               <option value="webm">WebM (.webm)</option>
-                              <option value="ts">MPEG-TS (.ts)</option>
-                              <option value="flv">Flash Video (.flv)</option>
-                              <option value="avi">AVI Raw (.avi)</option>
                             </select>
                           </label>
                           <label className="space-y-1">
@@ -1298,7 +1295,7 @@ export const LumaBroadcastSettingsModal: React.FC<{
                   <label className="space-y-1">
                     <span className="text-[11px] font-bold opacity-75">Общие значения FPS</span>
                     <select value={config.fps} onChange={(e) => patch({ fps: Number(e.target.value) })} className={inputCls}>
-                      {[10, 20, 24, 29.97, 30, 48, 50, 59.94, 60, 120, 144, 240].map((f) => (
+                      {[10, 20, 24, 30, 48, 50, 60].map((f) => (
                         <option key={f} value={f}>{f} FPS</option>
                       ))}
                     </select>

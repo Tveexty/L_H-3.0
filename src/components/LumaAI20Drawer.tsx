@@ -1,3 +1,4 @@
+import { readNeuralStream } from '../utils/neural';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowUp,
@@ -44,6 +45,8 @@ interface ChatItem {
 export interface LumaAI20DrawerProps {
   open: boolean;
   onClose: () => void;
+  onModels: () => void;
+  onWidget: (description: string) => void;
   isDark: boolean;
   onExecuteUICommand: (cmd: AI20UICommand) => void;
   onTriggerScreenCapture: () => void;
@@ -61,6 +64,8 @@ const QUICK_SCENARIOS = [
 export const LumaAI20Drawer: React.FC<LumaAI20DrawerProps> = ({
   open,
   onClose,
+  onModels,
+  onWidget,
   isDark,
   onExecuteUICommand,
   onTriggerScreenCapture,
@@ -71,30 +76,50 @@ export const LumaAI20Drawer: React.FC<LumaAI20DrawerProps> = ({
   const [mode, setMode] = useState<'auto' | 'system' | 'vision' | 'code'>('auto');
   const [modeMenuOpen, setModeMenuOpen] = useState(false);
   const [input, setInput] = useState('');
+  const [incognito, setIncognito] = useState(false);
+  const [engine, setEngine] = useState({ provider: '', model: '', private: false });
+  const [partial, setPartial] = useState('');
+  const request = useRef<AbortController | null>(null);
   const [busy, setBusy] = useState(false);
   const [listening, setListening] = useState(false);
   const [attachmentName, setAttachmentName] = useState('');
   const [attachmentImage, setAttachmentImage] = useState('');
   const [messages, setMessages] = useState<ChatItem[]>([]);
-  const [knowledgeParams, setKnowledgeParams] = useState<number>(2140);
+  const [knowledgeParams, setKnowledgeParams] = useState<number>(0);
+  const voice=useRef({voice_enabled:true,voice_lang:'ru-RU',voice_auto_send:false,tts_enabled:false,tts_volume:1,tts_rate:1,tts_pitch:1});
+  const draft=useRef(input);
+  draft.current=input;
   const fileInputRef = useRef<HTMLInputElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const recogRef = useRef<any>(null);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      if (incognito) setMessages([]);
+      return;
+    }
     fetch('/api/kernel/ai2/knowledge')
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
-        if (typeof d?.knowledge_params === 'number' && d.knowledge_params >= 2000) {
+        if (typeof d?.knowledge_params === 'number' && d.knowledge_params >= 0) {
           setKnowledgeParams(d.knowledge_params);
         }
       })
       .catch(() => {});
-    fetch('/api/kernel/ai2/history')
-      .then((r) => (r.ok ? r.json() : null))
+    const load = new AbortController();
+    fetch('/api/kernel/ai2/config', { signal: load.signal })
+      .then((r) => r.json())
+      .then(({ config: c }) => {
+        if(load.signal.aborted||!c)return;
+        voice.current={...voice.current,...c};
+        setEngine({ provider: c.provider, model: c.custom_model, private: c.incognito_mode });
+        if (c.incognito_mode) setIncognito(true);
+        if (incognito || c.incognito_mode) return null;
+        return fetch('/api/kernel/ai2/history', { signal: load.signal });
+      })
+      .then((r) => (r?.ok ? r.json() : null))
       .then((d) => {
-        if (Array.isArray(d?.messages)) {
+        if (!load.signal.aborted && !request.current && Array.isArray(d?.messages)) {
           setMessages(
             d.messages.map((m: any) => ({
               id: m.id || `m_${Math.random()}`,
@@ -103,20 +128,27 @@ export const LumaAI20Drawer: React.FC<LumaAI20DrawerProps> = ({
               attachment: m.attachment,
               time: m.time || '',
               actions: Array.isArray(m.actions) ? m.actions : undefined,
-            }))
+            })),
           );
         }
       })
       .catch(() => {});
-  }, [open]);
+    return () => {
+      if(recogRef.current){recogRef.current.onresult=null;recogRef.current.abort?.()}
+      if(voice.current.tts_enabled)window.speechSynthesis?.cancel();
+      load.abort();
+      request.current?.abort();
+    };
+  }, [open, incognito]);
 
   useEffect(() => {
     if (scrollRef.current) {
       scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
     }
-  }, [messages, busy]);
+  }, [messages, busy, partial]);
 
   const sendMessage = async (customText?: string) => {
+    if (request.current) return;
     const text = (customText ?? input).trim();
     if (!text && !attachmentImage && !attachmentName) return;
     const now = new Date().toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
@@ -135,20 +167,28 @@ export const LumaAI20Drawer: React.FC<LumaAI20DrawerProps> = ({
     setAttachmentName('');
     setBusy(true);
 
+    const controller = new AbortController();
+    request.current = controller;
     try {
-      const r = await fetch('/api/kernel/ai2/chat', {
+      const selectedMode = customText && /^(Открой|Очисти)/.test(customText) ? 'system' : mode;
+      const stream = engine.provider === 'ollama' && selectedMode !== 'system';
+      const history = messages.slice(-40).map(({ role, content }) => ({ role, content }));
+      const r = await fetch('/api/kernel/ai2/' + (stream ? 'stream' : 'chat'), {
         method: 'POST',
+        signal: controller.signal,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           message: userMsg.content,
-          mode,
+          mode: selectedMode,
           incognito,
+          history,
           image_data: imgToSend,
           attachment: attToSend,
         }),
       });
-      if (r.ok) {
-        const d = await r.json();
+      if (!r.ok) throw new Error('Ошибка запроса AI · HTTP ' + r.status);
+      {
+        const d = stream ? { reply: await readNeuralStream(r, setPartial) } : await r.json();
         const replyText = String(d.reply || 'Готово.');
         const replyMsg: ChatItem = {
           id: `a_${Date.now()}`,
@@ -158,23 +198,33 @@ export const LumaAI20Drawer: React.FC<LumaAI20DrawerProps> = ({
           actions: Array.isArray(d.actions_executed) ? d.actions_executed : undefined,
         };
         setMessages((prev) => [...prev, replyMsg]);
+        const cfg=voice.current;
+        if(cfg.tts_enabled&&window.speechSynthesis&&replyText){
+          const utterance=new SpeechSynthesisUtterance(replyText);
+          utterance.lang=cfg.voice_lang;utterance.rate=cfg.tts_rate;
+          utterance.pitch=cfg.tts_pitch;utterance.volume=cfg.tts_volume;
+          window.speechSynthesis.cancel();
+          window.speechSynthesis.speak(utterance);
+        }
         if (Array.isArray(d.ui_commands)) {
           for (const cmd of d.ui_commands) {
             onExecuteUICommand(cmd as AI20UICommand);
           }
         }
       }
-    } catch {
+    } catch (err) {
       setMessages((prev) => [
         ...prev,
         {
           id: `err_${Date.now()}`,
           role: 'assistant',
-          content: 'Не удалось связаться с LumaCore 3.0. Проверьте состояние фоновой службы.',
+          content: controller.signal.aborted ? 'Генерация остановлена' : String(err),
           time: now,
         },
       ]);
     } finally {
+      request.current = null;
+      setPartial('');
       setBusy(false);
     }
   };
@@ -192,11 +242,15 @@ export const LumaAI20Drawer: React.FC<LumaAI20DrawerProps> = ({
     }
     try {
       const rec = new SpeechRec();
-      rec.lang = 'ru-RU';
+      if(!voice.current.voice_enabled){onPushToast('Диктовка','Включите голосовой ввод в настройках Luma AI','info');return}
+      rec.lang=voice.current.voice_lang||'ru-RU';
       rec.interimResults = false;
       rec.onresult = (ev: any) => {
         const transcript = ev.results?.[0]?.[0]?.transcript || '';
-        if (transcript) setInput((prev) => (prev ? `${prev} ${transcript}` : transcript));
+        if(!transcript)return;
+        const text=[draft.current,transcript].filter(Boolean).join(' ');
+        if(voice.current.voice_auto_send&&!request.current)void sendMessage(text);
+        else setInput(text);
       };
       rec.onend = () => setListening(false);
       rec.onerror = () => setListening(false);
@@ -209,6 +263,18 @@ export const LumaAI20Drawer: React.FC<LumaAI20DrawerProps> = ({
   };
 
   const handleAttachFile = (file: File) => {
+    if (!file.type.startsWith('image/')) {
+      if (file.size > 64000 || !/\.(txt|md|csv|json|py|js|ts|go|rs|java|css|html)$/i.test(file.name)) {
+        onPushToast('Luma AI', 'Выберите изображение или текстовый файл до 64 КБ', 'warning');
+        return;
+      }
+      void file.text().then((text) => setInput((prev) => prev + '\n' + file.name + '\n' + text));
+      return;
+    }
+    if (file.size > 8 * 1024 * 1024) {
+      onPushToast('Luma AI', 'Изображение больше 8 МБ', 'warning');
+      return;
+    }
     setAttachmentName(file.name);
     if (file.type.startsWith('image/')) {
       const reader = new FileReader();
@@ -219,14 +285,13 @@ export const LumaAI20Drawer: React.FC<LumaAI20DrawerProps> = ({
 
   const handleClearHistory = async () => {
     setMessages([]);
+    if (incognito) return;
     try {
       await fetch('/api/kernel/ai2/history', { method: 'DELETE' });
     } catch {
       /* ignore */
     }
   };
-
-  const [incognito, setIncognito] = useState(false);
 
   if (!open) return null;
 
@@ -246,9 +311,7 @@ export const LumaAI20Drawer: React.FC<LumaAI20DrawerProps> = ({
       className={`fixed right-3 top-11 bottom-16 ${
         expanded ? 'left-3' : 'w-[395px] max-w-[calc(100vw-24px)]'
       } ${pinned ? 'z-[560]' : 'z-[480]'} rounded-[28px] border shadow-[0_24px_80px_rgba(0,0,0,0.55)] flex flex-col overflow-hidden transition-all duration-300 ${
-        isDark
-          ? 'bg-[#0e1015]/94 border-white/[0.12] text-zinc-100'
-          : 'bg-white/96 border-zinc-900/12 text-zinc-900'
+        isDark ? 'bg-[#0e1015]/94 border-white/[0.12] text-zinc-100' : 'bg-white/96 border-zinc-900/12 text-zinc-900'
       }`}
     >
       {/* Top Header */}
@@ -274,30 +337,39 @@ export const LumaAI20Drawer: React.FC<LumaAI20DrawerProps> = ({
             </span>
             Luma AI
           </span>
+          <button title="Создать виджет по описанию (Alt + J)" type="button" onClick={() => onWidget(input)}
+            className="text-[11px] px-2 py-1 rounded-lg bg-violet-500/15 text-violet-400 font-semibold">
+            Виджет
+          </button>
           <button
             type="button"
-            onClick={() => setIncognito((v) => !v)}
+            disabled={busy || engine.private}
+            onClick={() => {
+              setMessages([]);
+              setIncognito((v) => !v);
+            }}
             title="Режим инкогнито (не сохранять диалог в историю)"
             className={`px-2 py-0.5 rounded-full text-[10px] font-bold transition cursor-pointer ${
               incognito
                 ? 'bg-violet-500 text-white'
                 : isDark
-                ? 'bg-white/[0.07] text-zinc-400 hover:text-white'
-                : 'bg-zinc-100 text-zinc-600 hover:text-zinc-900'
+                  ? 'bg-white/[0.07] text-zinc-400 hover:text-white'
+                  : 'bg-zinc-100 text-zinc-600 hover:text-zinc-900'
             }`}
           >
             {incognito ? 'Инкогнито' : mode.toUpperCase()}
           </button>
           <span
-            title="Индексированная база знаний Luma AI + онлайн-поиск"
-            className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-emerald-500/15 text-emerald-400 border border-emerald-500/25"
+            title="Настроить модель"
+            onClick={onModels}
+            className="hidden sm:inline-flex cursor-pointer max-w-36 truncate items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-emerald-500/15 text-emerald-400 border border-emerald-500/25"
           >
-            {knowledgeParams.toLocaleString('ru-RU')}+ парам.
+            {engine.provider === 'luma_builtin' ? 'Справочник · '+knowledgeParams + ' ключей' : engine.model}
           </span>
         </div>
 
         <div className="flex items-center gap-1">
-          {messages.length > 0 && (
+          {!busy && messages.length > 0 && (
             <button
               type="button"
               onClick={() => void handleClearHistory()}
@@ -317,8 +389,8 @@ export const LumaAI20Drawer: React.FC<LumaAI20DrawerProps> = ({
               pinned
                 ? 'bg-sky-500/20 text-sky-400'
                 : isDark
-                ? 'hover:bg-white/10 text-zinc-300'
-                : 'hover:bg-black/5 text-zinc-700'
+                  ? 'hover:bg-white/10 text-zinc-300'
+                  : 'hover:bg-black/5 text-zinc-700'
             }`}
           >
             {pinned ? <PinOff className="w-4 h-4" /> : <Pin className="w-4 h-4" />}
@@ -359,8 +431,8 @@ export const LumaAI20Drawer: React.FC<LumaAI20DrawerProps> = ({
                       mode === id
                         ? 'bg-sky-500 text-white'
                         : isDark
-                        ? 'hover:bg-white/10 text-zinc-200'
-                        : 'hover:bg-zinc-100 text-zinc-800'
+                          ? 'hover:bg-white/10 text-zinc-200'
+                          : 'hover:bg-zinc-100 text-zinc-800'
                     }`}
                   >
                     {lbl}
@@ -391,27 +463,34 @@ export const LumaAI20Drawer: React.FC<LumaAI20DrawerProps> = ({
               <br />у Luma AI
             </h2>
 
-            {/* Contextual Quick Actions Card matching reference */}
+            <button
+              type="button"
+              className="rounded-2xl w-full p-4 bg-sky-500/10 text-left text-sm hover:bg-sky-500/20"
+              onClick={onModels}
+            >
+              {engine.provider === 'luma_builtin'
+                ? 'Сейчас работает справочник. Подключить нейросеть →'
+                : 'Модель · ' + engine.model + ' →'}
+            </button>
             <div
               className={`rounded-[22px] p-4 border space-y-2 ${
-                isDark
-                  ? 'bg-white/[0.045] border-white/[0.08]'
-                  : 'bg-black/[0.035] border-black/[0.06]'
+                isDark ? 'bg-white/[0.045] border-white/[0.08]' : 'bg-black/[0.035] border-black/[0.06]'
               }`}
             >
               <div className="text-xs font-bold flex items-center gap-2 pb-1 opacity-90">
                 <BatteryCharging className="w-4 h-4 text-emerald-400" />
                 Быстрые действия и сценарии Luma OS
               </div>
+              <button onClick={() => onWidget(input)} className="w-full text-left px-3 py-2.5 rounded-xl bg-violet-500/10 text-sm font-semibold">
+                Создать виджет по описанию · Alt + J
+              </button>
               {QUICK_SCENARIOS.map((sc) => (
                 <button
                   key={sc.label}
                   type="button"
                   onClick={() => void sendMessage(sc.prompt)}
                   className={`w-full text-left px-3 py-2.5 rounded-xl text-[13px] transition cursor-pointer ${
-                    isDark
-                      ? 'text-zinc-200 hover:bg-white/[0.08]'
-                      : 'text-zinc-800 hover:bg-black/[0.06]'
+                    isDark ? 'text-zinc-200 hover:bg-white/[0.08]' : 'text-zinc-800 hover:bg-black/[0.06]'
                   }`}
                 >
                   {sc.label}
@@ -421,17 +500,14 @@ export const LumaAI20Drawer: React.FC<LumaAI20DrawerProps> = ({
           </div>
         ) : (
           messages.map((m) => (
-            <div
-              key={m.id}
-              className={`flex flex-col ${m.role === 'user' ? 'items-end' : 'items-start'}`}
-            >
+            <div key={m.id} className={`flex flex-col ${m.role === 'user' ? 'items-end' : 'items-start'}`}>
               <div
                 className={`max-w-[90%] rounded-2xl px-3.5 py-2.5 text-[13px] leading-relaxed whitespace-pre-wrap ${
                   m.role === 'user'
                     ? 'bg-sky-500 text-white rounded-br-md'
                     : isDark
-                    ? 'bg-white/[0.06] border border-white/[0.08] text-zinc-100 rounded-bl-md'
-                    : 'bg-black/[0.05] border border-black/[0.06] text-zinc-900 rounded-bl-md'
+                      ? 'bg-white/[0.06] border border-white/[0.08] text-zinc-100 rounded-bl-md'
+                      : 'bg-black/[0.05] border border-black/[0.06] text-zinc-900 rounded-bl-md'
                 }`}
               >
                 {m.attachment && (
@@ -462,7 +538,10 @@ export const LumaAI20Drawer: React.FC<LumaAI20DrawerProps> = ({
         {busy && (
           <div className="inline-flex items-center gap-2 px-3.5 py-2 rounded-2xl bg-white/[0.06] text-xs opacity-80">
             <Sparkles className="w-3.5 h-3.5 text-sky-400 animate-spin" />
-            Luma AI 2.0 выполняет запрос…
+            <span className="whitespace-pre-wrap break-words">{partial || 'Генерация…'}</span>
+            <button className="shrink-0 self-start text-rose-400" onClick={() => request.current?.abort()}>
+              Стоп
+            </button>
           </div>
         )}
       </div>
@@ -524,21 +603,31 @@ export const LumaAI20Drawer: React.FC<LumaAI20DrawerProps> = ({
                 onClick={onTriggerScreenCapture}
                 title="Захват и анализ области экрана"
                 className={`w-8 h-8 rounded-full flex items-center justify-center transition cursor-pointer ${
-                  isDark ? 'bg-white/[0.08] hover:bg-white/15 text-zinc-200' : 'bg-black/[0.06] hover:bg-black/10 text-zinc-800'
+                  isDark
+                    ? 'bg-white/[0.08] hover:bg-white/15 text-zinc-200'
+                    : 'bg-black/[0.06] hover:bg-black/10 text-zinc-800'
                 }`}
               >
                 <Scan className="w-4 h-4" />
               </button>
               <button
                 type="button"
-                onClick={() => setMode((m) => (m === 'auto' ? 'system' : m === 'system' ? 'vision' : m === 'vision' ? 'code' : 'auto'))}
+                onClick={() =>
+                  setMode((m) =>
+                    m === 'auto' ? 'system' : m === 'system' ? 'vision' : m === 'vision' ? 'code' : 'auto',
+                  )
+                }
                 title="Переключить режим / модель Luma AI 2.0"
                 className={`px-2.5 h-8 rounded-full text-[11px] font-semibold inline-flex items-center gap-1 transition cursor-pointer ${
-                  isDark ? 'bg-white/[0.06] hover:bg-white/12 text-zinc-300' : 'bg-black/[0.05] hover:bg-black/10 text-zinc-700'
+                  isDark
+                    ? 'bg-white/[0.06] hover:bg-white/12 text-zinc-300'
+                    : 'bg-black/[0.05] hover:bg-black/10 text-zinc-700'
                 }`}
               >
                 <Shield className="w-3 h-3 text-sky-400" />
-                <span>{mode === 'auto' ? '2.0 Core' : mode === 'system' ? 'ОС' : mode === 'vision' ? 'Vision' : 'Код'}</span>
+                <span>
+                  {mode === 'auto' ? 'Авто' : mode === 'system' ? 'ОС' : mode === 'vision' ? 'Vision' : 'Код'}
+                </span>
               </button>
             </div>
 
@@ -552,8 +641,8 @@ export const LumaAI20Drawer: React.FC<LumaAI20DrawerProps> = ({
                   listening
                     ? 'bg-rose-500 text-white animate-pulse'
                     : isDark
-                    ? 'hover:bg-white/10 text-zinc-300'
-                    : 'hover:bg-black/10 text-zinc-700'
+                      ? 'hover:bg-white/10 text-zinc-300'
+                      : 'hover:bg-black/10 text-zinc-700'
                 }`}
               >
                 {listening ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}

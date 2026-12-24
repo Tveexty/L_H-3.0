@@ -451,9 +451,10 @@ func resolveReleaseDownloadURL(owner, repo, latestClean string, rel *ghReleasePa
 }
 
 // classifyUpdateLevel strictly implements Luma OS SemVer hierarchy X.Y.Z:
-//   X (1st digit) -> Global Update (Глобальное обновление)
-//   Y (2nd digit) -> Major Version Update (Большое обновление версии)
-//   Z (3rd digit) -> Patch (Патч исправлений и небольших добавлений)
+//
+//	X (1st digit) -> Global Update (Глобальное обновление)
+//	Y (2nd digit) -> Major Version Update (Большое обновление версии)
+//	Z (3rd digit) -> Patch (Патч исправлений и небольших добавлений)
 func classifyUpdateLevel(currentVer, targetVer string) (string, string) {
 	c1, c2, c3, _ := parseSemverParts(currentVer)
 	t1, t2, t3, _ := parseSemverParts(targetVer)
@@ -841,6 +842,16 @@ func ListRollbackReleases(repoURL string) []RollbackReleaseEntry {
 		{Version: "2.1.0 Base", Tag: "v2.1.0", Title: "Luma OS 2.1.0 Base (Архив builds/2.1_Horizon/)", DownloadURL: baseRaw + "/builds/2.1_Horizon/LumaOS_2.1.0_Base.exe", Summary: "Обычная редакция 2.1.0 (архив для быстрого отката)"},
 		{Version: "2.0.5 Pro", Tag: "v2.0.5", Title: "Luma OS 2.0.5 Pro (Архив builds/2.0_Horizon/)", DownloadURL: baseRaw + "/builds/2.0_Horizon/LumaOS_2.0.5_Pro.exe", Summary: "Еженедельный стабильный релиз 2.0.5 (архив для быстрого отката)"},
 		{Version: "2.0.5 Base", Tag: "v2.0.5", Title: "Luma OS 2.0.5 Base (Архив builds/2.0_Horizon/)", DownloadURL: baseRaw + "/builds/2.0_Horizon/LumaOS_2.0.5_Base.exe", Summary: "Обычная редакция 2.0.5 (архив для быстрого отката)"},
+		{Version: "H26.12.13 Pro (Beta)", Tag: "vH26.12.13", Title: "Luma OS H26.12.13 Pro", DownloadURL: baseRaw + "/beta/LumaOS_H26.12.13_Pro.exe", Summary: "Creative Studio · Тестирование Luma OS 2.2"},
+		{Version: "H26.12.13 Base (Beta)", Tag: "vH26.12.13", Title: "Luma OS H26.12.13 Base", DownloadURL: baseRaw + "/beta/LumaOS_H26.12.13_Base.exe", Summary: "Creative Studio · Тестирование Luma OS 2.2"},
+		{Version: "H26.12.12 Pro (Beta)", Tag: "vH26.12.12", Title: "Luma OS H26.12.12 Pro", DownloadURL: baseRaw + "/beta/LumaOS_H26.12.12_Pro.exe", Summary: "Widget Studio · Тестирование Luma OS 2.2"},
+		{Version: "H26.12.12 Base (Beta)", Tag: "vH26.12.12", Title: "Luma OS H26.12.12 Base", DownloadURL: baseRaw + "/beta/LumaOS_H26.12.12_Base.exe", Summary: "Widget Studio · Тестирование Luma OS 2.2"},
+		{Version: "H26.12.11 Pro (Beta)", Tag: "vH26.12.11", Title: "Luma OS H26.12.11 Pro", DownloadURL: baseRaw + "/beta/LumaOS_H26.12.11_Pro.exe", Summary: "Luma Connect · Тестирование Luma OS 2.2"},
+		{Version: "H26.12.11 Base (Beta)", Tag: "vH26.12.11", Title: "Luma OS H26.12.11 Base", DownloadURL: baseRaw + "/beta/LumaOS_H26.12.11_Base.exe", Summary: "Luma Connect · Тестирование Luma OS 2.2"},
+		{Version: "H26.12.10 Pro (Beta)", Tag: "vH26.12.10", Title: "Luma OS H26.12.10 Pro", DownloadURL: baseRaw + "/beta/LumaOS_H26.12.10_Pro.exe", Summary: "System Stability · Тестирование Luma OS 2.2"},
+		{Version: "H26.12.10 Base (Beta)", Tag: "vH26.12.10", Title: "Luma OS H26.12.10 Base", DownloadURL: baseRaw + "/beta/LumaOS_H26.12.10_Base.exe", Summary: "System Stability · Тестирование Luma OS 2.2"},
+		{Version: "H26.12.9 Pro (Beta)", Tag: "vH26.12.9", Title: "Luma OS H26.12.9 Pro", DownloadURL: baseRaw + "/beta/LumaOS_H26.12.9_Pro.exe", Summary: "Neural & Connect · Тестирование Luma OS 2.2"},
+		{Version: "H26.12.9 Base (Beta)", Tag: "vH26.12.9", Title: "Luma OS H26.12.9 Base", DownloadURL: baseRaw + "/beta/LumaOS_H26.12.9_Base.exe", Summary: "Neural & Connect · Тестирование Luma OS 2.2"},
 		{Version: "H26.12.8 Pro (Beta)", Tag: "vH26.12.8", Title: "Luma OS Beta H26.12.8 Pro (Полное восстановление оболочки поверх Windows + AlwaysOnTop + 100% рабочий CircleX Search WebView2)", DownloadURL: baseRaw + "/beta/LumaOS_H26.12.8_Pro.exe", Summary: "Бета-тест клиент H26.12.8: нативное окно Win32 WebView2 под Rust LumaCore-RS 4.0, полноценный AlwaysOnTop поверх всех окон, скрытие панели задач Windows, WH_KEYBOARD_LL (Win/Alt+Tab/Win+D/Win+V/Ctrl+Shift+C/Ctrl+Alt+Shift+W), Per-Monitor DPI v2 и полностью исправленный CircleX Search с нативным окном Google Lens WebView2"},
 		{Version: "H26.12.8 Base (Beta)", Tag: "vH26.12.8", Title: "Luma OS Beta H26.12.8 Base (Оболочка поверх Windows + CircleX Search WebView2 · Без UAC)", DownloadURL: baseRaw + "/beta/LumaOS_H26.12.8_Base.exe", Summary: "Обычная редакция Бета-тест клиента H26.12.8 на Rust-ядре LumaCore-RS 4.0 без окна UAC"},
 		{Version: "H26.12.7 Pro (Beta)", Tag: "vH26.12.7", Title: "Luma OS Beta H26.12.7 Pro (CircleX Search 1:1, Область скрытых значков в трее, Глобальные хоткеи Rust Win32)", DownloadURL: baseRaw + "/beta/LumaOS_H26.12.7_Pro.exe", Summary: "Бета-тест клиент H26.12.7: полная переработка Circle to Search в CircleX Search (Google Lens + встроенный браузер + Multi-QR + Instant Search Bar + Ctrl+Shift+C), область скрытых значков системного трея (^) и комплексное исправление багов"},
