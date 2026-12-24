@@ -13,6 +13,7 @@ import { LumaModularAppHost } from './components/LumaModularAppHost';
 
 
 import { LumaVoiceAssistant } from './components/LumaVoiceAssistant';
+import {useWinter,WinterSettings,WinterEffects} from './components/WinterHorizon';
 import { DynamicIslandOverlay } from './island/DynamicIslandOverlay';
 import { DynamicIslandSettingsPanel } from './island/DynamicIslandSettingsPanel';
 import {
@@ -1114,6 +1115,7 @@ export default function App() {
   const [cardColumns, setCardColumns] = useState<number>(savedState?.cardColumns ?? 4);
   const [showPluginsInGrid, setShowPluginsInGrid] = useState<boolean>(savedState?.showPluginsInGrid ?? true);
   const [desktopCols, setDesktopCols] = useState<DesktopGridCols>(savedState?.desktopCols === 20 ? 20 : 22);
+  const winter = useWinter();
   const [wallpaper, setWallpaper] = useState<WallpaperStyle>(savedState?.wallpaper || 'dots');
   const [desktopEditMode, setDesktopEditMode] = useState<boolean>(false);
   const [taskbarPosition, setTaskbarPosition] = useState<TaskbarPosition>(
@@ -3257,7 +3259,7 @@ export default function App() {
           });
           const d = await r.json().catch(() => null);
           if (d?.launched) {
-            pushToast('Luma Browser 2.1.2', 'Открыт как отдельное приложение', 'success');
+            pushToast('Luma Browser 3.0.0', 'Открыт как отдельное приложение', 'success');
             return;
           }
         } catch {
@@ -3310,7 +3312,7 @@ export default function App() {
         });
         const d = await r.json().catch(() => null);
         if (d?.launched) {
-          pushToast('Luma Browser 2.1.2', 'Ссылка открыта в отдельном окне Luma Browser', 'success');
+          pushToast('Luma Browser 3.0.0', 'Ссылка открыта в отдельном окне Luma Browser', 'success');
           return;
         }
       } catch {
@@ -7354,6 +7356,7 @@ export default function App() {
     action: 'lock' | 'sleep' | 'hibernate' | 'shutdown' | 'restart' | 'signout' | 'exit_luma' | 'recycle_bin'
   ) => {
     if (action === 'lock') {
+      window.dispatchEvent(new Event('luma-winter-lock'));
       setCarbonHubOpen(false);
       setStartMenuOpen(false);
       setControlCenterOpen(false);
@@ -9458,11 +9461,11 @@ export default function App() {
         }
         locale={locale}
         taskbarSizePx={effectiveTaskbarSizePx}
-        wallpaperImageUrl={wallpaperImageUrl}
+        wallpaperImageUrl={winter.wallpaper || wallpaperImageUrl}
         wallpaperBlur={wallpaperBlur}
         wallpaperDim={wallpaperDim}
         wallpaperTransition={wallpaperTransition}
-        liveWallpaper={liveWallpaper}
+        liveWallpaper={winter.wallpaper ? '' : liveWallpaper}
         aiEnabled={aiEnabled}
         iconSizePx={iconSizePx}
         onActivityPulse={(title, detail, icon) => triggerIslandPulse(title, detail, icon || 'info')}
@@ -9495,7 +9498,7 @@ export default function App() {
           pushToast('Стиль оболочки', `Выбран стиль: ${next === 'nova' ? 'Luma Glass' : next === 'glass' ? 'Стекло' : 'Классика'}`, 'info');
         }}
         wallpaperEngineOverlay={
-          wallpaperEngineCfg?.enabled ? <LumaWallpaperEngineSurface config={wallpaperEngineCfg} /> : null
+          !winter.wallpaper && wallpaperEngineCfg?.enabled ? <LumaWallpaperEngineSurface config={wallpaperEngineCfg} /> : null
         }
         dayCycleOverlay={
           <LumaDayCycleAtmosphere
@@ -9673,6 +9676,7 @@ export default function App() {
       )}
 
       {/* LAYER 2: DYNAMIC ISLAND 2.0 (BETA H26.12.2 · ARUSAKY v1.7.4 REFERENCE) */}
+      {winter.enabled && <WinterEffects opts={winter.opts}/>}
       <DynamicIslandOverlay
         phoneCall={phoneSync.incomingCall?{active:true,id:phoneSync.incomingCall.id,app:'Luma Connect',caller:phoneSync.incomingCall.contact,
           subtitle:phoneSync.deviceName,state:phoneSync.incomingCall.active?'active':'incoming',started_at_ms:phoneSync.incomingCall.since}:undefined}
@@ -11078,7 +11082,7 @@ export default function App() {
           >
             <LumaAppStoreWindow
               isDark={isDark}
-              osVersion={liveSystem?.version || '2.1.2'}
+              osVersion={liveSystem?.version || '2.2.0'}
               onLaunchApp={(appId) => openWindow(appId)}
               onUninstalledIdsChange={setUninstalledStoreApps}
               onPushToast={pushToast}
@@ -11092,7 +11096,7 @@ export default function App() {
         <div style={{ display: isWinVisible('luma_browser') ? 'contents' : 'none' }}>
           <DexWindow
             id="luma_browser"
-            title="Luma Browser 2.1.2"
+            title="Luma Browser 3.0.0"
             subtitle="Отдельный браузер LumaBrowser.exe · Вкладки × · Импорт Chrome/Яндекс · Пароли DPAPI · AI-звезда Gemini"
             icon={<Globe className="w-4 h-4 text-blue-400" />}
             isDark={isDark}
@@ -11310,7 +11314,7 @@ export default function App() {
                     </div>
                     <div className="min-w-0 flex-1">
                       <div className="text-[11px] font-bold truncate">{customDeviceName || liveSystem?.hostname || 'Luma PC'}</div>
-                      <div className={`text-[10px] truncate ${mutedCls}`}>Luma OS {liveSystem?.version || '2.1.2'} · LumaCore-RS 4.0</div>
+                      <div className={`text-[10px] truncate ${mutedCls}`}>Luma OS {liveSystem?.version || '2.2.0'} · LumaCore-RS 4.0</div>
                     </div>
                   </button>
                 </div>
@@ -11333,7 +11337,7 @@ export default function App() {
                       items: [
                         ['appearance', 'Рабочий стол и обои', <Palette className="w-3.5 h-3.5 text-white" />, 'bg-violet-500', 'темы обои horizon nebula flow живые виджеты прозрачность акцент фон wallpaper'],
                         ['display_brightness', 'Экран и яркость · AOD', <Sun className="w-3.5 h-3.5 text-white" />, 'bg-amber-500', 'экран яркость монитор мультимонитор гибрид защита зрения ebook электронная книга шрифт масштаб aod always on display'],
-                        ['island', 'Dynamic Island 2.0 (Beta)', <Disc3 className="w-3.5 h-3.5 text-white" />, 'bg-fuchsia-600', 'динамический остров dynamic island 2.0 liquid glass пружина пузырь тексты lrclib жесты'],
+                        ['island', 'Dynamic Island 2.0', <Disc3 className="w-3.5 h-3.5 text-white" />, 'bg-fuchsia-600', 'динамический остров dynamic island 2.0 liquid glass пружина пузырь тексты lrclib жесты'],
                         ['notifications', 'Уведомления и статус-бар', <Bell className="w-3.5 h-3.5 text-white" />, 'bg-rose-500', 'уведомления оповещения звук dnd не беспокоить статус-бар'],
                         ['taskbar', 'Панель задач и управления', <LayoutPanelLeft className="w-3.5 h-3.5 text-white" />, 'bg-cyan-600', 'панель задач папка luma dock автоскрытие конструктор'],
                       ],
@@ -13436,14 +13440,14 @@ export default function App() {
                         id: `notif_${Date.now()}`,
                         app: 'LumaCore',
                         icon: 'Bell',
-                        title: `Проверка уведомлений Luma OS ${liveSystem?.version || 'H26.12.13'}`,
-                        message: `Система оповещений Luma OS ${liveSystem?.version || 'H26.12.13'} работает штатно.`,
+                        title: `Проверка уведомлений Luma OS ${liveSystem?.version || '2.2.0'}`,
+                        message: `Система оповещений Luma OS ${liveSystem?.version || '2.2.0'} работает штатно.`,
                         time: tStr,
                         unread: true,
                       },
                       ...prev,
                     ]);
-                    pushToast(`Luma OS ${liveSystem?.version || 'H26.12.13'}`, 'Тестовое уведомление доставлено', 'success');
+                    pushToast(`Luma OS ${liveSystem?.version || '2.2.0'}`, 'Тестовое уведомление доставлено', 'success');
                   }}
                   surfaceCls={surfaceCls}
                   btnCls={btnCls}
@@ -13500,7 +13504,7 @@ export default function App() {
 
               {settingsTab === 'appearance' && (
                 <div className="space-y-4">
-                  {/* Luma OS 2.0.2: Full Windows Desktop Live Mirror Toggle */}
+                  <WinterSettings winter={winter}/>
                   <div className={`p-4 rounded-2xl border flex flex-wrap items-center justify-between gap-3 ${surfaceCls}`}>
                     <div>
                       <div className="text-sm font-bold flex items-center gap-2">
@@ -13542,7 +13546,7 @@ export default function App() {
                     config={wallpaperClock}
                     onChange={setWallpaperClock}
                     isDark={isDark}
-                    wallpaperImageUrl={wallpaperImageUrl}
+                    wallpaperImageUrl={winter.wallpaper || wallpaperImageUrl}
                     accentHex={customAccentOverride || currentTheme.accentHex}
                   />
 
@@ -14583,7 +14587,7 @@ export default function App() {
                     config={wallpaperClock}
                     onChange={setWallpaperClock}
                     isDark={isDark}
-                    wallpaperImageUrl={wallpaperImageUrl}
+                    wallpaperImageUrl={winter.wallpaper || wallpaperImageUrl}
                     accentHex={customAccentOverride || currentTheme.accentHex}
                   />
 
@@ -14779,7 +14783,7 @@ export default function App() {
                           </span>
                         </div>
                         <div className={`text-xs mt-0.5 ${mutedCls}`}>
-                          Еженедельные стабильные релизы <b>2.x.x</b> + личный бета-канал <b>H26.12.x</b> (26 год · 12 месяц · сборка N) для тестирования новых задач и нового Dynamic Island.
+                          Еженедельные стабильные релизы <b>2.x.x</b> + личный бета-канал <b>H26.12.x</b> (26 год · 12 месяц · сборка N) для тестирования новых функций.
                         </div>
                       </div>
                       <button
@@ -15206,14 +15210,14 @@ export default function App() {
               {settingsTab === 'about' && (() => {
                 const isRunningBeta = Boolean(liveSystem?.is_beta);
                 const activeBuildVer = isRunningBeta
-                  ? (liveSystem?.version || 'H26.12.13')
-                  : (liveSystem?.version || '2.1.2');
+                  ? (liveSystem?.version || '2.2.0')
+                  : (liveSystem?.version || '2.2.0');
                 const proDownloadHref = isRunningBeta
                   ? `/beta/LumaOS_${activeBuildVer}_Pro.exe`
-                  : '/LumaOS_2.1.2_Pro.exe';
+                  : '/LumaOS_2.2.0_Pro.exe';
                 const baseDownloadHref = isRunningBeta
                   ? `/beta/LumaOS_${activeBuildVer}_Base.exe`
-                  : '/LumaOS_2.1.2_Base.exe';
+                  : '/LumaOS_2.2.0_Base.exe';
                 const allVersionKeys = Object.keys(versionHistory??{});
                 const filteredEntries = Object.entries(versionHistory??{}).filter(([ver]) => {
                   if (changelogFilter === 'all') return true;
@@ -15245,7 +15249,7 @@ export default function App() {
                           )}
                         </div>
                         <div className={`text-xs mt-1 leading-relaxed ${mutedCls}`}>
-                          Гибридное Rust-ядро LumaCore-RS 4.0 · Luma Browser 2.1.2 (вкладки ×, импорт Chrome и Яндекс, хранилище паролей DPAPI/CSV, AI-звезда Gemini) · Всегда сгруппированная папка «Luma» и статичные перетаскиваемые приложения на панели задач · Luma Voice (Alt+V) · CircleX Search
+                          Гибридное Rust-ядро LumaCore-RS 4.0 · Luma Browser 3.0.0 (вкладки ×, импорт Chrome и Яндекс, хранилище паролей DPAPI/CSV, AI-звезда Gemini) · Всегда сгруппированная папка «Luma» и статичные перетаскиваемые приложения на панели задач · Luma Voice (Alt+V) · CircleX Search
                         </div>
                       </div>
                       <div className="flex flex-wrap items-center gap-2">
@@ -15288,7 +15292,7 @@ export default function App() {
                         <div className="font-black text-xs mb-1">Luma OS {activeBuildVer} Base (Без UAC)</div>
                         <ul className={`space-y-1 ${mutedCls}`}>
                           <li>• Гибридное ядро Rust LumaCore-RS 4.0 + вечное сохранение всех настроек на диске</li>
-                          <li>• Luma Browser 2.1.2 (вкладки ×, импорт Chrome/Яндекс, пароли DPAPI/CSV, AI-звезда Gemini)</li>
+                          <li>• Luma Browser 3.0.0 (вкладки ×, импорт Chrome/Яндекс, пароли DPAPI/CSV, AI-звезда Gemini)</li>
                           <li>• Центр автономности (смена браузера, обработчики файлов) + CircleX Search</li>
                           <li>• Отдельное обновление приложений с опубликованным пакетом</li>
                         </ul>
@@ -20939,7 +20943,7 @@ export default function App() {
             <div className={`p-3 rounded-xl border border-emerald-500/35 bg-emerald-500/10 text-[11px] flex items-start gap-2`}>
               <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
               <span>
-                Текущая сборка <b>{liveSystem?.version || 'H26.12.13'}</b> будет автоматически сохранена в <code>%APPDATA%/LumaOS/versions</code>, а все ваши виджеты, папки, обои и настройки останутся на месте.
+                Текущая сборка <b>{liveSystem?.version || '2.2.0'}</b> будет автоматически сохранена в <code>%APPDATA%/LumaOS/versions</code>, а все ваши виджеты, папки, обои и настройки останутся на месте.
               </span>
             </div>
 

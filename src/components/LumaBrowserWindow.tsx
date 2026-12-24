@@ -243,13 +243,13 @@ export const LumaBrowserWindow: React.FC<LumaBrowserWindowProps> = ({
     return () => window.clearInterval(t);
   }, [standaloneStatus.downloading, refreshStandaloneStatus]);
 
-  const launchStandaloneApp = async (targetUrl?: string, openImport = false) => {
+  const launchStandaloneApp = async (targetUrl?: string, openImport = false, privateWindow = false) => {
     try {
       const r = await fetch('/api/kernel/browser/standalone', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          action: openImport ? 'import_chrome' : 'launch',
+          action: privateWindow ? 'incognito' : openImport ? 'import_chrome' : 'launch',
           url: targetUrl && targetUrl !== 'luma://home' ? targetUrl : '',
         }),
       });
@@ -707,9 +707,7 @@ export const LumaBrowserWindow: React.FC<LumaBrowserWindowProps> = ({
         <button
           type="button"
           onClick={() => {
-            const nt = makeTab('luma://home', true);
-            setTabs((prev) => [...prev, nt]);
-            setActiveTabId(nt.id);
+            void launchStandaloneApp(undefined, false, true);
           }}
           className="p-1.5 rounded-lg hover:bg-fuchsia-500/20 text-fuchsia-400 cursor-pointer shrink-0"
           title="Новая вкладка инкогнито"

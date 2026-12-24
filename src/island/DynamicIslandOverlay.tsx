@@ -178,8 +178,11 @@ export const DynamicIslandOverlay: React.FC<DynamicIslandOverlayProps> = ({
   const stretchW = !expanded ? Math.max(-12, Math.min(26, dragDelta.dy * 0.35)) : 0;
   const stretchH = !expanded ? Math.max(-4, Math.min(48, dragDelta.dy * 0.55)) : Math.max(-36, Math.min(18, dragDelta.dy * 0.35));
 
-  const targetW = (expanded ? primary.expandedWidth : primary.compactWidth) + stretchW;
-  const targetH = (expanded ? primary.expandedHeight : primary.compactHeight) + stretchH;
+  const banner = primary.kind === 'music' && config.track_banner_enabled && trackBannerFlash;
+  const compactW = banner ? Math.min(348, window.innerWidth - 36 - (secondary ? 64 : 0)) : primary.compactWidth;
+  const compactH = banner ? 72 : primary.compactHeight;
+  const targetW = (expanded ? primary.expandedWidth : compactW) + stretchW;
+  const targetH = (expanded ? primary.expandedHeight : compactH) + stretchH;
   const targetRadius = expanded
     ? Math.min(
         config.corner_radius <= 4
@@ -212,25 +215,43 @@ export const DynamicIslandOverlay: React.FC<DynamicIslandOverlayProps> = ({
   );
   const lastSyncedCoverKeyRef = useRef<string>('');
 
-  // Sync live geometry, Track Banner, Word-by-Word Karaoke & Wave state to LumaCore-RS Native Win32 Overlay
-  // so Dynamic Island 2.0 works 100% interactively over ALL external Windows apps (Chrome, Telegram, VS Code, Explorer)!
+  // A fixed-size raster keeps the native pipe bounded even for large GSMTC covers.
+  const [raster, setRaster] = useState({key:'', rgb:''});
   useEffect(() => {
-    if (!config.enabled || !config.native_overlay_enabled) return;
-    const trackKey = `${media.title}|${media.artist}`;
-    const includeThumb = Boolean(media.thumbnail_base64 && lastSyncedCoverKeyRef.current !== trackKey);
-    if (includeThumb) {
-      lastSyncedCoverKeyRef.current = trackKey;
-    }
+    if (!config.native_overlay_enabled || !media.thumbnail_base64) return;
+    const img = new Image();
+    img.onload = () => {
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = 48;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+      ctx.drawImage(img, 0, 0, 48, 48);
+      const bytes = ctx.getImageData(0, 0, 48, 48).data;
+      let rgb = '';
+      bytes.forEach((v, i) => { if (i % 4 !== 3) rgb += v.toString(16).padStart(2, '0'); });
+      setRaster({key: media.title + '|' + media.artist, rgb});
+    };
+    img.src = media.thumbnail_base64;
+    return () => { img.onload = null; };
+  }, [config.native_overlay_enabled, media.title, media.artist, media.thumbnail_base64]);
 
-    const id = window.setTimeout(() => {
-      void fetch('/api/kernel/island/v2/overlay/sync', {
+  // Media position and spring geometry change faster than the native IPC interval.
+  // Read the latest snapshot on each tick instead of debouncing every frame.
+  const syncNative = useRef<() => Promise<void>>(async () => {});
+  useEffect(() => {
+    syncNative.current = async () => {
+      const trackKey = `${media.title}|${media.artist}`;
+      const includeThumb = raster.key === trackKey && lastSyncedCoverKeyRef.current !== trackKey;
+      if (lastSyncedCoverKeyRef.current !== trackKey) lastSyncedCoverKeyRef.current = '';
+
+      await fetch('/api/kernel/island/v2/overlay/sync', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           visible: isVisible && !windowFocused,
           expanded,
-          compact_w: primary.compactWidth,
-          compact_h: primary.compactHeight,
+          compact_w: compactW,
+          compact_h: compactH,
           expanded_w: primary.expandedWidth,
           expanded_h: primary.expandedHeight,
           capsule_w: springBox.width,
@@ -260,7 +281,7 @@ export const DynamicIslandOverlay: React.FC<DynamicIslandOverlayProps> = ({
           active_word_idx: karaokeSnap.activeWordIdx,
           active_word_progress: karaokeSnap.activeWordProgress,
           track_key: trackKey,
-          thumbnail_base64: includeThumb ? media.thumbnail_base64 : '',
+          cover_rgb: includeThumb ? raster.rgb : '',
           timer_text:
             timer.active
               ? `${String(Math.floor(timer.remainingSec / 60)).padStart(2, '0')}:${String(
@@ -276,6 +297,7 @@ export const DynamicIslandOverlay: React.FC<DynamicIslandOverlayProps> = ({
       })
         .then((r) => (r.ok ? r.json() : null))
         .then((resp) => {
+          if (resp && includeThumb) lastSyncedCoverKeyRef.current = trackKey;
           if (Array.isArray(resp?.pending_actions)) {
             for (const act of resp.pending_actions as { action: string; value?: number }[]) {
               if (act.action === 'playpause') void controlMedia('playpause');
@@ -291,58 +313,19 @@ export const DynamicIslandOverlay: React.FC<DynamicIslandOverlayProps> = ({
           }
         })
         .catch(() => {});
-    }, windowFocused ? 260 : 120);
-    return () => window.clearTimeout(id);
-  }, [
-    config.enabled,
-    config.native_overlay_enabled,
-    config.material,
-    config.top_margin,
-    config.offset_x,
-    config.expanded_music_style,
-    config.track_banner_enabled,
-    config.lyrics_enabled,
-    config.lyrics_word_highlight,
-    config.wave_seekbar_enabled,
-    isVisible,
-    windowFocused,
-    expanded,
-    primary.kind,
-    primary.compactWidth,
-    primary.compactHeight,
-    primary.expandedWidth,
-    primary.expandedHeight,
-    primary.urgentRed,
-    secondary,
-    resolvedAccentHex,
-    media.title,
-    media.artist,
-    media.source_app,
-    media.is_playing,
-    media.position_sec,
-    media.duration_sec,
-    media.thumbnail_base64,
-    karaokeSnap.lineText,
-    karaokeSnap.nextLineText,
-    karaokeSnap.activeWordIdx,
-    karaokeSnap.activeWordProgress,
-    karaokeSnap.words,
-    timer.active,
-    timer.remainingSec,
-    activeDownload,
-    activeNotif?.title,
-    activeNotif?.body,
-    activeNotif?.app,
-    activeEvent?.title,
-    activeEvent?.subtitle,
-    telemetry.net_down_mbps,
-    telemetry.net_up_mbps,
-    telemetry.battery_percent,
-    springBox.width,
-    springBox.height,
-    springBox.radius,
-    controlMedia,
-  ]);
+    };
+  });
+  useEffect(() => {
+    if (!config.enabled || !config.native_overlay_enabled) return;
+    let disposed = false;
+    let id = 0;
+    const tick = async () => {
+      await syncNative.current();
+      if (!disposed) id = window.setTimeout(tick, windowFocused ? 260 : 120);
+    };
+    void tick();
+    return () => { disposed = true; window.clearTimeout(id); };
+  }, [config.enabled, config.native_overlay_enabled, windowFocused]);
 
   const runGestureAction = useCallback(
     (action: IslandGestureAction) => {
@@ -601,6 +584,7 @@ export const DynamicIslandOverlay: React.FC<DynamicIslandOverlayProps> = ({
               backfaceVisibility: 'hidden',
               ...chassisStyle,
             }}
+            data-luma-island=""
             className="pointer-events-auto relative overflow-hidden cursor-pointer touch-none will-change-[width,height,border-radius,transform]"
           >
             {/* Compact Layer (scales & fades cleanly out during Liquid Reveal) */}

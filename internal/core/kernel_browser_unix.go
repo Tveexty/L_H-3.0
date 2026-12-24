@@ -46,7 +46,7 @@ func standaloneLumaBrowserInstallTarget() string {
 	return filepath.Join(os.TempDir(), "LumaBrowser", "LumaBrowser.exe")
 }
 
-func launchStandaloneLumaBrowser(targetURL string, openImport bool) (int, string, bool, error) {
+func launchStandaloneLumaBrowser(targetURL string, openImport bool, private ...bool) (int, string, bool, error) {
 	return 0, findStandaloneLumaBrowserExe(), false, fmt.Errorf("отдельное окно LumaBrowser.exe запускается на Windows")
 }
 

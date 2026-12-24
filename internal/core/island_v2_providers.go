@@ -316,7 +316,7 @@ func getIslandV2MediaState(kernel *LumaKernel) IslandV2MediaState {
 	if m.Title != "" && (key != cachedKey || (thumb == "" && time.Since(lastFetch) > 8*time.Second)) {
 		// Fast path: check thumbnail already captured inside the persistent WinRT SMTC watcher (0 extra PowerShell spawns!)
 		if rawFast := kernel.probe.GetCachedMediaThumbnail(key); len(rawFast) > 64 {
-			newThumb := "data:image/png;base64," + base64.StdEncoding.EncodeToString(rawFast)
+			newThumb := "data:" + http.DetectContentType(rawFast) + ";base64," + base64.StdEncoding.EncodeToString(rawFast)
 			newHex := extractDominantHexFromImageBytes(rawFast)
 			islandThumbMu.Lock()
 			islandThumbKey = key
@@ -330,13 +330,15 @@ func getIslandV2MediaState(kernel *LumaKernel) IslandV2MediaState {
 			islandThumbMu.Lock()
 			islandThumbKey = key
 			islandThumbFetched = time.Now()
+			thumb, domHex = "", deterministicAlbumColor(m.Title)
+			islandThumbBase64, islandThumbDomHex = thumb, domHex
 			islandThumbMu.Unlock()
 			go func(k, title string) {
 				rawImg := fetchWindowsGSMTCThumbnailOS()
 				newThumb := ""
 				newHex := deterministicAlbumColor(title)
 				if len(rawImg) > 64 {
-					newThumb = "data:image/png;base64," + base64.StdEncoding.EncodeToString(rawImg)
+					newThumb = "data:" + http.DetectContentType(rawImg) + ";base64," + base64.StdEncoding.EncodeToString(rawImg)
 					newHex = extractDominantHexFromImageBytes(rawImg)
 				}
 				islandThumbMu.Lock()

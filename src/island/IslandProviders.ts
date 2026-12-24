@@ -329,7 +329,7 @@ export function useIslandProviders(ext: IslandExternalProps) {
 
   // Trigger sleek Track Banner highlight whenever an active playing track changes
   useEffect(() => {
-    if (!config.track_banner_enabled || !media.available || !media.title) {
+    if (!config.track_banner_enabled || !media.available || !media.title || !media.is_playing) {
       setTrackBannerFlash(false);
       return;
     }
@@ -342,7 +342,7 @@ export function useIslandProviders(ext: IslandExternalProps) {
         setTrackBannerFlash(false);
       }, 4200);
     }
-  }, [config.track_banner_enabled, media.available, media.title, media.artist]);
+  }, [config.track_banner_enabled, media.available, media.title, media.artist, media.is_playing]);
 
   useEffect(() => {
     return () => {
@@ -376,6 +376,7 @@ export function useIslandProviders(ext: IslandExternalProps) {
             return {
               ...prev,
               ...d.media,
+              thumbnail_base64: d.media.thumbnail_base64 || "",
               position_sec: mergedPos,
               audio_outputs: d.media.audio_outputs?.length ? d.media.audio_outputs : prev.audio_outputs,
             };

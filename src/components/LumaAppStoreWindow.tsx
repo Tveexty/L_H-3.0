@@ -381,6 +381,9 @@ export const LumaAppStoreWindow: React.FC<LumaAppStoreWindowProps> = ({
           <div>
             <div className="text-sm font-black tracking-tight flex items-center gap-2 flex-wrap">
               Магазин приложений Luma
+              <a className="px-2 py-1 rounded-lg bg-cyan-500/15 text-cyan-500 text-xs" href="https://github.com/Tveexty/L_H-3.0/tree/release/2.2/builds/2.2.0" target="_blank" rel="noreferrer">
+                Luma Store и Browser · Windows, Android, TV ↗
+              </a>
               <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400 flex items-center gap-1">
                 <Github className="w-3 h-3" /> Независимые дополнения
               </span>

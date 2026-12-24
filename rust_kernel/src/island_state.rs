@@ -44,7 +44,7 @@ pub struct IslandOverlayState {
     pub active_word_idx: i32,
     pub active_word_progress: f64,
     pub track_key: String,
-    pub thumbnail_base64: String,
+    pub cover_rgb: Vec<u8>,
     pub pending_actions: Vec<String>,
     pub last_sync_at: Instant,
     pub sync_count: u64,
@@ -92,7 +92,7 @@ impl Default for IslandOverlayState {
             active_word_idx: -1,
             active_word_progress: 0.0,
             track_key: String::new(),
-            thumbnail_base64: String::new(),
+            cover_rgb: Vec::new(),
             pending_actions: Vec::new(),
             last_sync_at: Instant::now(),
             sync_count: 0,
@@ -230,11 +230,13 @@ pub fn apply_sync_json(shared: &SharedIslandState, raw_json: &str) -> Result<Vec
         st.active_word_progress = v.clamp(0.0, 1.0);
     }
     if let Some(v) = val.get("track_key").and_then(|x| x.as_str()) {
+        if v != st.track_key { st.cover_rgb.clear(); }
         st.track_key = v.to_string();
     }
-    if let Some(v) = val.get("thumbnail_base64").and_then(|x| x.as_str()) {
-        if !v.is_empty() && v.len() <= 240_000 {
-            st.thumbnail_base64 = v.to_string();
+    if let Some(v) = val.get("cover_rgb").and_then(|x| x.as_str()) {
+        if v.len() == 48 * 48 * 6 && v.bytes().all(|b| b.is_ascii_hexdigit()) {
+            st.cover_rgb = (0..v.len()).step_by(2)
+                .map(|i| u8::from_str_radix(&v[i..i+2], 16).unwrap()).collect();
         }
     }
 

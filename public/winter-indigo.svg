@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid slice">
+<defs>
+<linearGradient id="sky" x2="0" y2="1"><stop stop-color="#050a24"/><stop offset=".49" stop-color="#151343"/><stop offset="1" stop-color="#8fbded"/></linearGradient>
+<linearGradient id="light" x2=".1" y2="1"><stop stop-color="#bc8aff" stop-opacity="0"/><stop offset="1" stop-color="#bc8aff"/></linearGradient>
+<pattern id="stars" width="297" height="161" patternUnits="userSpaceOnUse"><path stroke="white" opacity=".7" d="M89 14h1m104 82h2m73 30h1M35 66h2m24 60h1M143 61h1"/></pattern>
+<filter id="fog"><feGaussianBlur stdDeviation="25"/></filter>
+</defs>
+<path fill="url(#sky)" d="M0 0h1600v900H0z"/>
+<path fill="url(#light)" opacity=".74" filter="url(#fog)" d="M-50 -60h1700v250Q1180 640 843 366T-50 435z"/>
+<path fill="url(#stars)" d="M0 0h1600v635H0z"/>
+<circle cx="1150" cy="270" r="67" fill="#f3faff"/>
+<path fill="#b7d2ee" d="M0 720L354 479 661 698 947 538 1110 608 1391 446 1600 586V900H0"/>
+<path fill="#456493" d="M0 720L354 479 310 569 400 580 360 603 718 732 947 538 879 657 1140 677 1391 446 1342 566 1490 539 1600 586V900H0"/>
+<path fill="#101d43" d="M0 552Q700 918 1600 563V900H0"/>
+<path fill="#081332" d="M0 769Q700 583 1600 862V900H0"/>
+</svg>
