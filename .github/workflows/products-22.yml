@@ -1,0 +1,87 @@
+name: Luma 2.2 checks
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [release/2.2]
+permissions:
+  contents: read
+jobs:
+  paths:
+    runs-on: ubuntu-latest
+    outputs:
+      desktop: ${{ steps.select.outputs.desktop }}
+      android: ${{ steps.select.outputs.android }}
+      shell: ${{ steps.select.outputs.shell }}
+      service: ${{ steps.select.outputs.service }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: select
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ -n "$BASE" ]; then git diff --name-only "$BASE" HEAD > /tmp/changes; fi
+          select_job() {
+            if [ -z "$BASE" ] || grep -Eq "^($2|.github/workflows/)" /tmp/changes; then
+              echo "$1=true" >> "$GITHUB_OUTPUT"
+            fi
+          }
+          select_job desktop 'browser/|products/(store|web)/|scripts/build-products-win.sh'
+          select_job android 'products/(android|web)/'
+          select_job shell 'src/|public/|internal/|rust_kernel/|scripts/build-2.2.sh|package.*json|go\.|main.go|vite.config'
+          select_job service 'services/account/|products/web/'
+  desktop:
+    needs: paths
+    if: needs.paths.outputs.desktop == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - run: bash scripts/build-products-win.sh
+  android:
+    needs: paths
+    if: needs.paths.outputs.android == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-34" "build-tools;35.0.0"
+          export LUMA_KEY_PASSWORD_FILE="$RUNNER_TEMP/pass" LUMA_KEYSTORE_PATH="$RUNNER_TEMP/test.jks" LUMA_KEY_ALIAS=ci
+          openssl rand -hex 24 > "$LUMA_KEY_PASSWORD_FILE"
+          keytool -genkeypair -keystore "$LUMA_KEYSTORE_PATH" -storepass:file "$LUMA_KEY_PASSWORD_FILE" -alias ci -keyalg RSA -dname CN=CI
+          bash products/android/build.sh
+  shell:
+    needs: paths
+    if: needs.paths.outputs.shell == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-mingw-w64-x86-64-posix ffmpeg
+          rustup target add x86_64-pc-windows-gnu
+          npm ci
+          bash scripts/build-2.2.sh
+  service:
+    needs: paths
+    if: needs.paths.outputs.service == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          python3 -m pip install -r services/account/requirements.txt
+          python3 -m unittest discover -s services/account
+          node --check products/web/app.js
