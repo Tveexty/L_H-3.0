@@ -274,7 +274,7 @@ export const LumaAppStoreWindow: React.FC<LumaAppStoreWindowProps> = ({
         if (action === 'uninstall') {
           onPushToast('Luma Store', `Дополнение «${app.name}» удалено (можно вернуть в любой момент)`, 'info');
         } else if (action === 'install') {
-          onPushToast('Luma Store', `Дополнение «${app.name}» установлено и готово к запуску`, 'success');
+          onPushToast('Luma Store', `Дополнение «${app.name}» установлено и добавлено в библиотеку`, 'success');
         } else if (action === 'rollback') {
           onPushToast('Luma Store · Откат модуля', d?.detail || `Модуль «${app.name}» сброшен к встроенной версии`, 'info');
         } else {
@@ -478,7 +478,7 @@ export const LumaAppStoreWindow: React.FC<LumaAppStoreWindowProps> = ({
           [
             { id: 'all', label: `Все (${apps.length + customApps.length})` },
             { id: 'standalone', label: `Дополнения ОС (${standaloneCount})` },
-            { id: 'installed', label: `Установленные (${apps.length - removedCount})` },
+            { id: 'installed', label: `Библиотека (${apps.length - removedCount})` },
             { id: 'updates', label: `Обновления (${updatesCount})` },
             { id: 'custom', label: `Мои из Code Studio (${customApps.length})` },
             { id: 'removed', label: `Удалённые (${removedCount})` },
@@ -519,10 +519,10 @@ export const LumaAppStoreWindow: React.FC<LumaAppStoreWindowProps> = ({
         <div className="flex-1 min-w-0 overflow-y-auto p-4 grid grid-cols-[repeat(auto-fit,minmax(min(100%,300px),1fr))] gap-3 content-start">
           {overview && (
             <a className="col-span-full rounded-3xl p-6 text-white bg-cover bg-center flex flex-col justify-center items-start gap-2 min-h-44"
-              href="https://github.com/Tveexty/L_H-3.0/tree/release/2.2/builds/2.2.1" target="_blank" rel="noreferrer"
+              href="https://github.com/Tveexty/L_H-3.0#download" target="_blank" rel="noreferrer"
               style={{ backgroundImage: `linear-gradient(95deg,#101633ed,#21224970,transparent),url(${storeArt})` }}>
               <span className="text-xs font-bold">Windows · Android · Android TV</span>
-              <strong className="text-2xl font-bold tracking-tight max-w-72">Luma Browser и Store на ваших устройствах</strong>
+              <strong className="text-2xl font-bold tracking-tight max-w-72">Luma Browser 3.2 и Store 1.2 на ваших устройствах</strong>
               <span className="rounded-full bg-white text-slate-900 px-4 py-2 text-xs font-bold flex items-center gap-2">Скачать с GitHub <ExternalLink size={14} /></span>
             </a>
           )}
@@ -691,7 +691,7 @@ export const LumaAppStoreWindow: React.FC<LumaAppStoreWindowProps> = ({
                         }}
                         className="px-3 py-1 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer"
                       >
-                        <Download className="w-3 h-3" /> Установить обратно
+                        <Download className="w-3 h-3" /> Скачать
                       </button>
                     )}
                   </div>
@@ -735,7 +735,7 @@ export const LumaAppStoreWindow: React.FC<LumaAppStoreWindowProps> = ({
                     onClick={() => onLaunchApp(selected.id)}
                     className="flex-1 py-2 rounded-xl bg-[#a2e5ce] hover:bg-[#bdffe9] text-[#0b382e] text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer"
                   >
-                    <Play className="w-3.5 h-3.5" /> Запустить
+                    <Play className="w-3.5 h-3.5" /> Открыть
                   </button>
                   <button
                     type="button"

@@ -538,10 +538,79 @@ document.onkeydown = (e) => {
 const root = 'https://raw.githubusercontent.com/Tveexty/L_H-3.0/release/2.2/';
 const channel = () => local.channel || 'stable';
 const library = () => JSON.parse(local.library || '[]');
+const libraryRemoved = () => JSON.parse(local.libraryRemoved || '[]');
+function addToLibrary(id) {
+  if (!id) return;
+  const list = library();
+  if (!list.includes(id)) local.library = JSON.stringify([...list, id]);
+  const removed = libraryRemoved();
+  if (removed.includes(id))
+    local.libraryRemoved = JSON.stringify(removed.filter((v) => v !== id));
+}
+function removeFromLibrary(id) {
+  local.library = JSON.stringify(library().filter((v) => v !== id));
+  const removed = libraryRemoved();
+  if (!removed.includes(id))
+    local.libraryRemoved = JSON.stringify([...removed, id]);
+}
+function syncInstalledToLibrary(values, prevValues) {
+  if (!values || typeof values !== 'object') return;
+  for (const id of Object.keys(values)) {
+    if (id === 'store' || !values[id]) continue;
+    const newlyInstalled = prevValues && !prevValues[id];
+    if (!library().includes(id) && (newlyInstalled || !libraryRemoved().includes(id)))
+      addToLibrary(id);
+  }
+}
+function cmpVersion(a, b) {
+  const pa = String(a || '')
+    .split('.')
+    .map((n) => parseInt(n, 10) || 0);
+  const pb = String(b || '')
+    .split('.')
+    .map((n) => parseInt(n, 10) || 0);
+  const len = Math.max(pa.length, pb.length);
+  for (let i = 0; i < len; i++) {
+    const d = (pa[i] || 0) - (pb[i] || 0);
+    if (d !== 0) return d < 0 ? -1 : 1;
+  }
+  return 0;
+}
+function toBase64(u8) {
+  let out = '';
+  for (let i = 0; i < u8.length; i += 16384)
+    out += String.fromCharCode.apply(null, u8.subarray(i, i + 16384));
+  return btoa(out);
+}
+const storeWaiters = new Map();
+let storeSeq = 0;
+window.__storeReply = (reqId, res) => {
+  const fn = storeWaiters.get(reqId);
+  if (fn) {
+    storeWaiters.delete(reqId);
+    fn(res);
+  }
+};
+function callNativeStore(msg) {
+  const reqId = String(++storeSeq);
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      storeWaiters.delete(reqId);
+      reject(Error('Время ожидания ответа системы истекло'));
+    }, 30000);
+    storeWaiters.set(reqId, (res) => {
+      clearTimeout(timer);
+      resolve(res);
+    });
+    send({ ...msg, reqId });
+  });
+}
 const bytes = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 let packages = [],
   jobs = [],
-  busy = false;
+  busy = false,
+  checkingUpdates = false,
+  lastCheckBanner = '';
 async function checked(envelope) {
   const key = await crypto.subtle.importKey(
     'spki',
@@ -565,6 +634,7 @@ async function checked(envelope) {
   return JSON.parse(new TextDecoder().decode(payload)).packages;
 }
 async function update() {
+  let ok = false;
   try {
     const r = await fetch(root + 'products/catalog.json', {
       cache: 'no-store',
@@ -611,6 +681,7 @@ async function update() {
     }
     local.catalog = JSON.stringify(env);
     catalogStatus = 'Подпись каталога проверена';
+    ok = true;
   } catch (e) {
     catalogStatus = local.catalog
       ? 'Сохранённый каталог · подпись проверена'
@@ -623,6 +694,7 @@ async function update() {
     catalog();
     if (typing) $('#query')?.focus();
   }
+  return ok;
 }
 let search = '',
   category = 'all',
@@ -658,29 +730,63 @@ function tool(cmd, glyph, title, active = false) {
     '</button>'
   );
 }
+function canOpen(p) {
+  if (!host.installed?.[p.id]) return false;
+  if (p.id === 'store')
+    return Boolean(Array.isArray(host.launchable) && host.launchable.includes('store'));
+  return true;
+}
+function availableUpdates() {
+  return packages.filter(
+    (p) =>
+      p.platform === host.platform &&
+      p.channel === channel() &&
+      !p.rollback &&
+      host.installed?.[p.id] &&
+      cmpVersion(host.installed[p.id], p.version) < 0,
+  );
+}
+function applyInstalled(values, launchable) {
+  const prev = host.installed ? { ...host.installed } : {};
+  host.installed = values && typeof values === 'object' ? values : {};
+  if (Array.isArray(launchable)) host.launchable = launchable;
+  syncInstalledToLibrary(host.installed, prev);
+  if (['store', 'library'].includes(current)) {
+    const typing = document.activeElement?.id === 'query';
+    catalog();
+    if (typing) $('#query')?.focus();
+  }
+  renderQueue();
+}
 function packageActions(p) {
   const index = packages.indexOf(p),
     saved = library().includes(p.id);
   const installed = host.installed?.[p.id];
-  const same =
-    installed &&
-    installed.localeCompare(p.version, 'en', { numeric: true }) >= 0;
-  const download = p.rollback
-    ? 'Скачать предыдущую'
-    : host.platform === 'windows'
-      ? 'Скачать'
-      : same
-        ? p.id === 'browser'
-          ? 'Открыть'
-          : 'Установлено'
-        : installed
-          ? 'Обновить'
-          : 'Установить';
-  const act = same
-    ? p.id === 'store'
-      ? '<span class="installed">' + icon('check') + download + '</span>'
-      : button('launch', download, true)
-    : button('download:' + index, download, true);
+  const upToDate = Boolean(installed && cmpVersion(installed, p.version) >= 0);
+  const outdated = Boolean(installed && !upToDate);
+  const activeJob = jobs.find(
+    (j) => j.p.hash === p.hash && !j.done && !j.paused,
+  );
+  let act;
+  if (p.rollback) {
+    act = button('download:' + index, 'Скачать предыдущую', true);
+  } else if (activeJob) {
+    act = '<button data-cmd="queueFocus" class="secondary">Загрузка…</button>';
+  } else if (upToDate) {
+    act = canOpen(p)
+      ? button('launch:' + p.id, 'Открыть', true)
+      : '<span class="installed">' + icon('check') + 'Установлено</span>';
+  } else if (outdated) {
+    act =
+      button('download:' + index, 'Обновить', true) +
+      (canOpen(p) ? button('launch:' + p.id, 'Открыть') : '');
+  } else {
+    act = button(
+      'download:' + index,
+      host.platform === 'windows' ? 'Скачать' : 'Установить',
+      true,
+    );
+  }
   return (
     '<div class="actions">' +
     act +
@@ -694,6 +800,19 @@ function packageActions(p) {
   );
 }
 function listing(p) {
+  const installed = host.installed?.[p.id];
+  const upToDate = Boolean(installed && cmpVersion(installed, p.version) >= 0);
+  const outdated = Boolean(installed && !upToDate);
+  const meta = outdated
+    ? '<span class="updateTag">v' +
+      esc(installed) +
+      ' → v' +
+      esc(p.version) +
+      '</span> · ' +
+      size(p)
+    : upToDate
+      ? 'Установлено · v' + esc(installed) + ' · ' + size(p)
+      : 'v' + esc(p.version) + ' · ' + genre(p) + ' · ' + size(p);
   return (
     '<article class="listing"><button class="identity" data-cmd="details:' +
     packages.indexOf(p) +
@@ -702,9 +821,7 @@ function listing(p) {
     '<span><b>' +
     esc(p.name) +
     '</b><small>' +
-    genre(p) +
-    ' · ' +
-    size(p) +
+    meta +
     '</small></span></button>' +
     packageActions(p) +
     '</article>'
@@ -804,7 +921,15 @@ function catalog() {
     '<input type="search" id="query" placeholder="Найти приложение" aria-label="Найти приложение" value="' +
     esc(search) +
     '"></label>' +
-    tool('refresh', 'refresh', 'Проверить обновления') +
+    '<button class="checkUpdates' +
+    (checkingUpdates ? ' busy' : '') +
+    '" type="button" data-cmd="refresh"' +
+    (checkingUpdates ? ' disabled' : '') +
+    '>' +
+    icon('refresh') +
+    '<span>' +
+    (checkingUpdates ? 'Проверка…' : 'Проверить обновления') +
+    '</span></button>' +
     '<button class="channel ' +
     channel() +
     '" aria-label="Канал обновлений" data-cmd="channel">' +
@@ -827,6 +952,33 @@ function catalog() {
       current === 'store' && category === 'all' && !search.trim();
     const hero = found[featured % found.length];
     let content = '';
+    const updates = availableUpdates();
+    if (updates.length > 0) {
+      content +=
+        '<div class="updateBanner"><div><strong>Доступно обновлений: ' +
+        updates.length +
+        '</strong><small>' +
+        updates
+          .map(
+            (p) =>
+              esc(p.name) +
+              ' ' +
+              esc(host.installed[p.id]) +
+              ' → ' +
+              esc(p.version),
+          )
+          .join(' · ') +
+        '</small></div>' +
+        button('updateAll', 'Обновить все', true) +
+        '</div>';
+    } else if (lastCheckBanner) {
+      content +=
+        '<div class="updateBanner ok"><div><strong>' +
+        icon('check') +
+        'Все приложения актуальны</strong><small>' +
+        esc(lastCheckBanner) +
+        '</small></div></div>';
+    }
     if (browsing && hero) {
       const titles = {
         browser: 'Интернет на ваших устройствах',
@@ -834,7 +986,7 @@ function catalog() {
         osbase: 'Ваш рабочий стол',
         ospro: 'Рабочий стол для профи',
       };
-      content =
+      content +=
         '<div class="spotlight ' +
         esc(hero.id) +
         '"><div><strong>' +
@@ -890,7 +1042,7 @@ function catalog() {
         (search
           ? 'Ничего не найдено'
           : current === 'library'
-            ? 'Сохраните приложения из каталога'
+            ? 'Скачанные и сохранённые приложения появятся здесь'
             : channel() === 'test'
               ? 'В тестовом канале пока пусто'
               : catalogStatus) +
@@ -937,7 +1089,15 @@ function renderQueue() {
         row(
           esc(j.state),
           j.done
-            ? button('save:' + i, 'Сохранить ещё раз')
+            ? canOpen(j.p)
+              ? button('launch:' + j.p.id, 'Открыть', true)
+              : button(
+                  'save:' + i,
+                  host.platform === 'windows'
+                    ? 'Сохранить ещё раз'
+                    : 'Установить',
+                  true,
+                )
             : j.paused
               ? button('resume:' + i, 'Продолжить')
               : button('pause:' + i, 'Пауза'),
@@ -964,8 +1124,23 @@ async function storeAction(op, id) {
       document.activeElement.scrollIntoView({ block: 'nearest' });
       return;
     }
-    case 'launch':
-      return window.Luma?.launchBrowser();
+    case 'launch': {
+      const targetId = id || 'browser';
+      if (window.Luma) {
+        if (window.Luma.launchApp) window.Luma.launchApp(targetId);
+        else window.Luma.launchBrowser();
+      } else if (host.nativeStore && window.chrome?.webview) {
+        const res = await callNativeStore({ op: 'launch', id: targetId });
+        if (!res?.ok) throw Error(res?.error || 'Не удалось запустить приложение');
+      } else {
+        window.__lastLaunched = targetId;
+        toast('Запуск ' + targetId);
+      }
+      return;
+    }
+    case 'queueFocus':
+      $('#queue')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      return;
     case 'filter':
       category = id;
       return catalog();
@@ -977,20 +1152,70 @@ async function storeAction(op, id) {
       return action('store');
     case 'channel':
       local.channel = channel() === 'stable' ? 'test' : 'stable';
+      lastCheckBanner = '';
       return catalog();
-    case 'refresh':
-      await update();
-      toast(catalogStatus);
+    case 'refresh': {
+      checkingUpdates = true;
+      catalog();
+      try {
+        if (window.Luma?.rescan) window.Luma.rescan();
+        else if (host.nativeStore && window.chrome?.webview)
+          await callNativeStore({ op: 'rescan' }).catch(() => {});
+        const ok = await update();
+        checkingUpdates = false;
+        const updates = availableUpdates();
+        if (!ok) {
+          lastCheckBanner = '';
+          toast('Не удалось подключиться · используется сохранённый каталог');
+        } else if (updates.length > 0) {
+          lastCheckBanner = '';
+          toast(
+            'Доступно обновлений: ' +
+              updates.length +
+              ' — ' +
+              updates.map((u) => u.name).join(', '),
+          );
+        } else {
+          lastCheckBanner =
+            'Проверено в ' +
+            new Date().toLocaleTimeString('ru', {
+              hour: '2-digit',
+              minute: '2-digit',
+            }) +
+            ' · ' +
+            catalogStatus;
+          toast('Обновлений нет · все приложения актуальны');
+        }
+      } finally {
+        checkingUpdates = false;
+        if (['store', 'library'].includes(current)) catalog();
+      }
       return;
-    case 'favorite':
-      local.library = JSON.stringify(
-        library().includes(p.id)
-          ? library().filter((v) => v !== p.id)
-          : [...library(), p.id],
+    }
+    case 'updateAll': {
+      const updates = availableUpdates();
+      let queued = 0;
+      for (const u of updates) {
+        if (!jobs.some((x) => x.p.hash === u.hash && !x.done)) {
+          jobs.push({ p: u, count: 0, parts: [], state: 'Ожидает' });
+          queued++;
+        }
+      }
+      if (!queued) {
+        toast('Обновления уже в очереди');
+        return;
+      }
+      requestAnimationFrame(() =>
+        $('#queue').scrollIntoView({ block: 'nearest' }),
       );
+      break;
+    }
+    case 'favorite':
+      if (library().includes(p.id)) removeFromLibrary(p.id);
+      else addToLibrary(p.id);
       return catalog();
     case 'download':
-      if (jobs.some((x) => x.p.hash === p.hash)) {
+      if (jobs.some((x) => x.p.hash === p.hash && !x.done)) {
         toast('Файл уже в очереди');
         return;
       }
@@ -1023,16 +1248,62 @@ async function save(j) {
   if (window.Luma) {
     window.Luma.begin(j.p.file, j.p.hash);
     for (let i = 0; i < j.data.length; i += 24576)
-      window.Luma.write(
-        btoa(String.fromCharCode(...j.data.subarray(i, i + 24576))),
-      );
+      window.Luma.write(toBase64(j.data.subarray(i, i + 24576)));
     window.Luma.install();
+    addToLibrary(j.p.id);
+    j.state = 'Пакет проверен · подтвердите установку в системе';
+    if (['store', 'library'].includes(current)) catalog();
+  } else if (host.nativeStore && window.chrome?.webview) {
+    if (!j.data) {
+      toast('Файл уже сохранён');
+      return;
+    }
+    const beginRes = await callNativeStore({
+      op: 'saveBegin',
+      id: j.p.id,
+      version: j.p.version,
+      file: j.p.file,
+      hash: j.p.hash,
+    });
+    if (!beginRes?.ok) throw Error(beginRes?.error || 'Не удалось начать сохранение');
+    try {
+      for (let i = 0; i < j.data.length; i += 262144) {
+        const chunkRes = await callNativeStore({
+          op: 'saveChunk',
+          data: toBase64(j.data.subarray(i, i + 262144)),
+        });
+        if (!chunkRes?.ok) throw Error(chunkRes?.error || 'Ошибка записи файла');
+      }
+      const endRes = await callNativeStore({ op: 'saveEnd' });
+      if (!endRes?.ok) throw Error(endRes?.error || 'Не удалось завершить сохранение');
+      j.saved = true;
+      j.data = null;
+      j.state = 'Установлено · добавлено в библиотеку';
+      addToLibrary(j.p.id);
+      applyInstalled(endRes.installed, endRes.launchable);
+      toast(j.p.name + ' скачано и добавлено в библиотеку');
+    } catch (e) {
+      await callNativeStore({ op: 'saveAbort' }).catch(() => {});
+      throw e;
+    }
   } else {
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([j.data]));
     a.download = j.p.file;
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    addToLibrary(j.p.id);
+    if (host.platform === 'windows') {
+      j.saved = true;
+      j.state = 'Скачано · добавлено в библиотеку';
+      applyInstalled(
+        { ...(host.installed || {}), [j.p.id]: j.p.version },
+        host.launchable,
+      );
+      toast(j.p.name + ' скачано и добавлено в библиотеку');
+    } else if (['store', 'library'].includes(current)) {
+      catalog();
+    }
   }
 }
 async function pump() {
@@ -1100,7 +1371,7 @@ async function pump() {
     }
     if (!j.paused) {
       j.done = true;
-      j.state = 'Проверено · подтвердите сохранение или установку';
+      j.state = 'Проверено · сохранение…';
       j.data = new Uint8Array(data);
       j.parts = [];
       await save(j);
@@ -1108,7 +1379,7 @@ async function pump() {
   } catch (e) {
     if (!j.paused) {
       if (j.done) {
-        j.state = 'Файл проверен. Повторите сохранение или установку';
+        j.state = e.message || 'Файл проверен. Повторите сохранение или установку';
         return;
       }
       j.state = e.message;
@@ -1120,12 +1391,13 @@ async function pump() {
     void pump();
   }
 }
-window.installedChanged = (values) => {
-  host.installed = values;
-  if (['store', 'library'].includes(current)) catalog();
+window.installedChanged = (values, launchable) => {
+  applyInstalled(values, launchable);
 };
 window.boot = async (config) => {
   host = config;
+  host.installed = host.installed || {};
+  syncInstalledToLibrary(host.installed);
   if (host.platform.includes('tv')) document.body.classList.add('tv');
   if (host.kind === 'store') {
     document.body.classList.add('shop');

@@ -16,6 +16,7 @@ public class Client extends Activity {
   static final String SITE = "https://client.luma.invalid/";
   WebView page;
   boolean store;
+  Bridge bridge;
 
   static WebResourceResponse deny() {
     return new WebResourceResponse("text/plain", "UTF-8", new ByteArrayInputStream(new byte[0]));
@@ -35,7 +36,8 @@ public class Client extends Activity {
     prefs.setAllowFileAccess(false);
     prefs.setAllowContentAccess(false);
     prefs.setCacheMode(WebSettings.LOAD_NO_CACHE);
-    page.addJavascriptInterface(new Bridge(), "Luma");
+    bridge = new Bridge();
+    page.addJavascriptInterface(bridge, "Luma");
     page.setWebViewClient(
         new WebViewClient() {
           @Override
@@ -129,15 +131,39 @@ public class Client extends Activity {
 
   final class Bridge {
     @JavascriptInterface
-    public void launchBrowser() {
+    public void launchApp(String id) {
       if (!store) return;
       runOnUiThread(
           () -> {
-            String pkg = "os.luma.browser" + (getPackageName().endsWith(".tv") ? ".tv" : "");
+            if ("store".equals(id)) {
+              error("Luma Store уже открыт");
+              return;
+            }
+            String suffix = getPackageName().endsWith(".tv") ? ".tv" : "";
+            String pkg = "browser".equals(id) ? "os.luma.browser" + suffix : null;
+            if (pkg == null) {
+              error("Приложение не установлено");
+              return;
+            }
             Intent next = getPackageManager().getLaunchIntentForPackage(pkg);
             if (next == null) next = getPackageManager().getLeanbackLaunchIntentForPackage(pkg);
             if (next != null) startActivity(next);
-            else error("Браузер недоступен");
+            else error("Приложение не установлено");
+          });
+    }
+
+    @JavascriptInterface
+    public void launchBrowser() {
+      launchApp("browser");
+    }
+
+    @JavascriptInterface
+    public void rescan() {
+      if (!store) return;
+      runOnUiThread(
+          () -> {
+            if (SITE.equals(page.getUrl()))
+              page.evaluateJavascript("window.installedChanged?.(" + versions() + ")", null);
           });
     }
 
@@ -234,6 +260,13 @@ public class Client extends Activity {
 
   @Override
   public void onDestroy() {
+    if (bridge != null && bridge.out != null) {
+      try {
+        bridge.out.close();
+      } catch (IOException ignored) {
+      }
+      bridge.out = null;
+    }
     page.destroy();
     super.onDestroy();
   }

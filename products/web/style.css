@@ -523,6 +523,71 @@ output:not(:empty) {
     scroll-margin: 12px 0 96px;
   }
 }
+.checkUpdates {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+  font-size: 0.88em;
+  background: #243e39;
+  color: #adf3d8;
+  border: 1px solid #356057;
+  padding: 10px 16px;
+}
+.checkUpdates:hover {
+  background: #2f534c;
+}
+.checkUpdates:disabled {
+  opacity: 0.72;
+  cursor: wait;
+}
+.checkUpdates.busy svg {
+  animation: spin 0.9s linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.updateBanner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 14px 18px;
+  margin: 0 0 16px;
+  border-radius: 20px;
+  background: linear-gradient(135deg, #1d3a35, #1b2838);
+  border: 1px solid #3c7d6d;
+}
+.updateBanner.ok {
+  background: #1a2826;
+  border-color: #2c4c45;
+}
+.updateBanner strong {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.96em;
+  color: #c3ffea;
+}
+.updateBanner small {
+  display: block;
+  margin-top: 2px;
+  color: #b8c6d8;
+}
+.updateTag {
+  color: #9ff3d4;
+  font-weight: 600;
+}
+button.secondary {
+  background: #2c313d;
+  color: #e6ecf5;
+}
+button.secondary:hover {
+  background: #3a4152;
+}
 @media (max-width: 600px) {
   main,
   header {
@@ -532,13 +597,23 @@ output:not(:empty) {
     font-size: 1.25em;
   }
   .catalogHead {
-    gap: 2px;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .catalogHead .query {
+    flex: 1 1 100%;
+  }
+  .checkUpdates {
+    flex: 1;
+    justify-content: center;
+    font-size: 0.85em;
+    padding: 10px 14px;
   }
   .channel {
-    font-size: 0;
-    padding: 10px;
-    background: none;
-    color: #c4c9d3;
+    font-size: 0.84em;
+    padding: 10px 14px;
+    background: #252730;
+    color: #fff;
   }
   .channel.test {
     background: #784537;
@@ -574,11 +649,14 @@ output:not(:empty) {
   .listing {
     padding: 8px 0;
     font-size: 14px;
+    flex-wrap: wrap;
+    gap: 8px;
   }
   .identity {
     gap: 10px;
     font-size: 1em;
     padding-left: 0;
+    flex: 1 1 180px;
   }
   .identity small {
     font-size: 0.83em;
@@ -588,21 +666,30 @@ output:not(:empty) {
     height: 50px;
   }
   .actions {
-    gap: 0;
+    gap: 6px;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    margin-left: auto;
+  }
+  .actions button {
+    padding: 8px 12px;
+    font-size: 0.94em;
   }
   .actions button.primary {
-    padding: 9px 12px;
-    font-size: 1em;
+    padding: 8px 12px;
+    font-size: 0.94em;
   }
   .actions .tool {
     width: 34px;
+    height: 34px;
+    padding: 0;
   }
   .productHead {
     gap: 12px;
   }
   .productHead .actions {
     width: 100%;
-    gap: 15px;
+    gap: 10px;
   }
   .productHead button.primary {
     flex: 1;
@@ -613,6 +700,9 @@ output:not(:empty) {
   }
   article {
     padding: 16px;
+  }
+  .updateBanner {
+    padding: 12px 14px;
   }
 }
 @media (max-width: 365px) {

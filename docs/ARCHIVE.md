@@ -28,7 +28,8 @@
 > [!WARNING]
 > У сборок 1.6.4–1.6.6b есть [известные проблемы](../builds/1.6_Nitrogen/WARNING.md). Для повседневной работы выберите актуальную стабильную версию.
 
-### Отдельные обновления Luma Browser
+### Отдельные обновления Luma Store и Luma Browser
+- **Store 1.2.0:** [Windows](https://github.com/Tveexty/L_H-3.0/raw/main/builds/store-1.2.0/LumaStore.exe) · [Android](https://github.com/Tveexty/L_H-3.0/raw/main/builds/store-1.2.0/LumaStore_Android.apk) · [Android TV](https://github.com/Tveexty/L_H-3.0/raw/main/builds/store-1.2.0/LumaStore_TV.apk) · [SHA-256](https://github.com/Tveexty/L_H-3.0/raw/main/builds/store-1.2.0/SHA256SUMS) · **Browser 3.2.0:** [Windows](https://github.com/Tveexty/L_H-3.0/raw/main/builds/browser-3.2.0/LumaBrowser.exe) · [Android](https://github.com/Tveexty/L_H-3.0/raw/main/builds/browser-3.2.0/LumaBrowser_Android.apk) · [Android TV](https://github.com/Tveexty/L_H-3.0/raw/main/builds/browser-3.2.0/LumaBrowser_TV.apk) ([Патч-ноут](patch_notes/PATCH_NOTES_STORE_1.2.0.md))
 - **Browser 3.2.0:** [Windows](https://github.com/Tveexty/L_H-3.0/raw/main/builds/browser-3.2.0/LumaBrowser.exe) · [Android](https://github.com/Tveexty/L_H-3.0/raw/main/builds/browser-3.2.0/LumaBrowser_Android.apk) · [Android TV](https://github.com/Tveexty/L_H-3.0/raw/main/builds/browser-3.2.0/LumaBrowser_TV.apk) · [SHA-256](https://github.com/Tveexty/L_H-3.0/raw/main/builds/browser-3.2.0/SHA256SUMS) · **Store 1.1:** [Windows](https://github.com/Tveexty/L_H-3.0/raw/main/builds/2.2.1/LumaStore.exe) · [Android](https://github.com/Tveexty/L_H-3.0/raw/main/builds/2.2.1/LumaStore_Android.apk) · [Android TV](https://github.com/Tveexty/L_H-3.0/raw/main/builds/2.2.1/LumaStore_TV.apk) ([Патч-ноут](patch_notes/PATCH_NOTES_BROWSER_3.2.0.md))
 
 ### Ветка `2.2_Winter_Horizon` (`builds/2.2.1/` и `builds/2.2.0/` — 16 сборок)

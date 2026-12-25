@@ -3,7 +3,7 @@
   "os_version": "2.2.1",
   "repo": "Tveexty/L_H-3.0",
   "manifest_url": "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/apps_manifest.json",
-  "updated_at": "2026-12-25T12:27:00Z",
+  "updated_at": "2026-12-25T12:44:00Z",
   "apps": [
     {
       "id": "luma_browser",
@@ -32,9 +32,9 @@
       "id": "luma_store",
       "name": "Luma Store",
       "category": "Система",
-      "version": "1.1.0",
+      "version": "1.2.0",
       "min_os_version": "2.1.0",
-      "size_mb": 50.1,
+      "size_mb": 49.9,
       "icon": "ShoppingBag",
       "color": "from-cyan-500 to-indigo-600",
       "author": "Luma OS Core",
@@ -42,11 +42,12 @@
       "core": false,
       "standalone": true,
       "bundle_mode": "native",
-      "summary": "Самостоятельный магазин приложений Luma Store 1.1.0 для Windows, Android и Android TV (редизайн, автоопределение версий, ECDSA P-256 и Luma ID)",
-      "description": "Обновлённые самостоятельные приложения Luma Store 1.1.0 (Windows x64, Android 9+, Android TV / Google TV): витрина с баннером «Выбор Luma», живой поиск без потери фокуса, фильтры по категориям, карточки приложений со скриншотом, подписью ECDSA P-256 и откатом, автоопределение установленных версий на Android и TV (кнопки «Установить» / «Обновить» / «Открыть»), строгая проверка Content-Range при HTTP 206, отмена потока при паузе, навигация Escape / «Назад» и преднастроенный сервер Luma ID https://account.luma-os.download.",
-      "changelog": "v1.1.0: Полный редизайн витрины (баннер «Выбор Luma», живой поиск, категории, страницы продуктов, фон dusk.jpg), автоопределение установленных версий на Android и TV, запуск браузера из магазина, строгая проверка HTTP Range (Content-Range), навигация Escape/«Назад» и сервер Luma ID https://account.luma-os.download по умолчанию.",
+      "summary": "Luma Store 1.2.0 (Windows / Android / Android TV): автодобавление скачанных приложений в Библиотеку, кнопка «Открыть» и проверка обновлений",
+      "description": "Обновлённый самостоятельный магазин приложений Luma Store 1.2.0 для Windows x64, Android 9+ и Android TV / Google TV: автоматическое добавление каждого скачанного или установленного приложения в раздел «Библиотека», мгновенная замена кнопки «Скачать» / «Установить» на рабочую кнопку «Открыть» (на Windows — нативное хранилище %LOCALAPPDATA%\\Luma\\store\\Apps и проверка SHA-256 при записи; на Android/TV — обобщённый запуск приложений и автообновление списка), а также заметная кнопка «Проверить обновления» с баннером доступных обновлений и массовым обновлением «Обновить все».",
+      "changelog": "v1.2.0 (Windows / Android / Android TV): автодобавление скачанных и установленных приложений в «Библиотеку», рабочая кнопка «Открыть» вместо «Скачать» / «Установить» (и пара «Обновить» + «Открыть» при новой версии), нативный учёт установленных .exe на Windows с проверкой SHA-256, заметная кнопка «Проверить обновления» с баннером «Доступно обновлений: N» и кнопкой «Обновить все».",
       "module_url": "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/products/catalog.json",
-      "download_url": "https://github.com/Tveexty/L_H-3.0/raw/main/builds/2.2.1/LumaStore.exe"
+      "sha256": "9e0560634129d7c86b43e632588d876a4e2b0acf33747a003c6849fa0c6cc250",
+      "download_url": "https://github.com/Tveexty/L_H-3.0/raw/main/builds/store-1.2.0/LumaStore.exe"
     },
     {
       "id": "luma_voice",

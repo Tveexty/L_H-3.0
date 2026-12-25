@@ -20,7 +20,7 @@ javac --release 8 -classpath "$platform" -d "$tmp/classes" products/android/*.ja
 for product in $products; do
   name="Luma ${product^}"
   version=3.2.0; code=30200; color='#4557d8'
-  if [[ $product == store ]]; then version=1.1.0; code=10100; color='#08786c'; fi
+  if [[ $product == store ]]; then version=1.2.0; code=10200; color='#08786c'; fi
   cat > "$tmp/res/drawable/icon.xml" <<XML
 <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="96dp" android:height="96dp" android:viewportWidth="96" android:viewportHeight="96">
 <path android:fillColor="$color" android:pathData="M0,0h96v96h-96z"/>

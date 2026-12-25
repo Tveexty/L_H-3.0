@@ -6,7 +6,7 @@
 
 **Настольная оболочка для Windows 10 и 11 · Новогоднее обновление 2027 · `LumaCore-RS 4.0`**
 
-Единая экосистема: **Luma Browser 3.1** и **Luma Store 1.1** для Windows / Android / Android TV, сервер аккаунтов **Luma Account** (`account.luma-os.download`, Resend HTTPS + Gmail SMTP), зимнее оформление и Dynamic Island 2.0, **Widget Studio**, **Face ID v3**, **Cut Studio**, **Broadcast Studio** и мост **Luma Connect Android**.
+Единая экосистема: **Luma Browser 3.2** и **Luma Store 1.2** для Windows / Android / Android TV, сервер аккаунтов **Luma Account** (`account.luma-os.download`, Resend HTTPS + Gmail SMTP), зимнее оформление и Dynamic Island 2.0, **Widget Studio**, **Face ID v3**, **Cut Studio**, **Broadcast Studio** и мост **Luma Connect Android**.
 
 [**Скачать**](#download)　·　[**Патч-ноут 2.2.1**](docs/patch_notes/PATCH_NOTES_2.2.1.md)　·　[**Релиз v2.2.1**](https://github.com/Tveexty/L_H-3.0/releases/tag/v2.2.1)　·　[**Первый запуск**](#start)　·　[**Сборка**](#build)　·　[**Планы 2.2–3.0**](ROADMAP.md)　·　[**Архив**](docs/ARCHIVE.md)
 
@@ -19,16 +19,16 @@
 | :--- | :--- | :---: | :---: | :--- |
 | **👑 Luma OS 2.2.1 Pro** *(права UAC)* | Windows 10/11 x64 | `2.2.1` | `56.4 МиБ` | [**LumaOS_2.2.1_Pro.exe**](https://github.com/Tveexty/L_H-3.0/raw/main/builds/2.2.1/LumaOS_2.2.1_Pro.exe) · [зеркало](https://github.com/Tveexty/L_H-3.0/raw/main/LumaOS_2.2.1_Pro.exe) |
 | **⬇️ Luma OS 2.2.1 Base** *(без UAC)* | Windows 10/11 x64 | `2.2.1` | `56.4 МиБ` | [**LumaOS_2.2.1_Base.exe**](https://github.com/Tveexty/L_H-3.0/raw/main/builds/2.2.1/LumaOS_2.2.1_Base.exe) · [зеркало](https://github.com/Tveexty/L_H-3.0/raw/main/LumaOS_2.2.1_Base.exe) |
-| **🛍️ Luma Store 1.1** | Windows x64 | `1.1.0` | `50.1 МиБ` | [**LumaStore.exe**](https://github.com/Tveexty/L_H-3.0/raw/main/builds/2.2.1/LumaStore.exe) · [зеркало](https://github.com/Tveexty/L_H-3.0/raw/main/LumaStore.exe) |
-| **🛍️ Luma Store 1.1** | Android 9+ | `1.1.0` | `310 КиБ` | [**LumaStore_Android.apk**](https://github.com/Tveexty/L_H-3.0/raw/main/builds/2.2.1/LumaStore_Android.apk) |
-| **🛍️ Luma Store 1.1** | Android TV / Google TV | `1.1.0` | `310 КиБ` | [**LumaStore_TV.apk**](https://github.com/Tveexty/L_H-3.0/raw/main/builds/2.2.1/LumaStore_TV.apk) |
+| **🛍️ Luma Store 1.2** *(новое)* | Windows x64 | `1.2.0` | `49.93 МиБ` | [**LumaStore.exe**](https://github.com/Tveexty/L_H-3.0/raw/main/builds/store-1.2.0/LumaStore.exe) · [зеркало](https://github.com/Tveexty/L_H-3.0/raw/main/LumaStore.exe) |
+| **🛍️ Luma Store 1.2** *(новое)* | Android 9+ | `1.2.0` | `149.6 КиБ` | [**LumaStore_Android.apk**](https://github.com/Tveexty/L_H-3.0/raw/main/builds/store-1.2.0/LumaStore_Android.apk) |
+| **🛍️ Luma Store 1.2** *(новое)* | Android TV / Google TV | `1.2.0` | `149.6 КиБ` | [**LumaStore_TV.apk**](https://github.com/Tveexty/L_H-3.0/raw/main/builds/store-1.2.0/LumaStore_TV.apk) |
 | **🌐 Luma Browser 3.2** *(новое)* | Windows x64 | `3.2.0` | `53.56 МиБ` | [**LumaBrowser.exe**](https://github.com/Tveexty/L_H-3.0/raw/main/builds/browser-3.2.0/LumaBrowser.exe) · [зеркало](https://github.com/Tveexty/L_H-3.0/raw/main/LumaBrowser.exe) |
 | **🌐 Luma Browser 3.2** *(новое)* | Android 9+ | `3.2.0` | `1.59 МиБ` | [**LumaBrowser_Android.apk**](https://github.com/Tveexty/L_H-3.0/raw/main/builds/browser-3.2.0/LumaBrowser_Android.apk) |
 | **🌐 Luma Browser 3.2** *(новое)* | Android TV / Google TV | `3.2.0` | `1.59 МиБ` | [**LumaBrowser_TV.apk**](https://github.com/Tveexty/L_H-3.0/raw/main/builds/browser-3.2.0/LumaBrowser_TV.apk) |
 | **📲 Luma Connect** | Android 7.0+ | `2.0.6` | `52.5 КиБ` | [**LumaConnect_H26.12.11.apk**](https://github.com/Tveexty/L_H-3.0/raw/main/LumaConnect_Android/LumaConnect_H26.12.11.apk) · [настройка](LumaConnect_Android/README.md) |
 | **👤 Luma Account** *(Luma ID)* | Python 3.11+ / SQLite | `1.0+` | Сервер | [Инструкция (Resend HTTPS / Gmail SMTP)](services/account/README.md) |
 
-**Что выбрать?** Для обычной работы скачайте **Luma OS 2.2.1 Base** (без окна UAC). Для глубоких системных настроек Windows — **Pro**. Отдельные приложения: **Luma Browser `3.2.0`** ([патч-ноут](docs/patch_notes/PATCH_NOTES_BROWSER_3.2.0.md)) и **Luma Store `1.1.0`** для Windows / Android / Android TV. Контрольные суммы: [`builds/browser-3.2.0/SHA256SUMS`](builds/browser-3.2.0/SHA256SUMS) и [`builds/2.2.1/SHA256SUMS`](builds/2.2.1/SHA256SUMS).
+**Что выбрать?** Для обычной работы скачайте **Luma OS 2.2.1 Base** (без окна UAC). Для глубоких системных настроек Windows — **Pro**. Отдельные приложения: **Luma Store `1.2.0`** ([патч-ноут](docs/patch_notes/PATCH_NOTES_STORE_1.2.0.md)) и **Luma Browser `3.2.0`** ([патч-ноут](docs/patch_notes/PATCH_NOTES_BROWSER_3.2.0.md)) для Windows / Android / Android TV. Контрольные суммы: [`builds/store-1.2.0/SHA256SUMS`](builds/store-1.2.0/SHA256SUMS), [`builds/browser-3.2.0/SHA256SUMS`](builds/browser-3.2.0/SHA256SUMS) и [`builds/2.2.1/SHA256SUMS`](builds/2.2.1/SHA256SUMS).
 
 | Архив | Ссылки (включая Store и Browser для ПК / Android / TV) |
 | :--- | :--- |
@@ -38,10 +38,10 @@
 | **H26.12.13** · Архив бета-канала | [Base](https://github.com/Tveexty/L_H-3.0/raw/main/beta/LumaOS_H26.12.13_Base.exe) · [Pro](https://github.com/Tveexty/L_H-3.0/raw/main/beta/LumaOS_H26.12.13_Pro.exe) · [Browser H26.12.10](https://github.com/Tveexty/L_H-3.0/raw/main/beta/LumaBrowser_H26.12.10.exe) · [Патч-ноут](docs/patch_notes/PATCH_NOTES_H26.12.13.md) |
 
 <a id="studio"></a>
-## Главное в **2.2.1 — Winter Horizon** и **Luma Browser `3.2.0`**
+## Главное в **2.2.1 — Winter Horizon**, **Luma Store `1.2.0`** и **Luma Browser `3.2.0`**
 
+- **🛍️ Luma Store 1.2.0 & встроенный магазин (Windows · Android · Android TV):** автоматическое добавление каждого скачанного или установленного приложения в **«Библиотеку»**, рабочая кнопка **«Открыть»** вместо «Скачать» / «Установить» (плюс **«Обновить»** + **«Открыть»** при выходе новой версии), нативное хранилище установленных `.exe` с проверкой **SHA-256** на Windows, обобщённый запуск приложений на Android / Android TV, заметная кнопка **«Проверить обновления»** с баннером **«Доступно обновлений: N»** и кнопкой **«Обновить все»**.
 - **🌐 Luma Browser 3.2.0 (Windows · Android · Android TV):** 8 новых оригинальных тем (Ледник, Туманность, Угли, Нефрит, Бархат, Солярис, Кибер, Бездна — вместо всех старых), **мульти-виджеты на ПК** (до 6 одновременно, 9 типов, 10 стилей часов, 5 поверхностей, 8 палитр), компактная кнопка настроек без текста (`34×34 px`), плавный **Pointer Drag&Drop вкладок** вверх/вниз/влево/вправо и прямо в папки, интерфейс в стиле **Chrome Mobile** на Android (однострочный омнибокс, квадратный счётчик вкладок, 4-колоночные ярлыки, 2-колоночные вкладки, меню долгого зажатия **Переименовать / Изменить сайт / Удалить**) и обновлённые темы на TV.
-- **🛍️ Luma Store 1.1 & встроенный магазин:** баннер «Выбор Luma», фон `store-hero.jpg`, живой поиск без потери фокуса, категории, карточки с подписью **ECDSA P-256** и откатом, автоопределение установленных версий на Android/TV («Установить» / «Обновить» / «Открыть»), строгая проверка `Content-Range` при HTTP Range и адаптивный интерфейс встроенного магазина Luma OS.
 - **👤 Luma Account (`account.luma-os.download`):** сервер Luma ID преднастроен в Browser и Store, отправка кодов подтверждения через **Resend HTTPS** (`port 443`), фолбэк **Gmail SMTP `465 → 587`**, атомарная активация кодов и эндпоинт `/health`.
 - **🎄 Новогоднее оформление 2027 & Dynamic Island 2.0:** обои «Сияние» и «Полярная ночь», снег `0–100%`, праздничная подсветка, отсчёт до 2027 года, увеличенный музыкальный баннер с настоящей обложкой и передачей в нативный Rust-оверлей поверх окон.
 - **🤖 Luma AI, 🔐 Face ID v3, 📲 Luma Connect & студии:** интеграция **Ollama**, локальное распознавание лица (68 ориентиров + DPAPI), защищённый мост Android (TLS, очередь 12 файлов, scrcpy), **Widget Studio** (`Alt+J`), **Cut Studio** (FFmpeg `720p–4K`, `24–120 FPS`, Whisper, MediaPipe, ComfyUI) и **Broadcast Studio** (RTMP/RTMPS/SRT).
