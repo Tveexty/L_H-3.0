@@ -125,7 +125,7 @@ func launchStandaloneLumaBrowser(targetURL string, openImport bool, private ...b
 	args := []string{}
 	if len(private) > 0 && private[0] {
 		if !matchesBrowserRelease(exePath) {
-			return 0, exePath, true, fmt.Errorf("Для инкогнито установите Luma Browser 3.0.0 из комплекта 2.2")
+			return 0, exePath, true, fmt.Errorf("Для инкогнито установите Luma Browser 3.1.0 из комплекта 2.2")
 		}
 		args = append(args, "--incognito")
 	}

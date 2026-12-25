@@ -10,14 +10,14 @@ import app
 
 with tempfile.TemporaryDirectory() as d, patch.object(app,'mail') as smtp, sync_playwright() as pl:
     app.app.config.update(TESTING=True,DATABASE=d+'/db.sqlite')
-    os.environ['LUMA_ORIGIN']='https://account.example'
+    os.environ['LUMA_ORIGIN']='https://account.luma-os.download'
     server=app.app.test_client()
     def route(r):
         u=urlsplit(r.request.url)
         if u.hostname=='client.luma.invalid':
             p=Path('products/web')/(u.path.strip('/') or 'index.html')
             if p.is_file():return r.fulfill(path=p)
-        if u.hostname=='account.example':
+        if u.hostname=='account.luma-os.download':
             res=server.open(u.path,method=r.request.method,headers=r.request.headers,data=r.request.post_data)
             return r.fulfill(body=res.data,status=res.status_code,headers=dict(res.headers))
         return r.abort()
@@ -28,8 +28,7 @@ with tempfile.TemporaryDirectory() as d, patch.object(app,'mail') as smtp, sync_
         page.route('**/*',route)
         page.goto('https://client.luma.invalid/')
         page.evaluate('p=>window.boot({kind:"browser",platform:p,url:"https://example.org/",bookmarks:[]})',p)
-        page.fill('#origin','https://account.example')
-        page.click('[data-cmd=server]')
+        expect(page.locator('#origin')).to_have_value('https://account.luma-os.download')
         return page
     phone=browser('android')
     phone.fill('#email','person@example.org')

@@ -16,7 +16,7 @@ browser/obj/
 LumaConnect_Android/build_native/
 products/store/bin/
 products/store/obj/
-builds/2.2.0/*.xml
+builds/*/*.xml
 __pycache__/
 *.sqlite*
 *.pem

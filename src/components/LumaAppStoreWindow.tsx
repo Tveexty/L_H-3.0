@@ -1,3 +1,4 @@
+import storeArt from '../../browser/ui/dusk.jpg';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ArrowDownToLine,
@@ -13,7 +14,7 @@ import {
   Film,
   FolderOpen,
   Gamepad2,
-  Github,
+  ExternalLink,
   Globe,
   Image,
   Info,
@@ -143,14 +144,14 @@ const renderStoreIcon = (name: string) => {
 
 export const LumaAppStoreWindow: React.FC<LumaAppStoreWindowProps> = ({
   isDark,
-  osVersion = '2.1.2',
+  osVersion = '2.2.1',
   onLaunchApp,
   onUninstalledIdsChange,
   onPushToast,
 }) => {
   const [apps, setApps] = useState<StoreAppEntry[]>([]);
   const [customApps, setCustomApps] = useState<CustomSystemAppSpec[]>([]);
-  const [selectedId, setSelectedId] = useState<string>('broadcast_studio');
+  const [selectedId, setSelectedId] = useState<string>('luma_browser');
   const [selectedBatchIds, setSelectedBatchIds] = useState<string[]>([]);
   const [batchUpdating, setBatchUpdating] = useState(false);
   const [query, setQuery] = useState('');
@@ -358,10 +359,11 @@ export const LumaAppStoreWindow: React.FC<LumaAppStoreWindowProps> = ({
     });
   }, [apps, filterTab, category, query]);
 
-  const selected = useMemo(
-    () => apps.find((a) => a.id === selectedId) || filtered[0] || apps[0] || null,
-    [apps, filtered, selectedId]
-  );
+  const visibleCustom = filterTab === 'custom' || (filterTab === 'all' && category === 'Все')
+    ? customApps.filter(app => `${app.name} ${app.description} ${app.category}`.toLowerCase().includes(query.trim().toLowerCase()))
+    : [];
+  const selected = filterTab === 'custom' ? null : filtered.find(app => app.id === selectedId) || filtered[0];
+  const overview = filterTab === 'all' && category === 'Все' && !query.trim();
 
   const updatesCount = apps.filter((a) => a.update_available).length;
   const removedCount = apps.filter((a) => !a.installed).length;
@@ -371,30 +373,14 @@ export const LumaAppStoreWindow: React.FC<LumaAppStoreWindowProps> = ({
   const cardBg = isDark ? 'bg-white/[0.04] border-white/10' : 'bg-white border-zinc-200/90';
 
   return (
-    <div className={`h-full w-full flex flex-col overflow-hidden ${bgMain}`}>
+    <div className={`@container h-full w-full flex flex-col overflow-hidden ${bgMain}`}>
       {/* Header Toolbar */}
       <div className={`px-4 py-3 border-b flex flex-wrap items-center gap-3 ${isDark ? 'border-white/10 bg-black/25' : 'border-zinc-200 bg-white/80'}`}>
-        <div className="flex items-center gap-2.5">
-          <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-blue-500 to-cyan-500 flex items-center justify-center shadow-lg shadow-blue-500/20">
-            <Store className="w-5 h-5 text-white" />
-          </div>
-          <div>
-            <div className="text-sm font-black tracking-tight flex items-center gap-2 flex-wrap">
-              Магазин приложений Luma
-              <a className="px-2 py-1 rounded-lg bg-cyan-500/15 text-cyan-500 text-xs" href="https://github.com/Tveexty/L_H-3.0/tree/release/2.2/builds/2.2.0" target="_blank" rel="noreferrer">
-                Luma Store и Browser · Windows, Android, TV ↗
-              </a>
-              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400 flex items-center gap-1">
-                <Github className="w-3 h-3" /> Независимые дополнения
-              </span>
-              <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-sky-500/15 text-sky-400">
-                ОС v{osVersion} (не меняется)
-              </span>
-            </div>
-            <div className="text-[11px] opacity-65">
-              {standaloneCount} автономных приложений отделены от ОС · выбирайте галочкой 1–3 модуля и обновляйте их отдельно через GitHub
-            </div>
-          </div>
+        <div className="flex items-center gap-2.5 text-lg font-extrabold tracking-tight">
+          <span className="grid h-9 w-9 place-items-center rounded-xl bg-[#a2e5ce] text-[#0b382e]">
+            <Store className="w-5 h-5" />
+          </span>
+          Luma Store
         </div>
 
         <div className="flex-1 min-w-[200px] max-w-sm relative ml-auto">
@@ -403,8 +389,8 @@ export const LumaAppStoreWindow: React.FC<LumaAppStoreWindowProps> = ({
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Поиск дополнений..."
-            className={`w-full pl-9 pr-3 py-1.5 rounded-xl text-xs border outline-none ${
+            placeholder="Найти приложение" aria-label="Найти приложение"
+            className={`w-full pl-9 pr-3 py-2.5 rounded-full text-sm border outline-none ${
               isDark
                 ? 'bg-white/[0.06] border-white/10 focus:border-sky-500 text-white'
                 : 'bg-zinc-100 border-zinc-200 focus:border-sky-500 text-zinc-900'
@@ -418,20 +404,20 @@ export const LumaAppStoreWindow: React.FC<LumaAppStoreWindowProps> = ({
             onLaunchApp('code_studio');
             window.setTimeout(() => window.dispatchEvent(new CustomEvent('luma-open-app-builder')), 120);
           }}
-          className="px-3 py-1.5 rounded-xl bg-gradient-to-r from-fuchsia-600 to-violet-600 hover:brightness-110 text-white text-xs font-bold flex items-center gap-1.5 transition cursor-pointer"
+          className="px-3 py-1.5 rounded-xl bg-teal-500/15 hover:bg-teal-500/25 text-xs font-bold flex items-center gap-1.5 transition cursor-pointer"
           title="Создать своё системное приложение в Luma Code Studio"
         >
-          <Rocket className="w-3.5 h-3.5" /> + Своё приложение
+          <Rocket className="w-3.5 h-3.5" /> Создать
         </button>
 
         <button
           type="button"
           onClick={() => void checkGitHubUpdates()}
           disabled={checking}
-          className="px-3.5 py-1.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-white text-xs font-bold flex items-center gap-1.5 transition cursor-pointer disabled:opacity-60"
+          className="px-3.5 py-1.5 rounded-xl bg-[#a2e5ce] hover:bg-[#bdffe9] text-[#0b382e] text-xs font-bold flex items-center gap-1.5 transition cursor-pointer disabled:opacity-60"
         >
           <RefreshCw className={`w-3.5 h-3.5 ${checking ? 'animate-spin' : ''}`} />
-          {checking ? 'Проверка GitHub…' : 'Проверить обновления'}
+          {checking ? 'Проверка…' : 'Проверить обновления'}
         </button>
 
         {selectedBatchIds.length > 0 && (
@@ -459,15 +445,9 @@ export const LumaAppStoreWindow: React.FC<LumaAppStoreWindowProps> = ({
         )}
       </div>
 
-      {/* Independent Architecture & Multi-Select Info Strip */}
-      <div className={`px-4 py-1.5 border-b flex flex-wrap items-center justify-between gap-2 text-[11px] ${isDark ? 'border-white/[0.06] bg-emerald-950/20 text-emerald-200/90' : 'border-emerald-200/70 bg-emerald-50 text-emerald-900'}`}>
-        <div className="flex items-center gap-2">
-          <Layers className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-          <span>
-            <b>Архитектура модульных дополнений:</b> все {standaloneCount} приложений обновляются независимо из <code className="font-mono">apps/&lt;id&gt;/</code> — версия Luma OS <b>v{osVersion}</b> остаётся прежней!
-          </span>
-        </div>
-        <div className="flex items-center gap-2">
+      <div className="px-4 pt-2 flex items-center justify-between gap-2 text-xs">
+        <span className="opacity-70">Установлено {apps.length - removedCount} из {apps.length} · Обновлений {updatesCount}</span>
+        <div className="flex items-center">
           {selectedBatchIds.length > 0 ? (
             <button
               type="button"
@@ -486,14 +466,14 @@ export const LumaAppStoreWindow: React.FC<LumaAppStoreWindowProps> = ({
               }}
               className="px-2 py-0.5 rounded-md bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-400 font-bold cursor-pointer"
             >
-              Выбрать для пакетного обновления
+              Выбрать несколько
             </button>
           )}
         </div>
       </div>
 
       {/* Filter Tabs + Category Pills */}
-      <div className={`px-4 py-2 border-b flex flex-wrap items-center gap-2 ${isDark ? 'border-white/[0.07]' : 'border-zinc-200/80'}`}>
+      <div className={`px-4 py-2 border-b flex items-center overflow-x-auto whitespace-nowrap gap-2 shrink-0 ${isDark ? 'border-white/[0.07]' : 'border-zinc-200/80'}`}>
         {(
           [
             { id: 'all', label: `Все (${apps.length + customApps.length})` },
@@ -507,10 +487,11 @@ export const LumaAppStoreWindow: React.FC<LumaAppStoreWindowProps> = ({
           <button
             key={t.id}
             type="button"
-            onClick={() => setFilterTab(t.id)}
-            className={`px-3 py-1 rounded-lg text-xs font-bold transition cursor-pointer ${
+            onClick={() => { setFilterTab(t.id); setCategory('Все'); }}
+            aria-pressed={filterTab === t.id}
+            className={`px-3 py-2 rounded-full text-xs font-bold transition cursor-pointer ${
               filterTab === t.id
-                ? 'bg-sky-500 text-white'
+                ? 'bg-teal-700 text-white'
                 : isDark
                 ? 'bg-white/[0.05] text-zinc-300 hover:bg-white/10'
                 : 'bg-zinc-200/70 text-zinc-700 hover:bg-zinc-200'
@@ -520,36 +501,32 @@ export const LumaAppStoreWindow: React.FC<LumaAppStoreWindowProps> = ({
           </button>
         ))}
 
-        <div className="h-4 w-px bg-white/10 mx-1 hidden sm:block" />
-
-        <div className="flex flex-wrap gap-1.5">
-          {categories.map((cat) => (
-            <button
-              key={cat}
-              type="button"
-              onClick={() => setCategory(cat)}
-              className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer ${
-                category === cat
-                  ? isDark
-                    ? 'bg-white/15 text-white'
-                    : 'bg-zinc-900 text-white'
-                  : 'opacity-65 hover:opacity-100'
-              }`}
-            >
+      </div>
+      {filterTab !== 'custom' && (
+        <div className="flex gap-1 px-4 py-2 shrink-0 overflow-x-auto whitespace-nowrap">
+          {categories.map(cat => (
+            <button key={cat} type="button" aria-pressed={category === cat} onClick={() => setCategory(cat)}
+              className={`px-3 py-1.5 rounded-xl text-xs font-semibold cursor-pointer ${category === cat ? 'bg-teal-500/20' : 'opacity-70 hover:opacity-100'}`}>
               {cat}
             </button>
           ))}
         </div>
-      </div>
+      )}
 
       {/* Main Split View: Catalog Grid + App Details Drawer */}
       <div className="flex-1 min-h-0 flex overflow-hidden">
         {/* Left Catalog List */}
-        <div className="flex-1 overflow-y-auto p-4 grid grid-cols-1 lg:grid-cols-2 gap-3 content-start">
-          {(filterTab === 'custom' || (filterTab === 'all' && category === 'Все')) &&
-            customApps
-              .filter((ca) => !query.trim() || `${ca.name} ${ca.description} ${ca.category}`.toLowerCase().includes(query.trim().toLowerCase()))
-              .map((ca) => (
+        <div className="flex-1 min-w-0 overflow-y-auto p-4 grid grid-cols-[repeat(auto-fit,minmax(min(100%,300px),1fr))] gap-3 content-start">
+          {overview && (
+            <a className="col-span-full rounded-3xl p-6 text-white bg-cover bg-center flex flex-col justify-center items-start gap-2 min-h-44"
+              href="https://github.com/Tveexty/L_H-3.0/tree/release/2.2/builds/2.2.1" target="_blank" rel="noreferrer"
+              style={{ backgroundImage: `linear-gradient(95deg,#101633ed,#21224970,transparent),url(${storeArt})` }}>
+              <span className="text-xs font-bold">Windows · Android · Android TV</span>
+              <strong className="text-2xl font-bold tracking-tight max-w-72">Luma Browser и Store на ваших устройствах</strong>
+              <span className="rounded-full bg-white text-slate-900 px-4 py-2 text-xs font-bold flex items-center gap-2">Скачать с GitHub <ExternalLink size={14} /></span>
+            </a>
+          )}
+          {visibleCustom.map((ca) => (
                 <div
                   key={`custom_${ca.id}`}
                   className={`rounded-2xl border p-3.5 transition flex items-start gap-3 ${cardBg} border-fuchsia-500/35`}
@@ -598,12 +575,14 @@ export const LumaAppStoreWindow: React.FC<LumaAppStoreWindowProps> = ({
             return (
               <div
                 key={app.id}
+                tabIndex={0}
+                onKeyDown={e => { if (e.target === e.currentTarget && e.key === 'Enter') setSelectedId(app.id); }}
                 onClick={() => setSelectedId(app.id)}
                 className={`rounded-2xl border p-3.5 transition cursor-pointer flex items-start gap-3 ${cardBg} ${
                   isChecked
                     ? 'ring-2 ring-emerald-500/80 border-emerald-500/60'
                     : isSel
-                    ? 'ring-2 ring-sky-500/70 border-sky-500/60'
+                    ? 'ring-2 ring-teal-500/60 border-teal-500/40'
                     : 'hover:border-sky-500/40'
                 } ${!app.installed ? 'opacity-70' : ''}`}
               >
@@ -631,7 +610,7 @@ export const LumaAppStoreWindow: React.FC<LumaAppStoreWindowProps> = ({
                 </div>
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center justify-between gap-2">
-                    <div className="text-xs font-extrabold truncate">{app.name}</div>
+                    <div className="text-sm font-extrabold truncate">{app.name}</div>
                     <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-400 shrink-0">
                       v{app.installed_version}
                     </span>
@@ -666,7 +645,7 @@ export const LumaAppStoreWindow: React.FC<LumaAppStoreWindowProps> = ({
                             e.stopPropagation();
                             onLaunchApp(app.id);
                           }}
-                          className="px-2.5 py-1 rounded-lg bg-sky-500 hover:bg-sky-400 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                          className="px-2.5 py-1 rounded-lg bg-[#a2e5ce] hover:bg-[#bdffe9] text-[#0b382e] text-[11px] font-bold flex items-center gap-1 cursor-pointer"
                         >
                           <Play className="w-3 h-3" /> Открыть
                         </button>
@@ -720,7 +699,7 @@ export const LumaAppStoreWindow: React.FC<LumaAppStoreWindowProps> = ({
               </div>
             );
           })}
-          {filtered.length === 0 && (
+          {!visibleCustom.length && (filterTab === 'custom' || !filtered.length) && (
             <div className="col-span-full py-16 text-center opacity-60 text-sm">
               Приложения по заданному фильтру не найдены
             </div>
@@ -729,7 +708,7 @@ export const LumaAppStoreWindow: React.FC<LumaAppStoreWindowProps> = ({
 
         {/* Right Details Inspector */}
         {selected && (
-          <div className={`w-80 xl:w-96 shrink-0 border-l overflow-y-auto p-4 space-y-4 ${isDark ? 'border-white/10 bg-black/20' : 'border-zinc-200 bg-white/80'}`}>
+          <div className={`hidden @[780px]:block w-80 @[1150px]:w-96 shrink-0 border-l overflow-y-auto p-4 space-y-4 ${isDark ? 'border-white/10 bg-black/20' : 'border-zinc-200 bg-white/80'}`}>
             <div className="flex items-center gap-3">
               <div className={`w-14 h-14 rounded-2xl bg-gradient-to-br ${selected.color} flex items-center justify-center shadow-lg shrink-0`}>
                 {renderStoreIcon(selected.icon)}
@@ -754,7 +733,7 @@ export const LumaAppStoreWindow: React.FC<LumaAppStoreWindowProps> = ({
                   <button
                     type="button"
                     onClick={() => onLaunchApp(selected.id)}
-                    className="flex-1 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-white text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer"
+                    className="flex-1 py-2 rounded-xl bg-[#a2e5ce] hover:bg-[#bdffe9] text-[#0b382e] text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer"
                   >
                     <Play className="w-3.5 h-3.5" /> Запустить
                   </button>

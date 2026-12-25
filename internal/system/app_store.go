@@ -28,7 +28,7 @@ func isValidStoreAppID(id string) bool {
 // uninstall/reinstall, and check/download per-app standalone updates directly from GitHub
 // (apps_manifest.json) into ~/.luma_os/app_modules/<app_id>/ without updating the whole OS!
 
-const DefaultAppStoreManifestURL = "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/apps_manifest.json"
+const DefaultAppStoreManifestURL = "https://raw.githubusercontent.com/Tveexty/L_H-3.0/release/2.2/apps_manifest.json"
 
 type StoreAppManifestEntry struct {
 	ID           string  `json:"id"`
@@ -180,12 +180,12 @@ func loadBuiltinStoreCatalogLocked() []StoreAppManifestEntry {
 func defaultBuiltinStoreCatalog() []StoreAppManifestEntry {
 	return []StoreAppManifestEntry{
 		{
-			ID: "luma_browser", Name: "Luma Browser", Category: "Интернет и Автономность", Version: "2.2.0",
+			ID: "luma_browser", Name: "Luma Browser", Category: "Интернет и Автономность", Version: "3.1.0",
 			MinOSVersion: "2.1.0", SizeMB: 55.0, Icon: "Globe", Color: "from-blue-600 to-indigo-600",
 			Author: "Luma OS Core", Removable: true, Core: false, Standalone: true,
-			Summary:     "Отдельный нативный браузер Luma Browser 2.2.0: вертикальные вкладки, папки, расширения, AdBlock Pro, Cookie, автопереводчик и новый логотип",
+			Summary:     "Отдельный нативный браузер Luma Browser 3.1.0: вертикальные вкладки, папки, расширения, AdBlock Pro, Cookie, автопереводчик и новый логотип",
 			Description: "Полноценное отдельное приложение Windows на Chromium WebView2 (обновляется независимо от Luma OS 2.1.2): вертикальные вкладки слева (как в Chrome) с переключением в горизонтальный режим (Ctrl+Shift+B) и единой кнопкой трея сверху; папки вкладок (создание, цвета, перетаскивание, сворачивание, поиск); менеджер расширений (распакованные папки и архивы .zip/.crx CRX2/CRX3); кнопка полного удаления базы данных браузера (2-шаговое подтверждение); расширенная кастомизация (10 тем, ширина и прозрачность панели, цвет фона, шрифт, масштаб, скругление адреса); AdBlock Pro (4 категории, трекеры, cookie-баннеры, счётчик блокировок, свои домены и Element Zapper); менеджер Cookie по сайтам; встроенный автопереводчик страниц (14 языков, двуязычный режим, перевод выделения); обновлённая крупная иконка и импорт Chrome/Яндекс с DPAPI-хранилищем паролей.",
-			Changelog:   "v2.2.0 (отдельное обновление браузера, ОС остаётся 2.1.2): вертикальные вкладки слева + единый верхний трей, папки вкладок с drag-and-drop, менеджер расширений (.zip/.crx/папки), кнопка полного удаления базы данных (2-шаговый сброс), 10 тем и тонкая кастомизация, AdBlock Pro с Element Zapper и статистикой, менеджер Cookie по сайтам, автопереводчик страниц (14 языков, двуязычный режим) и обновлённая крупная иконка.",
+			Changelog:   "Luma ID открывается с настроенным сервером. Доступны передача страниц и синхронизация закладок.",
 			ModuleURL:   DefaultAppStoreManifestURL,
 		},
 		{

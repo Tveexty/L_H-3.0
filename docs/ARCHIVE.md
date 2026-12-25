@@ -28,7 +28,11 @@
 > [!WARNING]
 > У сборок 1.6.4–1.6.6b есть [известные проблемы](../builds/1.6_Nitrogen/WARNING.md). Для повседневной работы выберите актуальную стабильную версию.
 
-### Ветка `2.1_Horizon` (`builds/2.1_Horizon/` — 4 сборки)
+### Ветка `2.2_Winter_Horizon` (`builds/2.2.0/` — 8 сборок)
+- **2.2.0:** [Pro](https://github.com/Tveexty/L_H-3.0/raw/main/builds/2.2.0/LumaOS_2.2.0_Pro.exe) · [Base](https://github.com/Tveexty/L_H-3.0/raw/main/builds/2.2.0/LumaOS_2.2.0_Base.exe) · **Store 1.0:** [Windows](https://github.com/Tveexty/L_H-3.0/raw/main/builds/2.2.0/LumaStore.exe) · [Android](https://github.com/Tveexty/L_H-3.0/raw/main/builds/2.2.0/LumaStore_Android.apk) · [Android TV](https://github.com/Tveexty/L_H-3.0/raw/main/builds/2.2.0/LumaStore_TV.apk) · **Browser 3.0:** [Windows](https://github.com/Tveexty/L_H-3.0/raw/main/builds/2.2.0/LumaBrowser.exe) · [Android](https://github.com/Tveexty/L_H-3.0/raw/main/builds/2.2.0/LumaBrowser_Android.apk) · [Android TV](https://github.com/Tveexty/L_H-3.0/raw/main/builds/2.2.0/LumaBrowser_TV.apk) · [SHA-256](https://github.com/Tveexty/L_H-3.0/raw/main/builds/2.2.0/SHA256SUMS) ([Патч-ноут](patch_notes/PATCH_NOTES_2.2.0.md))
+
+### Ветка `2.1_Horizon` (`builds/2.1_Horizon/` — 6 сборок)
+- **2.1.2:** [Pro](https://github.com/Tveexty/L_H-3.0/raw/main/builds/2.1_Horizon/LumaOS_2.1.2_Pro.exe) · [Base](https://github.com/Tveexty/L_H-3.0/raw/main/builds/2.1_Horizon/LumaOS_2.1.2_Base.exe) ([Патч-ноут](patch_notes/PATCH_NOTES_2.1.2.md) · [Browser 2.2.0](patch_notes/PATCH_NOTES_BROWSER_2.2.0.md))
 - **2.1.1:** [Pro](https://github.com/Tveexty/L_H-3.0/raw/main/builds/2.1_Horizon/LumaOS_2.1.1_Pro.exe) · [Base](https://github.com/Tveexty/L_H-3.0/raw/main/builds/2.1_Horizon/LumaOS_2.1.1_Base.exe) ([Патч-ноут](patch_notes/PATCH_NOTES_2.1.1.md))
 - **2.1.0:** [Pro](https://github.com/Tveexty/L_H-3.0/raw/main/builds/2.1_Horizon/LumaOS_2.1.0_Pro.exe) · [Base](https://github.com/Tveexty/L_H-3.0/raw/main/builds/2.1_Horizon/LumaOS_2.1.0_Base.exe) ([Патч-ноут](patch_notes/PATCH_NOTES_2.1.0.md))
 

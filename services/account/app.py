@@ -1,5 +1,6 @@
 """Luma Account. Run behind HTTPS with a persistent, private SQLite volume."""
 import base64
+import errno
 import hashlib
 import io
 import json
@@ -12,6 +13,8 @@ import ssl
 import time
 from email.message import EmailMessage
 from pathlib import Path
+from urllib.error import HTTPError
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 import pyotp
 import qrcode
@@ -57,16 +60,133 @@ def digest(text):
     return hashlib.sha256(text.encode()).hexdigest()
 
 
+def smtp_connect(host, port, context):
+    if port != 587:
+        return smtplib.SMTP_SSL(host, port, timeout=5, context=context)
+    smtp = smtplib.SMTP(host, port, timeout=5)
+    try:
+        smtp.starttls(context=context)
+    except Exception:
+        smtp.close()
+        raise
+    return smtp
+
+
+class MailApiError(OSError):
+    def __init__(self, status):
+        super().__init__('Mail API rejected the request')
+        self.status = status
+
+
+class NoMailRedirects(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def send_resend(email, subject, body):
+    key = os.environ['RESEND_API_KEY'].strip()
+    sender = os.environ['MAIL_FROM'].strip()
+    if not (key and sender):
+        raise ValueError('Missing mail API configuration')
+    payload = json.dumps({
+        'from': sender, 'to': [email], 'subject': subject, 'text': body,
+    }).encode('utf-8')
+    request = Request('https://api.resend.com/emails', data=payload, headers={
+        'Authorization': 'Bearer ' + key,
+        'Content-Type': 'application/json',
+        'User-Agent': 'Luma-ID/1.0',
+    }, method='POST')
+    try:
+        with build_opener(NoMailRedirects()).open(request, timeout=8) as response:
+            try:
+                result = json.loads(response.read(65536))
+            except (ValueError, UnicodeError):
+                raise MailApiError(response.status) from None
+            if not isinstance(result, dict) or not result.get('id'):
+                raise MailApiError(response.status)
+    except HTTPError as exc:
+        exc.close()
+        raise MailApiError(exc.code) from None
+
+
 def mail(email, code):
+    subject = 'Ваш код Luma ID'
+    body = 'Код Luma ID на 10 минут — ' + code + '. Никому его не сообщайте.'
+    transport = os.getenv('MAIL_TRANSPORT', 'smtp').strip().lower()
+    if transport == 'resend':
+        send_resend(email, subject, body)
+        return
+    if transport != 'smtp':
+        raise ValueError('Unknown mail transport')
+    host = os.environ['SMTP_HOST'].strip().lower()
+    port = int(os.getenv('SMTP_PORT', '465').strip() or '465')
+    sender = os.environ['SMTP_FROM'].strip()
+    user = os.environ['SMTP_USER'].strip()
+    password = os.environ['SMTP_PASSWORD']
+    gmail = host in ('smtp.gmail.com', 'smtp.googlemail.com')
+    if gmail:
+        # Google displays app passwords in groups separated by spaces.
+        password = ''.join(password.split())
+    if not (host and sender and user and password and 1 <= port <= 65535):
+        raise ValueError('Invalid SMTP configuration')
+
     message = EmailMessage()
-    message['From'] = os.environ['SMTP_FROM']
+    message['From'] = sender
     message['To'] = email
-    message['Subject'] = 'Ваш код Luma ID'
-    message.set_content('Код Luma ID на 10 минут — ' + code + '. Никому его не сообщайте.')
-    with smtplib.SMTP_SSL(os.environ['SMTP_HOST'], int(os.getenv('SMTP_PORT', '465')),
-                          timeout=10, context=ssl.create_default_context()) as smtp:
-        smtp.login(os.environ['SMTP_USER'], os.environ['SMTP_PASSWORD'])
-        smtp.send_message(message)
+    message['Subject'] = subject
+    message.set_content(body)
+    context = ssl.create_default_context()
+    try:
+        smtp = smtp_connect(host, port, context)
+    except OSError as exc:
+        # Only retry connection failures, never a failed TLS check, login or DATA.
+        blocked = isinstance(exc, (ConnectionError, TimeoutError, PermissionError, smtplib.SMTPServerDisconnected))
+        if not isinstance(exc, (ssl.SSLError, smtplib.SMTPException)):
+            blocked = blocked or exc.errno in (errno.ENETUNREACH, errno.EHOSTUNREACH)
+        if not gmail or port != 465 or not blocked:
+            raise
+        app.logger.warning('Luma ID mail: Gmail 465 unavailable, trying STARTTLS on 587')
+        smtp = smtp_connect(host, 587, context)
+    try:
+        smtp.login(user, password)
+        smtp.send_message(message, from_addr=sender, to_addrs=[email])
+    finally:
+        # A failed QUIT after the server accepted DATA must not invalidate a sent code.
+        try:
+            smtp.quit()
+        except OSError:
+            pass
+        finally:
+            smtp.close()
+
+
+def mail_failure(exc):
+    if isinstance(exc, MailApiError):
+        reason = 'MAIL_API_AUTH' if exc.status in (401, 403) else 'MAIL_API'
+        message = 'Почтовый API отклонил запрос Luma ID.'
+    elif isinstance(exc, smtplib.SMTPAuthenticationError):
+        reason = 'MAIL_AUTH'
+        message = 'Почтовый сервер отклонил вход отправителя Luma ID.'
+    elif isinstance(exc, (ssl.SSLError, smtplib.SMTPNotSupportedError)):
+        reason = 'MAIL_TLS'
+        message = 'Не удалось установить защищённое соединение с почтой Luma ID.'
+    elif isinstance(exc, (KeyError, ValueError)):
+        reason = 'MAIL_CONFIG'
+        message = 'Проверьте настройки почты на сервере Luma ID.'
+    elif isinstance(exc, smtplib.SMTPRecipientsRefused):
+        reason = 'MAIL_RECIPIENT'
+        message = 'Сервер отклонил адрес получателя. Проверьте почту.'
+    elif isinstance(exc, (smtplib.SMTPSenderRefused, smtplib.SMTPDataError)):
+        reason = 'MAIL_REJECTED'
+        message = 'Почтовый сервер отклонил письмо Luma ID.'
+    else:
+        reason = 'MAIL_CONNECTION'
+        message = 'Не удалось подключиться к почте Luma ID. Попробуйте позже.'
+    # SMTP exception bodies can contain credentials, addresses and message contents.
+    app.logger.warning('Luma ID mail: %s type=%s smtp=%s errno=%s http=%s', reason,
+                       type(exc).__name__, getattr(exc, 'smtp_code', None), getattr(exc, 'errno', None),
+                       getattr(exc, 'status', None))
+    return {'error': f'{message} ({reason})', 'reason': reason}, 503
 
 
 def qr(text):
@@ -85,12 +205,21 @@ def headers(response):
     return response
 
 
+@app.get('/health')
+def health():
+    try:
+        db().execute('SELECT 1 FROM accounts LIMIT 1')
+    except sqlite3.Error:
+        return {'ok': False, 'service': 'luma-account'}, 503
+    return {'ok': True, 'service': 'luma-account'}
+
+
 @app.get('/')
 def start():
     return send_from_directory(WEB, 'index.html')
 
 
-@app.get('/<any("app.js","style.css"):asset>')
+@app.get('/<any("app.js","style.css","ui.js"):asset>')
 def assets(asset):
     return send_from_directory(WEB, asset)
 
@@ -148,12 +277,23 @@ def api(op):
             if op in ('register', 'recover'):
                 if bool(user) == (op == 'recover'):
                     code = f'{secrets.randbelow(10**8):08d}'
-                    run('INSERT OR REPLACE INTO codes VALUES(?,?,?,?)', (email, op, digest(code), now+600))
+                    # Commit rate limits and release the write lock before network I/O.
                     con.commit()
                     try:
                         mail(email, code)
-                    except (KeyError, ValueError, OSError, smtplib.SMTPException):
-                        return {'error': 'Почтовый сервис недоступен'}, 503
+                    except (KeyError, ValueError, OSError, smtplib.SMTPException) as exc:
+                        return mail_failure(exc)
+                    run('BEGIN IMMEDIATE')
+                    # An intervening registration or password reset supersedes this request.
+                    current = run('SELECT id,password FROM accounts WHERE email=?', (email,)).fetchone()
+                    if (current is None and user is None) or (
+                            current and user and current['id'] == user['id']
+                            and current['password'] == user['password']):
+                        run('''INSERT INTO codes VALUES(?,?,?,?)
+                               ON CONFLICT(email,purpose) DO UPDATE SET
+                               code=excluded.code, expires=excluded.expires
+                               WHERE codes.expires <= excluded.expires''',
+                            (email, op, digest(code), now+600))
                 return {'message': 'Если адрес подходит, на него отправлен код'}
             if len(password) < 10:
                 return {'error': 'Пароль должен содержать минимум 10 символов'}, 400

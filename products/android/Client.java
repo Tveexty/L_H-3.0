@@ -55,7 +55,11 @@ public class Client extends Activity {
                     ? "text/html"
                     : file.equals("style.css")
                         ? "text/css"
-                        : file.equals("app.js") ? "application/javascript" : null;
+                        : file.equals("dusk.jpg")
+                            ? "image/jpeg"
+                            : file.equals("ui.js") || file.equals("app.js")
+                                ? "application/javascript"
+                                : null;
             if (mime == null) return deny();
             try {
               return new WebResourceResponse(mime, "UTF-8", getAssets().open(file));
@@ -72,7 +76,8 @@ public class Client extends Activity {
                   new JSONObject()
                       .put("kind", store ? "store" : "browser")
                       .put("platform", tv ? "tv" : "android");
-              if (!store)
+              if (store) host.put("installed", versions());
+              else
                 host.put("url", getIntent().getStringExtra("url"))
                     .put(
                         "bookmarks",
@@ -86,11 +91,56 @@ public class Client extends Activity {
     page.loadUrl(SITE);
   }
 
+  JSONObject versions() {
+    JSONObject result = new JSONObject();
+    for (String app : new String[] {"browser", "store"}) {
+      try {
+        result.put(
+            app,
+            getPackageManager()
+                .getPackageInfo(
+                    "os.luma." + app + (getPackageName().endsWith(".tv") ? ".tv" : ""), 0)
+                .versionName);
+      } catch (android.content.pm.PackageManager.NameNotFoundException | JSONException ignored) {
+      }
+    }
+    return result;
+  }
+
+  @Override
+  protected void onResume() {
+    super.onResume();
+    if (store && SITE.equals(page.getUrl()))
+      page.evaluateJavascript("window.installedChanged?.(" + versions() + ")", null);
+  }
+
+  @Override
+  public void onBackPressed() {
+    page.evaluateJavascript(
+        "!!window.goBack?.()",
+        value -> {
+          if (!"true".equals(value)) finish();
+        });
+  }
+
   void error(String text) {
     runOnUiThread(() -> Toast.makeText(this, text, Toast.LENGTH_LONG).show());
   }
 
   final class Bridge {
+    @JavascriptInterface
+    public void launchBrowser() {
+      if (!store) return;
+      runOnUiThread(
+          () -> {
+            String pkg = "os.luma.browser" + (getPackageName().endsWith(".tv") ? ".tv" : "");
+            Intent next = getPackageManager().getLaunchIntentForPackage(pkg);
+            if (next == null) next = getPackageManager().getLeanbackLaunchIntentForPackage(pkg);
+            if (next != null) startActivity(next);
+            else error("Браузер недоступен");
+          });
+    }
+
     FileOutputStream out;
     String expected;
     MessageDigest digest;

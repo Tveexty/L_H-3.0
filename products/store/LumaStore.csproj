@@ -3,7 +3,7 @@
     <OutputType>WinExe</OutputType>
     <TargetFramework>net10.0-windows</TargetFramework>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
-    <Version>1.0.0</Version>
+    <Version>1.1.0</Version>
     <Product>Luma Store</Product>
     <Company>Luma OS</Company>
     <Description>Luma Store for Windows</Description>
@@ -27,7 +27,7 @@
   <ItemGroup>
     <Compile Include="*.cs" />
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4402.50" />
-    <EmbeddedResource Include="../web/*.js;../web/*.html;../web/*.css" LogicalName="client.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="../web/*.js;../web/*.html;../web/*.css;../../browser/ui/dusk.jpg" LogicalName="client.%(Filename)%(Extension)" />
   </ItemGroup>
   <Target Name="UseWinFormsOnly" BeforeTargets="ResolveAssemblyReferences">
     <ItemGroup>
