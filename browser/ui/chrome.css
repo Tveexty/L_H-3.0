@@ -1,11 +1,11 @@
 @font-face{font-family:Manrope;src:url(Manrope.ttf) format("truetype");font-weight:200 800;font-display:swap}
 :root{--ease:cubic-bezier(.18,.8,.24,1)}
-body[data-theme=dusk]:not(.game){--bar:#122337}
-body[data-theme=dusk]:not(.game) #strip{background:linear-gradient(115deg,#102338,#0b172b)}
-body[data-theme=dusk]:not(.game) #rail{background:linear-gradient(172deg,#102338,#08172b 66%,#212032)}
-body[data-theme=dusk] aside{background:linear-gradient(145deg,#13253a,#0c1421 68%)}
-body.game[data-theme=dusk] aside{background:linear-gradient(145deg,#131524,#090a11)}
-body[data-theme=dusk]:not(.game) .tab.selected{background:linear-gradient(113deg,#49353d,#223449);box-shadow:inset 0 0 0 1px #ffc5a32b}
+body[data-theme=glacier]:not(.game){--bar:#0d1e33}
+body[data-theme=glacier]:not(.game) #strip{background:linear-gradient(115deg,#0d1e33,#091526)}
+body[data-theme=glacier]:not(.game) #rail{background:linear-gradient(172deg,#0d1e33,#071324 66%,#111e33)}
+body[data-theme=glacier] aside{background:linear-gradient(145deg,#0f2238,#091321 68%)}
+body.game[data-theme=glacier] aside{background:linear-gradient(145deg,#101628,#070a12)}
+body[data-theme=glacier]:not(.game) .tab.selected{background:linear-gradient(113deg,#193b52,#162840);box-shadow:inset 0 0 0 1px #7ef6ff2e}
 body[data-font=manrope] h1{font:800 clamp(47px,4.7vw,80px)/1.22 Manrope,sans-serif;letter-spacing:-.05em;gap:.22em}
 body.game[data-font=manrope] h1{font-size:clamp(42px,4.2vw,72px);letter-spacing:.025em;transform:skewX(-7deg)}
 h1 span{padding-bottom:.07em}
@@ -113,14 +113,10 @@ progress::-webkit-progress-value{background:var(--grad)}
 #rail .running:after{content:"";position:absolute;right:4px;top:3px;background:var(--a);border-radius:50%;height:7px;width:7px}
 .web #toast{max-width:64%;text-overflow:ellipsis;white-space:nowrap;overflow:hidden}
 /* Clock faces */
-#clock{display:block;height:auto;min-width:0;padding:0;transform-origin:bottom left;transform:scale(var(--scale));text-align:left;color:white;line-height:1;--face:rgba(7,18,35,var(--alpha))}
-#clock[hidden]{display:none}
-#clock:hover{background:none}
-#clock .watch{transition:transform .2s var(--ease)}
-#clock:hover .watch{transform:translateY(-2px)}
-#clock span{padding:0;border:0;display:flex;align-items:start;gap:5px;flex-direction:column}
+#clock,#widgetDock{color:white;line-height:1;--face:rgba(7,18,35,var(--alpha))}
+#widgetDock .stamp{padding:0;border:0;display:flex;align-items:start;gap:5px;flex-direction:column}
 .watch{display:flex;align-items:center;gap:13px;position:relative;color:#fff;font-variant-numeric:tabular-nums}
-.watch time,.game #clock time,#clock time{font:720 33px/1 Manrope,"Segoe UI",sans-serif;font-variant-numeric:tabular-nums;letter-spacing:-.045em;white-space:nowrap}
+.watch time,.game #widgetDock time,#widgetDock time{font:720 33px/1 Manrope,"Segoe UI",sans-serif;font-variant-numeric:tabular-nums;letter-spacing:-.045em;white-space:nowrap}
 .watch em{font-size:.64em;font-style:normal;color:var(--accent)}
 .watch sup{font-size:.35em;vertical-align:top;letter-spacing:0;margin-left:4px}
 .watch .stamp strong,.watch .stamp small{font-size:12px;font-weight:500;white-space:nowrap}
@@ -128,7 +124,7 @@ progress::-webkit-progress-value{background:var(--grad)}
 .watch .stamp strong{font-weight:650;color:white}
 .watch .stamp small{color:#d8e2f2}
 .watch.glass,.watch.dial,.watch.line{padding:13px 17px;border-radius:17px;border:1px solid #ffffff28;background:var(--face);box-shadow:inset 0 1px #ffffff08}
-#clock .glass .stamp{border-left:1px solid #ffffff36;padding-left:13px}
+#widgetDock .glass .stamp{border-left:1px solid #ffffff36;padding-left:13px}
 .glass:before{content:"";width:4px;height:28px;border-radius:8px;background:var(--grad)}
 .flip time{display:flex;align-items:center;gap:5px}
 .flip b{display:block;padding:11px 7px;border-radius:11px;background:linear-gradient(#ffffff19 49%,#0007 49% 51%,#ffffff06 51%),var(--face);border:1px solid #ffffff23}
@@ -141,7 +137,7 @@ progress::-webkit-progress-value{background:var(--grad)}
 .analog:after{transform:rotate(var(--long));height:38%;background:var(--a)}
 .watch.line{border-radius:3px;padding-bottom:17px;clip-path:polygon(0 11px,11px 0,100% 0,100% calc(100% - 11px),calc(100% - 11px) 100%,0 100%)}
 .line.watch{height:auto;width:auto;margin:0}
-.line.watch time,#clock .line time{font-family:Bahnschrift,Manrope,sans-serif;font-weight:600;letter-spacing:.025em}
+.line.watch time,#widgetDock .line time{font-family:Bahnschrift,Manrope,sans-serif;font-weight:600;letter-spacing:.025em}
 .line .timeline{position:absolute;bottom:7px;left:10%;width:80%;height:3px;background:linear-gradient(90deg,var(--accent) var(--minute),#ffffff28 var(--minute));mask-image:repeating-linear-gradient(110deg,black 0 5px,transparent 5px 8px)}
 .clocks{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;--face:#081321b8}
 .clocks button{height:104px;flex-direction:column;gap:11px;background:linear-gradient(135deg,var(--sel),#ffffff04);border:1px solid var(--line);border-radius:15px}
@@ -154,14 +150,14 @@ progress::-webkit-progress-value{background:var(--grad)}
 .clocks .line{padding-bottom:15px}
 @media(max-width:1050px),(max-height:620px){
  body[data-font=manrope] h1{font-size:42px}
- #clock{transform:scale(min(.86,var(--scale)))}
- body:has(aside:not([hidden])) #clock .stamp{display:none}
+ #widgetDock{transform:scale(min(.86,var(--scale)))}
+ body:has(aside:not([hidden])) #widgetDock .stamp{display:none}
  #windowKeys{gap:2px}
 }
 @media(max-height:540px){
  footer,.game footer{bottom:6px;left:14px}
- #clock{transform:scale(.67)}
- #clock .stamp{display:none}
+ #widgetDock{transform:scale(.67)}
+ #widgetDock .stamp{display:none}
  body:has(aside:not([hidden])) #center{top:42%}
  body:has(aside:not([hidden])) #shortcuts{max-height:144px}
 }

@@ -86,12 +86,12 @@ h1 svg{width:1em;height:1em;filter:drop-shadow(0 3px 15px #041e224a);overflow:vi
 .tile:last-child svg{width:24px;color:#eff8ff}
 .tile span{max-width:100%;font-size:13px;font-weight:500;text-shadow:0 1px 4px #000,0 1px 12px #000}
 @keyframes appear{from{opacity:0;transform:translateY(10px) scale(.97)}to{opacity:1;transform:none}}
-footer{position:absolute;inset:auto 26px 23px 30px;justify-content:space-between}
+footer{position:absolute;inset:auto 26px 22px 26px;justify-content:space-between;align-items:flex-end;gap:14px}
 #clock{gap:15px;text-shadow:0 2px 6px #0009}
 time{font-size:31px;font-weight:500;letter-spacing:-1px;font-variant-numeric:tabular-nums}
 #clock span{font-size:14px;border-left:1px solid #ffffff4d;padding-left:15px;color:#e5e9ef}
-#themeBtn{height:38px;gap:9px;padding:0 15px;border-radius:13px;color:white;font-size:13px;background:#101b29aa;margin-left:auto}
-#themeBtn:hover{background:#1b3044}
+#themeBtn{width:34px;height:34px;min-width:34px;gap:0;padding:0;border-radius:11px;color:white;background:#101b29aa;margin-left:auto;align-self:flex-end}
+#themeBtn:hover{background:#1b3044;color:var(--accent)}
 #themeBtn svg{width:16px;height:16px}
 aside{position:absolute;inset:var(--top) 0 0 auto;width:var(--drawer);background:color-mix(in srgb,var(--bar) 95%,black);border-left:1px solid var(--line);box-shadow:-14px 0 45px #04061244;display:flex;flex-direction:column;animation:slide .23s ease-out}
 @keyframes slide{from{opacity:.3;transform:translateX(26px)}}

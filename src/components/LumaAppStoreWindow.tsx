@@ -1,4 +1,4 @@
-import storeArt from '../../browser/ui/dusk.jpg';
+import storeArt from '../../products/web/store-hero.jpg';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ArrowDownToLine,

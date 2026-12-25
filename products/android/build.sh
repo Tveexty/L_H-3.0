@@ -4,20 +4,22 @@ cd "$(dirname "$0")/../.."
 sdk=${ANDROID_HOME:?}
 tools=$sdk/build-tools/35.0.0
 platform=$sdk/platforms/android-34/android.jar
-out=$PWD/builds/2.2.1
+out=${LUMA_OUT_DIR:-$PWD/builds/browser-3.2.0}
+products=${LUMA_PRODUCTS:-"browser store"}
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$tmp"/{res/drawable,classes,dex,assets} "$out"
-cp products/web/{index.html,app.js,style.css,ui.js} browser/ui/dusk.jpg "$tmp/assets/"
+cp products/web/{index.html,app.js,style.css,ui.js,store-hero.jpg} "$tmp/assets/"
 cp -r "$tmp/assets" "$tmp/store"
+rm -f "$tmp/assets/store-hero.jpg"
 cp -r products/android/ui "$tmp/assets/"
-cp browser/ui/{Manrope.ttf,OFL.txt,aurora.jpg,midnight.jpg,bay.jpg,stag.jpg,coast.jpg,blossom.jpg} browser/filters/NOTICE.md "$tmp/assets/"
+cp browser/ui/{Manrope.ttf,OFL.txt,glacier.jpg,nebula.jpg,ember.jpg,jade.jpg,velvet.jpg,solaris.jpg,cyber.jpg,abyss.jpg} browser/filters/NOTICE.md "$tmp/assets/"
 python3 products/android/prepare.py "$tmp"
 javac --release 8 -classpath "$platform" -d "$tmp/classes" products/android/*.java
 "$tools/d8" --min-api 28 --lib "$platform" --output "$tmp/dex" "$tmp"/classes/os/luma/products/*.class
-for product in browser store; do
+for product in $products; do
   name="Luma ${product^}"
-  version=3.1.0; code=30100; color='#4557d8'
+  version=3.2.0; code=30200; color='#4557d8'
   if [[ $product == store ]]; then version=1.1.0; code=10100; color='#08786c'; fi
   cat > "$tmp/res/drawable/icon.xml" <<XML
 <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="96dp" android:height="96dp" android:viewportWidth="96" android:viewportHeight="96">

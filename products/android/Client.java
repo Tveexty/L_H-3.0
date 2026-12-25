@@ -55,7 +55,7 @@ public class Client extends Activity {
                     ? "text/html"
                     : file.equals("style.css")
                         ? "text/css"
-                        : file.equals("dusk.jpg")
+                        : file.equals("store-hero.jpg")
                             ? "image/jpeg"
                             : file.equals("ui.js") || file.equals("app.js")
                                 ? "application/javascript"

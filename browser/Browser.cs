@@ -697,6 +697,29 @@ sealed partial class Browser : Form
                     tabs.Remove(src); tabs.Insert(index, src); Sync(); Dirty();
                 }
                 break;
+            case "moveTab":
+            {
+                if (arg.TryGetProperty("tabId", out var tid) && Find(tid) is Tab mt)
+                {
+                    int? targetId = arg.TryGetProperty("targetId", out var targ) && targ.ValueKind == JsonValueKind.Number
+                        ? targ.GetInt32() : null;
+                    string position = arg.TryGetProperty("position", out var pos) && pos.GetString() == "after" ? "after" : "before";
+                    string? gid = arg.TryGetProperty("groupId", out var gEl) && gEl.ValueKind == JsonValueKind.String
+                        ? (gEl.GetString() ?? "") : null;
+                    MoveTab(mt, targetId, position, gid);
+                }
+                break;
+            }
+            case "moveStep":
+            {
+                if (arg.TryGetProperty("tabId", out var tid) && Find(tid) is Tab ms)
+                {
+                    int delta = arg.TryGetProperty("delta", out var dl) && dl.ValueKind == JsonValueKind.Number ? dl.GetInt32() : 0;
+                    bool sameGroup = arg.TryGetProperty("sameGroup", out var sg) && sg.ValueKind == JsonValueKind.True;
+                    MoveTabStep(ms, delta, sameGroup);
+                }
+                break;
+            }
             case "restore": Reopen(); break;
             case "back": if (page?.CanGoBack == true) page.GoBack(); break;
             case "forward": if (page?.CanGoForward == true) page.GoForward(); break;

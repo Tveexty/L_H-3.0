@@ -26,7 +26,6 @@ def route(r):
     u = urlsplit(r.request.url)
     if u.hostname=='client.luma.invalid':
         path = root/'products/web'/(u.path.lstrip('/') or 'index.html')
-        if path.name=="dusk.jpg": path=root/"browser/ui/dusk.jpg"
         if path.exists():
             return r.fulfill(path=path)
     if u.hostname=='raw.githubusercontent.com' and '/release/2.2/' in u.path:

@@ -1,23 +1,21 @@
 "use strict";
 // Built-in art and accents are paired. A wallpaper override never deletes a personal photo.
 const themes=[
- ["Сумерки","dusk","#ffc093","#f48276","#ffb483","#ff705c"],
- ["Чаща","stag","#d2eaff","#71abc9","#bee7ff","#4997ce"],
- ["Лагуна","bay","#c9ff85","#14e2c5","#a6ff00","#00eec9"],
- ["Сакура","blossom","#ffe0e4","#f69fbc","#ffd3df","#f58dae"],
- ["Маяк","coast","#ffe297","#ff826f","#ff3737","#ffb51e"],
- ["Полночь","midnight","#96ceff","#406aff","#65baff","#2956ff"],
- ["Сияние","aurora","#90ffb5","#20d9b4","#00ff91","#4b8aff"],
- ["Неон","neon","#ff5fe2","#2fe6ff","#ff2cc4","#00f0ff"],
- ["Изумруд","emerald","#3ef5a8","#0fa89a","#26ff9c","#00d4b8"],
- ["Обсидиан","obsidian","#9ab4ff","#4d678f","#739bff","#3c5780"]
+ ["Ледник","glacier","#7ef6ff","#4695ff","#5efcff","#2b7fff"],
+ ["Туманность","nebula","#f59bff","#7e6cff","#ff4df0","#744cff"],
+ ["Угли","ember","#ffba7a","#ff5b62","#ff9a3c","#ff2e4c"],
+ ["Нефрит","jade","#7affc4","#10c9a3","#33ffa8","#00e0b0"],
+ ["Бархат","velvet","#ffb8d9","#8578ff","#ff69b4","#6f5cff"],
+ ["Солярис","solaris","#ffe08a","#ff8e53","#ffd04d","#ff622e"],
+ ["Кибер","cyber","#5ff5ff","#ff5ca8","#00f5ff","#ff2994"],
+ ["Бездна","abyss","#8cc8ff","#3366ff","#4fb3ff","#2653ff"]
 ];
-const themeArt=file=>({neon:"midnight",emerald:"aurora",obsidian:"dusk"})[file]||file;
+const themeArt=file=>themes.some(t=>t[1]===file)?file:"glacier";
 let section="themes", photoUrl="", displayed="", pendingArt=0,artReady=Promise.resolve(),pendingReveal=false;
 function loadStyle(options){
  const data={...structuredClone(defaults),...options};
  if(!options || !options.version || options.version<2){
-  data.theme=[0,5,2,3,4,1,0][options?.theme]??0;
+  data.theme=0;
   data.customColors=options?.theme===6;
   data.scene=options?.gradient||data.customColors?"gradient":wallpaper?"photo":"auto";
   delete data.gradient;
@@ -25,7 +23,26 @@ function loadStyle(options){
  if((options?.version||0)<3 && data.font==="system")data.font="manrope";
  if((options?.version||0)<4)data.labels=false;
  delete data.tabNames;
- data.version=7;
+ if((options?.version||0)<8){
+  if(!["auto","photo","gradient",...themes.map(t=>t[1])].includes(data.scene))data.scene="auto";
+  if(!themes[data.theme])data.theme=0;
+ }
+ if(!Array.isArray(data.widgets)||!data.widgets.length){
+  data.widgets=[{
+   id:"w1",
+   type:data.widget||"time",
+   style:data.clockType||"glass",
+   skin:data.clockSkin||"theme",
+   surface:data.widgetSurface||"glass",
+   zone:data.zone||"Europe/Moscow",
+   focusMinutes:data.focusMinutes||25,
+   note:data.note||"",
+   title:"Новый год 2027",
+   targetDate:"2027-01-01",
+   items:[{text:"Проверить почту",done:false}]
+  }];
+ }
+ data.version=8;
  if(!options?.tileForm)data.tileForm=({circle:"pill",square:"square"})[data.shape]||(data.game?"cut":"soft");
  const paired=themes.findIndex(t=>t[1]===data.scene);
  if(data.linkPalette&&paired>=0&&!data.customColors){data.theme=paired;data.scene="auto"}
@@ -74,7 +91,7 @@ function appearance(){
  $("#rail").inert=!p.sidebar;
  if(typeof applyLayoutPrefs==="function")applyLayoutPrefs();
  layout();
- $("#clock").hidden=!p.clock;
+ $("#widgetDock").hidden=!p.clock;
  updateClockStyle();
  $("h1").hidden=!p.logo;
  $("#shortcuts").hidden=!p.links;
@@ -139,7 +156,7 @@ function renderStyle(){
  }
  if(p.eco)html+='<p class="muted">Включён лёгкий интерфейс. Анимации, размытие и свечение отключены.</p>';
  content.innerHTML=html;
- if(section==="clock"&&p.widget==="focus")clock();
+ if(section==="clock"&&ensureWidgets().some(w=>w.type==="focus"||w.type==="stopwatch"))clock();
  if(section==="edges")decorate($("#edgePreview"),"preview");
 }
 function switchMode(value){
@@ -163,7 +180,8 @@ function styleClick(d){
  else if(d.style==="reset"){
   p.outlines={};p.tabForm=p.buttonForm="cut";p.welcome=true;
   delete p.dayTabs;delete p.dayButtons;
-  for(const key of ["linkPalette","tileForm","widget","clockSkin","clockAnim","focusMinutes","zone"])p[key]=defaults[key];
+  for(const key of ["linkPalette","tileForm","widget","clockSkin","clockAnim","focusMinutes","zone","widgetSurface"])p[key]=defaults[key];
+  p.widgets=structuredClone(defaults.widgets);selectedWidgetId=p.widgets[0].id;
   for(const key of ["theme","a","b","customColors","scene","game","dim","clock","links","sidebar","compact","motion","tileSize","labels","logo","opacity","glow","align","shape","font","hour12","eco"])p[key]=defaults[key];
   for(const key of ["clockType","clockSize","clockAlpha","clockDate","seconds"])p[key]=defaults[key];
   for(const key of ["verticalTabs","vtabsCollapsed","vtabsWidth","customBg","uiFont","uiScale","addrRadius","sidebarOpacity","showExtBtn","showTranslateBtn"])p[key]=defaults[key];

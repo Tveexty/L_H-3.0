@@ -48,13 +48,14 @@ final class Dashboard extends WebView {
               path = "ui/" + path;
             } else if (path.equals("Manrope.ttf")) mime = "font/ttf";
             else if (Arrays.asList(
-                    "aurora.jpg",
-                    "coast.jpg",
-                    "midnight.jpg",
-                    "blossom.jpg",
-                    "bay.jpg",
-                    "dusk.jpg",
-                    "stag.jpg")
+                    "glacier.jpg",
+                    "nebula.jpg",
+                    "ember.jpg",
+                    "jade.jpg",
+                    "velvet.jpg",
+                    "solaris.jpg",
+                    "cyber.jpg",
+                    "abyss.jpg")
                 .contains(path)) mime = "image/jpeg";
             else return Client.deny();
             try {

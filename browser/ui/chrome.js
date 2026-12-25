@@ -45,14 +45,15 @@ let clockJob,clockSignature="";
 const two=n=>String(n).padStart(2,"0");
 const monthFmt=new Intl.DateTimeFormat("ru",{day:"numeric",month:"long"});
 const dayFmt=new Intl.DateTimeFormat("ru",{weekday:"long"});
-const clockNames={glass:"Стекло",flip:"Табло",dial:"Орбита",line:"Контур",sun:"Горизонт",world:"Мир"};
-function clockMarkup(type,d,preview=false){
+const clockNames={glass:"Стекло",flip:"Табло",dial:"Орбита",line:"Контур",sun:"Горизонт",world:"Мир",ring:"Кольцо",stack:"Каскад",matrix:"Матрица",minimal:"Чистый"};
+function clockMarkup(type,d,preview=false,cfg=null){
  const hr=d.getHours(),min=d.getMinutes(),sec=d.getSeconds();
  const h=two(p.hour12?(hr%12||12):hr),m=two(min),s=two(sec);
  const period=p.hour12?'<sup>'+(hr<12?"AM":"PM")+'</sup>':"";
  const extra=p.seconds&&!preview?'<em>:'+s+'</em>':"";
  const date=monthFmt.format(d),day=dayFmt.format(d);
  const stamp=p.clockDate&&!preview?'<span class="stamp"><strong>'+day+'</strong><small>'+date+'</small></span>':"";
+ const zoneKey=(cfg&&cfg.zone)||p.zone||"Europe/Moscow";
  let face='<time>'+h+':'+m+extra+period+'</time>';
  if(type==="flip")face='<time><b>'+h+'</b><i>:</i><b>'+m+'</b>'+extra+period+'</time>';
  if(type==="dial")face='<i class="analog" style="--short:'+((hr%12)*30+min/2)+'deg;--long:'+min*6+'deg"></i>'+face;
@@ -62,8 +63,25 @@ function clockMarkup(type,d,preview=false){
   face='<svg class="dayArc" viewBox="0 0 64 36"><path d="M3 32a29 29 0 0 1 58 0" fill="none" stroke="currentColor" stroke-width="2" stroke-dasharray="2 3"/><circle cx="'+(32-29*Math.cos(angle))+'" cy="'+(32-29*Math.sin(angle))+'" r="4" fill="currentColor"/><path d="M1 34H63" stroke="currentColor"/></svg>'+face;
  }
  if(type==="world"){
-  const other=new Intl.DateTimeFormat("ru",{timeZone:p.zone,hour:"2-digit",minute:"2-digit"}).format(d);
-  face+='<div class="away"><small>'+zones[p.zone]+'</small><b>'+other+'</b></div>';
+  const other=new Intl.DateTimeFormat("ru",{timeZone:zoneKey,hour:"2-digit",minute:"2-digit"}).format(d);
+  face+='<div class="away"><small>'+esc(zones[zoneKey]||zoneKey)+'</small><b>'+other+'</b></div>';
+ }
+ if(type==="ring"){
+  const pct=p.seconds&&!preview?(sec/60*100):(min/60*100);
+  face='<i class="ringGauge" style="--ring-pct:'+pct.toFixed(1)+'%"><span>'+h+'<br><b>'+m+'</b></span></i>'+
+   (preview?'<time>'+h+':'+m+'</time>':'<div class="ringMeta"><time>'+h+':'+m+extra+period+'</time>'+stamp+'</div>');
+  return '<div class="watch ring">'+face+'</div>';
+ }
+ if(type==="stack"){
+  face='<time class="stackTime"><span>'+h+'</span><b>'+m+'</b>'+period+'</time>';
+  return '<div class="watch stack">'+face+(p.clockDate&&!preview?'<span class="stamp"><strong>'+day+'</strong><small>'+date+'</small><em>:'+s+'</em></span>':'')+'</div>';
+ }
+ if(type==="matrix"){
+  face='<span class="matrixDot"></span><time>'+h+':'+m+'<em>:'+s+'</em>'+period+'</time>';
+  return '<div class="watch matrix">'+face+(preview?'':stamp)+'</div>';
+ }
+ if(type==="minimal"){
+  return '<div class="watch minimal"><time>'+h+':'+m+extra+period+'</time>'+stamp+'</div>';
  }
  return '<div class="watch '+type+'">'+face+stamp+'</div>';
 }

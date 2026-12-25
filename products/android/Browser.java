@@ -242,7 +242,7 @@ public class Browser extends Activity {
     bar.setOrientation(LinearLayout.VERTICAL);
     bar.setPadding(dp(6), dp(4), dp(6), dp(4));
     boolean wide = tv || getResources().getConfiguration().screenWidthDp >= 700;
-    boolean top = wide || option("top");
+    boolean top = wide || (prefs.contains("top") ? option("top") : true);
     stripTabs = null;
     if (wide) {
       strip = new HorizontalScrollView(this);
@@ -263,31 +263,69 @@ public class Browser extends Activity {
         (v, f) -> {
           if (!f && current != null) address.setText(current.url);
         });
-    if (!wide) bar.addView(address, -1, dp(44));
-    icon(row, "back", "Назад", this::backPage);
-    icon(row, "forward", "Вперёд", () -> current.web.goForward());
-    icon(row, "home", "Главная", () -> show("home"));
-    if (wide) row.addView(address, new LinearLayout.LayoutParams(0, dp(46), 6));
-    icon(
-        row,
-        "refresh",
-        "Обновить или остановить",
-        () -> {
-          if (progress.getProgress() > 0) {
-            current.web.stopLoading();
-            progress.setProgress(0);
-          } else current.web.reload();
-        });
-    if (!incognito) icon(row, "bookmark", "Избранное", () -> show("marks"));
-    if (wide) icon(row, "mic", "Голосовой поиск", this::voice);
-    icon(row, "plus", "Новая вкладка", () -> create(""));
-    count = new TextView(this);
-    count.setGravity(Gravity.CENTER);
-    count.setTextSize(17);
-    count.setTextColor(0xff98f5e1);
-    decorate(count, "Вкладки", () -> show("tabs"));
-    row.addView(count, new LinearLayout.LayoutParams(0, dp(48), 1));
-    icon(row, "menu", "Меню", () -> show("menu"));
+    if (wide) {
+      icon(row, "back", "Назад", this::backPage);
+      icon(row, "forward", "Вперёд", () -> current.web.goForward());
+      icon(row, "home", "Главная", () -> show("home"));
+      row.addView(address, new LinearLayout.LayoutParams(0, dp(46), 6));
+      icon(
+          row,
+          "refresh",
+          "Обновить или остановить",
+          () -> {
+            if (progress.getProgress() > 0) {
+              current.web.stopLoading();
+              progress.setProgress(0);
+            } else current.web.reload();
+          });
+      if (!incognito) icon(row, "bookmark", "Избранное", () -> show("marks"));
+      icon(row, "mic", "Голосовой поиск", this::voice);
+      icon(row, "plus", "Новая вкладка", () -> create(""));
+      count = new TextView(this);
+      count.setGravity(Gravity.CENTER);
+      count.setTextSize(17);
+      count.setTextColor(0xff98f5e1);
+      decorate(count, "Вкладки", () -> show("tabs"));
+      row.addView(count, new LinearLayout.LayoutParams(0, dp(48), 1));
+      icon(row, "menu", "Меню", () -> show("menu"));
+    } else {
+      bar.setPadding(dp(6), dp(6), dp(6), dp(6));
+      ImageButton homeBtn = new ImageButton(this);
+      homeBtn.setImageResource(getResources().getIdentifier("nav_home", "drawable", getPackageName()));
+      decorate(homeBtn, "Главная", () -> show("home"));
+      row.addView(homeBtn, new LinearLayout.LayoutParams(dp(42), dp(44)));
+      GradientDrawable pill = new GradientDrawable();
+      pill.setColor(incognito ? 0xff482c72 : 0xff1b2940);
+      pill.setCornerRadius(dp(21));
+      address.setBackground(pill);
+      address.setTextSize(15);
+      LinearLayout.LayoutParams addrLp = new LinearLayout.LayoutParams(0, dp(42), 1);
+      addrLp.setMargins(dp(4), 0, dp(4), 0);
+      row.addView(address, addrLp);
+      ImageButton plusBtn = new ImageButton(this);
+      plusBtn.setImageResource(getResources().getIdentifier("nav_plus", "drawable", getPackageName()));
+      decorate(plusBtn, "Новая вкладка", () -> create(""));
+      row.addView(plusBtn, new LinearLayout.LayoutParams(dp(40), dp(44)));
+      FrameLayout badgeWrap = new FrameLayout(this);
+      count = new TextView(this);
+      count.setGravity(Gravity.CENTER);
+      count.setTextSize(12);
+      count.setTypeface(null, android.graphics.Typeface.BOLD);
+      count.setTextColor(incognito ? 0xffe6beff : 0xff98f5e1);
+      GradientDrawable box = new GradientDrawable();
+      box.setCornerRadius(dp(7));
+      box.setStroke(dp(2), incognito ? 0xffe6beff : 0xff98f5e1);
+      box.setColor(Color.TRANSPARENT);
+      count.setBackground(box);
+      FrameLayout.LayoutParams cLp = new FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER);
+      badgeWrap.addView(count, cLp);
+      decorate(badgeWrap, "Вкладки", () -> show("tabs"));
+      row.addView(badgeWrap, new LinearLayout.LayoutParams(dp(40), dp(44)));
+      ImageButton menuBtn = new ImageButton(this);
+      menuBtn.setImageResource(getResources().getIdentifier("nav_menu", "drawable", getPackageName()));
+      decorate(menuBtn, "Меню", () -> show("menu"));
+      row.addView(menuBtn, new LinearLayout.LayoutParams(dp(40), dp(44)));
+    }
     bar.addView(row);
     findBar = new LinearLayout(this);
     findBar.setGravity(Gravity.CENTER_VERTICAL);
@@ -750,6 +788,9 @@ public class Browser extends Activity {
     dashboard.setVisibility(View.VISIBLE);
     dashboard.requestFocus();
     try {
+      String wall = value("wall", "glacier");
+      if (!Arrays.asList("glacier", "nebula", "ember", "jade", "velvet", "solaris", "cyber", "abyss", "solid").contains(wall))
+        wall = "glacier";
       JSONObject snap =
           current
               .json()
@@ -759,14 +800,17 @@ public class Browser extends Activity {
               .put("tv", tv)
               .put("private", incognito)
               .put("engine", engine())
-              .put("wall", value("wall", "aurora"))
+              .put("wall", wall)
               .put("zoom", zoom())
               .put("remote", remote != null)
               .put("error", error)
               .put("protect", protects(current))
-              .put("blocked", current.blocked.get());
-      for (String key : new String[] {"top", "restore", "ads", "cookies"})
+              .put("blocked", current.blocked.get())
+              .put("canBack", current.web != null && current.web.canGoBack())
+              .put("canForward", current.web != null && current.web.canGoForward());
+      for (String key : new String[] {"restore", "ads", "cookies"})
         snap.put(key, option(key));
+      snap.put("top", prefs.contains("top") ? option("top") : true);
       for (String key : new String[] {"marks", "history"})
         snap.put(key, incognito ? new JSONArray() : array(key));
       if (!incognito && prefs.contains("pins")) snap.put("pins", array("pins"));
@@ -801,6 +845,18 @@ public class Browser extends Activity {
         return;
       case "resume":
         resumePage();
+        return;
+      case "back":
+        if (current.web != null && current.web.canGoBack()) {
+          resumePage();
+          current.web.goBack();
+        }
+        return;
+      case "forward":
+        if (current.web != null && current.web.canGoForward()) {
+          resumePage();
+          current.web.goForward();
+        }
         return;
       case "home":
         show("home");

@@ -32,8 +32,8 @@ sealed partial class Browser
 // This surface exists before WebView2 starts. Cache the scenery, repaint just the mark.
 sealed class Greeting : Control
 {
-    static readonly string[] Art=["dusk","stag","bay","blossom","coast","midnight","aurora","midnight","aurora","dusk"];
-    static readonly string[] Accents=["#ffb797","#bae5ff","#98ffcd","#ffc4df","#ffbb78","#83bfff","#70ffcc","#ff52e5","#3ef5a8","#9ab4ff"];
+    static readonly string[] Art=["glacier","nebula","ember","jade","velvet","solaris","cyber","abyss"];
+    static readonly string[] Accents=["#7ef6ff","#f59bff","#ffba7a","#7affc4","#ffb8d9","#ffe08a","#5ff5ff","#8cc8ff"];
     readonly System.Windows.Forms.Timer tick=new(){Interval=16};
     readonly Stopwatch age=new();
     readonly int scene;

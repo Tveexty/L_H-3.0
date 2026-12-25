@@ -11,13 +11,14 @@ const escapeText = (value) =>
 const send = (action, data = {}) =>
   window.BrowserHost.post(JSON.stringify({ action, ...data }));
 const wallpapers = {
-  aurora: 'Сияние',
-  dusk: 'Сумерки',
-  coast: 'Побережье',
-  midnight: 'Полночь',
-  bay: 'Бухта',
-  blossom: 'Цветение',
-  stag: 'Лес',
+  glacier: 'Ледник',
+  nebula: 'Туманность',
+  ember: 'Угли',
+  jade: 'Нефрит',
+  velvet: 'Бархат',
+  solaris: 'Солярис',
+  cyber: 'Кибер',
+  abyss: 'Бездна',
   solid: 'Без фото',
 };
 const titles = {
@@ -60,20 +61,31 @@ function button(cmd, glyph, text = '', title = '', active = false) {
     '</button>'
   );
 }
-function shortcut(item, i) {
-  let name;
+function siteHost(url) {
   try {
-    name = new URL(item.url).hostname.replace(/^www\./, '');
+    return new URL(url).hostname.replace(/^www\./, '');
   } catch {
     return '';
   }
+}
+function siteBadge(item) {
+  const name = siteHost(item.url);
   if (!name) return '';
   const original = defaults.find((d) => d.url === item.url);
+  if (original) return brand(original.title);
+  return escapeText(name[0].toUpperCase());
+}
+function shortcut(item, i) {
+  const name = siteHost(item.url);
+  if (!name) return '';
+  const canHold = !state.tv && !state.private;
   return (
-    '<button class="link" data-do="pin:' +
+    '<button type="button" class="link" data-do="pin:' +
     i +
-    '"><span class="site">' +
-    (original ? brand(original.title) : escapeText(name[0].toUpperCase())) +
+    '"' +
+    (canHold ? ' data-pin-idx="' + i + '"' : '') +
+    '><span class="site">' +
+    siteBadge(item) +
     '</span><span>' +
     escapeText(item.title || name) +
     '</span></button>'
@@ -99,7 +111,13 @@ let state,
   editing,
   readerText = '',
   lastPanel,
-  filter = '';
+  filter = '',
+  sheetPinIndex = -1,
+  sheetMode = 'actions',
+  suppressPinClick = false,
+  longPressTimer = 0,
+  pressStart = null;
+
 function clock() {
   if (!$('time')) return;
   const now = new Date();
@@ -114,13 +132,52 @@ function clock() {
   });
 }
 setInterval(clock, 10000);
+
 function home() {
+  if (state.tv) {
+    return (
+      '<section class="home"><div>' +
+      (state.private
+        ? icon('private') +
+          '<h1>Инкогнито</h1><p>Без сохранения истории. Сайты и сеть всё ещё видят вашу активность.</p>'
+        : '<time></time><div id="date"></div>') +
+      '<form id="search">' +
+      button(
+        'engines',
+        '',
+        state.engine[0],
+        'Поисковая система · ' + state.engine,
+      ) +
+      '<input id="term" type="text" enterkeyhint="go" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Поиск или адрес" placeholder="Поиск или адрес">' +
+      button('voice', 'mic', '', 'Голосовой поиск') +
+      button('go', 'forward', '', 'Открыть') +
+      '</form>' +
+      '<div id="suggest"></div><div class="links">' +
+      pins.map(shortcut).join('') +
+      (state.private
+        ? ''
+        : '<button class="link" data-do="edit:pins:-1"><span class="site">' +
+          icon('plus') +
+          '</span><span>Добавить</span></button>') +
+      '</div></div></section>'
+    );
+  }
+  const quick = state.private
+    ? ''
+    : '<div class="mobileQuick">' +
+      button('marks', 'bookmark', 'Закладки') +
+      button('history', 'history', 'История') +
+      button('downloads', 'download', 'Загрузки') +
+      button('theme', 'palette', 'Темы') +
+      button('incognito', 'private', 'Инкогнито') +
+      '</div>';
   return (
     '<section class="home"><div>' +
     (state.private
-      ? icon('private') +
-        '<h1>Инкогнито</h1><p>Без сохранения истории. Сайты и сеть всё ещё видят вашу активность.</p>'
-      : '<time></time><div id="date"></div>') +
+      ? '<div class="mobileBrand">' +
+        icon('private') +
+        '<h1>Инкогнито</h1></div><p class="privateHint">Без сохранения истории. Сайты и сеть всё ещё видят вашу активность.</p>'
+      : '<div class="mobileClock"><time></time><div id="date"></div></div>') +
     '<form id="search">' +
     button(
       'engines',
@@ -128,7 +185,7 @@ function home() {
       state.engine[0],
       'Поисковая система · ' + state.engine,
     ) +
-    '<input id="term" type="text" enterkeyhint="go" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Поиск или адрес" placeholder="Поиск или адрес">' +
+    '<input id="term" type="text" enterkeyhint="go" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Поиск или адрес" placeholder="Поиск или введите адрес">' +
     button('voice', 'mic', '', 'Голосовой поиск') +
     button('go', 'forward', '', 'Открыть') +
     '</form>' +
@@ -136,22 +193,26 @@ function home() {
     pins.map(shortcut).join('') +
     (state.private
       ? ''
-      : '<button class="link" data-do="edit:pins:-1"><span class="site">' +
+      : '<button type="button" class="link" data-do="edit:pins:-1"><span class="site">' +
         icon('plus') +
         '</span><span>Добавить</span></button>') +
-    '</div></div></section>'
+    '</div>' +
+    quick +
+    '</div></section>'
   );
 }
+
 const matches = (item) =>
   [item.title, item.url, item.group, item.folder]
     .join(' ')
     .toLowerCase()
     .includes(filter.trim().toLowerCase());
+
 function listItem(cmd, glyph, title, subline, buttons = '', active = false) {
   return (
     '<div class="item' +
     (active ? ' selected' : '') +
-    '"><button data-do="' +
+    '"><button type="button" data-do="' +
     cmd +
     '">' +
     icon(glyph) +
@@ -161,6 +222,38 @@ function listItem(cmd, glyph, title, subline, buttons = '', active = false) {
     '</div>'
   );
 }
+
+function tabCard(t, i, isActive) {
+  const host = siteHost(t.url) || 'Новая вкладка';
+  const title = t.title || host;
+  return (
+    '<div class="item tabCard' +
+    (isActive ? ' selected' : '') +
+    '">' +
+    '<div class="tabCardHead">' +
+    '<button type="button" class="tabCardSel" data-do="select:' +
+    i +
+    '">' +
+    icon(isActive ? 'check' : t.sleeping ? 'sleep' : 'globe') +
+    '<span class="trim">' +
+    escapeText(title) +
+    '</span></button>' +
+    button('remove:tabs:' + i, 'x', '', 'Закрыть вкладку') +
+    '</div>' +
+    '<button type="button" class="tabCardBody" data-do="select:' +
+    i +
+    '">' +
+    '<span class="tabHost">' +
+    escapeText(host) +
+    '</span>' +
+    (t.sleeping ? '<small>Спит</small>' : isActive ? '<small>Открыта</small>' : '') +
+    '</button>' +
+    '<div class="tabCardFoot">' +
+    button('edit:tabs:' + i, 'folder', t.group || 'Личные', 'Изменить группу') +
+    '</div></div>'
+  );
+}
+
 function rows() {
   let items =
     panel === 'tabs'
@@ -169,6 +262,7 @@ function rows() {
         ? state.marks
         : state.history;
   let groups = new Map();
+  const useGrid = panel === 'tabs' && !state.tv;
   items.forEach((t, i) => {
     if (!matches(t)) return;
     const group =
@@ -183,6 +277,10 @@ function rows() {
             });
     const isTab = panel === 'tabs',
       isActive = isTab && i === state.active;
+    if (useGrid) {
+      groups.set(group, (groups.get(group) || '') + tabCard(t, i, isActive));
+      return;
+    }
     const cmd = isTab ? 'select:' + i : 'open:' + panel + ':' + i;
     const actions =
       (panel !== 'history'
@@ -214,16 +312,24 @@ function rows() {
   });
   return (
     [...groups]
-      .map(([name, html]) => '<h3>' + escapeText(name) + '</h3>' + html)
+      .map(
+        ([name, html]) =>
+          '<h3>' +
+          escapeText(name) +
+          '</h3>' +
+          (useGrid ? '<div class="tabGrid">' + html + '</div>' : html),
+      )
       .join('') ||
     '<p>' + (filter ? 'Нет совпадений' : 'Здесь пока пусто') + '</p>'
   );
 }
+
 function library() {
   let controls = '';
   if (panel === 'tabs')
     controls =
       button('new', 'plus', 'Новая') +
+      button('incognito', 'private', state.private ? 'Обычный режим' : 'Инкогнито') +
       (state.closed ? button('restore', 'history', 'Вернуть закрытую') : '');
   if (panel === 'marks')
     controls = button(
@@ -242,6 +348,7 @@ function library() {
     '</section>'
   );
 }
+
 function preferences() {
   const toggle = (key, title) =>
     button(
@@ -275,9 +382,10 @@ function preferences() {
     button('erase:cache', 'x', 'Очистить кеш') +
     button('erase:sites', 'x', 'Удалить данные сайтов') +
     '</div>' +
-    '<p>Luma Browser 3.1 · Android WebView<br>Luma Shield использует домены EasyList и RU AdList.</p>'
+    '<p>Luma Browser 3.2 · Android WebView<br>Luma Shield использует домены EasyList и RU AdList.</p>'
   );
 }
+
 function menu() {
   let tools =
     button('new', 'plus', 'Новая вкладка') +
@@ -290,9 +398,20 @@ function menu() {
   if (!state.private)
     tools +=
       button('account', 'account', 'Luma ID · Устройства') +
+      button('marks', 'bookmark', titles.marks) +
       button('history', 'history', titles.history) +
       button('downloads', 'download', titles.downloads);
   if (state.remote) tools += button('disconnect', 'x', 'Отключить пульт');
+  const mobileBar =
+    !state.tv && state.url
+      ? '<div class="menuTopBar">' +
+        button('back', 'back', '', 'Назад') +
+        button('forward', 'forward', '', 'Вперёд') +
+        button('reload', 'refresh', '', 'Обновить') +
+        (!state.private ? button('edit:marks:-1', 'bookmark', '', 'В избранное') : '') +
+        (!state.private ? button('share', 'share', '', 'Поделиться') : '') +
+        '</div>'
+      : '';
   let page = '';
   if (state.url)
     page =
@@ -321,6 +440,7 @@ function menu() {
       ) +
       '</div>';
   return (
+    mobileBar +
     (state.url
       ? listItem(
           'resume',
@@ -337,6 +457,7 @@ function menu() {
     '</div>'
   );
 }
+
 function editor() {
   const item =
     selected < 0
@@ -359,6 +480,7 @@ function editor() {
     '</div><p id="validation" role="alert"></p></form>'
   );
 }
+
 function contents() {
   switch (panel) {
     case 'menu':
@@ -382,7 +504,7 @@ function contents() {
         Object.entries(wallpapers)
           .map(
             ([key, title]) =>
-              '<button class="' +
+              '<button type="button" class="' +
               key +
               '" data-do="wall:' +
               key +
@@ -434,29 +556,119 @@ function contents() {
       return library();
   }
 }
+
+function closePinSheet() {
+  sheetPinIndex = -1;
+  sheetMode = 'actions';
+  const old = $('#pinSheet');
+  if (old) old.remove();
+}
+
+function openPinSheet(index, mode = 'actions') {
+  if (state.tv || state.private || !pins[index]) return;
+  sheetPinIndex = index;
+  sheetMode = mode;
+  const item = pins[index];
+  const old = $('#pinSheet');
+  if (old) old.remove();
+  const host = siteHost(item.url);
+  const el = document.createElement('div');
+  el.id = 'pinSheet';
+  el.className = 'sheetBackdrop';
+  if (mode === 'rename') {
+    el.innerHTML =
+      '<div class="sheetCard" role="dialog" aria-label="Переименовать сайт">' +
+      '<div class="sheetHead"><span class="site">' +
+      siteBadge(item) +
+      '</span><div class="label"><b>Переименовать</b><small>' +
+      escapeText(host) +
+      '</small></div></div>' +
+      '<form id="pinRenameForm">' +
+      input('pinRenameInput', 'Название сайта', item.title || host, 60) +
+      '<div class="tools">' +
+      button('pinRenameSave', 'check', 'Сохранить') +
+      button('pinSheetClose', 'x', 'Отмена') +
+      '</div></form></div>';
+  } else {
+    el.innerHTML =
+      '<div class="sheetCard" role="dialog" aria-label="Действия с сайтом">' +
+      '<div class="sheetHead"><span class="site">' +
+      siteBadge(item) +
+      '</span><div class="label"><b>' +
+      escapeText(item.title || host) +
+      '</b><small>' +
+      escapeText(item.url) +
+      '</small></div></div>' +
+      '<div class="sheetActions">' +
+      button('pinRename:' + index, 'edit', 'Переименовать') +
+      button('edit:pins:' + index, 'globe', 'Изменить сайт') +
+      button('remove:pins:' + index, 'x', 'Удалить') +
+      button('pinSheetClose', '', 'Отмена') +
+      '</div></div>';
+  }
+  el.onclick = (e) => {
+    if (e.target === el) closePinSheet();
+  };
+  document.body.append(el);
+  if (mode === 'rename') {
+    const inp = $('#pinRenameInput');
+    if (inp) {
+      inp.focus();
+      inp.select();
+    }
+  }
+}
+
 function render(next, focus) {
+  closePinSheet();
   panel = next;
   const front = panel === 'home';
   document.body.className = [
-    state.tv ? 'tv' : '',
-    front ? state.wall : 'panel',
+    state.tv ? 'tv' : 'mobile',
+    front ? state.wall : 'panel ' + state.wall,
     state.private ? 'private' : '',
-  ].join(' ');
-  $('header').innerHTML = front
-    ? '<strong>' +
-      icon('sparkle') +
-      'Luma Browser</strong><div>' +
-      button('theme', 'palette', '', 'Оформление') +
-      (state.private
-        ? button('incognito', 'x', '', 'Выйти из инкогнито')
-        : button('account', 'account', '', 'Luma ID')) +
-      '</div>'
-    : '<div>' +
-      button('back', 'back', '', 'Назад') +
-      '<h2>' +
-      titles[panel] +
-      '</h2></div>' +
-      button('resume', 'x', '', 'Закрыть');
+  ]
+    .filter(Boolean)
+    .join(' ');
+  if (state.tv) {
+    $('header').innerHTML = front
+      ? '<strong>' +
+        icon('sparkle') +
+        'Luma Browser</strong><div>' +
+        button('theme', 'palette', '', 'Оформление') +
+        (state.private
+          ? button('incognito', 'x', '', 'Выйти из инкогнито')
+          : button('account', 'account', '', 'Luma ID')) +
+        '</div>'
+      : '<div>' +
+        button('back', 'back', '', 'Назад') +
+        '<h2>' +
+        titles[panel] +
+        '</h2></div>' +
+        button('resume', 'x', '', 'Закрыть');
+  } else {
+    $('header').innerHTML = front
+      ? '<div class="hdrLeft">' +
+        '<strong>' +
+        icon('sparkle') +
+        'Luma</strong>' +
+        button('theme', 'palette', '', 'Оформление') +
+        '</div><div class="hdrRight">' +
+        (state.private
+          ? button('incognito', 'x', '', 'Выйти из инкогнито')
+          : button('account', 'account', '', 'Luma ID')) +
+        '<button type="button" class="tabBadge" data-do="tabs" aria-label="Вкладки">' +
+        state.tabs.length +
+        '</button>' +
+        button('menu', 'menu', '', 'Меню') +
+        '</div>'
+      : '<div class="hdrLeft">' +
+        button('back', 'back', '', 'Назад') +
+        '<h2>' +
+        titles[panel] +
+        '</h2></div>' +
+        button('resume', 'x', '', 'Закрыть');
+  }
   const pages = state.private
     ? ['home', 'tabs', 'settings', 'menu']
     : ['home', 'marks', 'tabs', 'history', 'menu'];
@@ -498,6 +710,43 @@ function render(next, focus) {
             .join('')
         : '';
     };
+  if (!state.tv && front && !state.private) {
+    document.querySelectorAll('[data-pin-idx]').forEach((btn) => {
+      const idx = +btn.dataset.pinIdx;
+      const clear = () => {
+        clearTimeout(longPressTimer);
+        longPressTimer = 0;
+        pressStart = null;
+        btn.classList.remove('holding');
+      };
+      btn.addEventListener('pointerdown', (e) => {
+        if (e.button && e.button !== 0) return;
+        pressStart = { x: e.clientX, y: e.clientY };
+        btn.classList.add('holding');
+        clearTimeout(longPressTimer);
+        longPressTimer = setTimeout(() => {
+          suppressPinClick = true;
+          btn.classList.remove('holding');
+          openPinSheet(idx, 'actions');
+        }, 450);
+      });
+      btn.addEventListener('pointermove', (e) => {
+        if (
+          pressStart &&
+          Math.hypot(e.clientX - pressStart.x, e.clientY - pressStart.y) > 10
+        )
+          clear();
+      });
+      btn.addEventListener('pointerup', clear);
+      btn.addEventListener('pointercancel', clear);
+      btn.addEventListener('contextmenu', (e) => {
+        e.preventDefault();
+        clear();
+        suppressPinClick = true;
+        openPinSheet(idx, 'actions');
+      });
+    });
+  }
   if (state.tv) {
     const target = focus
       ? [...document.querySelectorAll('button')].find(
@@ -512,6 +761,7 @@ function render(next, focus) {
   }
   window.scrollTo(0, 0);
 }
+
 window.showPanel = (data, page, text) => {
   state = data;
   pins = data.pins || defaults;
@@ -520,6 +770,10 @@ window.showPanel = (data, page, text) => {
   render(page);
 };
 window.backPanel = () => {
+  if ($('#pinSheet')) {
+    closePinSheet();
+    return true;
+  }
   if (panel === 'edit') {
     render(lastPanel);
     return true;
@@ -528,6 +782,7 @@ window.backPanel = () => {
   send('resume');
   return true;
 };
+
 function save() {
   const folder = $('#folder')?.value.trim() || '';
   if (editing === 'tabs') return send('group', { index: selected, folder });
@@ -566,7 +821,25 @@ function save() {
     $('#validation').textContent = 'Укажите адрес сайта без логина и пароля';
   }
 }
+
+function savePinRename() {
+  if (sheetPinIndex < 0 || !pins[sheetPinIndex]) {
+    closePinSheet();
+    return;
+  }
+  const list = [...pins];
+  const old = list[sheetPinIndex];
+  const nextTitle =
+    ($('#pinRenameInput')?.value || '').trim().slice(0, 60) ||
+    siteHost(old.url) ||
+    old.title;
+  list[sheetPinIndex] = { ...old, title: nextTitle };
+  closePinSheet();
+  send('save', { key: 'pins', items: list, page: 'home' });
+}
+
 function act(cmd) {
+  if (!cmd) return;
   const [key, a, b] = cmd.split(':');
   switch (key) {
     case 'go':
@@ -578,8 +851,19 @@ function act(cmd) {
     case 'open':
       return send('open', { url: state[a][+b].url });
     case 'pin':
+      if (suppressPinClick) {
+        suppressPinClick = false;
+        return;
+      }
       return send('open', { url: pins[+a].url });
+    case 'pinRename':
+      return openPinSheet(+a, 'rename');
+    case 'pinRenameSave':
+      return savePinRename();
+    case 'pinSheetClose':
+      return closePinSheet();
     case 'edit':
+      closePinSheet();
       lastPanel = panel;
       editing = a;
       selected = +b;
@@ -590,6 +874,7 @@ function act(cmd) {
     case 'cancel':
       return window.backPanel();
     case 'remove':
+      closePinSheet();
       if (a === 'tabs') return send('close', { index: +b });
       const list = a === 'pins' ? [...pins] : [...state[a]];
       list.splice(+b, 1);
@@ -615,15 +900,22 @@ function act(cmd) {
       send(key, { index: Number(a) || 0, value: a });
   }
 }
+
 document.onclick = (e) => {
   const target = e.target.closest('button');
   if (target) {
+    if (suppressPinClick && target.dataset.do?.startsWith('pin:')) {
+      e.preventDefault();
+      suppressPinClick = false;
+      return;
+    }
     e.preventDefault();
     act(target.dataset.do);
   }
 };
 document.onsubmit = (e) => {
   e.preventDefault();
+  if (e.target.id === 'pinRenameForm') return act('pinRenameSave');
   act(e.target.id === 'edit' ? 'save' : 'go');
 };
 document.onkeydown = (e) => {
@@ -637,6 +929,7 @@ document.onkeydown = (e) => {
     e.target.id !== 'filter'
   ) {
     e.preventDefault();
+    if (e.target.id === 'pinRenameInput') return act('pinRenameSave');
     act(panel === 'edit' ? 'save' : 'go');
   }
   if (state?.tv) {

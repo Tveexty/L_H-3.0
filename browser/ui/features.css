@@ -157,3 +157,38 @@ body.vtabs #strip{padding-left:10px}
 .shieldZapper.active{background:color-mix(in srgb,var(--accent) 26%,#0d1b2d);border:1px solid var(--accent);color:#fff}
 
 #vtabsList :is(.vtab,.vgroupHead):focus-visible{outline:2px solid var(--a);outline-offset:-2px}
+
+/* Smooth pointer drag-and-drop for vertical & horizontal tabs */
+.tabDragging{opacity:.42!important;transform:scale(.98);transition:opacity .12s,transform .12s}
+.tabDragGhost{
+ position:fixed;z-index:9999;pointer-events:none;display:inline-flex;align-items:center;gap:8px;
+ max-width:260px;padding:7px 12px;border-radius:11px;font-size:12.5px;font-weight:600;color:#fff;
+ background:linear-gradient(135deg,color-mix(in srgb,var(--a) 22%,#0e1929),color-mix(in srgb,var(--b) 20%,#0b1422));
+ border:1px solid color-mix(in srgb,var(--accent) 65%,transparent);
+ box-shadow:0 12px 28px #000a,0 0 14px color-mix(in srgb,var(--accent) 26%,transparent);
+ backdrop-filter:blur(10px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+.tabDragGhost small{font-size:11px;font-weight:700;color:var(--accent);padding-left:6px;border-left:1px solid #ffffff28}
+.vtab,.tab{position:relative;touch-action:none}
+.vtab.dropTop:before,.vtab.dropBottom:after{
+ content:"";position:absolute;left:4px;right:4px;height:2.5px;border-radius:99px;
+ background:var(--accent);box-shadow:0 0 8px var(--accent);pointer-events:none;z-index:4;
+}
+.vtab.dropTop:before{top:-2px}
+.vtab.dropBottom:after{bottom:-2px}
+.tab.dropLeft:before,.tab.dropRight:after{
+ content:"";position:absolute;top:4px;bottom:4px;width:2.5px;border-radius:99px;
+ background:var(--accent);box-shadow:0 0 8px var(--accent);pointer-events:none;z-index:4;
+}
+.tab.dropLeft:before{left:-2px}
+.tab.dropRight:after{right:-2px}
+.vgroup.dropInto,.vgroupHead.dropInto,.hGroupPill.dropInto{
+ outline:2px solid var(--gc,var(--accent));outline-offset:-1px;border-radius:10px;
+ background:color-mix(in srgb,var(--gc,var(--accent)) 22%,#0f1c2e)!important;
+ box-shadow:0 0 16px color-mix(in srgb,var(--gc,var(--accent)) 35%,transparent);
+}
+.vgroupSep.dropInto{
+ color:var(--accent);background:color-mix(in srgb,var(--accent) 16%,transparent);
+ border-radius:8px;outline:1.5px dashed var(--accent);
+}
+

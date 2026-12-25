@@ -27,7 +27,7 @@
   <ItemGroup>
     <Compile Include="*.cs" />
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4402.50" />
-    <EmbeddedResource Include="../web/*.js;../web/*.html;../web/*.css;../../browser/ui/dusk.jpg" LogicalName="client.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="../web/*.js;../web/*.html;../web/*.css;../web/store-hero.jpg" LogicalName="client.%(Filename)%(Extension)" />
   </ItemGroup>
   <Target Name="UseWinFormsOnly" BeforeTargets="ResolveAssemblyReferences">
     <ItemGroup>

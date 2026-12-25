@@ -114,6 +114,53 @@ sealed partial class Browser
         Sync(); Dirty();
     }
 
+    void MoveTab(Tab src, int? targetId, string position, string? groupId)
+    {
+        if (groupId != null)
+        {
+            if (groupId.Length > 0 && !prefs.groups.Any(g => g.id == groupId)) return;
+            src.GroupId = groupId;
+        }
+        if (targetId.HasValue && tabs.Find(t => t.Id == targetId.Value) is Tab dst && dst != src)
+        {
+            tabs.Remove(src);
+            int idx = tabs.IndexOf(dst);
+            int insertAt = position == "after" ? idx + 1 : idx;
+            tabs.Insert(Math.Clamp(insertAt, 0, tabs.Count), src);
+        }
+        else if (groupId != null)
+        {
+            tabs.Remove(src);
+            int lastInGroup = groupId.Length > 0 ? tabs.FindLastIndex(t => t.GroupId == groupId) : -1;
+            if (lastInGroup >= 0) tabs.Insert(lastInGroup + 1, src);
+            else tabs.Add(src);
+        }
+        Sync(); Dirty();
+    }
+
+    void MoveTabStep(Tab src, int delta, bool sameGroupOnly)
+    {
+        if (delta == 0 || tabs.Count < 2) return;
+        if (sameGroupOnly)
+        {
+            var peers = tabs.Where(t => t.GroupId == src.GroupId).ToList();
+            int pos = peers.IndexOf(src);
+            int targetPos = pos + Math.Sign(delta);
+            if (pos < 0 || targetPos < 0 || targetPos >= peers.Count) return;
+            var neighbor = peers[targetPos];
+            MoveTab(src, neighbor.Id, delta > 0 ? "after" : "before", null);
+        }
+        else
+        {
+            int idx = tabs.IndexOf(src);
+            int nextIdx = Math.Clamp(idx + Math.Sign(delta), 0, tabs.Count - 1);
+            if (idx < 0 || nextIdx == idx) return;
+            tabs.RemoveAt(idx);
+            tabs.Insert(nextIdx, src);
+            Sync(); Dirty();
+        }
+    }
+
     void SelectTab(Tab t)
     {
         focusNew = false;
@@ -311,6 +358,8 @@ sealed partial class Browser
                 Keys.Control | Keys.Shift | Keys.T => Reopen,
                 Keys.Control | Keys.Tab or Keys.Control | Keys.PageDown => () => Cycle(1),
                 Keys.Control | Keys.Shift | Keys.Tab or Keys.Control | Keys.PageUp => () => Cycle(-1),
+                Keys.Control | Keys.Shift | Keys.Up or Keys.Control | Keys.Shift | Keys.PageUp => () => MoveTabStep(selected, -1, false),
+                Keys.Control | Keys.Shift | Keys.Down or Keys.Control | Keys.Shift | Keys.PageDown => () => MoveTabStep(selected, 1, false),
                 Keys.Control | Keys.L or Keys.Alt | Keys.D or Keys.F6 => () => Ui("address"),
                 Keys.Control | Keys.H => () => Ui("history"),
                 Keys.Control | Keys.Shift | Keys.O => () => Ui("bookmarks"),

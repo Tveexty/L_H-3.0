@@ -85,6 +85,157 @@ function renderHorizontalGroups(){
  }).join("");
 }
 
+let suppressNextTabClick=false,tabDragState=null;
+function clearTabDragHighlights(){
+ $$(".tabDragging,.dropTop,.dropBottom,.dropLeft,.dropRight,.dropInto").forEach(el=>
+  el.classList.remove("tabDragging","dropTop","dropBottom","dropLeft","dropRight","dropInto"));
+}
+function startTabPointerDrag(e,tabId,mode){
+ if(e.button!==0||e.target.closest("button"))return;
+ const srcEl=e.currentTarget;
+ const startX=e.clientX,startY=e.clientY;
+ const srcTab=(state.tabs||[]).find(x=>x.id===tabId);
+ if(!srcTab)return;
+ let active=false,ghost=null,dropTarget=null;
+ const ghostText=srcTab.title||host(srcTab.url)||"Новая вкладка";
+
+ function setGhost(x,y,hint){
+  if(!ghost)return;
+  ghost.style.transform="translate3d("+Math.round(x+12)+"px,"+Math.round(y+12)+"px,0)";
+  const sm=ghost.querySelector("small");
+  if(hint){
+   if(sm)sm.textContent=hint;
+   else{const s=document.createElement("small");s.textContent=hint;ghost.append(s)}
+  }else if(sm)sm.remove();
+ }
+
+ function autoScroll(x,y){
+  if(mode==="vertical"){
+   const list=$("#vtabsList");if(!list)return;
+   const r=list.getBoundingClientRect();
+   if(y<r.top+34)list.scrollTop-=10;
+   else if(y>r.bottom-34)list.scrollTop+=10;
+  }else{
+   const list=$("#tabs");if(!list)return;
+   const r=list.getBoundingClientRect();
+   if(x<r.left+40)list.scrollLeft-=14;
+   else if(x>r.right-40)list.scrollLeft+=14;
+  }
+ }
+
+ function updateTarget(x,y){
+  clearTabDragHighlights();
+  srcEl.classList.add("tabDragging");
+  dropTarget=null;
+  let hint="";
+  const stack=document.elementsFromPoint(x,y).filter(el=>!ghost?.contains(el));
+  if(mode==="vertical"){
+   const vtab=stack.find(el=>el.classList?.contains("vtab"));
+   if(vtab&&+vtab.dataset.id!==tabId){
+    const r=vtab.getBoundingClientRect();
+    const after=y>r.top+r.height/2;
+    vtab.classList.add(after?"dropBottom":"dropTop");
+    const targetTab=(state.tabs||[]).find(t=>t.id===+vtab.dataset.id);
+    const gid=targetTab?.groupId||"";
+    dropTarget={tabId,targetId:+vtab.dataset.id,position:after?"after":"before",groupId:gid};
+    if(gid&&gid!==(srcTab.groupId||"")){
+     const g=groupById(gid);
+     if(g)hint="→ "+g.name;
+    }
+    return hint;
+   }
+   const gHead=stack.find(el=>el.classList?.contains("vgroupHead"));
+   const gWrap=stack.find(el=>el.classList?.contains("vgroup"));
+   const grpEl=gHead||gWrap;
+   if(grpEl){
+    const focusKey=grpEl.dataset?.focusKey||grpEl.querySelector?.(".vgroupHead")?.dataset?.focusKey||"";
+    const gid=focusKey.startsWith("group-")?focusKey.slice(6):"";
+    if(gid){
+     (gHead||gWrap).classList.add("dropInto");
+     dropTarget={tabId,targetId:null,position:"after",groupId:gid};
+     const g=groupById(gid);
+     if(g)hint="→ Папка «"+g.name+"»";
+     return hint;
+    }
+   }
+   const sep=stack.find(el=>el.classList?.contains("vgroupSep"));
+   const list=stack.find(el=>el.id==="vtabsList");
+   if(sep||list){
+    if(sep)sep.classList.add("dropInto");
+    dropTarget={tabId,targetId:null,position:"after",groupId:""};
+    if(srcTab.groupId)hint="Убрать из папки";
+   }
+  }else{
+   const hPill=stack.find(el=>el.classList?.contains("hGroupPill"));
+   if(hPill){
+    const gid=hPill.dataset.gtoggle||"";
+    hPill.classList.add("dropInto");
+    dropTarget={tabId,targetId:null,position:"after",groupId:gid};
+    const g=groupById(gid);
+    if(g)hint="→ Папка «"+g.name+"»";
+    return hint;
+   }
+   const htab=stack.find(el=>el.classList?.contains("tab"));
+   if(htab&&+htab.dataset.id!==tabId){
+    const r=htab.getBoundingClientRect();
+    const after=x>r.left+r.width/2;
+    htab.classList.add(after?"dropRight":"dropLeft");
+    const targetTab=(state.tabs||[]).find(t=>t.id===+htab.dataset.id);
+    const gid=targetTab?.groupId||"";
+    dropTarget={tabId,targetId:+htab.dataset.id,position:after?"after":"before",groupId:gid};
+    if(gid&&gid!==(srcTab.groupId||"")){
+     const g=groupById(gid);
+     if(g)hint="→ "+g.name;
+    }
+    return hint;
+   }
+   if(stack.find(el=>el.id==="tabs")){
+    dropTarget={tabId,targetId:null,position:"after",groupId:""};
+    if(srcTab.groupId)hint="Убрать из папки";
+   }
+  }
+  return hint;
+ }
+
+ function onMove(ev){
+  if(!active){
+   if(Math.hypot(ev.clientX-startX,ev.clientY-startY)<5)return;
+   active=true;suppressNextTabClick=true;tabDragState={tabId,mode};
+   ghost=document.createElement("div");
+   ghost.className="tabDragGhost";
+   ghost.textContent=ghostText;
+   ghost.style.left="0";ghost.style.top="0";
+   document.body.append(ghost);
+   srcEl.classList.add("tabDragging");
+   try{srcEl.setPointerCapture(ev.pointerId)}catch{}
+  }
+  ev.preventDefault();
+  autoScroll(ev.clientX,ev.clientY);
+  const hint=updateTarget(ev.clientX,ev.clientY);
+  setGhost(ev.clientX,ev.clientY,hint);
+ }
+
+ function finish(ev,commit){
+  window.removeEventListener("pointermove",onMove,true);
+  window.removeEventListener("pointerup",onUp,true);
+  window.removeEventListener("pointercancel",onCancel,true);
+  if(ghost){ghost.remove();ghost=null}
+  clearTabDragHighlights();
+  tabDragState=null;
+  if(active){
+   try{srcEl.releasePointerCapture(ev.pointerId)}catch{}
+   if(commit&&dropTarget)send("moveTab",dropTarget);
+   setTimeout(()=>{suppressNextTabClick=false},80);
+  }
+ }
+ function onUp(ev){finish(ev,true)}
+ function onCancel(ev){finish(ev,false)}
+
+ window.addEventListener("pointermove",onMove,true);
+ window.addEventListener("pointerup",onUp,true);
+ window.addEventListener("pointercancel",onCancel,true);
+}
+
 function buildVtabRow(t,insideGroup){
  const row=document.createElement("div");
  row.className="vtab"+(t.id===state.id?" selected":"")+(t.parked||t.asleep?" dormant":"")+(insideGroup?" inGroup":"");
@@ -95,15 +246,16 @@ function buildVtabRow(t,insideGroup){
   if(e.target!==row||!["Enter"," "].includes(e.key))return;
   e.preventDefault();row.click();
  };
- row.draggable=true;
  const title=t.title||host(t.url)||"Новая вкладка";
- row.title=title+(t.url?"\n"+t.url:"")+"\nПКМ — папка и действия · Колёсико — закрыть";
+ row.title=title+(t.url?"\n"+t.url:"")+"\nПеретащите вверх/вниз или в папку · ПКМ — действия";
  const glyph=t.busy?'<i class="spin">'+icon("refresh")+'</i>':t.url?(icons.get(t.id)||siteGlyph(t)):logo;
  const audio=t.audio||t.muted?'<button class="vtabAct" data-vact="mute" data-id="'+t.id+'" title="Звук вкладки">'+icon(t.muted?"mute":"audio")+'</button>':"";
  const trBadge=t.translated?'<span class="vtabBadge" title="Переведено ('+esc(t.translatedTo||"")+')">'+(t.translatedTo||"tr").toUpperCase()+'</span>':"";
  const closeBtn='<button class="vtabClose" data-vact="close" data-id="'+t.id+'" title="Закрыть · Ctrl+W">'+icon("x")+'</button>';
  row.innerHTML='<span class="vtabGlyph">'+glyph+'</span><span class="vtabTitle vtabsOnlyFull">'+esc(title)+'</span>'+trBadge+audio+closeBtn;
+ row.onpointerdown=e=>startTabPointerDrag(e,t.id,"vertical");
  row.onclick=e=>{
+  if(suppressNextTabClick){e.preventDefault();return}
   const btn=e.target.closest("button");
   if(btn){
    e.stopPropagation();
@@ -113,19 +265,8 @@ function buildVtabRow(t,insideGroup){
   if(e.detail<2){show("");if(t.id!==state.id)send("select",t.id)}
  };
  row.onauxclick=e=>{if(e.button===1)send("close",t.id)};
- row.ondblclick=e=>{if(e.button===0&&!e.target.closest("button")){e.preventDefault();send("close",t.id)}};
+ row.ondblclick=e=>{if(!suppressNextTabClick&&e.button===0&&!e.target.closest("button")){e.preventDefault();send("close",t.id)}};
  row.oncontextmenu=e=>{e.preventDefault();openTabMenu(t.id)};
- row.ondragstart=e=>{dragId=t.id;e.dataTransfer.setData("text/plain",String(t.id));e.dataTransfer.effectAllowed="move"};
- row.ondragend=()=>{dragId=null;$$(".vdrop").forEach(el=>el.classList.remove("vdrop"))};
- row.ondragover=e=>{e.preventDefault();row.classList.add("vdrop")};
- row.ondragleave=()=>row.classList.remove("vdrop");
- row.ondrop=e=>{
-  e.preventDefault();e.stopPropagation();row.classList.remove("vdrop");
-  if(!dragId||dragId===t.id)return;
-  const srcTab=(state.tabs||[]).find(x=>x.id===dragId);
-  if(srcTab&&srcTab.groupId!==t.groupId)send("tabGroup",{tabId:dragId,groupId:t.groupId||""});
-  send("move",[dragId,t.id]);
- };
  return row;
 }
 
@@ -164,12 +305,6 @@ function renderVerticalTabs(){
    if(e.target.closest("button"))return;
    send("groupToggle",g.id);
   };
-  head.ondragover=e=>{e.preventDefault();head.classList.add("vdrop")};
-  head.ondragleave=()=>head.classList.remove("vdrop");
-  head.ondrop=e=>{
-   e.preventDefault();e.stopPropagation();head.classList.remove("vdrop");
-   if(dragId)send("tabGroup",{tabId:dragId,groupId:g.id});
-  };
   wrap.append(head);
 
   const visible=g.collapsed&&!q?shown.filter(t=>t.id===state.id):shown;
@@ -188,9 +323,6 @@ function renderVerticalTabs(){
   const sep=document.createElement("div");
   sep.className="vgroupSep vtabsOnlyFull";
   sep.textContent="Открытые вкладки";
-  sep.ondragover=e=>{e.preventDefault();sep.classList.add("vdrop")};
-  sep.ondragleave=()=>sep.classList.remove("vdrop");
-  sep.ondrop=e=>{e.preventDefault();sep.classList.remove("vdrop");if(dragId)send("tabGroup",{tabId:dragId,groupId:""})};
   frag.append(sep);
  }
  for(const t of ungrouped)frag.append(buildVtabRow(t,false));
@@ -204,12 +336,6 @@ function renderVerticalTabs(){
 
  list.replaceChildren(frag);
  if(focusKey)Array.from(list.querySelectorAll("[data-focus-key]")).find(el=>el.dataset.focusKey===focusKey)?.focus({preventScroll:true});
- list.ondragover=e=>e.preventDefault();
- list.ondrop=e=>{
-  if(e.target!==list)return;
-  e.preventDefault();
-  if(dragId)send("tabGroup",{tabId:dragId,groupId:""});
- };
 }
 
 function renderTray(){
@@ -294,6 +420,8 @@ function renderTabMenu(){
   '<div class="group">'+
    '<button class="row menuitem" data-tact="select" data-tid="'+t.id+'">'+icon("arrow")+'Перейти к вкладке</button>'+
    '<button class="row menuitem" data-tact="duplicate" data-tid="'+t.id+'">'+icon("duplicate")+'Дублировать вкладку</button>'+
+   '<button class="row menuitem" data-tact="movePrev" data-tid="'+t.id+'">'+icon(p.verticalTabs!==false?"chevronRight":"back")+(p.verticalTabs!==false?"Переместить вверх":"Переместить влево")+'</button>'+
+   '<button class="row menuitem" data-tact="moveNext" data-tid="'+t.id+'">'+icon(p.verticalTabs!==false?"chevronDown":"forward")+(p.verticalTabs!==false?"Переместить вниз":"Переместить вправо")+'</button>'+
    (t.url?'<button class="row menuitem" data-tact="translate" data-tid="'+t.id+'">'+icon("translate")+'Перевести страницу</button>':"")+
    (t.audio||t.muted?'<button class="row menuitem" data-tact="mute" data-tid="'+t.id+'">'+icon(t.muted?"audio":"mute")+(t.muted?"Включить звук":"Отключить звук")+'</button>':"")+
    '<button class="row menuitem warn" data-tact="close" data-tid="'+t.id+'">'+icon("x")+'Закрыть вкладку</button>'+
@@ -465,6 +593,8 @@ function featuresClick(d){
   const tid=+d.tid;
   if(d.tact==="select")send("select",tid);
   else if(d.tact==="duplicate")send("duplicate",tid);
+  else if(d.tact==="movePrev")send("moveStep",{tabId:tid,delta:-1,sameGroup:p.verticalTabs!==false});
+  else if(d.tact==="moveNext")send("moveStep",{tabId:tid,delta:1,sameGroup:p.verticalTabs!==false});
   else if(d.tact==="mute")send("mute",tid);
   else if(d.tact==="close")send("close",tid);
   else if(d.tact==="translate"){if(tid!==state.id)send("select",tid);send("translatePage")}

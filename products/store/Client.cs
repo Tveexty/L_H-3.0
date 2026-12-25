@@ -46,7 +46,7 @@ internal sealed class Client : Form
                 var path = new Uri(e.Request.Uri).AbsolutePath.TrimStart('/');
                 if (path.Length == 0) path = "index.html";
                 var mime = path switch {
-                    "index.html" => "text/html", "dusk.jpg" => "image/jpeg", "app.js" or "ui.js" => "text/javascript", "style.css" => "text/css", _ => ""
+                    "index.html" => "text/html", "store-hero.jpg" => "image/jpeg", "app.js" or "ui.js" => "text/javascript", "style.css" => "text/css", _ => ""
                 };
                 var body = mime == "" ? null : Assembly.GetExecutingAssembly().GetManifestResourceStream("client."+path);
                 e.Response = engine.CreateWebResourceResponse(body, body == null ? 404 : 200, body == null ? "Missing" : "OK",

@@ -271,7 +271,7 @@ input::placeholder {
   padding: 30px 4%;
   background:
     linear-gradient(92deg, #101633ed 0%, #21224980 42%, transparent 77%),
-    #263164 url('dusk.jpg') center 56% / cover;
+    #263164 url('store-hero.jpg') center 56% / cover;
 }
 .spotlight.store {
   background-position: center 15%;
@@ -554,7 +554,7 @@ output:not(:empty) {
     min-height: 218px;
     padding: 20px;
     background-image:
-      linear-gradient(86deg, #121b3bcf, #121b3b10), url('dusk.jpg');
+      linear-gradient(86deg, #121b3bcf, #121b3b10), url('store-hero.jpg');
   }
   .spotlight h1 {
     max-width: 9em;
