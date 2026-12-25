@@ -9,7 +9,7 @@ import { usePhoneFeed } from './utils/phoneFeed';
  */
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { LumaModularAppHost } from './components/LumaModularAppHost';
+import { addonFor, installedWindow, isMissing, refreshInstalled, useMissingApps } from './components/installedApps';
 
 
 import { LumaVoiceAssistant } from './components/LumaVoiceAssistant';
@@ -227,7 +227,7 @@ import {
 
 
 
-import { DEFAULT_SCENARIOS, LumaScenarioRule, LumaScenariosWindow } from './components/LumaScenariosWindow';
+import { DEFAULT_SCENARIOS, LumaScenarioRule } from './components/scenarioRules';
 
 import type {
   PowerProfile,
@@ -368,13 +368,14 @@ function withLazyWindow<T extends React.ComponentType<any>>(
   return Wrapped;
 }
 
+const LumaScenariosWindow = installedWindow<typeof import('./components/LumaScenariosWindow').LumaScenariosWindow>('scenarios');
 const LumaRoadmapPanel = withLazyWindow(() => import('./components/LumaRoadmapPanel'));
 const LumaAutonomyPanel = withLazyWindow(() => import('./components/LumaAutonomyPanel').then(m=>({default:m.LumaAutonomyPanel})));
 const LumaBrowserWindow = withLazyWindow(() => import('./components/LumaBrowserWindow').then(m=>({default:m.LumaBrowserWindow})));
 const LumaDisplayBrightnessPanel = withLazyWindow(() => import('./components/LumaDisplayBrightnessPanel').then(m=>({default:m.LumaDisplayBrightnessPanel})));
 const LumaBattery20Panel = withLazyWindow(() => import('./components/LumaBattery20Panel').then(m=>({default:m.LumaBattery20Panel})));
 const LumaSystem20Panel = withLazyWindow(() => import('./components/LumaSystem20Panel').then(m=>({default:m.LumaSystem20Panel})));
-const LumaVPNPanel = withLazyWindow(() => import('./components/LumaVPNPanel').then(m=>({default:m.LumaVPNPanel})));
+const LumaVPNPanel = installedWindow<typeof import('./components/LumaVPNPanel').LumaVPNPanel>('luma_vpn');
 const LumaFaceIDPanel = withLazyWindow(() => import('./components/LumaFaceIDPanel').then(m=>({default:m.LumaFaceIDPanel})));
 const LumaAI20SettingsPanel = withLazyWindow(() => import('./components/LumaAI20SettingsPanel').then(m=>({default:m.LumaAI20SettingsPanel})));
 const LumaBatteryPanel = withLazyWindow(() => import('./components/LumaBatteryPanel').then(m=>({default:m.LumaBatteryPanel})));
@@ -405,21 +406,11 @@ const LumaVirtualMemoryPanel = withLazyWindow(() => import('./components/LumaVir
 const LumaRamOptimizerCard = withLazyWindow(() => import('./components/LumaVirtualMemoryPanel').then(m => ({ default: m.LumaRamOptimizerCard })));
 const LumaWifiPickerPanel = withLazyWindow(() => import('./components/LumaConnectivityPicker').then(m => ({ default: m.LumaWifiPickerPanel })));
 const LumaSmartClipboardModal = withLazyWindow(() => import('./components/LumaSmartClipboardModal').then(m => ({ default: m.LumaSmartClipboardModal })));
-const LumaOfficeSuiteWindow = withLazyWindow(() =>
-  import('./components/LumaOfficeSuiteWindow').then((m) => ({ default: m.LumaOfficeSuiteWindow }))
-);
-const LumaCutStudioWindow = withLazyWindow(() =>
-  import('./components/LumaCutStudioWindow').then((m) => ({ default: m.LumaCutStudioWindow }))
-);
-const LumaCodeStudioWindow = withLazyWindow(() =>
-  import('./components/LumaCodeStudioWindow').then((m) => ({ default: m.LumaCodeStudioWindow }))
-);
-const LumaPhotoEditorWindow = withLazyWindow(() =>
-  import('./components/LumaPhotoEditorWindow').then((m) => ({ default: m.LumaPhotoEditorWindow }))
-);
-const LumaGamepadStudioWindow = withLazyWindow(() =>
-  import('./components/LumaGamepadStudioWindow').then((m) => ({ default: m.LumaGamepadStudioWindow }))
-);
+const LumaOfficeSuiteWindow = installedWindow<typeof import('./components/LumaOfficeSuiteWindow').LumaOfficeSuiteWindow>('office_suite');
+const LumaCutStudioWindow = installedWindow<typeof import('./components/LumaCutStudioWindow').LumaCutStudioWindow>('cut_studio');
+const LumaCodeStudioWindow = installedWindow<typeof import('./components/LumaCodeStudioWindow').LumaCodeStudioWindow>('code_studio');
+const LumaPhotoEditorWindow = installedWindow<typeof import('./components/LumaPhotoEditorWindow').LumaPhotoEditorWindow>('photo_editor');
+const LumaGamepadStudioWindow = installedWindow<typeof import('./components/LumaGamepadStudioWindow').LumaGamepadStudioWindow>('gamepad_studio');
 const LumaUninstallerWindow = withLazyWindow(() =>
   import('./components/LumaUninstallerWindow').then((m) => ({ default: m.LumaUninstallerWindow }))
 );
@@ -429,40 +420,22 @@ const LumaTaskManagerWindow = withLazyWindow(() =>
 const LumaExplorerWindow = withLazyWindow(() =>
   import('./components/LumaExplorerWindow').then((m) => ({ default: m.LumaExplorerWindow }))
 );
-const LumaConnect20Window = withLazyWindow(() =>
-  import('./components/LumaConnect20Window').then((m) => ({ default: m.LumaConnect20Window }))
-);
-const LumaNotesCanvasWindow = withLazyWindow(() =>
-  import('./components/LumaNotesCanvasWindow').then((m) => ({ default: m.LumaNotesCanvasWindow }))
-);
+const LumaConnect20Window = installedWindow<typeof import('./components/LumaConnect20Window').LumaConnect20Window>('connect20');
+const LumaNotesCanvasWindow = installedWindow<typeof import('./components/LumaNotesCanvasWindow').LumaNotesCanvasWindow>('notes_canvas');
 const LumaOxygenConnectWindow = withLazyWindow(() =>
   import('./components/LumaOxygenConnectWindow').then((m) => ({ default: m.LumaOxygenConnectWindow }))
 );
 const LumaSystemUtilitiesWindow = withLazyWindow(() =>
   import('./components/LumaSystemUtilitiesWindow').then((m) => ({ default: m.LumaSystemUtilitiesWindow }))
 );
-const LumaTrackerWindow = withLazyWindow(() =>
-  import('./components/LumaTrackerWindow').then((m) => ({ default: m.LumaTrackerWindow }))
-);
+const LumaTrackerWindow = installedWindow<typeof import('./components/LumaTrackerWindow').LumaTrackerWindow>('tracker');
 const LumaTrashWindow = withLazyWindow(() =>
   import('./components/LumaTrashWindow').then((m) => ({ default: m.LumaTrashWindow }))
 );
-const LumaCalculatorWindow = withLazyWindow(() =>
-  import('./components/LumaCalculatorWindow').then((m) => ({ default: m.LumaCalculatorWindow }))
-);
-const LumaCalendarWindow = withLazyWindow(() =>
-  import('./components/LumaCalendarWindow').then((m) => ({ default: m.LumaCalendarWindow }))
-);
-const LumaDeveloperSdkStudio = withLazyWindow(() =>
-  import('./components/LumaDeveloperSdkStudio').then((m) => ({ default: m.LumaDeveloperSdkStudio }))
-);
-const LumaBroadcastStudioWindow = withLazyWindow(() =>
-  import('./components/LumaBroadcastStudioWindow').then((m) => ({ default: m.LumaBroadcastStudioWindow }))
-);
-const LumaAppStoreWindow = withLazyWindow(() =>
-  import('./components/LumaAppStoreWindow').then((m) => ({ default: m.LumaAppStoreWindow }))
-);
-
+const LumaCalculatorWindow = installedWindow<typeof import('./components/LumaCalculatorWindow').LumaCalculatorWindow>('calculator');
+const LumaCalendarWindow = installedWindow<typeof import('./components/LumaCalendarWindow').LumaCalendarWindow>('calendar');
+const LumaDeveloperSdkStudio = installedWindow<typeof import('./components/LumaDeveloperSdkStudio').LumaDeveloperSdkStudio>('sdk_studio');
+const LumaBroadcastStudioWindow = installedWindow<typeof import('./components/LumaBroadcastStudioWindow').LumaBroadcastStudioWindow>('broadcast_studio');
 const ICON_MAP: Record<string, React.ComponentType<{ className?: string }>> = {
   Gamepad2,
   Globe,
@@ -528,6 +501,8 @@ type DexWinId =
   | 'superdevice'
   | 'broadcast_studio'
   | 'app_store'
+  | 'sdk_studio'
+  | 'luma_vpn'
   | 'luma_browser';
 type AnimationPreset = 'harmony7' | 'standard' | 'spring' | 'glide' | 'silk' | 'elastic' | 'none';
 type TaskbarSizePreset = 'compact' | 'standard' | 'large';
@@ -820,6 +795,8 @@ const INITIAL_WINDOWS: Record<DexWinId, DexWinState> = {
   photo_editor: { open: false, minimized: false, z: 20, desktop: 1 },
   superdevice: { open: false, minimized: false, z: 20, desktop: 1 },
   broadcast_studio: { open: false, minimized: false, z: 20, desktop: 1 },
+  sdk_studio: { open: false, minimized: false, z: 20, desktop: 1 },
+  luma_vpn: { open: false, minimized: false, z: 20, desktop: 1 },
   app_store: { open: false, minimized: false, z: 20, desktop: 1 },
   luma_browser: { open: false, minimized: false, z: 20, desktop: 1 },
 };
@@ -943,31 +920,20 @@ export default function App() {
     }
     return true;
   });
-  const [uninstalledStoreApps, setUninstalledStoreApps] = useState<string[]>([]);
+  const uninstalledStoreApps = useMissingApps();
+  const [storeTarget, setStoreTarget] = useState('');
+  const storeFrame = useRef<HTMLIFrameElement>(null);
+  const showStoreProduct = (id: string) => {
+    storeFrame.current?.contentWindow?.postMessage({showProduct: id}, location.origin);
+    setStoreTarget(id);
+  };
   const [voiceAssistantOpen, setVoiceAssistantOpen] = useState<boolean>(false);
   const [browserInitialUrl, setBrowserInitialUrl] = useState<string | null>(null);
   const [customSystemApps, setCustomSystemApps] = useState<CustomSystemAppSpec[]>([]);
   const [openCustomApps, setOpenCustomApps] = useState<{ id: string; z: number; minimized?: boolean; reloadKey: number }[]>([]);
 
   useEffect(() => {
-    const syncUninstalledApps = async () => {
-      try {
-        const r = await fetch('/api/kernel/store/apps', { cache: 'no-store' });
-        if (!r.ok) return;
-        const d = await r.json();
-        if (Array.isArray(d?.uninstalled_ids)) {
-          setUninstalledStoreApps(d.uninstalled_ids);
-        }
-      } catch {
-        /* offline */
-      }
-    };
-    void syncUninstalledApps();
-    const onModulesChanged = () => {
-      void syncUninstalledApps();
-    };
-    window.addEventListener('luma-store-modules-changed', onModulesChanged);
-    return () => window.removeEventListener('luma-store-modules-changed', onModulesChanged);
+    void refreshInstalled().catch(() => {});
   }, []);
 
   const launchCustomSystemApp = (appId: string) => {
@@ -1046,15 +1012,6 @@ export default function App() {
       /* ignore */
     }
   }, [showTaskbarWeather]);
-
-  useEffect(() => {
-    fetch('/api/kernel/store/apps')
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => {
-        if (Array.isArray(d?.uninstalled_ids)) setUninstalledStoreApps(d.uninstalled_ids);
-      })
-      .catch(() => {});
-  }, []);
 
   // --- Theme, Desktop Grid & Appearance Settings (ALL Choices Preserved!) ---
   const [themeKey, setThemeKey] = useState<ThemeKey>(
@@ -2033,7 +1990,6 @@ export default function App() {
   // Luma OS 1.4 Boron: Cinematic Update Animation Preview, SDK v3.0 Studio, Kernel Diagnostics & Global Widget Styling
   const [updateCinemaDemo, setUpdateCinemaDemo] = useState<GitHubUpdateProgress | null>(null);
   const [updateCinemaDismissed, setUpdateCinemaDismissed] = useState<boolean>(false);
-  const [pluginsTab, setPluginsTab] = useState<'catalog' | 'sdk_studio'>('catalog');
   const [kernelDiag, setKernelDiag] = useState<{
     go_version?: string;
     goroutines?: number;
@@ -2393,6 +2349,7 @@ export default function App() {
       privateVault: true,
     };
   });
+  const scenariosActive = enabledFeatures.scenarios && !uninstalledStoreApps.includes('scenarios');
   const [localNotifications, setHubNotifications] = useState<ShadeNotificationItem[]>([]);
   const hubNotifications = useMemo(() => [...phoneFeed.cards, ...localNotifications]
     .sort((a,b) => (b.timestamp || 0) - (a.timestamp || 0)), [phoneFeed.cards,localNotifications]);
@@ -3200,21 +3157,16 @@ export default function App() {
       launchCustomSystemApp(rawStr.slice('custom:'.length));
       return;
     }
-    if (rawStr === 'luma_vpn' || rawStr === 'vpn' || rawStr === 'settings_vpn') {
-      return openWindow('settings', 'vpn');
+    const addon = addonFor(rawStr === 'settings_vpn' ? 'vpn' : rawStr);
+    if (addon && isMissing(addon.id)) {
+      showStoreProduct(addon.id);
+      return openWindow('app_store');
     }
     if (rawStr === 'luma_voice') {
-      if (uninstalledStoreApps.includes('luma_voice')) {
-        pushToast('Магазин приложений Luma', 'Luma Voice удалён — установите его в Магазине приложений', 'info');
-        return openWindow('app_store');
-      }
       setVoiceAssistantOpen(true);
       setStartMenuOpen(false);
       setControlCenterOpen(false);
       return;
-    }
-    if (rawStr === 'sdk_studio') {
-      setPluginsTab('sdk_studio');
     }
     const aliasMap: Record<string, DexWinId> = {
       connect20: 'superdevice',
@@ -3222,19 +3174,10 @@ export default function App() {
       notes_canvas: 'notes',
       gamepad_studio: 'gamepad',
       system_utils: 'utilities',
-      sdk_studio: 'plugins',
+      vpn: 'luma_vpn',
+      settings_vpn: 'luma_vpn',
     };
     const id = (aliasMap[rawStr] || rawId) as DexWinId;
-    if (
-      id !== 'app_store' &&
-      id !== 'settings' &&
-      id !== 'explorer' &&
-      (uninstalledStoreApps.includes(id) || uninstalledStoreApps.includes(rawStr))
-    ) {
-      pushToast('Магазин приложений Luma', 'Это приложение удалено — его можно вернуть в один клик в Магазине приложений', 'info');
-      rawId = 'app_store';
-      return openWindow('app_store');
-    }
     if (id === 'ai') {
       setAi20Open(true);
       setControlCenterOpen(false);
@@ -3244,10 +3187,6 @@ export default function App() {
       return;
     }
     if (rawStr === 'luma_browser') {
-      if (uninstalledStoreApps.includes('luma_browser')) {
-        pushToast('Магазин приложений Luma', 'Luma Browser удалён — установите его в Магазине приложений', 'info');
-        return openWindow('app_store');
-      }
       setStartMenuOpen(false);
       setControlCenterOpen(false);
       void (async () => {
@@ -3297,12 +3236,34 @@ export default function App() {
     setTaskbarCtxMenu(null);
   };
 
+  const storeOpenRef = useRef(openWindow);
+  storeOpenRef.current = openWindow;
+  useEffect(() => {
+    const show = (e: Event) => {
+      const id = (e as CustomEvent<string>).detail;
+      if (addonFor(id)) {
+        showStoreProduct(id);
+        storeOpenRef.current('app_store');
+      }
+    };
+    const receive = (e: MessageEvent) => {
+      if (e.origin !== location.origin || !storeFrame.current || e.source !== storeFrame.current.contentWindow) return;
+      const id = e.data?.launch;
+      if (e.data?.changed) void refreshInstalled().catch(() => {});
+      if (e.data?.customChanged) window.dispatchEvent(new Event('luma-custom-apps-changed'));
+      if (typeof id === 'string' && (addonFor(id) || id.startsWith('custom:') || id === 'luma_browser')) {
+        void refreshInstalled().then(() => storeOpenRef.current(id)).catch(() => {});
+      }
+    };
+    window.addEventListener('message', receive);
+    window.addEventListener('luma-show-product', show);
+    return () => {
+      window.removeEventListener('message', receive);
+      window.removeEventListener('luma-show-product', show);
+    };
+  }, []);
+
   const openLumaBrowserUrl = (url?: string) => {
-    if (uninstalledStoreApps.includes('luma_browser')) {
-      pushToast('Магазин приложений Luma', 'Luma Browser удалён — установите его в Магазине приложений', 'info');
-      openWindow('app_store');
-      return;
-    }
     void (async () => {
       try {
         const r = await fetch('/api/kernel/browser/standalone', {
@@ -3364,6 +3325,7 @@ export default function App() {
   const handleTogglePrivateDesktop=()=>{void requestVault()};
 
   const handleToggleVpnQuick = async () => {
+    if (!vpnConnected && isMissing('luma_vpn')) return openWindow('luma_vpn');
     try {
       if (vpnConnected) {
         await fetch('/api/kernel/vpn/disconnect', { method: 'POST' });
@@ -3975,17 +3937,14 @@ export default function App() {
       }
       if (forcedMode === 'office' || (forcedMode === 'auto' && isOffice && sysHandlers.office_in_luma)) {
         openWindow('office');
-        pushToast('Luma Office Pro', `Открыт документ: ${displayName || clean.split(/[\\/]/).pop()}`, 'info');
         return;
       }
       if (forcedMode === 'media' || (forcedMode === 'auto' && isMedia)) {
         openWindow('cut_studio');
-        pushToast('Luma Cut Studio', `Медиафайл открыт в системе: ${displayName || clean.split(/[\\/]/).pop()}`, 'info');
         return;
       }
       if (forcedMode === 'code' || (forcedMode === 'auto' && isCode && sysHandlers.code_in_luma)) {
         openWindow('code_studio');
-        pushToast('Luma Code Studio', `Файл открыт в IDE: ${displayName || clean.split(/[\\/]/).pop()}`, 'info');
         return;
       }
       openExplorerAt(clean.replace(/[\\/][^\\/]+$/, '') || '~');
@@ -4005,7 +3964,12 @@ export default function App() {
       es.onmessage = (ev) => {
         try {
           const msg = JSON.parse(ev.data);
-          if (msg?.type === 'open' && msg?.item?.path) {
+          if (msg?.type === 'open' && msg.item?.mode === 'store') {
+            void refreshInstalled().then(() => {
+              if (addonFor(msg.item.name)) storeOpenRef.current(msg.item.name);
+              storeFrame.current?.contentWindow?.postMessage({inventoryChanged:true}, location.origin);
+            }).catch(() => {});
+          } else if (msg?.type === 'open' && msg?.item?.path) {
             openFileInLumaSystem(msg.item.path, msg.item.mode || 'auto', msg.item.name);
           }
         } catch {
@@ -5516,7 +5480,7 @@ export default function App() {
   const telemetryFiredAtRef = useRef<Record<string, number>>({});
 
   useEffect(() => {
-    if (!enabledFeatures.scenarios || !liveSystem) return;
+    if (!scenariosActive || !liveSystem) return;
     if (liveSystem.battery_present) {
       if (prevChargingRef.current !== null && prevChargingRef.current !== liveSystem.battery_charging) {
         const want = liveSystem.battery_charging ? 'power_ac' : 'power_battery';
@@ -5553,10 +5517,10 @@ export default function App() {
           executeScenarioRule(s);
         }
       });
-  }, [liveSystem, scenarios, enabledFeatures.scenarios, executeScenarioRule]);
+  }, [liveSystem, scenarios, scenariosActive, executeScenarioRule]);
 
   useEffect(() => {
-    if (!enabledFeatures.scenarios) return;
+    if (!scenariosActive) return;
     const id = window.setInterval(() => {
       const hhmm = new Date().toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
       if (lastMinuteFiredRef.current === hhmm) return;
@@ -5567,12 +5531,12 @@ export default function App() {
       }
     }, 15000);
     return () => window.clearInterval(id);
-  }, [scenarios, enabledFeatures.scenarios, executeScenarioRule]);
+  }, [scenarios, scenariosActive, executeScenarioRule]);
 
   useEffect(() => {
-    if (!vaultOpen || !enabledFeatures.scenarios) return;
+    if (!vaultOpen || !scenariosActive) return;
     scenarios.filter((s) => s.enabled && s.triggerType === 'vault_enter').forEach((s) => executeScenarioRule(s));
-  }, [vaultOpen, scenarios, enabledFeatures.scenarios, executeScenarioRule]);
+  }, [vaultOpen, scenarios, scenariosActive, executeScenarioRule]);
 
   // --- Lightweight 15-Second Host Windows Session Tracker (Tracks real open OS apps & checks daily limits!) ---
   const hostWindowsRef = useRef<HostWindowInfo[]>([]);
@@ -6736,13 +6700,14 @@ export default function App() {
   // --- Native Custom Alt+Tab (True MRU Order + Live Window Previews + Permanent Desktop→Window Switch Fix · 1.7 Oxygen) ---
   const altTabEntries: AltTabEntry[] = useMemo(() => {
     const lumaTitles: Partial<Record<DexWinId, string>> = {
+      app_store: 'Luma Store', sdk_studio: 'Developer SDK Studio', luma_vpn: 'Luma VPN Pro',
       apps: 'Приложения', explorer: 'Проводник', taskmgr: 'Диспетчер задач', terminal: 'Терминал',
       tracker: 'Трекер сессий', kernel: 'Ядро LumaCore 2.1.0', settings: 'Настройки', plugins: 'Расширения',
       island: 'Luma Capsule', spaces: 'Рабочие столы', ai: 'Luma AI 2.0', utilities: 'Службы ОС',
       calculator: 'Калькулятор', calendar: 'Календарь', trash: 'Корзина', scenarios: 'Сценарии',
       code_studio: 'Code Studio Pro', cut_studio: 'Cut Studio Pro', office: 'Luma Office Pro',
       gamepad: 'Luma Gamepad Studio', uninstaller: 'Luma Uninstaller', oxygen_connect: 'Luma Connect (Android)',
-      photo_editor: 'Luma Photo Studio', superdevice: 'Суперустройство (Экосистема)',
+      photo_editor: 'Luma Photo Studio', superdevice: 'Luma Connect', broadcast_studio: 'Luma Broadcast Studio',
     };
     const homeEntry: AltTabEntry & { _mru: number } = {
       key: 'luma_home_desktop',
@@ -8133,7 +8098,7 @@ export default function App() {
       }).catch(() => {});
       pushToast('Запуск', `${app.name} — добавлено на панель задач`, 'info');
       triggerIslandPulse('Запуск', app.name, 'app');
-      if (enabledFeatures.scenarios) {
+      if (scenariosActive) {
         const lowerApp = `${app.id} ${app.name} ${app.url || ''}`.toLowerCase();
         scenarios
           .filter(
@@ -8816,18 +8781,18 @@ export default function App() {
   const allRawTaskbarApps: { id: DexWinId; label: string; icon: React.ReactNode; pinned: boolean }[] = [
     { id: 'explorer', label: t('explorer', 'Проводник'), icon: <FolderOpen className="w-5 h-5" />, pinned: true },
     { id: 'luma_browser', label: 'Luma Browser', icon: <Globe className="w-5 h-5 text-blue-400" />, pinned: true },
-    { id: 'app_store', label: 'Магазин Luma', icon: <ShoppingBag className="w-5 h-5 text-cyan-400" />, pinned: true },
+    { id: 'app_store', label: 'Luma Store', icon: <ShoppingBag className="w-5 h-5 text-cyan-400" />, pinned: true },
     { id: 'broadcast_studio', label: 'Broadcast Studio', icon: <Radio className="w-5 h-5 text-rose-400" />, pinned: true },
     { id: 'apps', label: t('apps', 'Приложения'), icon: <AppWindow className="w-5 h-5" />, pinned: true },
     { id: 'notes', label: 'Заметки', icon: <StickyNote className="w-5 h-5 text-amber-400" />, pinned: true },
     { id: 'superdevice', label: 'Luma Connect', icon: <Smartphone className="w-5 h-5 text-sky-400" />, pinned: true },
     { id: 'photo_editor', label: 'Фотостудия', icon: <Image className="w-5 h-5 text-sky-400" />, pinned: true },
     { id: 'oxygen_connect', label: 'Luma Connect Web', icon: <Smartphone className="w-5 h-5 text-cyan-400" />, pinned: false },
-    { id: 'office', label: 'Office Studio', icon: <FileText className="w-5 h-5" />, pinned: true },
+    { id: 'office', label: 'Luma Office Suite', icon: <FileText className="w-5 h-5" />, pinned: true },
     ...(enabledFeatures.calendar ? [{ id: 'calendar' as DexWinId, label: 'Календарь', icon: <Calendar className="w-5 h-5" />, pinned: true }] : []),
     ...(enabledFeatures.codeStudio ? [{ id: 'code_studio' as DexWinId, label: 'Code Studio', icon: <Code2 className="w-5 h-5" />, pinned: true }] : []),
     ...(enabledFeatures.cutStudio ? [{ id: 'cut_studio' as DexWinId, label: 'Cut Studio', icon: <Film className="w-5 h-5" />, pinned: true }] : []),
-    ...(enabledFeatures.scenarios ? [{ id: 'scenarios' as DexWinId, label: 'Сценарии', icon: <Zap className="w-5 h-5" />, pinned: true }] : []),
+    ...(scenariosActive ? [{ id: 'scenarios' as DexWinId, label: 'Сценарии', icon: <Zap className="w-5 h-5" />, pinned: true }] : []),
     ...(enabledFeatures.trash ? [{ id: 'trash' as DexWinId, label: 'Корзина', icon: <Trash2 className="w-5 h-5" />, pinned: true }] : []),
     ...(enabledFeatures.ai ? [{ id: 'ai' as DexWinId, label: 'Luma AI', icon: <Sparkles className="w-5 h-5" />, pinned: false }] : []),
     { id: 'gamepad', label: 'Gamepad Studio', icon: <Gamepad2 className="w-5 h-5" />, pinned: true },
@@ -8839,10 +8804,12 @@ export default function App() {
     { id: 'kernel', label: t('kernel', 'Ядро'), icon: <Cpu className="w-5 h-5" />, pinned: true },
     { id: 'settings', label: t('settings', 'Настройки'), icon: <Settings className="w-5 h-5" />, pinned: true },
     { id: 'taskmgr', label: t('taskmgrFull', 'Диспетчер задач'), icon: <Activity className="w-5 h-5" />, pinned: false },
+    { id: 'sdk_studio', label: 'Developer SDK Studio', icon: <Code2 className="w-5 h-5" />, pinned: false },
+    { id: 'luma_vpn', label: 'Luma VPN Pro', icon: <Shield className="w-5 h-5" />, pinned: false },
     { id: 'plugins', label: 'Расширения', icon: <Puzzle className="w-5 h-5" />, pinned: false },
     { id: 'spaces', label: 'Пространства', icon: <Rocket className="w-5 h-5" />, pinned: false },
   ];
-  const rawTaskbarApps = allRawTaskbarApps.filter((app) => !uninstalledStoreApps.includes(app.id));
+  const rawTaskbarApps = allRawTaskbarApps.filter((app) => windows[app.id]?.open || !uninstalledStoreApps.includes(app.id));
   const taskbarApps = [...rawTaskbarApps].sort((a, b) => {
     const ia = taskbarOrder.indexOf(a.id);
     const ib = taskbarOrder.indexOf(b.id);
@@ -10217,7 +10184,6 @@ export default function App() {
           onMinimize={() => minimizeWindow('taskmgr')}
           onClose={() => closeWindow('taskmgr')}
         >
-          <LumaModularAppHost appId="taskmgr">
             <LumaTaskManagerWindow
             isDark={isDark}
             liveSystem={liveSystem}
@@ -10247,7 +10213,6 @@ export default function App() {
             onRotateKey={() => callLumaKernelRpc('security.rotate_key')}
             onPushToast={pushToast}
           />
-          </LumaModularAppHost>
         </DexWindow>
       )}
 
@@ -10277,7 +10242,6 @@ export default function App() {
           onMinimize={() => minimizeWindow('terminal')}
           onClose={() => closeWindow('terminal')}
         >
-          <LumaModularAppHost appId="terminal">
             <LumaTerminalWindow
             isDark={isDark}
             designStyle={designStyle}
@@ -10308,7 +10272,6 @@ export default function App() {
             onCallRpc={(m) => callLumaKernelRpc(m)}
             onClipboardUpdated={pushClipboardText}
           />
-          </LumaModularAppHost>
         </DexWindow>
         </React.Activity>
       )}
@@ -10694,14 +10657,12 @@ export default function App() {
             onMinimize={() => minimizeWindow('trash')}
             onClose={() => closeWindow('trash')}
           >
-            <LumaModularAppHost appId="trash">
             <LumaTrashWindow
               isDark={isDark}
               deleteAnimStyle={deleteAnimStyle}
               onCountChange={(c) => setTrashCount(c)}
               onNotify={(title, msg, kind) => pushToast(title, msg, kind === 'warn' ? 'warning' : kind || 'info')}
             />
-          </LumaModularAppHost>
           </DexWindow>
         </div>
       )}
@@ -10729,14 +10690,12 @@ export default function App() {
             onMinimize={() => minimizeWindow('scenarios')}
             onClose={() => closeWindow('scenarios')}
           >
-            <LumaModularAppHost appId="scenarios">
             <LumaScenariosWindow
               isDark={isDark}
               scenarios={scenarios}
               onChangeScenarios={setScenarios}
               onExecuteScenario={executeScenarioRule}
             />
-          </LumaModularAppHost>
           </DexWindow>
         </div>
       )}
@@ -10764,12 +10723,10 @@ export default function App() {
             onMinimize={() => minimizeWindow('code_studio')}
             onClose={() => closeWindow('code_studio')}
           >
-            <LumaModularAppHost appId="code_studio">
             <LumaCodeStudioWindow
               isDark={isDark}
               onNotify={(title, msg, kind) => pushToast(title, msg, kind === 'warn' ? 'warning' : kind || 'info')}
             />
-          </LumaModularAppHost>
           </DexWindow>
         </div>
       )}
@@ -10797,12 +10754,10 @@ export default function App() {
             onMinimize={() => minimizeWindow('cut_studio')}
             onClose={() => closeWindow('cut_studio')}
           >
-            <LumaModularAppHost appId="cut_studio">
             <LumaCutStudioWindow
               isDark={isDark}
               onNotify={(title, msg, kind) => pushToast(title, msg, kind === 'warn' ? 'warning' : kind || 'info')}
             />
-          </LumaModularAppHost>
           </DexWindow>
         </div>
       )}
@@ -10830,7 +10785,6 @@ export default function App() {
             onMinimize={() => minimizeWindow('office')}
             onClose={() => closeWindow('office')}
           >
-            <LumaModularAppHost appId="office_suite">
             <LumaOfficeSuiteWindow
               isDark={isDark}
               onNotify={(title, body, level) =>
@@ -10841,7 +10795,6 @@ export default function App() {
                 )
               }
             />
-          </LumaModularAppHost>
           </DexWindow>
         </div>
       )}
@@ -10870,13 +10823,11 @@ export default function App() {
             onMinimize={() => minimizeWindow('gamepad')}
             onClose={() => closeWindow('gamepad')}
           >
-            <LumaModularAppHost appId="gamepad_studio">
             <LumaGamepadStudioWindow
               kernelBase=""
               isDarkTheme={isDark}
               onNotify={(title, msg) => pushToast(title, msg, 'success')}
             />
-          </LumaModularAppHost>
           </DexWindow>
         </div>
       )}
@@ -10905,13 +10856,11 @@ export default function App() {
             onMinimize={() => minimizeWindow('uninstaller')}
             onClose={() => closeWindow('uninstaller')}
           >
-            <LumaModularAppHost appId="uninstaller">
             <LumaUninstallerWindow
               kernelBase=""
               isDarkTheme={isDark}
               onNotify={(title, msg) => pushToast(title, msg, 'success')}
             />
-          </LumaModularAppHost>
           </DexWindow>
         </div>
       )}
@@ -10973,7 +10922,6 @@ export default function App() {
             onMinimize={() => minimizeWindow('photo_editor')}
             onClose={() => closeWindow('photo_editor')}
           >
-            <LumaModularAppHost appId="photo_editor">
             <LumaPhotoEditorWindow
               key={photoEditorKey}
               initialPath={photoEditorPath}
@@ -10982,7 +10930,6 @@ export default function App() {
               onSetWallpaper={(url) => setWallpaperImageUrl(url)}
               onPushToast={pushToast}
             />
-          </LumaModularAppHost>
           </DexWindow>
         </div>
       )}
@@ -11011,13 +10958,11 @@ export default function App() {
             onMinimize={() => minimizeWindow('superdevice')}
             onClose={() => closeWindow('superdevice')}
           >
-            <LumaModularAppHost appId="connect20">
             <LumaConnect20Window
               isDark={isDark}
 
               onPushToast={pushToast}
             />
-          </LumaModularAppHost>
           </DexWindow>
         </div>
       )}
@@ -11046,23 +10991,73 @@ export default function App() {
             onMinimize={() => minimizeWindow('broadcast_studio')}
             onClose={() => closeWindow('broadcast_studio')}
           >
-            <LumaModularAppHost appId="broadcast_studio">
               <LumaBroadcastStudioWindow
                 isDark={isDark}
                 onPushToast={pushToast}
               />
-            </LumaModularAppHost>
           </DexWindow>
         </div>
       )}
 
       {/* WINDOW: LUMA APP STORE (2.0.5 STANDALONE MODULAR ADD-ONS & BATCH PER-APP GITHUB OTA) */}
+      {(['sdk_studio', 'luma_vpn'] as const).map((id) => windows[id].open && (
+        <div key={id} style={{ display: isWinVisible(id) ? 'contents' : 'none' }}>
+          <DexWindow
+            id={id}
+            title={id === 'sdk_studio' ? 'Developer SDK Studio' : 'Luma VPN Pro'}
+            icon={id === 'sdk_studio' ? <Code2 className="w-4 h-4" /> : <Shield className="w-4 h-4" />}
+            isDark={isDark}
+            designStyle={designStyle}
+            windowControlsStyle={windowControlsStyle}
+            taskbarPosition={taskbarPosition}
+            taskbarSizePx={effectiveTaskbarSizePx}
+            topBarOffsetPx={dualTaskbarMode ? 46 : topStatusBarMode === 'always' ? 32 : 0}
+            snapCommand={snapCommands[id] || null}
+            zIndex={getWinZ(id)}
+            alwaysOnTop={Boolean(windows[id].alwaysOnTop)}
+            onToggleAlwaysOnTop={() => toggleWindowAlwaysOnTop(id)}
+            initialWidth={960}
+            initialHeight={650}
+            onFocus={() => focusWindow(id)}
+            onMinimize={() => minimizeWindow(id)}
+            onClose={() => closeWindow(id)}
+          >
+            <div className="p-5">
+              {id === 'sdk_studio' ? (
+                <LumaDeveloperSdkStudio
+                  isDark={isDark}
+                  surfaceCls={surfaceCls}
+                  btnCls={btnCls}
+                  mutedCls={mutedCls}
+                  customThemes={Object.values(customThemes)}
+                  activeThemeKey={themeKey}
+                  onRegisterTheme={registerSdkTheme}
+                  onDeleteTheme={deleteSdkTheme}
+                  onApplyTheme={(id) => {
+                    const found = allThemesMap[id];
+                    if (found) {
+                      setThemeKey(id);
+                    }
+                  }}
+                  plugins={plugins}
+                  onRegisterPlugin={registerSdkPlugin}
+                  onDeletePlugin={deleteSdkPlugin}
+                  onRunPlugin={(p) => void handleRunPluginV2(p)}
+                  onNotify={pushToast}
+                />
+              ) : (
+                <LumaVPNPanel isDark={isDark} onStatusChange={setVpnConnected} onPushToast={pushToast} />
+              )}
+            </div>
+          </DexWindow>
+        </div>
+      ))}
+
       {windows.app_store.open && (
         <div style={{ display: isWinVisible('app_store') ? 'contents' : 'none' }}>
           <DexWindow
             id="app_store"
-            title="Магазин приложений Luma"
-            subtitle="Обновление доступно для модулей с опубликованным пакетом"
+            title="Luma Store"
             icon={<ShoppingBag className="w-4 h-4 text-cyan-400" />}
             isDark={isDark}
             designStyle={designStyle}
@@ -11078,15 +11073,10 @@ export default function App() {
             initialHeight={700}
             onFocus={() => focusWindow('app_store')}
             onMinimize={() => minimizeWindow('app_store')}
-            onClose={() => closeWindow('app_store')}
+            onClose={() => { setStoreTarget(''); closeWindow('app_store'); }}
           >
-            <LumaAppStoreWindow
-              isDark={isDark}
-              osVersion={liveSystem?.version || '2.2.1'}
-              onLaunchApp={(appId) => openWindow(appId)}
-              onUninstalledIdsChange={setUninstalledStoreApps}
-              onPushToast={pushToast}
-            />
+            <iframe ref={storeFrame} title="Luma Store" className="block h-full w-full border-0"
+              src={'/luma-store/#' + encodeURIComponent(storeTarget)} />
           </DexWindow>
         </div>
       )}
@@ -11221,9 +11211,7 @@ export default function App() {
             onMinimize={() => minimizeWindow('notes')}
             onClose={() => closeWindow('notes')}
           >
-            <LumaModularAppHost appId="notes_canvas">
               <LumaNotesCanvasWindow isDark={isDark} onPushToast={pushToast} />
-            </LumaModularAppHost>
           </DexWindow>
         </div>
       )}
@@ -11314,7 +11302,7 @@ export default function App() {
                     </div>
                     <div className="min-w-0 flex-1">
                       <div className="text-[11px] font-bold truncate">{customDeviceName || liveSystem?.hostname || 'Luma PC'}</div>
-                      <div className={`text-[10px] truncate ${mutedCls}`}>Luma OS {liveSystem?.version || '2.2.1'} · LumaCore-RS 4.0</div>
+                      <div className={`text-[10px] truncate ${mutedCls}`}>Luma OS {liveSystem?.version || '2.2.2'} · LumaCore-RS 4.0</div>
                     </div>
                   </button>
                 </div>
@@ -13440,14 +13428,14 @@ export default function App() {
                         id: `notif_${Date.now()}`,
                         app: 'LumaCore',
                         icon: 'Bell',
-                        title: `Проверка уведомлений Luma OS ${liveSystem?.version || '2.2.1'}`,
-                        message: `Система оповещений Luma OS ${liveSystem?.version || '2.2.1'} работает штатно.`,
+                        title: `Проверка уведомлений Luma OS ${liveSystem?.version || '2.2.2'}`,
+                        message: `Система оповещений Luma OS ${liveSystem?.version || '2.2.2'} работает штатно.`,
                         time: tStr,
                         unread: true,
                       },
                       ...prev,
                     ]);
-                    pushToast(`Luma OS ${liveSystem?.version || '2.2.1'}`, 'Тестовое уведомление доставлено', 'success');
+                    pushToast(`Luma OS ${liveSystem?.version || '2.2.2'}`, 'Тестовое уведомление доставлено', 'success');
                   }}
                   surfaceCls={surfaceCls}
                   btnCls={btnCls}
@@ -15210,14 +15198,14 @@ export default function App() {
               {settingsTab === 'about' && (() => {
                 const isRunningBeta = Boolean(liveSystem?.is_beta);
                 const activeBuildVer = isRunningBeta
-                  ? (liveSystem?.version || '2.2.1')
-                  : (liveSystem?.version || '2.2.1');
+                  ? (liveSystem?.version || '2.2.2')
+                  : (liveSystem?.version || '2.2.2');
                 const proDownloadHref = isRunningBeta
                   ? `/beta/LumaOS_${activeBuildVer}_Pro.exe`
-                  : '/LumaOS_2.2.1_Pro.exe';
+                  : '/LumaOS_2.2.2_Pro.exe';
                 const baseDownloadHref = isRunningBeta
                   ? `/beta/LumaOS_${activeBuildVer}_Base.exe`
-                  : '/LumaOS_2.2.1_Base.exe';
+                  : '/LumaOS_2.2.2_Base.exe';
                 const allVersionKeys = Object.keys(versionHistory??{});
                 const filteredEntries = Object.entries(versionHistory??{}).filter(([ver]) => {
                   if (changelogFilter === 'all') return true;
@@ -15472,11 +15460,11 @@ export default function App() {
         </DexWindow>
       )}
 
-      {/* WINDOW 6: PLUGINS MANAGER, STORE & DEVELOPER SDK v3.0 STUDIO */}
+      {/* Расширения */}
       {isWinVisible('plugins') && (
         <DexWindow
           id="plugins"
-          title="Расширения · Developer SDK v3.0"
+          title="Расширения"
           subtitle={`${plugins.filter((p) => p.enabled).length} активных · ${Object.keys(customThemes).length} польз. тем · /api/v3/sdk`}
           icon={<Puzzle className="w-4 h-4" />}
           isDark={isDark}
@@ -15510,52 +15498,11 @@ export default function App() {
                   REST API /api/v3/themes & /api/v3/plugins + window.LumaSDK + импорт/экспорт тем и плагинов для разработчиков
                 </div>
               </div>
-              <div className={`flex items-center gap-1 p-0.5 rounded-xl border ${btnCls}`}>
-                <button
-                  onClick={() => setPluginsTab('catalog')}
-                  className={`px-3 py-1 rounded-lg text-xs font-semibold cursor-pointer transition ${
-                    pluginsTab === 'catalog' ? 'bg-[var(--luma-accent)] text-white' : ''
-                  }`}
-                >
-                  Каталог ({plugins.length})
-                </button>
-                <button
-                  onClick={() => setPluginsTab('sdk_studio')}
-                  className={`px-3 py-1 rounded-lg text-xs font-semibold cursor-pointer transition inline-flex items-center gap-1 ${
-                    pluginsTab === 'sdk_studio' ? 'bg-[var(--luma-accent)] text-white' : ''
-                  }`}
-                >
-                  <Code2 className="w-3.5 h-3.5" />
-                  Студия SDK v3.0
-                </button>
-              </div>
+              <button onClick={() => openWindow('sdk_studio')}
+                className={`px-3 py-2 rounded-lg text-xs font-semibold inline-flex items-center gap-1 ${btnCls}`}>
+                <Code2 className="w-3.5 h-3.5" /> Developer SDK Studio
+              </button>
             </div>
-
-            {pluginsTab === 'sdk_studio' ? (
-              <LumaModularAppHost appId="sdk_studio">
-            <LumaDeveloperSdkStudio
-                isDark={isDark}
-                surfaceCls={surfaceCls}
-                btnCls={btnCls}
-                mutedCls={mutedCls}
-                customThemes={Object.values(customThemes)}
-                activeThemeKey={themeKey}
-                onRegisterTheme={registerSdkTheme}
-                onDeleteTheme={deleteSdkTheme}
-                onApplyTheme={(id) => {
-                  const found = allThemesMap[id];
-                  if (found) {
-                    setThemeKey(id);
-                  }
-                }}
-                plugins={plugins}
-                onRegisterPlugin={registerSdkPlugin}
-                onDeletePlugin={deleteSdkPlugin}
-                onRunPlugin={(p) => void handleRunPluginV2(p)}
-                onNotify={pushToast}
-              />
-          </LumaModularAppHost>
-            ) : (
             <div className="space-y-5">
             <div className="space-y-2">
               <div className={`text-[10px] font-mono uppercase tracking-wider ${mutedCls}`}>
@@ -15741,7 +15688,6 @@ export default function App() {
               </div>
             </div>
             </div>
-            )}
           </div>
         </DexWindow>
       )}
@@ -15829,7 +15775,6 @@ export default function App() {
           onMinimize={() => minimizeWindow('utilities')}
           onClose={() => closeWindow('utilities')}
         >
-          <LumaModularAppHost appId="system_utils">
             <LumaSystemUtilitiesWindow
               isDark={isDark}
               lang={lang}
@@ -15845,7 +15790,6 @@ export default function App() {
               onOpenCalculator={() => openWindow('calculator')}
               onPushToast={pushToast}
             />
-          </LumaModularAppHost>
         </DexWindow>
       )}
 
@@ -15875,9 +15819,7 @@ export default function App() {
           onMinimize={() => minimizeWindow('calculator')}
           onClose={() => closeWindow('calculator')}
         >
-          <LumaModularAppHost appId="calculator">
             <LumaCalculatorWindow isDark={isDark} lang={lang} />
-          </LumaModularAppHost>
         </DexWindow>
         </React.Activity>
       )}
@@ -15907,13 +15849,11 @@ export default function App() {
           onMinimize={() => minimizeWindow('calendar')}
           onClose={() => closeWindow('calendar')}
         >
-          <LumaModularAppHost appId="calendar">
             <LumaCalendarWindow
               isDark={isDark}
               accentHex={customAccentOverride || currentTheme.accentHex}
               onNotify={pushToast}
             />
-          </LumaModularAppHost>
         </DexWindow>
       )}
 
@@ -17729,7 +17669,6 @@ export default function App() {
           )}
 
           {/* Luma Voice Assistant Trigger (Alt+V) */}
-          {!uninstalledStoreApps.includes('luma_voice') && (
             <button
               type="button"
               onClick={() => {
@@ -17747,7 +17686,6 @@ export default function App() {
             >
               <Mic className="w-4 h-4" />
             </button>
-          )}
 
           {/* Absolute Far-Right Corner: Luma AI 2.0 3D Liquid Glass Orb */}
           <button
@@ -17836,7 +17774,7 @@ export default function App() {
                 <span className="hidden md:inline">Сейф</span>
               </button>
             )}
-            {enabledFeatures.scenarios && (
+            {scenariosActive && (
               <button
                 onClick={() => openWindow('scenarios')}
                 title="Сценарии автоматизации"
@@ -19308,6 +19246,7 @@ export default function App() {
       />
 
       {folderLauncherOpen && <LumaFolderLauncher
+        missingApps={uninstalledStoreApps}
         open={folderLauncherOpen}
         onClose={() => setFolderLauncherOpen(false)}
         isDark={isDark}
@@ -20669,7 +20608,7 @@ export default function App() {
         onOpenDynamicIslandSettings={() => openWindow('settings', 'island')}
         onOpenWirelessBattery={() => setWirelessMonitorFlyoutOpen(true)}
         onOpenWallpaperEngine={() => openWindow('settings', 'appearance')}
-        onOpenConnect={() => openWindow('connect')}
+        onOpenConnect={() => openWindow('connect20')}
         onOpenTaskMgr={() => openWindow('taskmgr')}
         onPushToast={pushToast}
       />
@@ -20943,7 +20882,7 @@ export default function App() {
             <div className={`p-3 rounded-xl border border-emerald-500/35 bg-emerald-500/10 text-[11px] flex items-start gap-2`}>
               <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
               <span>
-                Текущая сборка <b>{liveSystem?.version || '2.2.1'}</b> будет автоматически сохранена в <code>%APPDATA%/LumaOS/versions</code>, а все ваши виджеты, папки, обои и настройки останутся на месте.
+                Текущая сборка <b>{liveSystem?.version || '2.2.2'}</b> будет автоматически сохранена в <code>%APPDATA%/LumaOS/versions</code>, а все ваши виджеты, папки, обои и настройки останутся на месте.
               </span>
             </div>
 

@@ -13,7 +13,10 @@ root = Path(__file__).resolve().parents[1]
 client = 'https://client.luma.invalid/'
 envelope = json.loads((root/'products/catalog.json').read_text())
 packages = json.loads(base64.b64decode(envelope['payload']))['packages']
-for package in packages:
+windows = json.loads(base64.b64decode(json.loads((root/'products/windows.json').read_text())['payload']))['packages']
+assert len(windows)==15
+assert {p['id'] for p in windows} == {'browser'} | {p['id'] for p in json.loads((root/'products/addons.json').read_text())}
+for package in packages + windows:
     data = (root / package['path']).read_bytes()
     assert len(data) == package['size']
     assert hashlib.sha256(data).hexdigest() == package['hash']
@@ -55,7 +58,7 @@ with sync_playwright() as pw:
         page.on('pageerror',lambda e: errors.append(str(e)))
         page.goto(client)
         page.evaluate('p=>window.boot({platform:p,kind:"store"})',platform)
-        expect(page.locator('#view article')).to_have_count(4 if platform=='windows' else 2)
+        expect(page.locator('#view article')).to_have_count(15 if platform=='windows' else 2)
         assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
         assert page.evaluate('async env=>{try{await checked({...env,signature:"AAAA"});return false}catch{return true}}',envelope)
         if '--views' in sys.argv:
@@ -72,9 +75,21 @@ with sync_playwright() as pw:
         assert page.evaluate('window.goBack()')
         expect(page.locator('#query')).to_have_value('browser')
         page.fill('#query','')
-        page.get_by_role('button', name='Инструменты', exact=True).click()
-        expect(page.locator('.listing')).to_have_count(1)
-        expect(page.locator('.listing')).to_contain_text('Luma Store')
+        if platform=='windows':
+            page.get_by_role('button', name='Работа', exact=True).click()
+            expect(page.locator('.listing')).to_have_count(4)
+            page.locator('.identity').filter(has_text='Office').click()
+            expect(page.locator('.product')).to_contain_text('Luma OS 2.2.2+')
+            page.evaluate("installedChanged({office_suite:'2.2.1'})")
+            expect(page.locator('.product')).to_contain_text('Обновить')
+            page.evaluate("installedChanged({office_suite:'2.2.2'})")
+            expect(page.locator('.product')).to_contain_text('Удалить')
+            page.evaluate("installedChanged({})")
+            page.evaluate('window.goBack()')
+        else:
+            page.get_by_role('button', name='Инструменты', exact=True).click()
+            expect(page.locator('.listing')).to_have_count(1)
+            expect(page.locator('.listing')).to_contain_text('Luma Store')
         page.get_by_role('button', name='Все', exact=True).click()
         if platform != 'windows':
             page.evaluate("installedChanged({store:'1.1.0',browser:'3.0.0'})")

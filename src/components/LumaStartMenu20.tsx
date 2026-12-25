@@ -17,6 +17,7 @@ import {
   ShieldCheck,
   StickyNote,
   Globe,
+  ShoppingBag,
   Smartphone,
 } from 'lucide-react';
 
@@ -148,9 +149,9 @@ export const LumaStartMenu20: React.FC<LumaStartMenu20Props> = ({
     },
     {
       id: 'app_store',
-      label: 'Магазин Luma',
-      color: 'from-blue-500 to-cyan-500',
-      icon: <Globe className="w-6 h-6 text-white" />,
+      label: 'Luma Store',
+      color: 'from-teal-400 to-emerald-700',
+      icon: <ShoppingBag className="w-6 h-6 text-white" />,
       onLaunch: () => onOpenWindow('app_store'),
     },
     {

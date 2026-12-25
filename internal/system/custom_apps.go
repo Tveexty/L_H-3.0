@@ -337,7 +337,12 @@ func RegisterCustomAppsRoutes(mux *http.ServeMux) {
 			return
 		}
 		customAppsMu.Lock()
-		_ = os.RemoveAll(filepath.Join(customAppsRootDir(), req.ID))
+		if err := os.RemoveAll(filepath.Join(customAppsRootDir(), req.ID)); err != nil {
+			customAppsMu.Unlock()
+			w.WriteHeader(http.StatusInternalServerError)
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": "Не удалось удалить приложение"})
+			return
+		}
 		apps := listCustomAppsLocked()
 		customAppsMu.Unlock()
 		_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "apps": apps})

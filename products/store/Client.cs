@@ -46,7 +46,7 @@ internal sealed class Client : Form
                 var path = new Uri(e.Request.Uri).AbsolutePath.TrimStart('/');
                 if (path.Length == 0) path = "index.html";
                 var mime = path switch {
-                    "index.html" => "text/html", "dusk.jpg" => "image/jpeg", "app.js" or "ui.js" => "text/javascript", "style.css" => "text/css", _ => ""
+                    "windows.json" => "application/json", "index.html" => "text/html", "dusk.jpg" => "image/jpeg", "app.js" or "ui.js" => "text/javascript", "style.css" => "text/css", _ => ""
                 };
                 var body = mime == "" ? null : Assembly.GetExecutingAssembly().GetManifestResourceStream("client."+path);
                 e.Response = engine.CreateWebResourceResponse(body, body == null ? 404 : 200, body == null ? "Missing" : "OK",
@@ -54,8 +54,21 @@ internal sealed class Client : Form
             };
             core.NewWindowRequested += (_,e) => e.Handled = true;
             core.NavigationStarting += (_,e) => e.Cancel = e.Uri != ClientOrigin && !e.Uri.StartsWith(ClientOrigin+"#");
+#if LUMA_STORE
+            var packages = new ShellPackages();
+            FormClosed += (_,_) => packages.Dispose();
+            core.WebMessageReceived += async (_,e) => {
+                if (e.Source != ClientOrigin || app != "store") return;
+                var message = JsonSerializer.Deserialize<JsonElement>(e.WebMessageAsJson);
+                if (message.ValueKind != JsonValueKind.Object || !message.TryGetProperty("ticket", out var ticket)
+                    || ticket.ValueKind != JsonValueKind.Number || !ticket.TryGetInt32(out var ticketNumber)) return;
+                var result = await packages.Execute(message);
+                if (!IsDisposed && !view.IsDisposed && core.Source == ClientOrigin)
+                    core.PostWebMessageAsJson(JsonSerializer.Serialize(result));
+#else
             core.WebMessageReceived += (_,e) => {
                 if (e.Source == ClientOrigin) receive?.Invoke(JsonSerializer.Deserialize<JsonElement>(e.WebMessageAsJson));
+#endif
             };
             core.DOMContentLoaded += async (_,_) => {
                 if (core.Source == ClientOrigin) await core.ExecuteScriptAsync("window.boot("+JsonSerializer.Serialize(config)+")");

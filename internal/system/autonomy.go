@@ -167,32 +167,18 @@ func RegisterAutonomyRoutes(mux *http.ServeMux) {
 		cfg := GetAutonomyConfig()
 		browsers := detectInstalledBrowsers()
 
-		appStoreMu.Lock()
-		apps := buildAppStoreViewsLocked()
-		appStoreMu.Unlock()
-		installedCount := 0
-		removedCount := 0
-		standaloneCount := 0
-		for _, a := range apps {
-			if a.Standalone {
-				standaloneCount++
-			}
-			if a.Installed {
-				installedCount++
-			} else {
-				removedCount++
-			}
-		}
+		installedCount := len(appInventory().Installed)
+		total := len(supportedApps)
 
 		_ = json.NewEncoder(w).Encode(map[string]interface{}{
 			"ok":       true,
 			"config":   cfg,
 			"browsers": browsers,
 			"apps_summary": map[string]int{
-				"total":      len(apps),
-				"standalone": standaloneCount,
+				"total":      total,
+				"standalone": total,
 				"installed":  installedCount,
-				"removed":    removedCount,
+				"removed":    total - installedCount,
 			},
 		})
 	})

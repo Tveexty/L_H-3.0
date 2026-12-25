@@ -1,11 +1,9 @@
 package system
 
 import (
-	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -88,35 +86,5 @@ func TestCalendarDurability(t *testing.T) {
 	requestStore(t, mux, path, `{"sync_all":true,"events":[]}`, 200)
 	if !strings.Contains(requestStore(t, mux, path, "", 200), `"events":[]`) {
 		t.Fatal("last event not removed")
-	}
-}
-
-func TestStoreRequiresMatchingPackage(t *testing.T) {
-	isolatedConfig(t)
-	state, builtin, remote := appStoreState, appStoreBuiltinCache, appStoreRemoteCache
-	t.Cleanup(func() { appStoreState, appStoreBuiltinCache, appStoreRemoteCache = state, builtin, remote })
-	appStoreState, appStoreRemoteCache = nil, nil
-	const id = "test_stability"
-	for _, tc := range []struct {
-		version, bundle string
-		ok              bool
-	}{{"0.9", "package", false}, {"1.0", "", false}, {"1.0", "<p>widget</p>", true}} {
-		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if r.URL.Path == "/module.json" {
-				fmt.Fprintf(w, `{"id":"test_stability","version":%q}`, tc.version)
-			} else {
-				fmt.Fprint(w, tc.bundle)
-			}
-		}))
-		appStoreBuiltinCache = []StoreAppManifestEntry{{ID: id, Version: "1.0", BundleMode: "standalone", ModuleURL: server.URL + "/module.json", BundleURL: server.URL + "/bundle.html"}}
-		result := performSingleAppUpdate(id, false)
-		server.Close()
-		if result.OK != tc.ok {
-			t.Fatalf("%+v => %+v", tc, result)
-		}
-		_, err := os.Stat(filepath.Join(appStoreBaseDir(), "modules", id, "bundle.html"))
-		if (err == nil) != tc.ok || (appStoreState.InstalledVersions[id] != "") != tc.ok {
-			t.Fatalf("unexpected store state: %+v", result)
-		}
 	}
 }

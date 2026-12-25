@@ -636,3 +636,55 @@ output:not(:empty) {
 .listing {
   margin-bottom: 0;
 }
+.appIcon.office_suite {
+  background: linear-gradient(135deg, #709bff, #3043de);
+}
+.appIcon.photo_editor {
+  background: linear-gradient(135deg, #ff8068, #d52389);
+}
+.appIcon.cut_studio,
+.appIcon.gamepad_studio {
+  background: linear-gradient(135deg, #9953ff, #5231c5);
+}
+.appIcon.broadcast_studio {
+  background: linear-gradient(135deg, #f94984, #9228c2);
+}
+.appIcon.notes_canvas,
+.appIcon.scenarios {
+  background: linear-gradient(135deg, #ffb529, #db6807);
+}
+.appIcon.calendar {
+  background: linear-gradient(135deg, #ff815d, #df3434);
+}
+.appIcon.calculator,
+.appIcon.luma_vpn {
+  background: linear-gradient(135deg, #00c7be, #007f82);
+}
+.appIcon.code_studio,
+.appIcon.connect20 {
+  background: linear-gradient(135deg, #30bffc, #164dda);
+}
+.appIcon.sdk_studio {
+  background: linear-gradient(135deg, #c034f5, #841baa);
+}
+.appIcon.tracker {
+  background: linear-gradient(135deg, #13c87a, #04785b);
+}
+.management {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  color: #a2e5ce;
+  font-size: 0.94em;
+}
+.management button {
+  color: #ffb9bf;
+  background: #512c39;
+}
+.management button:hover {
+  background: #77364c;
+}
+.identity b {
+  overflow-wrap: anywhere;
+}

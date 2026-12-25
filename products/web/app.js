@@ -305,7 +305,7 @@ async function share() {
           esc(m.url) +
           '</p>' +
           row(
-            button('open:' + i, 'Открыть'),
+            button('openInbox:' + i, 'Открыть'),
             button('dismiss:' + i, 'Удалить'),
           ),
       ),
@@ -462,7 +462,7 @@ async function action(cmd) {
       return;
     case 'pair':
       return pair();
-    case 'open':
+    case 'openInbox':
       if (validUrl(inbox[id].url)) send({ open: inbox[id].url });
       return;
     case 'dismiss':
@@ -564,65 +564,291 @@ async function checked(envelope) {
     throw Error('Неверная подпись каталога');
   return JSON.parse(new TextDecoder().decode(payload)).packages;
 }
-async function update() {
+// Only the Windows Store can manage desktop packages. The embedded view uses
+// the same origin and session as the shell. The EXE uses a restricted native bridge.
+const embedded =
+  location.pathname.startsWith('/luma-store/') && window.parent !== window;
+const desktop = () => host.kind === 'store' && host.platform === 'windows';
+const pending = new Map();
+let ticket = 0,
+  connected = false,
+  damaged = [],
+  custom = [],
+  managedBrowser = false;
+let requested = embedded ? location.hash.slice(1) : '';
+const running = new Set();
+if (location.hostname === 'client.luma.invalid')
+  window.chrome?.webview?.addEventListener?.('message', (e) => {
+    const task = pending.get(e.data.ticket);
+    if (!task) return;
+    pending.delete(e.data.ticket);
+    clearTimeout(task.timer);
+    if (e.data.error) task.reject(Error(e.data.error));
+    else task.resolve(e.data.result);
+  });
+async function shell(operation, id = '', data) {
+  const browser = id === 'browser';
+  let value;
+  if (embedded) {
+    const url = browser
+      ? '/api/kernel/browser/standalone'
+      : '/api/kernel/store/' + operation + '?id=' + encodeURIComponent(id);
+    const r = await fetch(
+      url,
+      operation === 'apps'
+        ? { cache: 'no-store' }
+        : {
+            method: 'POST',
+            headers: {
+              'Content-Type': data
+                ? 'application/octet-stream'
+                : 'application/json',
+            },
+            body: data || JSON.stringify({ action: operation }),
+          },
+    );
+    if (!r.ok) throw Error((await r.text()).slice(0, 160) || 'Ошибка Luma OS');
+    value = await r.json();
+  } else {
+    if (!window.chrome?.webview)
+      throw Error('Для установки запустите Luma OS 2.2.2');
+    let encoded = '';
+    if (data)
+      for (let i = 0; i < data.length; i += 24576)
+        encoded += btoa(String.fromCharCode(...data.subarray(i, i + 24576)));
+    const n = ++ticket;
+    value = await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        pending.delete(n);
+        reject(Error('Нет ответа от Luma OS'));
+      }, 20000);
+      pending.set(n, { resolve, reject, timer });
+      send({ ticket: n, operation, id, data: encoded });
+    });
+  }
+  if (value?.ok === false)
+    throw Error(value.error || 'Не удалось выполнить действие');
+  return value;
+}
+let syncNumber = 0;
+async function inventory() {
+  if (!desktop()) return;
+  const n = ++syncNumber;
+  const [state, browser, localApps] = await Promise.all([
+    shell('apps').catch(() => null),
+    shell('apps', 'browser').catch(() => null),
+    embedded
+      ? fetch('/api/kernel/custom-apps', { cache: 'no-store' })
+          .then((r) => r.json())
+          .catch(() => null)
+      : null,
+  ]);
+  if (n !== syncNumber) return;
+  connected = state?.format === 1;
+  host.installed = connected ? state.installed : {};
+  damaged = state?.damaged || [];
+  managedBrowser = !!browser?.managed;
+  if (connected && browser?.version) host.installed.browser = browser.version;
+  custom = Array.isArray(localApps?.apps) ? localApps.apps : [];
+}
+function redraw() {
+  if (['store', 'library'].includes(current)) catalog();
+}
+async function reloadInventory() {
+  await inventory();
+  redraw();
+}
+function showProduct() {
+  if (!requested) return;
+  const product = packages.find((p) => p.id === requested && !p.rollback);
+  if (!product) return;
+  requested = '';
+  current = 'store';
+  detailsHash = product.hash;
+  menu();
+  redraw();
+}
+if (embedded) {
+  window.addEventListener('hashchange', () => {
+    requested = location.hash.slice(1);
+    showProduct();
+  });
+  window.addEventListener('message', (e) => {
+    if (e.origin !== location.origin || e.source !== window.parent) return;
+    if (e.data?.showProduct) {
+      requested = e.data.showProduct;
+      showProduct();
+    } else if (e.data?.inventoryChanged && !running.size)
+      void reloadInventory();
+  });
+}
+function installedState(p) {
+  const v = host.installed?.[p.id];
+  return !v
+    ? ''
+    : v.localeCompare(p.version, 'en', { numeric: true }) < 0
+      ? 'Обновить'
+      : 'Открыть';
+}
+async function manage(op, p) {
+  if (running.has(p.id)) return;
+  const browser = p.id === 'browser';
+  if (
+    op === 'uninstall' &&
+    !confirm(
+      'Удалить «' +
+        p.name +
+        '»? Документы и настройки сохранятся. Открытые окна продолжат работать до закрытия.',
+    )
+  )
+    return;
+  running.add(p.id);
+  redraw();
   try {
-    const r = await fetch(root + 'products/catalog.json', {
+    if (!connected) await inventory();
+    if (!connected)
+      throw Error('Запустите Luma OS 2.2.2 или новее и повторите попытку.');
+    if (op === 'open') {
+      if (embedded)
+        window.parent.postMessage(
+          { launch: browser ? 'luma_browser' : p.id },
+          location.origin,
+        );
+      else await shell('launch', p.id);
+      return;
+    }
+    if (op === 'uninstall') {
+      await shell('uninstall', p.id);
+      toast('Удалено · ' + p.name);
+    } else if (browser) {
+      let status = await shell('install', 'browser');
+      while (status.downloading) {
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+        status = await shell('apps', 'browser');
+      }
+      if (status.error || status.version !== p.version)
+        throw Error(status.error || 'Версия браузера не подтверждена');
+      toast('Luma Browser установлен');
+    } else {
+      await storeAction('download', String(packages.indexOf(p)));
+    }
+  } finally {
+    running.delete(p.id);
+    if (op === 'uninstall' || browser) await reloadInventory();
+    else redraw();
+    if (embedded && op === 'uninstall')
+      window.parent.postMessage({ changed: true }, location.origin);
+  }
+}
+function userApps() {
+  if (
+    !custom.length ||
+    current !== 'library' ||
+    !embedded ||
+    !['all', 'Установленные'].includes(category)
+  )
+    return '';
+  const list = custom
+    .map((a, i) => [a, i])
+    .filter(([a]) =>
+      a.name.toLowerCase().includes(search.trim().toLowerCase()),
+    );
+  return list.length
+    ? '<h2>Из Code Studio</h2><div class="listings">' +
+        list
+          .map(
+            ([a, i]) =>
+              '<article class="listing"><b>' +
+              esc(a.name) +
+              '</b>' +
+              row(
+                button('customOpen:' + i, 'Открыть', true),
+                button('customDelete:' + i, 'Удалить'),
+              ) +
+              '</article>',
+          )
+          .join('') +
+        '</div>'
+    : '';
+}
+
+async function update() {
+  const windows = desktop(),
+    key = windows ? 'desktopCatalog' : 'catalog';
+  const feed = windows ? 'windows.json' : 'catalog.json';
+  const synced = inventory();
+  if (windows && !packages.length) {
+    try {
+      const env = local[key]
+        ? JSON.parse(local[key])
+        : await (await fetch('windows.json')).json();
+      packages = await checked(env);
+      catalogStatus = 'Сохранённый каталог · проверка обновлений…';
+      await synced;
+      showProduct();
+      redraw();
+    } catch {}
+  }
+  try {
+    const r = await fetch(root + 'products/' + feed, {
       cache: 'no-store',
       credentials: 'omit',
+      signal: AbortSignal.timeout(12000),
     });
     if (!r.ok) throw Error('Каталог недоступен');
     const env = await r.json();
     const fresh = await checked(env);
-    if (local.catalog && local.catalog !== JSON.stringify(env)) {
-      const older = await checked(JSON.parse(local.catalog)).catch(() => []);
-      if (
-        older.some(
-          (p) =>
-            p.platform === 'windows' &&
-            fresh.some(
-              (n) =>
-                n.id === p.id &&
-                n.platform === p.platform &&
-                n.version !== p.version,
-            ),
-        )
-      )
-        local.previous = local.catalog;
-    }
+    const older = packages.find(
+      (p) => p.id === 'browser' && p.platform === 'windows' && !p.rollback,
+    );
+    const browser = fresh.find(
+      (p) => p.id === 'browser' && p.platform === 'windows',
+    );
+    if (
+      windows &&
+      older &&
+      browser &&
+      older.version !== browser.version &&
+      local[key]
+    )
+      local.previousDesktop = local[key];
     packages = fresh;
-    if (local.previous) {
-      const previous = await checked(JSON.parse(local.previous)).catch(
+    if (windows && local.previousDesktop) {
+      const previous = await checked(JSON.parse(local.previousDesktop)).catch(
         () => [],
       );
-      packages.push(
-        ...previous
-          .filter(
-            (p) =>
-              p.platform === 'windows' &&
-              fresh.some(
-                (n) =>
-                  n.id === p.id &&
-                  n.platform === p.platform &&
-                  n.version !== p.version,
-              ),
-          )
-          .map((p) => ({ ...p, rollback: true })),
+      const old = previous.find(
+        (p) => p.id === 'browser' && p.platform === 'windows',
       );
+      if (old && browser && old.version !== browser.version)
+        packages.push({ ...old, rollback: true });
     }
-    local.catalog = JSON.stringify(env);
+    local[key] = JSON.stringify(env);
     catalogStatus = 'Подпись каталога проверена';
   } catch (e) {
-    catalogStatus = local.catalog
+    packages = [];
+    if (local[key]) {
+      try {
+        packages = await checked(JSON.parse(local[key]));
+      } catch {
+        local.removeItem(key);
+      }
+    }
+    if (!packages.length && windows) {
+      try {
+        packages = await checked(await (await fetch('windows.json')).json());
+      } catch {}
+    }
+    catalogStatus = packages.length
       ? 'Сохранённый каталог · подпись проверена'
       : 'Каталог недоступен';
     toast(e.message);
-    if (local.catalog) packages = await checked(JSON.parse(local.catalog));
   }
-  if (['store', 'library'].includes(current)) {
-    const typing = document.activeElement?.id === 'query';
-    catalog();
-    if (typing) $('#query')?.focus();
-  }
+  await synced;
+  showProduct();
+  const typing = document.activeElement?.id === 'query';
+  redraw();
+  if (typing) $('#query')?.focus();
 }
 let search = '',
   category = 'all',
@@ -632,15 +858,22 @@ let search = '',
 const device = () =>
   ({ windows: 'Windows', android: 'Android', tv: 'Android TV' })[host.platform];
 const genre = (p) =>
-  ({ browser: 'Интернет', store: 'Инструменты' })[p.id] || 'Система';
+  p.category ||
+  { browser: 'Интернет', store: 'Инструменты' }[p.id] ||
+  'Система';
 const size = (p) =>
-  (p.size / 1048576).toLocaleString('ru', { maximumFractionDigits: 2 }) + ' МБ';
+  p.size < 1048576
+    ? Math.ceil(p.size / 1024) + ' КБ'
+    : (p.size / 1048576).toLocaleString('ru', { maximumFractionDigits: 2 }) +
+      ' МБ';
 const logo = (p) =>
   '<span aria-hidden="true" class="appIcon ' +
   esc(p.id) +
   '">' +
   icon(
-    { browser: 'globe', store: 'store', ospro: 'sparkle' }[p.id] || 'desktop',
+    p.icon ||
+      { browser: 'globe', store: 'store', ospro: 'sparkle' }[p.id] ||
+      'desktop',
   ) +
   '</span>';
 function tool(cmd, glyph, title, active = false) {
@@ -661,21 +894,46 @@ function tool(cmd, glyph, title, active = false) {
 function packageActions(p) {
   const index = packages.indexOf(p),
     saved = library().includes(p.id);
+  if (desktop()) {
+    const state = installedState(p);
+    const action =
+      state === 'Открыть'
+        ? 'open'
+        : p.id === 'browser' && !connected
+          ? 'download'
+          : 'install';
+    const label =
+      state ||
+      (damaged.includes(p.id)
+        ? 'Восстановить'
+        : action === 'download'
+          ? 'Скачать'
+          : 'Установить');
+    return (
+      '<div class="actions">' +
+      (running.has(p.id)
+        ? '<span class="installed">Подождите…</span>'
+        : button(action + ':' + index, label, true)) +
+      tool(
+        'favorite:' + index,
+        saved ? 'check' : 'bookmark',
+        saved ? 'Убрать из библиотеки' : 'В библиотеку',
+        saved,
+      ) +
+      '</div>'
+    );
+  }
   const installed = host.installed?.[p.id];
   const same =
     installed &&
     installed.localeCompare(p.version, 'en', { numeric: true }) >= 0;
-  const download = p.rollback
-    ? 'Скачать предыдущую'
-    : host.platform === 'windows'
-      ? 'Скачать'
-      : same
-        ? p.id === 'browser'
-          ? 'Открыть'
-          : 'Установлено'
-        : installed
-          ? 'Обновить'
-          : 'Установить';
+  const download = same
+    ? p.id === 'browser'
+      ? 'Открыть'
+      : 'Установлено'
+    : installed
+      ? 'Обновить'
+      : 'Установить';
   const act = same
     ? p.id === 'store'
       ? '<span class="installed">' + icon('check') + download + '</span>'
@@ -735,6 +993,20 @@ function packagePage(p) {
     '</b>Размер</div><div><b>' +
     esc(p.requirements) +
     '</b>Требования</div></div>' +
+    (desktop()
+      ? '<div class="management">' +
+        (host.installed?.[p.id]
+          ? '<span>Установлена версия ' +
+            esc(host.installed[p.id]) +
+            '</span>' +
+            (p.kind === 'addon' || managedBrowser
+              ? button('uninstall:' + packages.indexOf(p), 'Удалить')
+              : '<span>Внешняя копия</span>')
+          : p.kind === 'addon'
+            ? 'Для установки и запуска требуется работающая Luma OS.'
+            : '') +
+        '</div>'
+      : '') +
     '<div class="productBody"><div><h2>О приложении</h2><p>' +
     esc(p.description) +
     '</p>' +
@@ -782,9 +1054,13 @@ function catalog() {
       p.platform === host.platform &&
       p.channel === channel() &&
       !p.rollback &&
-      (current === 'store' || library().includes(p.id)),
+      (current === 'store' ||
+        library().includes(p.id) ||
+        (desktop() && host.installed?.[p.id])),
   );
   const groups = [...new Set(candidates.map(genre))];
+  if (desktop() && current === 'library')
+    groups.unshift('Установленные', 'Обновления');
   if (!groups.includes(category)) category = 'all';
   const filters = ['all', ...groups]
     .map(
@@ -817,7 +1093,10 @@ function catalog() {
   function show() {
     const found = candidates.filter(
       (p) =>
-        (category === 'all' || category === genre(p)) &&
+        (category === 'all' ||
+          category === genre(p) ||
+          (category === 'Установленные' && host.installed?.[p.id]) ||
+          (category === 'Обновления' && installedState(p) === 'Обновить')) &&
         [p.name, genre(p), p.description]
           .join(' ')
           .toLowerCase()
@@ -825,7 +1104,8 @@ function catalog() {
     );
     const browsing =
       current === 'store' && category === 'all' && !search.trim();
-    const hero = found[featured % found.length];
+    const highlights = found.slice(0, 4);
+    const hero = highlights[featured % highlights.length];
     let content = '';
     if (browsing && hero) {
       const titles = {
@@ -840,7 +1120,15 @@ function catalog() {
         '"><div><strong>' +
         icon('sparkle') +
         ' Выбор Luma</strong><h1>' +
-        titles[hero.id] +
+        esc(
+          titles[hero.id] ||
+            {
+              office_suite: 'Документы, таблицы и слайды',
+              photo_editor: 'Дайте снимкам новый цвет',
+              cut_studio: 'От первого кадра до монтажа',
+            }[hero.id] ||
+            hero.name,
+        ) +
         '</h1>' +
         '<button data-cmd="details:' +
         packages.indexOf(hero) +
@@ -851,7 +1139,7 @@ function catalog() {
         '</button></div>' +
         (found.length > 1
           ? '<div class="pager">' +
-            found
+            highlights
               .map(
                 (p, i) =>
                   '<button data-cmd="feature:' +
@@ -882,26 +1170,34 @@ function catalog() {
     if (found.length)
       content +=
         '<div class="listings">' + found.map(listing).join('') + '</div>';
-    else
+    else if (!userApps())
       content +=
         '<div class="empty">' +
         icon(search ? 'search' : 'library') +
         '<h2>' +
         (search
           ? 'Ничего не найдено'
-          : current === 'library'
-            ? 'Сохраните приложения из каталога'
-            : channel() === 'test'
-              ? 'В тестовом канале пока пусто'
-              : catalogStatus) +
+          : category === 'Обновления'
+            ? 'Нет доступных обновлений'
+            : category === 'Установленные'
+              ? 'Нет установленных приложений'
+              : current === 'library'
+                ? 'Сохраните приложения из каталога'
+                : channel() === 'test'
+                  ? 'В тестовом канале пока пусто'
+                  : catalogStatus) +
         '</h2>' +
         button('reset', 'Все приложения') +
         '</div>';
     $('#results').innerHTML =
       content +
+      userApps() +
       '<div class="catalogStatus">' +
       icon('shield') +
       esc(catalogStatus) +
+      (desktop() && !connected
+        ? ' · Для управления дополнениями запустите Luma OS 2.2.2'
+        : '') +
       '</div>';
   }
   $('#query').oninput = (e) => {
@@ -934,15 +1230,20 @@ function renderQueue() {
       card(
         j.p.name,
         '<progress max="' + j.p.size + '" value="' + j.count + '"></progress>',
-        row(
-          esc(j.state),
-          j.done
-            ? button('save:' + i, 'Сохранить ещё раз')
-            : j.paused
-              ? button('resume:' + i, 'Продолжить')
-              : button('pause:' + i, 'Пауза'),
-          button('remove:' + i, 'Убрать'),
-        ),
+        j.installing
+          ? 'Установка…'
+          : row(
+              esc(j.state),
+              j.done
+                ? button(
+                    'save:' + i,
+                    j.p.kind === 'addon' ? 'Установить' : 'Сохранить ещё раз',
+                  )
+                : j.paused
+                  ? button('resume:' + i, 'Продолжить')
+                  : button('pause:' + i, 'Пауза'),
+              button('remove:' + i, 'Убрать'),
+            ),
       ),
     )
     .join('');
@@ -964,6 +1265,33 @@ async function storeAction(op, id) {
       document.activeElement.scrollIntoView({ block: 'nearest' });
       return;
     }
+    case 'customOpen':
+      if (embedded && custom[id])
+        window.parent.postMessage(
+          { launch: 'custom:' + custom[id].id },
+          location.origin,
+        );
+      return;
+    case 'customDelete': {
+      if (
+        !embedded ||
+        !custom[id] ||
+        !confirm('Удалить приложение «' + custom[id].name + '» из Code Studio?')
+      )
+        return;
+      const r = await fetch('/api/kernel/custom-apps/delete', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: custom[id].id }),
+      });
+      if (!r.ok || !(await r.json()).ok) throw Error('Ошибка удаления');
+      window.parent.postMessage({ customChanged: true }, location.origin);
+      return reloadInventory();
+    }
+    case 'open':
+    case 'install':
+    case 'uninstall':
+      return manage(op, p);
     case 'launch':
       return window.Luma?.launchBrowser();
     case 'filter':
@@ -1020,6 +1348,24 @@ async function storeAction(op, id) {
   await pump();
 }
 async function save(j) {
+  if (j.p.kind === 'addon') {
+    if (j.installing) return;
+    j.installing = true;
+    renderQueue();
+    try {
+      await shell('install', j.p.id, j.data);
+    } finally {
+      j.installing = false;
+      renderQueue();
+    }
+    const pos = jobs.indexOf(j);
+    if (pos >= 0) jobs.splice(pos, 1);
+    await reloadInventory();
+    if (embedded) window.parent.postMessage({ changed: true }, location.origin);
+    renderQueue();
+    toast(j.p.name + ' · установлено ' + j.p.version);
+    return;
+  }
   if (window.Luma) {
     window.Luma.begin(j.p.file, j.p.hash);
     for (let i = 0; i < j.data.length; i += 24576)
@@ -1108,7 +1454,8 @@ async function pump() {
   } catch (e) {
     if (!j.paused) {
       if (j.done) {
-        j.state = 'Файл проверен. Повторите сохранение или установку';
+        j.state =
+          e.message || 'Файл проверен. Повторите сохранение или установку';
         return;
       }
       j.state = e.message;
@@ -1141,5 +1488,6 @@ window.boot = async (config) => {
   }
   if (host.platform === 'tv') document.querySelector('button')?.focus();
 };
-if (location.hostname !== 'client.luma.invalid')
+if (embedded) window.boot({ kind: 'store', platform: 'windows' });
+else if (location.hostname !== 'client.luma.invalid')
   window.boot({ kind: 'web', platform: 'web' });

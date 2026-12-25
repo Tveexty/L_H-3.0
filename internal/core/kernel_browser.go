@@ -478,6 +478,21 @@ func registerLumaBrowserRoutes(mux *http.ServeMux) {
 				st["pid"] = pid
 			}
 			_ = json.NewEncoder(w).Encode(st)
+		case "uninstall":
+			target := standaloneLumaBrowserInstallTarget()
+			lbInstallMu.Lock()
+			if lbInstallDownloading || !strings.EqualFold(target, findStandaloneLumaBrowserExe()) || !matchesBrowserRelease(target) {
+				lbInstallMu.Unlock()
+				_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error": "Удалять можно только установленную Luma Store копию"})
+				return
+			}
+			err := os.Remove(target)
+			lbInstallMu.Unlock()
+			if err != nil {
+				_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error": "Закройте браузер и повторите попытку"})
+				return
+			}
+			_ = json.NewEncoder(w).Encode(getStandaloneLumaBrowserStatus())
 		case "install", "download":
 			started := startStandaloneLumaBrowserDownload()
 			st := getStandaloneLumaBrowserStatus()
@@ -553,6 +568,7 @@ func getStandaloneLumaBrowserStatus() map[string]interface{} {
 	return map[string]interface{}{
 		"ok":               true,
 		"installed":        exe != "",
+		"managed":          version == "3.1.0" && strings.EqualFold(exe, standaloneLumaBrowserInstallTarget()),
 		"path":             exe,
 		"supported":        isLumaBrowserNativeSupported(),
 		"version":          version,

@@ -1,3 +1,4 @@
+import { useMissingApps } from '../components/installedApps';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlarmClock,
@@ -321,7 +322,7 @@ interface ExpandedViewProps {
 
 const APP_SHORTCUT_META: Record<string, { label: string; icon: React.ReactNode }> = {
   explorer: { label: 'Файлы', icon: <FolderOpen className="w-3.5 h-3.5 text-amber-400" /> },
-  app_store: { label: 'Магазин', icon: <Store className="w-3.5 h-3.5 text-cyan-400" /> },
+  app_store: { label: 'Luma Store', icon: <Store className="w-3.5 h-3.5 text-cyan-400" /> },
   broadcast_studio: { label: 'OBS', icon: <Radio className="w-3.5 h-3.5 text-rose-400" /> },
   code_studio: { label: 'Code', icon: <Code2 className="w-3.5 h-3.5 text-sky-400" /> },
   terminal: { label: 'Терминал', icon: <Terminal className="w-3.5 h-3.5 text-emerald-400" /> },
@@ -393,6 +394,7 @@ export const IslandExpandedContent: React.FC<ExpandedViewProps> = ({
   onOpenIslandSettings,
   onCollapse,
 }) => {
+  const missingApps = useMissingApps();
   const [replyText, setReplyText] = useState('');
   const [showAudioOutputs, setShowAudioOutputs] = useState(false);
   const [showLyricsPane, setShowLyricsPane] = useState(false);
@@ -1206,7 +1208,7 @@ export const IslandExpandedContent: React.FC<ExpandedViewProps> = ({
 
           {/* Pinned App Shortcuts Row */}
           <div className="flex items-center gap-1.5 overflow-x-auto pt-0.5">
-            {(config.pinned_apps || []).slice(0, 6).map((appId) => {
+            {(config.pinned_apps || []).filter(id => !missingApps.includes(id)).slice(0, 6).map((appId) => {
               const meta = APP_SHORTCUT_META[appId] || { label: appId, icon: <Store className="w-3.5 h-3.5 text-sky-400" /> };
               return (
                 <button

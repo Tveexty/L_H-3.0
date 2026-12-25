@@ -15,6 +15,12 @@ def serve(route):
     path = (DIST / (url.path.strip('/') or 'index.html')).resolve()
     if url.hostname != 'localhost':
         route.abort()
+    elif url.path=='/api/kernel/store/apps':
+        route.fulfill(json={'format':1, 'installed':{'broadcast_studio':'2.2.2','cut_studio':'2.2.2'}, 'uninstalled_ids':[]})
+    elif url.path.startswith('/api/kernel/store/module/'):
+        name = url.path.rsplit('/',1)[-1]
+        raw=(ROOT/'builds/2.2.2/apps'/f'{name}-2.2.2.luma').read_bytes()
+        route.fulfill(body=raw[64:].split(b'\n',1)[1],content_type='text/javascript')
     elif path.is_relative_to(DIST) and path.is_file():
         route.fulfill(path=path)
     else:
