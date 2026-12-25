@@ -804,3 +804,20 @@ article {
     bottom: 10px;
   }
 }
+.accBtn {
+  padding: 0;
+  border-radius: 50%;
+  overflow: hidden;
+  border: 2px solid color-mix(in srgb, var(--accent) 70%, transparent);
+}
+.accAvatar {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  object-fit: cover;
+  display: block;
+}
+.accEmoji {
+  font-size: 18px;
+  line-height: 1;
+}

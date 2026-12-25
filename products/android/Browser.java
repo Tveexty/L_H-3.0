@@ -814,6 +814,7 @@ public class Browser extends Activity {
       for (String key : new String[] {"marks", "history"})
         snap.put(key, incognito ? new JSONArray() : array(key));
       if (!incognito && prefs.contains("pins")) snap.put("pins", array("pins"));
+      if (!incognito) snap.put("account", SsoStore.readPublicProfile(this));
       if ("downloads".equals(page) && !incognito) snap.put("files", downloads.list());
       dashboard.show(snap, page, text);
     } catch (JSONException e) {
@@ -1368,6 +1369,13 @@ public class Browser extends Activity {
   protected void onResume() {
     super.onResume();
     if (current != null && current.web != null) current.web.onResume();
+    if (!incognito && dashboard != null && dashboard.isShown()) {
+      dashboard.evaluateJavascript(
+          "if(typeof state==='object'&&typeof panel==='string'&&typeof render==='function'){state.account="
+              + SsoStore.readPublicProfile(this)
+              + ";if(panel==='home'||panel==='menu')render(panel);}",
+          null);
+    }
   }
 
   @Override

@@ -157,4 +157,10 @@ time{font-size:24px}
 .full main{inset:0}
 .tab>img{flex-shrink:0}
 #content .pair .secondary{min-width:0;flex:1}
+#accountBtn{width:32px;height:32px;padding:0;border-radius:50%;display:inline-grid;place-items:center;overflow:hidden;flex:none}
+#accountBtn.signedIn{box-shadow:0 0 0 2px color-mix(in srgb,var(--a,#7ef6ff) 72%,transparent)}
+#accountBtn .accAvatar,.menuAvatar{width:24px;height:24px;border-radius:50%;object-fit:cover;display:block}
+#accountBtn .accEmoji{font-size:15px;line-height:1}
+.private #accountBtn{display:none}
+.menuAvatarEmoji{width:22px;height:22px;border-radius:50%;display:inline-grid;place-items:center;background:#ffffff1a;font-size:13px;flex:none}
 

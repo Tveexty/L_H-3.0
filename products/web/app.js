@@ -10,15 +10,16 @@ const esc = (v) =>
         c
       ],
   );
-const button = (id, text, primary = false) =>
-  '<button data-cmd="' +
+const button = (id, text, primary = false, extraCls = '') =>
+  '<button type="button" data-cmd="' +
   esc(id) +
   '" class="' +
-  (primary ? 'primary' : '') +
+  (primary ? 'primary ' : '') +
+  extraCls +
   '">' +
   esc(text) +
   '</button>';
-const input = (id, label, type = 'text', value = '') =>
+const input = (id, label, type = 'text', value = '', extra = '') =>
   '<label>' +
   label +
   '<input id="' +
@@ -27,7 +28,9 @@ const input = (id, label, type = 'text', value = '') =>
   type +
   '" value="' +
   esc(value) +
-  '"></label>';
+  '" ' +
+  extra +
+  '></label>';
 const row = (...list) => '<div class="row">' + list.join('') + '</div>';
 const card = (title, ...list) =>
   '<article><h2>' + esc(title) + '</h2>' + list.join('') + '</article>';
@@ -37,7 +40,16 @@ let host,
   current,
   notice,
   polling = 0,
-  inbox = [];
+  inbox = [],
+  totpTimer = 0,
+  qrStream = null,
+  qrScanTimer = 0,
+  qrScanMode = 'pair',
+  qrBusy = false,
+  pendingAvatarImage = undefined,
+  pendingPairingCode = '',
+  showAddTotp = false;
+
 const defaultServer = 'https://account.luma-os.download';
 const server = () =>
   host.kind === 'web' ? location.origin : local.server || defaultServer;
@@ -46,6 +58,17 @@ const validUrl = (u) => {
     return ['https:', 'http:'].includes(new URL(u).protocol);
   } catch {
     return false;
+  }
+};
+const safeImageUrl = (u) => {
+  if (!u || typeof u !== 'string') return '';
+  if (/^data:image\/(jpeg|png|webp|svg\+xml);base64,[A-Za-z0-9+/=]+$/.test(u))
+    return u;
+  try {
+    const parsed = new URL(u);
+    return parsed.protocol === 'https:' ? parsed.href : '';
+  } catch {
+    return '';
   }
 };
 function toast(msg) {
@@ -57,6 +80,112 @@ function send(data) {
   if (window.Luma) window.Luma.post(JSON.stringify(data));
   else window.chrome?.webview?.postMessage(data);
 }
+function renderAvatar(profile, cls = '') {
+  const src = profile?.avatar_image || '';
+  if (src && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(src)) {
+    return (
+      '<img class="avatarImg ' +
+      esc(cls) +
+      '" src="' +
+      esc(src) +
+      '" alt="Аватар">'
+    );
+  }
+  return (
+    '<span class="avatarEmoji ' +
+    esc(cls) +
+    '">' +
+    esc(profile?.avatar || '❄') +
+    '</span>'
+  );
+}
+function cachedProfile() {
+  if (me) return me;
+  try {
+    const p = JSON.parse(local.ssoProfile || 'null');
+    return p && p.name ? p : null;
+  } catch {
+    return null;
+  }
+}
+function pushSsoSession(signedOut = false) {
+  if (!host || host.kind === 'web') return;
+  const now = Date.now();
+  const profile =
+    !signedOut && me
+      ? {
+          id: me.id,
+          name: me.name,
+          email: me.email,
+          avatar: me.avatar || '❄',
+          avatar_image: me.avatar_image || '',
+        }
+      : null;
+  const payload = {
+    server: server(),
+    token: signedOut ? '' : local.token || '',
+    signedOut: Boolean(signedOut),
+    updatedAt: now,
+    profile,
+  };
+  local.ssoUpdatedAt = String(now);
+  if (profile) local.ssoProfile = JSON.stringify(profile);
+  else local.removeItem('ssoProfile');
+  try {
+    if (window.Luma?.saveSso) {
+      window.Luma.saveSso(JSON.stringify(payload));
+    } else if (window.chrome?.webview) {
+      window.chrome.webview.postMessage({
+        op: signedOut ? 'ssoClear' : 'ssoSave',
+        sso: payload,
+      });
+    }
+  } catch {}
+}
+function applyIncomingSso(sso) {
+  if (!sso || typeof sso !== 'object') return false;
+  const incomingTs = Number(sso.updatedAt || 0);
+  const localTs = Number(local.ssoUpdatedAt || 0);
+  if (!incomingTs || incomingTs < localTs) return false;
+  if (sso.signedOut) {
+    const changed = Boolean(local.token || me);
+    local.removeItem('token');
+    local.removeItem('ssoProfile');
+    local.ssoUpdatedAt = String(incomingTs);
+    me = null;
+    return changed;
+  }
+  if (sso.token && typeof sso.token === 'string') {
+    const changed =
+      local.token !== sso.token ||
+      (sso.server && local.server !== sso.server) ||
+      JSON.stringify(sso.profile || null) !== (local.ssoProfile || 'null');
+    local.token = sso.token;
+    if (sso.server && validUrl(sso.server)) local.server = sso.server;
+    if (sso.profile && typeof sso.profile === 'object') {
+      local.ssoProfile = JSON.stringify(sso.profile);
+      if (me && me.id === sso.profile.id) {
+        me.name = sso.profile.name || me.name;
+        me.avatar = sso.profile.avatar || me.avatar;
+        me.avatar_image = sso.profile.avatar_image || '';
+      }
+    }
+    local.ssoUpdatedAt = String(incomingTs);
+    return changed;
+  }
+  return false;
+}
+window.ssoChanged = async (rawSso) => {
+  const sso = typeof rawSso === 'string' ? JSON.parse(rawSso || 'null') : rawSso;
+  const changed = applyIncomingSso(sso);
+  if (!changed) return;
+  if (local.token) await refresh(true);
+  menu();
+  if (current === 'account') account();
+  else if (current === 'totp') totpView();
+  else if (current === 'devices') devicesView();
+  else if (current === 'share') void share();
+};
 async function api(op, data = {}) {
   const base = server(),
     token = local.token;
@@ -86,33 +215,324 @@ async function api(op, data = {}) {
   if (!r.ok) throw Error(result.error || 'Ошибка сервера');
   return result;
 }
+function stopTotpTimer() {
+  if (totpTimer) {
+    clearInterval(totpTimer);
+    totpTimer = 0;
+  }
+}
 function menu() {
+  const prof = cachedProfile();
   const links =
     host.kind === 'store'
       ? [
           ['store', 'Обзор'],
           ['library', 'Библиотека'],
         ]
-      : [];
-  links.push(['account', 'Luma ID']);
-  if (host.kind !== 'web')
+      : host.kind === 'id'
+        ? [
+            ['account', 'Профиль'],
+            ['totp', '2FA Ключ'],
+            ['devices', 'Устройства'],
+          ]
+        : [];
+  if (host.kind !== 'id') links.push(['account', 'Luma ID']);
+  if (host.kind !== 'web' && host.kind !== 'id')
     links.push(['share', host.kind === 'browser' ? 'Мои страницы' : 'Запросы']);
   $('nav').innerHTML = links
-    .map(
-      ([id, n]) =>
-        '<button data-cmd="' +
+    .map(([id, n]) => {
+      const glyph =
+        id === 'account' && prof
+          ? renderAvatar(prof, 'navAvatar')
+          : icon(
+              id === 'store'
+                ? 'home'
+                : id === 'totp'
+                  ? 'key'
+                  : id === 'devices'
+                    ? 'desktop'
+                    : id,
+            );
+      return (
+        '<button type="button" data-cmd="' +
         id +
         '" ' +
         (id === current ? 'aria-current="page"' : '') +
         '>' +
-        icon(id === 'store' ? 'home' : id) +
+        glyph +
         '<span>' +
         esc(n) +
-        '</span></button>',
-    )
+        '</span></button>'
+      );
+    })
     .join('');
 }
+
+// ---- RFC 6238 TOTP (HMAC-SHA-1, 30s period, 6 digits) ----
+function base32Decode(str) {
+  const clean = String(str || '')
+    .toUpperCase()
+    .replace(/[^A-Z2-7]/g, '');
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+  let bits = 0,
+    value = 0;
+  const out = [];
+  for (const ch of clean) {
+    const idx = alphabet.indexOf(ch);
+    if (idx < 0) continue;
+    value = (value << 5) | idx;
+    bits += 5;
+    if (bits >= 8) {
+      out.push((value >>> (bits - 8)) & 255);
+      bits -= 8;
+    }
+  }
+  return new Uint8Array(out);
+}
+async function totpCode(secret, unixSec = Math.floor(Date.now() / 1000)) {
+  const keyBytes = base32Decode(secret);
+  if (!keyBytes.length) return '------';
+  const counter = Math.floor(unixSec / 30);
+  const buf = new ArrayBuffer(8);
+  const dv = new DataView(buf);
+  dv.setUint32(0, Math.floor(counter / 0x100000000), false);
+  dv.setUint32(4, counter >>> 0, false);
+  const key = await crypto.subtle.importKey(
+    'raw',
+    keyBytes,
+    { name: 'HMAC', hash: 'SHA-1' },
+    false,
+    ['sign'],
+  );
+  const hmac = new Uint8Array(await crypto.subtle.sign('HMAC', key, buf));
+  const offset = hmac[hmac.length - 1] & 0x0f;
+  const code =
+    (((hmac[offset] & 0x7f) << 24) |
+      ((hmac[offset + 1] & 0xff) << 16) |
+      ((hmac[offset + 2] & 0xff) << 8) |
+      (hmac[offset + 3] & 0xff)) %
+    1000000;
+  return String(code).padStart(6, '0');
+}
+window.totpCode = totpCode;
+const getTotpVault = () => {
+  try {
+    const list = JSON.parse(local.totpVault || '[]');
+    return Array.isArray(list) ? list : [];
+  } catch {
+    return [];
+  }
+};
+const saveTotpVault = (list) => {
+  local.totpVault = JSON.stringify(list);
+};
+function upsertTotpEntry(entry) {
+  const list = getTotpVault();
+  const cleanSecret = String(entry.secret || '')
+    .toUpperCase()
+    .replace(/[^A-Z2-7]/g, '');
+  if (cleanSecret.length < 8) throw Error('Ключ 2FA слишком короткий');
+  const existing = list.findIndex(
+    (x) =>
+      x.secret === cleanSecret ||
+      (entry.isLuma && x.isLuma && x.account === entry.account),
+  );
+  const item = {
+    id:
+      entry.id ||
+      (existing >= 0 ? list[existing].id : String(Date.now()) + Math.random().toString(16).slice(2, 6)),
+    issuer: String(entry.issuer || 'Luma').slice(0, 40),
+    account: String(entry.account || me?.email || '').slice(0, 80),
+    secret: cleanSecret,
+    isLuma: Boolean(entry.isLuma),
+  };
+  if (existing >= 0) list[existing] = item;
+  else list.unshift(item);
+  saveTotpVault(list);
+  return item;
+}
+
+// ---- QR Parsing & Scanner Modal ----
+function parseQrPayload(text) {
+  const raw = String(text || '').trim();
+  const hashMatch = raw.match(/#pair=([0-9a-f]{10})/i);
+  if (hashMatch) return { type: 'pair', code: hashMatch[1].toLowerCase() };
+  try {
+    const u = new URL(raw);
+    if (u.protocol === 'luma:' && u.hostname === 'pair') {
+      const code = u.searchParams.get('code') || '';
+      if (/^[0-9a-f]{10}$/i.test(code))
+        return { type: 'pair', code: code.toLowerCase() };
+    }
+    if (u.protocol === 'otpauth:' && u.hostname === 'totp') {
+      const secret = u.searchParams.get('secret') || '';
+      const label = decodeURIComponent(u.pathname.replace(/^\/+/, ''));
+      const parts = label.split(':');
+      const issuer =
+        u.searchParams.get('issuer') || (parts.length > 1 ? parts[0] : 'Сервис');
+      const account = parts.length > 1 ? parts.slice(1).join(':') : label;
+      if (secret) return { type: 'totp', issuer, account, secret };
+    }
+  } catch {}
+  if (/^[0-9a-f]{10}$/i.test(raw))
+    return { type: 'pair', code: raw.toLowerCase() };
+  return { type: 'unknown', raw };
+}
+function closeQrScanner() {
+  if (qrScanTimer) {
+    clearInterval(qrScanTimer);
+    qrScanTimer = 0;
+  }
+  if (qrStream) {
+    qrStream.getTracks().forEach((t) => t.stop());
+    qrStream = null;
+  }
+  qrBusy = false;
+  $('#qrModal')?.remove();
+}
+function handleDecodedQr(rawText) {
+  const parsed = parseQrPayload(rawText);
+  closeQrScanner();
+  if (parsed.type === 'pair') {
+    if (!me) {
+      toast('Сначала войдите в Luma ID, чтобы подтвердить вход по QR');
+      return;
+    }
+    pendingPairingCode = parsed.code;
+    const inp = $('#approval');
+    if (inp) inp.value = parsed.code;
+    showPairConfirm(parsed.code);
+    return;
+  }
+  if (parsed.type === 'totp') {
+    try {
+      upsertTotpEntry({
+        issuer: parsed.issuer,
+        account: parsed.account,
+        secret: parsed.secret,
+        isLuma: parsed.issuer.toLowerCase().includes('luma'),
+      });
+      toast('2FA ключ «' + parsed.issuer + '» добавлен');
+      current = 'totp';
+      menu();
+      totpView();
+    } catch (e) {
+      toast(e.message);
+    }
+    return;
+  }
+  toast('QR прочитан, но формат не распознан: ' + String(rawText).slice(0, 60));
+}
+function showPairConfirm(code) {
+  $('#pairConfirmModal')?.remove();
+  const modal = document.createElement('div');
+  modal.id = 'pairConfirmModal';
+  modal.className = 'qrModal';
+  modal.innerHTML =
+    '<div class="qrDialog">' +
+    '<h2>' +
+    icon('qr') +
+    ' Подтвердить вход?</h2>' +
+    '<p>На другом устройстве (ПК, ТВ или телефон) показан код:</p>' +
+    '<div class="pairCodeBig">' +
+    esc(code) +
+    '</div>' +
+    '<p class="mutedSmall">Подтверждайте вход только если вы сами открыли этот QR-код.</p>' +
+    row(
+      button('confirmPair:' + code, 'Войти на устройстве', true),
+      button('cancelPair', 'Отмена'),
+    ) +
+    '</div>';
+  document.body.appendChild(modal);
+}
+async function openQrScanner(mode = 'pair') {
+  closeQrScanner();
+  qrScanMode = mode;
+  const modal = document.createElement('div');
+  modal.id = 'qrModal';
+  modal.className = 'qrModal';
+  modal.innerHTML =
+    '<div class="qrDialog">' +
+    '<div class="qrHead"><h2>' +
+    icon('camera') +
+    ' Сканер QR-кода</h2>' +
+    '<button type="button" class="tool" data-cmd="closeScanner" aria-label="Закрыть">' +
+    icon('x') +
+    '</button></div>' +
+    '<p class="mutedSmall">' +
+    (mode === 'totp'
+      ? 'Наведите камеру на QR-код 2FA или выберите скриншот.'
+      : 'Наведите камеру на QR-код на экране ПК или телевизора.') +
+    '</p>' +
+    '<div class="qrViewport"><video id="qrVideo" autoplay playsinline muted></video><div class="qrReticle"></div><div id="qrCamMsg" class="qrCamMsg">Запуск камеры…</div></div>' +
+    '<canvas id="qrCanvas" hidden></canvas>' +
+    '<input type="file" id="qrPhotoFile" accept="image/*" hidden>' +
+    row(
+      '<button type="button" class="primary" data-cmd="pickQrPhoto">' +
+        icon('camera') +
+        ' Фото / скриншот с QR</button>',
+      button('closeScanner', 'Закрыть'),
+    ) +
+    '</div>';
+  document.body.appendChild(modal);
+
+  const fileInp = $('#qrPhotoFile');
+  if (fileInp) {
+    fileInp.onchange = async () => {
+      const f = fileInp.files?.[0];
+      if (!f) return;
+      try {
+        const url = URL.createObjectURL(f);
+        const img = new Image();
+        await new Promise((res, rej) => {
+          img.onload = res;
+          img.onerror = rej;
+          img.src = url;
+        });
+        const decoded = await window.scanQrFromSource(img, $('#qrCanvas'));
+        URL.revokeObjectURL(url);
+        if (decoded) handleDecodedQr(decoded);
+        else toast('QR-код на изображении не найден. Попробуйте чёткий снимок.');
+      } catch {
+        toast('Не удалось прочитать изображение');
+      }
+    };
+  }
+
+  const video = $('#qrVideo');
+  const msg = $('#qrCamMsg');
+  if (!navigator.mediaDevices?.getUserMedia) {
+    if (msg) msg.textContent = 'Камера недоступна — выберите фото с QR-кодом ниже';
+    return;
+  }
+  try {
+    qrStream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: { ideal: 'environment' } },
+      audio: false,
+    });
+    video.srcObject = qrStream;
+    await video.play();
+    if (msg) msg.style.display = 'none';
+    qrScanTimer = setInterval(async () => {
+      if (qrBusy || !qrStream || video.readyState < 2) return;
+      qrBusy = true;
+      try {
+        const decoded = await window.scanQrFromSource(video, $('#qrCanvas'));
+        if (decoded) handleDecodedQr(decoded);
+      } catch {}
+      qrBusy = false;
+    }, 240);
+  } catch {
+    if (msg)
+      msg.textContent =
+        'Нет доступа к камере. Разрешите камеру или выберите фото с QR-кодом.';
+  }
+}
+
+// ---- Login, Profile, TOTP, Devices & Share Views ----
 function login() {
+  stopTotpTimer();
+  const isTv = host.platform === 'tv';
   const address =
     host.kind === 'web'
       ? ''
@@ -125,15 +545,23 @@ function login() {
           button('defaultServer', 'По умолчанию'),
         ) +
         '</details>';
+  const primaryActions = isTv
+    ? row(button('pair', 'Войти по QR-коду', true), button('login', 'Войти'))
+    : row(button('login', 'Войти', true), button('pair', 'Войти по QR-коду'));
   view.innerHTML =
     '<div class="grid">' +
     card(
       'Войти в Luma ID',
-      '<p>' + esc(new URL(server()).hostname) + '</p>',
+      '<p>' +
+        esc(new URL(server()).hostname) +
+        ' · один вход для всех приложений на устройстве</p>',
+      isTv
+        ? '<p class="mutedSmall">Отсканируйте QR-код через приложение <b>Luma ID</b>, Luma Store или браузер на телефоне.</p>'
+        : '',
       input('email', 'Почта', 'email'),
       input('password', 'Пароль от 10 символов', 'password'),
       input('otp', 'Код приложения 2FA, если включено'),
-      row(button('login', 'Войти', true), button('pair', 'Войти по QR')),
+      primaryActions,
       '<hr>',
       row(
         button('register', 'Регистрация'),
@@ -146,44 +574,143 @@ function login() {
     '<div id="pair"></div></div></div>';
 }
 const active = (d) => d.expires * 1000 > Date.now();
+function deviceGlyph(name) {
+  const n = String(name || '').toLowerCase();
+  if (n.includes('tv')) return icon('tv');
+  if (n.includes('android')) return icon('phone');
+  if (n.includes('windows')) return icon('desktop');
+  return icon('globe');
+}
+function pairApproveCard(initialCode = '') {
+  return card(
+    'Вход по QR-коду',
+    '<p>Отсканируйте QR-код с экрана ПК, телевизора или другого устройства — или введите код вручную.</p>',
+    row(
+      '<button type="button" class="primary" data-cmd="scanQr:pair">' +
+        icon('camera') +
+        ' Сканировать QR-код</button>',
+    ),
+    input('approval', 'Код подтверждения (10 символов)', 'text', initialCode),
+    button('approve', 'Подтвердить вход'),
+  );
+}
+function wireAvatarPicker() {
+  const inp = $('#avatarFile');
+  if (!inp) return;
+  inp.onchange = () => {
+    const f = inp.files?.[0];
+    if (!f) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const size = 192;
+        const c = document.createElement('canvas');
+        c.width = size;
+        c.height = size;
+        const ctx = c.getContext('2d');
+        const side = Math.min(img.width, img.height);
+        const sx = (img.width - side) / 2;
+        const sy = (img.height - side) / 2;
+        ctx.drawImage(img, sx, sy, side, side, 0, 0, size, size);
+        let dataUrl = c.toDataURL('image/jpeg', 0.82);
+        if (dataUrl.length > 90000) dataUrl = c.toDataURL('image/jpeg', 0.65);
+        if (dataUrl.length > 130000) dataUrl = c.toDataURL('image/jpeg', 0.5);
+        pendingAvatarImage = dataUrl;
+        const prev = $('#avatarPreview');
+        if (prev)
+          prev.innerHTML = renderAvatar(
+            { avatar: val('avatar') || me?.avatar || '❄', avatar_image: dataUrl },
+            'avatarHero',
+          );
+        toast('Фото выбрано — нажмите «Сохранить», чтобы синхронизировать');
+      };
+      img.onerror = () => toast('Не удалось открыть изображение');
+      img.src = String(reader.result || '');
+    };
+    reader.readAsDataURL(f);
+  };
+}
 function account() {
+  stopTotpTimer();
   if (!me) return login();
-  const code = location.hash.match(/^#pair=([0-9a-f]{10})$/)?.[1] || '';
+  const code =
+    pendingPairingCode ||
+    location.hash.match(/^#pair=([0-9a-f]{10})$/i)?.[1] ||
+    '';
+  const curAvatarImg =
+    pendingAvatarImage !== undefined ? pendingAvatarImage : me.avatar_image || '';
   view.innerHTML =
     '<div class="grid"><div>' +
-    card(
-      me.avatar + ' ' + me.name,
-      '<p>Luma ID · ' + esc(me.id) + '<br>' + esc(me.email) + '</p>',
-      input('name', 'Имя', 'text', me.name),
-      input('avatar', 'Аватар · эмодзи', 'text', me.avatar),
-      row(button('profile', 'Сохранить', true), button('logout', 'Выйти')),
-      '<hr>',
-      me.otp ? 'Второй фактор включён' : button('setup', 'Включить 2FA'),
-      '<div id="otpbox"></div>',
+    '<article><div class="profileHead">' +
+    '<div id="avatarPreview">' +
+    renderAvatar(
+      { avatar: me.avatar, avatar_image: curAvatarImg },
+      'avatarHero',
     ) +
-    card(
-      'Привязать устройство',
-      '<p>Подтверждайте только код со своего экрана. Устройство получит доступ к аккаунту.</p>',
-      input('approval', 'Код с телевизора', 'text', code),
-      button('approve', 'Подтвердить вход'),
+    '</div>' +
+    '<div class="profileMeta"><h2>' +
+    esc(me.name) +
+    '</h2><p>Luma ID · ' +
+    esc(me.id) +
+    '<br>' +
+    esc(me.email) +
+    '</p></div></div>' +
+    '<input type="file" id="avatarFile" accept="image/*" hidden>' +
+    row(
+      '<button type="button" data-cmd="pickAvatar">' +
+        icon('camera') +
+        ' Выбрать фото</button>',
+      curAvatarImg ? button('clearAvatar', 'Убрать фото') : '',
     ) +
+    input('name', 'Имя', 'text', me.name) +
+    input('avatar', 'Эмодзи-аватар (резервный)', 'text', me.avatar) +
+    row(button('profile', 'Сохранить', true), button('logout', 'Выйти')) +
+    '<hr>' +
+    (host.kind === 'id'
+      ? row(
+          '<span class="installed">' +
+            icon('shield') +
+            (me.otp ? '2FA включена' : '2FA выключена') +
+            '</span>',
+          button('totp', 'Открыть 2FA Ключ'),
+        )
+      : (me.otp
+          ? '<span class="installed">' +
+            icon('check') +
+            ' Второй фактор 2FA включён</span>'
+          : button('setup', 'Включить 2FA')) + '<div id="otpbox"></div>') +
+    '</article>' +
+    pairApproveCard(code) +
     '</div><div>' +
-    card(
-      'Сеансы и история входов',
-      ...me.devices.map(
-        (d) =>
-          '<p>' +
-          esc(d.name) +
-          ' · ' +
-          new Date(d.created * 1000).toLocaleString() +
-          (d.id === me.device
-            ? ' · здесь'
-            : active(d)
-              ? button('revoke:' + d.id, 'Завершить')
-              : ' · завершён') +
-          '</p>',
-      ),
-    ) +
+    (host.kind !== 'id'
+      ? card(
+          'Подключённые устройства',
+          ...me.devices.slice(0, 12).map(
+            (d) =>
+              '<div class="deviceRow">' +
+              deviceGlyph(d.name) +
+              '<div class="deviceInfo"><b>' +
+              esc(d.name) +
+              '</b><small>' +
+              new Date(d.created * 1000).toLocaleString() +
+              '</small></div>' +
+              (d.id === me.device
+                ? '<span class="deviceBadge current">здесь</span>'
+                : active(d)
+                  ? button('revoke:' + d.id, 'Завершить')
+                  : '<span class="deviceBadge">завершён</span>') +
+              '</div>',
+          ),
+        )
+      : card(
+          'Быстрый доступ',
+          '<p>Все приложения Luma на этом устройстве автоматически используют ваш Luma ID и аватар.</p>',
+          row(
+            button('totp', '2FA Аутентификатор', true),
+            button('devices', 'Все устройства (' + me.devices.filter(active).length + ')'),
+          ),
+        )) +
     (host.kind === 'store'
       ? card(
           'Синхронизация по запросу',
@@ -198,23 +725,153 @@ function account() {
         )
       : '') +
     '</div></div>';
+  wireAvatarPicker();
 }
-async function refresh() {
+function devicesView() {
+  stopTotpTimer();
+  if (!me) return login();
+  const activeCount = me.devices.filter(active).length;
+  view.innerHTML =
+    '<div class="grid"><div>' +
+    pairApproveCard(pendingPairingCode) +
+    '</div><div>' +
+    card(
+      'Подключённые устройства · ' + activeCount,
+      '<p>Завершите сеанс на любом потерянном или лишнем устройстве.</p>',
+      ...me.devices.map(
+        (d) =>
+          '<div class="deviceRow">' +
+          deviceGlyph(d.name) +
+          '<div class="deviceInfo"><b>' +
+          esc(d.name) +
+          '</b><small>' +
+          new Date(d.created * 1000).toLocaleString() +
+          '</small></div>' +
+          (d.id === me.device
+            ? '<span class="deviceBadge current">Это устройство</span>'
+            : active(d)
+              ? button('revoke:' + d.id, 'Завершить')
+              : '<span class="deviceBadge">завершён</span>') +
+          '</div>',
+      ),
+    ) +
+    '</div></div>';
+}
+async function updateTotpDigits() {
+  const sec = Math.floor(Date.now() / 1000);
+  const rem = 30 - (sec % 30);
+  const pct = (rem / 30) * 100;
+  for (const el of document.querySelectorAll('[data-totp-secret]')) {
+    const code = await totpCode(el.dataset.totpSecret, sec);
+    const digitsEl = el.querySelector('.totpDigits');
+    if (digitsEl) digitsEl.textContent = code.slice(0, 3) + ' ' + code.slice(3);
+    const timerEl = el.querySelector('.totpRem');
+    if (timerEl) timerEl.textContent = rem + ' с';
+    const barEl = el.querySelector('.totpBar i');
+    if (barEl) barEl.style.width = pct + '%';
+    const copyBtn = el.querySelector('[data-copy-totp]');
+    if (copyBtn) copyBtn.dataset.copyTotp = code;
+  }
+}
+function totpView() {
+  stopTotpTimer();
+  if (!me) return login();
+  const vault = getTotpVault();
+  const lumaEntry = vault.find((x) => x.isLuma);
+  const itemsHtml = vault.length
+    ? vault
+        .map(
+          (entry) =>
+            '<div class="totpCard" data-totp-secret="' +
+            esc(entry.secret) +
+            '">' +
+            '<div class="totpHead"><div><strong>' +
+            esc(entry.issuer) +
+            '</strong><small>' +
+            esc(entry.account) +
+            '</small></div>' +
+            '<span class="totpRem">30 с</span></div>' +
+            '<div class="totpDigits">--- ---</div>' +
+            '<div class="totpBar"><i></i></div>' +
+            row(
+              '<button type="button" class="primary" data-cmd="copyTotp:' +
+                esc(entry.id) +
+                '" data-copy-totp="">' +
+                icon('copy') +
+                ' Копировать</button>',
+              button('showTotpQr:' + entry.id, 'QR'),
+              button('delTotp:' + entry.id, 'Удалить'),
+            ) +
+            '</div>',
+        )
+        .join('')
+    : '<p class="mutedSmall">Добавьте ключ 2FA Luma ID или отсканируйте QR-код любого другого сервиса.</p>';
+
+  view.innerHTML =
+    '<div class="grid"><div>' +
+    card('Мои коды 2FA (TOTP)', itemsHtml, '<div id="totpQrPreview"></div>') +
+    '</div><div>' +
+    card(
+      'Двухфакторная защита Luma ID',
+      me.otp
+        ? '<p class="installed">' +
+            icon('shield') +
+            ' 2FA активна на вашем аккаунте</p>' +
+            (lumaEntry
+              ? '<p class="mutedSmall">Ваш живой 6-значный код отображается в списке — используйте его при входе на новых устройствах.</p>'
+              : '<p class="mutedSmall">Если ключ был сохранён на другом телефоне, добавьте его вручную или через QR-код.</p>') +
+            '<details class="server"><summary>Отключить 2FA</summary>' +
+            input('disableOtpCode', 'Текущий 6-значный код 2FA') +
+            button('disableOtp', 'Отключить защиту') +
+            '</details>'
+        : '<p>Защитите Luma ID одноразовым 6-значным кодом TOTP (RFC 6238). Ключ сразу сохранится в этом приложении.</p>' +
+            button('setup', 'Включить 2FA в Luma ID', true) +
+            '<div id="otpbox"></div>',
+    ) +
+    card(
+      'Добавить ключ 2FA',
+      row(
+        '<button type="button" class="primary" data-cmd="scanQr:totp">' +
+          icon('camera') +
+          ' Сканировать QR 2FA</button>',
+        button('toggleAddTotp', showAddTotp ? 'Скрыть форму' : 'Ввести вручную'),
+      ),
+      showAddTotp
+        ? '<div class="totpForm">' +
+            input('totpIssuer', 'Сервис', 'text', 'Luma') +
+            input('totpAccount', 'Аккаунт / почта', 'text', me.email || '') +
+            input('totpSecret', 'Секретный ключ Base32') +
+            button('addTotp', 'Сохранить ключ', true) +
+            '</div>'
+        : '',
+    ) +
+    '</div></div>';
+  void updateTotpDigits();
+  totpTimer = setInterval(() => void updateTotpDigits(), 1000);
+}
+
+async function refresh(silent = false) {
   if (local.token) {
     try {
       me = await api('me');
+      pushSsoSession(false);
     } catch (e) {
       me = null;
-      toast(e.message);
+      if (!silent) toast(e.message);
     }
   }
 }
 async function authorize(session) {
   local.token = session.token;
+  pendingAvatarImage = undefined;
   await refresh();
-  account();
+  menu();
+  if (current === 'totp') totpView();
+  else if (current === 'devices') devicesView();
+  else account();
 }
 async function share() {
+  stopTotpTimer();
   if (!me) {
     current = 'account';
     menu();
@@ -320,23 +977,33 @@ async function pair() {
   const id = ++polling,
     p = await api('pair');
   if (id !== polling) return;
+  const qrSrc =
+    p.qr ||
+    (window.qrDataUrl ? window.qrDataUrl(server() + '/#pair=' + p.code) : '');
   $('#pair').innerHTML = card(
-    'Код действует 3 минуты',
-    p.qr ? '<img src="' + esc(p.qr) + '" alt="QR для привязки">' : '',
-    '<h1>' +
+    'Сканируйте QR-код · действует 3 мин',
+    qrSrc
+      ? '<div class="qrFrame"><img src="' +
+          esc(qrSrc) +
+          '" alt="QR для входа"></div>'
+      : '',
+    '<h1 class="pairCodeBig">' +
       esc(p.code) +
-      '</h1>Откройте Luma ID на телефоне и подтвердите код.',
+      '</h1><p class="mutedSmall">Откройте <b>Luma ID</b>, Luma Store или Luma Browser на телефоне и нажмите «Сканировать QR-код».</p>',
   );
-  for (let i = 0; i < 60; i++) {
-    await new Promise((resolve) => setTimeout(resolve, 3000));
+  for (let i = 0; i < 90; i++) {
+    await new Promise((resolve) => setTimeout(resolve, 2000));
     if (id !== polling) return;
     const session = await api('poll', { secret: p.secret });
     if (session.token && id === polling) return authorize(session);
   }
   toast('Код истёк');
 }
+
 async function action(cmd) {
-  const [op, id] = cmd.split(':');
+  const sep = cmd.indexOf(':');
+  const op = sep < 0 ? cmd : cmd.slice(0, sep);
+  const id = sep < 0 ? '' : cmd.slice(sep + 1);
   const credentials = {
     email: val('email'),
     password: val('password'),
@@ -373,18 +1040,112 @@ async function action(cmd) {
     case 'store':
     case 'library':
     case 'share':
+    case 'totp':
+    case 'devices':
       polling++;
+      stopTotpTimer();
       current = op;
       search = '';
       category = 'all';
       detailsHash = '';
       window.scrollTo(0, 0);
       menu();
-      if (op === 'account' || op === 'share') {
+      if (op === 'account' || op === 'share' || op === 'totp' || op === 'devices') {
         await refresh();
-        return op === 'account' ? account() : share();
+        menu();
+        if (op === 'account') return account();
+        if (op === 'totp') return totpView();
+        if (op === 'devices') return devicesView();
+        return share();
       }
       return catalog();
+    case 'scanQr':
+      return openQrScanner(id || 'pair');
+    case 'closeScanner':
+      closeQrScanner();
+      return;
+    case 'pickQrPhoto':
+      $('#qrPhotoFile')?.click();
+      return;
+    case 'confirmPair':
+      $('#pairConfirmModal')?.remove();
+      await api('approve', { code: id });
+      pendingPairingCode = '';
+      location.hash = '';
+      toast('Вход на устройстве подтверждён!');
+      await refresh(true);
+      menu();
+      if (current === 'devices') devicesView();
+      else if (current === 'account') account();
+      return;
+    case 'cancelPair':
+      $('#pairConfirmModal')?.remove();
+      return;
+    case 'pickAvatar':
+      $('#avatarFile')?.click();
+      return;
+    case 'clearAvatar':
+      pendingAvatarImage = '';
+      const prev = $('#avatarPreview');
+      if (prev)
+        prev.innerHTML = renderAvatar(
+          { avatar: val('avatar') || me?.avatar || '❄', avatar_image: '' },
+          'avatarHero',
+        );
+      toast('Фото будет удалено — нажмите «Сохранить»');
+      return;
+    case 'toggleAddTotp':
+      showAddTotp = !showAddTotp;
+      return totpView();
+    case 'addTotp':
+      upsertTotpEntry({
+        issuer: val('totpIssuer') || 'Сервис',
+        account: val('totpAccount') || me?.email || '',
+        secret: val('totpSecret'),
+        isLuma: (val('totpIssuer') || '').toLowerCase().includes('luma'),
+      });
+      showAddTotp = false;
+      toast('Ключ 2FA добавлен');
+      return totpView();
+    case 'copyTotp': {
+      const cardEl = document.querySelector(
+        `[data-cmd="copyTotp:${id}"]`,
+      );
+      const codeText = cardEl?.dataset?.copyTotp || '';
+      if (codeText && navigator.clipboard?.writeText)
+        await navigator.clipboard.writeText(codeText).catch(() => {});
+      toast('Код скопирован: ' + codeText);
+      return;
+    }
+    case 'showTotpQr': {
+      const entry = getTotpVault().find((x) => x.id === id);
+      if (!entry) return;
+      const uri =
+        'otpauth://totp/' +
+        encodeURIComponent(entry.issuer + ':' + entry.account) +
+        '?secret=' +
+        encodeURIComponent(entry.secret) +
+        '&issuer=' +
+        encodeURIComponent(entry.issuer);
+      const box = $('#totpQrPreview');
+      if (box && window.qrDataUrl)
+        box.innerHTML =
+          '<div class="qrFrame"><img src="' +
+          esc(window.qrDataUrl(uri)) +
+          '" alt="QR 2FA"></div><p class="mutedSmall">Ключ: <code>' +
+          esc(entry.secret) +
+          '</code></p>';
+      return;
+    }
+    case 'delTotp':
+      saveTotpVault(getTotpVault().filter((x) => x.id !== id));
+      toast('Ключ удалён с этого устройства');
+      return totpView();
+    case 'disableOtp':
+      await api('disable_otp', { otp: val('disableOtpCode').trim() });
+      toast('2FA отключена');
+      await refresh();
+      return totpView();
     case 'defaultServer':
       $('#origin').value = defaultServer;
       return action('server');
@@ -435,28 +1196,64 @@ async function action(cmd) {
       if (!id) {
         local.removeItem('token');
         me = null;
+        pushSsoSession(true);
+        menu();
+        return login();
       }
-      return action('account');
-    case 'profile':
-      await api('profile', { name: val('name'), avatar: val('avatar') });
-      return action('account');
+      await refresh();
+      return current === 'devices' ? devicesView() : account();
+    case 'profile': {
+      const payload = { name: val('name'), avatar: val('avatar') };
+      if (pendingAvatarImage !== undefined)
+        payload.avatar_image = pendingAvatarImage;
+      await api('profile', payload);
+      pendingAvatarImage = undefined;
+      toast('Профиль и аватар синхронизированы');
+      await refresh();
+      menu();
+      return account();
+    }
     case 'setup': {
       const t = await api(op);
+      const saved = upsertTotpEntry({
+        issuer: 'Luma ID',
+        account: me?.email || '',
+        secret: t.key,
+        isLuma: true,
+      });
+      const autoCode = await totpCode(saved.secret).catch(() => '');
+      const qrSrc =
+        t.qr ||
+        (window.qrDataUrl
+          ? window.qrDataUrl(
+              'otpauth://totp/Luma:' +
+                encodeURIComponent(me?.email || '') +
+                '?secret=' +
+                encodeURIComponent(t.key) +
+                '&issuer=Luma',
+            )
+          : '');
       $('#otpbox').innerHTML =
-        '<img alt="Настройка 2FA" src="' +
-        esc(t.qr) +
-        '"><p>' +
+        (qrSrc
+          ? '<div class="qrFrame"><img alt="Настройка 2FA" src="' +
+            esc(qrSrc) +
+            '"></div>'
+          : '') +
+        '<p class="mutedSmall">Секрет: <code>' +
         esc(t.key) +
-        '</p>' +
-        input('otp', 'Код приложения') +
-        button('enable', 'Подтвердить');
+        '</code></p>' +
+        input('otp', 'Код приложения', 'text', autoCode) +
+        button('enable', 'Активировать 2FA', true);
       return;
     }
     case 'enable':
       await api(op, { otp: val('otp') });
-      return action('account');
+      toast('2FA активирована! Ключ сохранён в «2FA Ключ»');
+      await refresh();
+      return current === 'totp' ? totpView() : account();
     case 'approve':
       await api(op, { code: val('approval').trim() });
+      pendingPairingCode = '';
       location.hash = '';
       toast('Вход подтверждён');
       return;
@@ -532,10 +1329,26 @@ document.onclick = (e) => {
       .catch((e) => toast(e.message));
 };
 document.onkeydown = (e) => {
-  if (e.key === 'Escape' && window.goBack()) e.preventDefault();
+  if (e.key === 'Escape') {
+    if ($('#qrModal')) {
+      closeQrScanner();
+      e.preventDefault();
+      return;
+    }
+    if ($('#pairConfirmModal')) {
+      $('#pairConfirmModal').remove();
+      e.preventDefault();
+      return;
+    }
+    if (window.goBack()) e.preventDefault();
+  }
   if (host?.platform === 'tv') moveFocus(e);
 };
+
+// ---- Dynamic Store Catalog (Zero-Update) + Legacy Signed Catalog Fallback ----
 const root = 'https://raw.githubusercontent.com/Tveexty/L_H-3.0/release/2.2/';
+const mainRoot = 'https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/';
+const liveCatalogUrl = mainRoot + 'products/store_catalog.json';
 const channel = () => local.channel || 'stable';
 const library = () => JSON.parse(local.library || '[]');
 const libraryRemoved = () => JSON.parse(local.libraryRemoved || '[]');
@@ -611,6 +1424,103 @@ let packages = [],
   busy = false,
   checkingUpdates = false,
   lastCheckBanner = '';
+
+function isSafeDownloadHost(urlStr) {
+  try {
+    const u = new URL(urlStr);
+    return (
+      u.protocol === 'https:' &&
+      ['github.com', 'raw.githubusercontent.com', 'objects.githubusercontent.com', 'release-assets.githubusercontent.com'].includes(
+        u.hostname,
+      )
+    );
+  } catch {
+    return false;
+  }
+}
+function validateLivePackage(raw, baseUrl) {
+  if (!raw || typeof raw !== 'object') return null;
+  const id = String(raw.id || '');
+  const platform = String(raw.platform || '');
+  const ch = String(raw.channel || 'stable');
+  const file = String(raw.file || '');
+  const hash = String(raw.hash || '').toLowerCase();
+  const sz = Number(raw.size || 0);
+  if (
+    !/^[a-z0-9_-]{1,32}$/.test(id) ||
+    !['windows', 'android', 'tv'].includes(platform) ||
+    !['stable', 'test'].includes(ch) ||
+    !/^[0-9a-f]{64}$/.test(hash) ||
+    !(sz > 0) ||
+    file.includes('/') ||
+    file.includes('\\') ||
+    !(file.endsWith('.exe') || file.endsWith('.apk'))
+  )
+    return null;
+  const dlUrl = raw.downloadUrl
+    ? String(raw.downloadUrl)
+    : (baseUrl || mainRoot) + String(raw.path || '').replace(/^\/+/, '');
+  if (!isSafeDownloadHost(dlUrl)) return null;
+  const pkgName = String(raw.packageName || '');
+  return {
+    ...raw,
+    id,
+    name: String(raw.name || id),
+    version: String(raw.version || '1.0.0'),
+    description: String(raw.description || ''),
+    channel: ch,
+    platform,
+    category: raw.category ? String(raw.category) : '',
+    icon: raw.icon ? String(raw.icon) : '',
+    iconUrl: safeImageUrl(raw.iconUrl || ''),
+    accent: /^#[0-9a-fA-F]{6}$/.test(String(raw.accent || ''))
+      ? String(raw.accent)
+      : '',
+    headline: raw.headline ? String(raw.headline) : '',
+    packageName: /^[a-zA-Z][a-zA-Z0-9_]*(\.[a-zA-Z0-9_]+)+$/.test(pkgName)
+      ? pkgName
+      : '',
+    requirements: String(
+      raw.requirements ||
+        { windows: 'Windows 10/11 x64', android: 'Android 9+', tv: 'Android TV 9+' }[
+          platform
+        ],
+    ),
+    path: String(raw.path || ''),
+    file,
+    size: sz,
+    hash,
+    baseUrl: baseUrl || mainRoot,
+    downloadUrl: dlUrl,
+  };
+}
+const downloadUrlOf = (p) =>
+  p.downloadUrl || (p.baseUrl || root) + String(p.path || '').replace(/^\/+/, '');
+const imageUrlOf = (p) => {
+  if (!p.image) return '';
+  if (/^https:\/\//.test(p.image)) return safeImageUrl(p.image);
+  return (p.baseUrl || root) + String(p.image).replace(/^\/+/, '');
+};
+function syncDynamicAndroidVersions() {
+  if (!window.Luma?.checkInstalled) return;
+  try {
+    const map = {};
+    for (const p of packages) {
+      if (p.platform === host.platform && !p.rollback && p.packageName)
+        map[p.id] = p.packageName;
+    }
+    const raw = window.Luma.checkInstalled(JSON.stringify(map));
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object') {
+        const prev = host.installed ? { ...host.installed } : {};
+        host.installed = parsed;
+        syncInstalledToLibrary(host.installed, prev);
+      }
+    }
+  } catch {}
+}
+
 async function checked(envelope) {
   const key = await crypto.subtle.importKey(
     'spki',
@@ -635,6 +1545,40 @@ async function checked(envelope) {
 }
 async function update() {
   let ok = false;
+  let livePkgs = [];
+  let signedPkgs = [];
+  let liveOk = false;
+  let signedOk = false;
+
+  // 1. Dynamic live catalog on main (instant zero-update app additions)
+  try {
+    const r = await fetch(liveCatalogUrl, {
+      cache: 'no-store',
+      credentials: 'omit',
+    });
+    if (r.ok) {
+      const doc = await r.json();
+      if (Array.isArray(doc?.packages)) {
+        const base =
+          doc.baseUrl && isSafeDownloadHost(doc.baseUrl)
+            ? doc.baseUrl
+            : mainRoot;
+        livePkgs = doc.packages
+          .map((p) => validateLivePackage(p, base))
+          .filter(Boolean);
+        local.liveCatalog = JSON.stringify({ baseUrl: base, packages: livePkgs });
+        liveOk = true;
+      }
+    }
+  } catch {}
+  if (!liveOk && local.liveCatalog) {
+    try {
+      const cached = JSON.parse(local.liveCatalog);
+      if (Array.isArray(cached?.packages)) livePkgs = cached.packages;
+    } catch {}
+  }
+
+  // 2. Legacy signed catalog (ECDSA P-256 verified fallback & rollback history)
   try {
     const r = await fetch(root + 'products/catalog.json', {
       cache: 'no-store',
@@ -659,36 +1603,63 @@ async function update() {
       )
         local.previous = local.catalog;
     }
-    packages = fresh;
-    if (local.previous) {
-      const previous = await checked(JSON.parse(local.previous)).catch(
-        () => [],
-      );
+    signedPkgs = fresh.map((p) => ({ ...p, baseUrl: root }));
+    local.catalog = JSON.stringify(env);
+    signedOk = true;
+  } catch {
+    if (local.catalog) {
+      try {
+        signedPkgs = (await checked(JSON.parse(local.catalog))).map((p) => ({
+          ...p,
+          baseUrl: root,
+        }));
+      } catch {}
+    }
+  }
+
+  // Merge: dynamic store_catalog.json overrides matching (id, platform, channel)
+  const merged = new Map();
+  for (const p of signedPkgs)
+    merged.set(`${p.id}|${p.platform}|${p.channel}`, p);
+  for (const p of livePkgs)
+    merged.set(`${p.id}|${p.platform}|${p.channel}`, p);
+  packages = [...merged.values()];
+
+  if (local.previous) {
+    try {
+      const previous = await checked(JSON.parse(local.previous));
       packages.push(
         ...previous
           .filter(
             (p) =>
               p.platform === 'windows' &&
-              fresh.some(
+              packages.some(
                 (n) =>
                   n.id === p.id &&
                   n.platform === p.platform &&
                   n.version !== p.version,
               ),
           )
-          .map((p) => ({ ...p, rollback: true })),
+          .map((p) => ({ ...p, baseUrl: root, rollback: true })),
       );
-    }
-    local.catalog = JSON.stringify(env);
-    catalogStatus = 'Подпись каталога проверена';
-    ok = true;
-  } catch (e) {
-    catalogStatus = local.catalog
-      ? 'Сохранённый каталог · подпись проверена'
-      : 'Каталог недоступен';
-    toast(e.message);
-    if (local.catalog) packages = await checked(JSON.parse(local.catalog));
+    } catch {}
   }
+
+  ok = liveOk || signedOk;
+  if (liveOk)
+    catalogStatus =
+      'Каталог синхронизирован · ' +
+      packages.filter((p) => p.platform === host.platform && !p.rollback).length +
+      ' прил. (обновляется автоматически)';
+  else if (signedOk) catalogStatus = 'Подпись каталога проверена';
+  else if (packages.length) catalogStatus = 'Сохранённый каталог (офлайн)';
+  else {
+    catalogStatus = 'Каталог недоступен';
+    toast(catalogStatus);
+  }
+
+  syncDynamicAndroidVersions();
+
   if (['store', 'library'].includes(current)) {
     const typing = document.activeElement?.id === 'query';
     catalog();
@@ -704,17 +1675,50 @@ let search = '',
 const device = () =>
   ({ windows: 'Windows', android: 'Android', tv: 'Android TV' })[host.platform];
 const genre = (p) =>
-  ({ browser: 'Интернет', store: 'Инструменты' })[p.id] || 'Система';
+  p.category ||
+  {
+    browser: 'Интернет',
+    store: 'Инструменты',
+    luma_id: 'Безопасность',
+    connect: 'Связь',
+  }[p.id] ||
+  'Система';
 const size = (p) =>
   (p.size / 1048576).toLocaleString('ru', { maximumFractionDigits: 2 }) + ' МБ';
-const logo = (p) =>
-  '<span aria-hidden="true" class="appIcon ' +
-  esc(p.id) +
-  '">' +
-  icon(
-    { browser: 'globe', store: 'store', ospro: 'sparkle' }[p.id] || 'desktop',
-  ) +
-  '</span>';
+const logo = (p) => {
+  if (p.iconUrl)
+    return (
+      '<span aria-hidden="true" class="appIcon ' +
+      esc(p.id) +
+      '"><img class="appIconImg" src="' +
+      esc(p.iconUrl) +
+      '" alt=""></span>'
+    );
+  const style = p.accent
+    ? ' style="background:linear-gradient(135deg,' +
+      esc(p.accent) +
+      ',#182038)"'
+    : '';
+  const glyph =
+    p.icon && paths[p.icon]
+      ? p.icon
+      : {
+          browser: 'globe',
+          store: 'store',
+          ospro: 'sparkle',
+          luma_id: 'shield',
+          connect: 'phone',
+        }[p.id] || 'desktop';
+  return (
+    '<span aria-hidden="true" class="appIcon ' +
+    esc(p.id) +
+    '"' +
+    style +
+    '>' +
+    icon(glyph) +
+    '</span>'
+  );
+};
 function tool(cmd, glyph, title, active = false) {
   return (
     '<button class="tool" type="button" data-cmd="' +
@@ -812,9 +1816,9 @@ function listing(p) {
       size(p)
     : upToDate
       ? 'Установлено · v' + esc(installed) + ' · ' + size(p)
-      : 'v' + esc(p.version) + ' · ' + genre(p) + ' · ' + size(p);
+      : 'v' + esc(p.version) + ' · ' + esc(genre(p)) + ' · ' + size(p);
   return (
-    '<article class="listing"><button class="identity" data-cmd="details:' +
+    '<article class="listing"><button type="button" class="identity" data-cmd="details:' +
     packages.indexOf(p) +
     '">' +
     logo(p) +
@@ -831,8 +1835,9 @@ function packagePage(p) {
   const previous = packages.find(
     (a) => a.rollback && a.id === p.id && a.platform === p.platform,
   );
+  const artSrc = imageUrlOf(p);
   return (
-    '<button class="goBack" data-cmd="return">' +
+    '<button type="button" class="goBack" data-cmd="return">' +
     icon('back') +
     (current === 'library' ? 'Библиотека' : 'Каталог') +
     '</button>' +
@@ -841,7 +1846,7 @@ function packagePage(p) {
     '<div><h1>' +
     esc(p.name) +
     '</h1><small>Luma OS　·　' +
-    genre(p) +
+    esc(genre(p)) +
     '</small></div>' +
     packageActions(p) +
     '</div>' +
@@ -857,7 +1862,7 @@ function packagePage(p) {
     '</p>' +
     '<details><summary>' +
     icon('shield') +
-    ' Подпись каталога проверена</summary><p>' +
+    ' Контрольная сумма проверена</summary><p>' +
     esc(p.file) +
     '</p><small>SHA-256 · ' +
     esc(p.hash) +
@@ -870,11 +1875,11 @@ function packagePage(p) {
         )
       : '') +
     '</div>' +
-    (p.image
+    (artSrc
       ? '<img class="art" alt="Интерфейс ' +
         esc(p.name) +
         '" src="' +
-        esc(root + p.image) +
+        esc(artSrc) +
         '">'
       : '') +
     '</div></div>'
@@ -906,12 +1911,12 @@ function catalog() {
   const filters = ['all', ...groups]
     .map(
       (key) =>
-        '<button data-cmd="filter:' +
-        key +
+        '<button type="button" data-cmd="filter:' +
+        esc(key) +
         '" aria-pressed="' +
         (key === category) +
         '">' +
-        (key === 'all' ? 'Все' : key) +
+        esc(key === 'all' ? 'Все' : key) +
         '</button>',
     )
     .join('');
@@ -930,7 +1935,7 @@ function catalog() {
     '<span>' +
     (checkingUpdates ? 'Проверка…' : 'Проверить обновления') +
     '</span></button>' +
-    '<button class="channel ' +
+    '<button type="button" class="channel ' +
     channel() +
     '" aria-label="Канал обновлений" data-cmd="channel">' +
     icon('tune') +
@@ -985,6 +1990,8 @@ function catalog() {
         store: 'Все приложения Luma',
         osbase: 'Ваш рабочий стол',
         ospro: 'Рабочий стол для профи',
+        luma_id: 'Ваш единый вход и 2FA',
+        connect: 'Связь телефона и ПК',
       };
       content +=
         '<div class="spotlight ' +
@@ -992,9 +1999,9 @@ function catalog() {
         '"><div><strong>' +
         icon('sparkle') +
         ' Выбор Luma</strong><h1>' +
-        titles[hero.id] +
+        esc(hero.headline || titles[hero.id] || hero.name) +
         '</h1>' +
-        '<button data-cmd="details:' +
+        '<button type="button" data-cmd="details:' +
         packages.indexOf(hero) +
         '">' +
         esc(hero.name) +
@@ -1006,7 +2013,7 @@ function catalog() {
             found
               .map(
                 (p, i) =>
-                  '<button data-cmd="feature:' +
+                  '<button type="button" data-cmd="feature:' +
                   i +
                   '" aria-label="' +
                   esc(p.name) +
@@ -1063,6 +2070,14 @@ function catalog() {
   show();
 }
 window.goBack = () => {
+  if ($('#qrModal')) {
+    closeQrScanner();
+    return true;
+  }
+  if ($('#pairConfirmModal')) {
+    $('#pairConfirmModal').remove();
+    return true;
+  }
   if (detailsHash) {
     void storeAction('return');
     return true;
@@ -1075,6 +2090,10 @@ window.goBack = () => {
     return true;
   }
   if (host.kind === 'browser' && current === 'share') {
+    void action('account');
+    return true;
+  }
+  if (host.kind === 'id' && current !== 'account') {
     void action('account');
     return true;
   }
@@ -1126,8 +2145,13 @@ async function storeAction(op, id) {
     }
     case 'launch': {
       const targetId = id || 'browser';
+      const targetPkg = packages.find(
+        (x) => x.id === targetId && x.platform === host.platform && !x.rollback,
+      );
       if (window.Luma) {
-        if (window.Luma.launchApp) window.Luma.launchApp(targetId);
+        if (window.Luma.launchPkg)
+          window.Luma.launchPkg(targetId, targetPkg?.packageName || '');
+        else if (window.Luma.launchApp) window.Luma.launchApp(targetId);
         else window.Luma.launchBrowser();
       } else if (host.nativeStore && window.chrome?.webview) {
         const res = await callNativeStore({ op: 'launch', id: targetId });
@@ -1246,7 +2270,9 @@ async function storeAction(op, id) {
 }
 async function save(j) {
   if (window.Luma) {
-    window.Luma.begin(j.p.file, j.p.hash);
+    if (window.Luma.beginPkg)
+      window.Luma.beginPkg(j.p.file, j.p.hash, j.p.packageName || '');
+    else window.Luma.begin(j.p.file, j.p.hash);
     for (let i = 0; i < j.data.length; i += 24576)
       window.Luma.write(toBase64(j.data.subarray(i, i + 24576)));
     window.Luma.install();
@@ -1315,7 +2341,7 @@ async function pump() {
     j.controller = new AbortController();
     j.state = 'Загрузка';
     renderQueue();
-    const r = await fetch(root + j.p.path, {
+    const r = await fetch(downloadUrlOf(j.p), {
       headers: j.count ? { Range: 'bytes=' + j.count + '-' } : {},
       signal: j.controller.signal,
       credentials: 'omit',
@@ -1397,6 +2423,9 @@ window.installedChanged = (values, launchable) => {
 window.boot = async (config) => {
   host = config;
   host.installed = host.installed || {};
+  if (host.sso) applyIncomingSso(host.sso);
+  if (host.pairCode && /^[0-9a-f]{10}$/i.test(host.pairCode))
+    pendingPairingCode = host.pairCode.toLowerCase();
   syncInstalledToLibrary(host.installed);
   if (host.platform.includes('tv')) document.body.classList.add('tv');
   if (host.kind === 'store') {
@@ -1406,7 +2435,18 @@ window.boot = async (config) => {
     current = 'store';
     menu();
     catalog();
+    void refresh(true).then(() => menu());
     await update();
+  } else if (host.kind === 'id') {
+    document.body.classList.add('idapp');
+    document.title = 'Luma ID';
+    $('#brand').innerHTML = icon('shield') + 'Luma ID';
+    current = 'account';
+    menu();
+    await refresh(true);
+    menu();
+    account();
+    if (pendingPairingCode && me) showPairConfirm(pendingPairingCode);
   } else {
     $('#brand').innerHTML = icon('sparkle') + 'Luma ID';
     await action('account');

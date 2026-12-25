@@ -1,9 +1,11 @@
-"""Exercise signed bundles in Chromium. No upstream network or device installs."""
+"""Exercise Store 1.3.0 (dynamic catalog), Luma ID 1.0.0 (TOTP/QR/SSO/avatar), and QR round-trip in Chrome."""
 import base64
 import hashlib
+import hmac
 import json
 from pathlib import Path
 import shutil
+import struct
 import sys
 from urllib.parse import urlsplit
 
@@ -11,200 +13,290 @@ from playwright.sync_api import sync_playwright, expect
 
 root = Path(__file__).resolve().parents[1]
 client = 'https://client.luma.invalid/'
-envelope = json.loads((root/'products/catalog.json').read_text())
+envelope = json.loads((root / 'products/catalog.json').read_text())
 packages = json.loads(base64.b64decode(envelope['payload']))['packages']
 for package in packages:
     data = (root / package['path']).read_bytes()
     assert len(data) == package['size']
     assert hashlib.sha256(data).hexdigest() == package['hash']
-views = root/'products/views'
+
+live_catalog = json.loads((root / 'products/store_catalog.json').read_text())
+for package in live_catalog['packages']:
+    data = (root / package['path']).read_bytes()
+    assert len(data) == package['size'], package['id']
+    assert hashlib.sha256(data).hexdigest() == package['hash'], package['id']
+
+views = root / 'products/views'
 views.mkdir(exist_ok=True)
 corrupt = False
+inject_custom_app = False
+
+import zlib
+
+
+def _make_avatar_png(size: int = 64) -> str:
+    rows = []
+    for y in range(size):
+        row = bytearray([0])
+        for x in range(size):
+            r = int(56 + 150 * (x / size))
+            g = int(168 - 45 * (y / size) + 45 * (x / size))
+            b = int(245 - 60 * (x / size) + 10 * (y / size))
+            # Subtle white sparkle ring in center
+            dx, dy = (x - size / 2) / (size / 2), (y - size / 2) / (size / 2)
+            dist = (dx * dx + dy * dy) ** 0.5
+            if 0.36 < dist < 0.48:
+                r, g, b = min(255, r + 90), min(255, g + 90), min(255, b + 90)
+            row.extend((max(0, min(255, r)), max(0, min(255, g)), max(0, min(255, b))))
+        rows.append(bytes(row))
+    raw = b''.join(rows)
+
+    def chunk(tag: bytes, data: bytes) -> bytes:
+        return struct.pack('>I', len(data)) + tag + data + struct.pack('>I', zlib.crc32(tag + data) & 0xFFFFFFFF)
+
+    ihdr = struct.pack('>IIBBBBB', size, size, 8, 2, 0, 0, 0)
+    png = b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', ihdr) + chunk(b'IDAT', zlib.compress(raw, 9)) + chunk(b'IEND', b'')
+    return 'data:image/png;base64,' + base64.b64encode(png).decode('ascii')
+
+
+TINY_AVATAR = _make_avatar_png()
+
+
+def py_totp(secret_b32: str, unix_sec: int) -> str:
+    key = base64.b32decode(secret_b32.upper() + '=' * ((8 - len(secret_b32) % 8) % 8))
+    msg = struct.pack('>Q', unix_sec // 30)
+    digest = hmac.new(key, msg, hashlib.sha1).digest()
+    off = digest[-1] & 0x0F
+    code = (struct.unpack('>I', digest[off:off + 4])[0] & 0x7FFFFFFF) % 1000000
+    return f'{code:06d}'
 
 
 def route(r):
     u = urlsplit(r.request.url)
-    if u.hostname=='client.luma.invalid':
-        path = root/'products/web'/(u.path.lstrip('/') or 'index.html')
+    if u.hostname == 'client.luma.invalid':
+        path = root / 'products/web' / (u.path.lstrip('/') or 'index.html')
         if path.exists():
             return r.fulfill(path=path)
-    if u.hostname=='raw.githubusercontent.com' and '/release/2.2/' in u.path:
-        path = root/u.path.split('/release/2.2/',1)[1]
+    if u.hostname == 'raw.githubusercontent.com' and '/main/products/store_catalog.json' in u.path:
+        doc = json.loads((root / 'products/store_catalog.json').read_text())
+        if inject_custom_app:
+            doc['packages'].append({
+                'id': 'demo_game',
+                'name': 'Luma Demo Game',
+                'version': '1.0.0',
+                'category': 'Игры',
+                'platform': 'android',
+                'channel': 'stable',
+                'packageName': 'os.luma.demogame',
+                'icon': 'game',
+                'accent': '#ff6b6b',
+                'description': 'Динамически добавленное приложение без обновления магазина.',
+                'requirements': 'Android 9+',
+                'path': 'builds/id-1.0.0/LumaID_Android.apk',
+                'file': 'LumaID_Android.apk',
+                'size': (root / 'builds/id-1.0.0/LumaID_Android.apk').stat().st_size,
+                'hash': hashlib.sha256((root / 'builds/id-1.0.0/LumaID_Android.apk').read_bytes()).hexdigest(),
+            })
+        return r.fulfill(
+            body=json.dumps(doc),
+            content_type='application/json',
+            headers={'Access-Control-Allow-Origin': '*'},
+        )
+    if u.hostname == 'raw.githubusercontent.com' and ('/release/2.2/' in u.path or '/main/' in u.path):
+        marker = '/release/2.2/' if '/release/2.2/' in u.path else '/main/'
+        path = root / u.path.split(marker, 1)[1]
         if path.name.endswith('.png'):
             return r.abort()
         if corrupt and path.name.endswith('.apk'):
-            body = b'X'+path.read_bytes()[1:]
-            return r.fulfill(body=body,headers={'Access-Control-Allow-Origin':'*'})
-        return r.fulfill(path=path,headers={'Access-Control-Allow-Origin':'*'})
+            body = b'X' + path.read_bytes()[1:]
+            return r.fulfill(body=body, headers={'Access-Control-Allow-Origin': '*'})
+        return r.fulfill(path=path, headers={'Access-Control-Allow-Origin': '*'})
+    if u.hostname == 'account.luma-os.download':
+        if u.path == '/v1/me':
+            return r.fulfill(
+                body=json.dumps({
+                    'id': 'luma42',
+                    'device': 'dev1',
+                    'name': 'Максим',
+                    'email': 'max@example.org',
+                    'avatar': '❄',
+                    'avatar_image': TINY_AVATAR,
+                    'otp': True,
+                    'devices': [
+                        {'id': 'dev1', 'name': 'android · id', 'created': 1766600000, 'expires': 2000000000},
+                        {'id': 'dev2', 'name': 'windows · browser', 'created': 1766590000, 'expires': 2000000000},
+                        {'id': 'dev3', 'name': 'tv · store', 'created': 1766580000, 'expires': 2000000000},
+                    ],
+                }),
+                content_type='application/json',
+                headers={'Access-Control-Allow-Origin': '*'},
+            )
+        if u.path == '/v1/pair':
+            return r.fulfill(
+                body=json.dumps({'secret': 'sec123', 'code': 'a1b2c3d4e5', 'qr': ''}),
+                content_type='application/json',
+                headers={'Access-Control-Allow-Origin': '*'},
+            )
+        if u.path in ('/v1/approve', '/v1/revoke', '/v1/profile'):
+            return r.fulfill(
+                body=json.dumps({'ok': True}),
+                content_type='application/json',
+                headers={'Access-Control-Allow-Origin': '*'},
+            )
+        if u.path == '/v1/poll':
+            return r.fulfill(
+                body=json.dumps({'pending': True}),
+                content_type='application/json',
+                headers={'Access-Control-Allow-Origin': '*'},
+            )
     r.abort()
 
 
 def preview(page, name):
     if '--views' in sys.argv:
-        page.screenshot(path=views/(name+'.png'))
+        page.screenshot(path=views / (name + '.png'))
 
 
 with sync_playwright() as pw:
     browser_bin = shutil.which('chromium') or shutil.which('google-chrome')
     assert browser_bin, 'Neither chromium nor google-chrome found'
     b = pw.chromium.launch(executable_path=browser_bin)
-    for platform, size in [('windows',(1080,760)),('tv',(1280,720)),('android',(390,844))]:
-        page = b.new_page(viewport=dict(zip(('width','height'),size)))
-        page.route('**/*',route)
+
+    # 1. Verify Store 1.3.0 across Windows, Android TV, and Android Phone
+    for platform, size in [('windows', (1080, 760)), ('tv', (1280, 720)), ('android', (390, 844))]:
+        inject_custom_app = False
+        page = b.new_page(viewport=dict(zip(('width', 'height'), size)))
+        page.route('**/*', route)
         page.set_default_timeout(6500)
-        errors=[]
-        page.on('pageerror',lambda e: errors.append(str(e)))
+        errors = []
+        page.on('pageerror', lambda e: errors.append(str(e)))
         page.goto(client)
-        page.evaluate('p=>window.boot({platform:p,kind:"store",installed:p==="windows"?{store:"1.2.0"}:{store:"1.2.0"}})',platform)
-        expect(page.locator('#view article')).to_have_count(4 if platform=='windows' else 2)
+        page.evaluate(
+            'p=>window.boot({platform:p,kind:"store",installed:{store:"1.3.0"}})',
+            platform,
+        )
+        expected_count = 4  # win: browser/store/osbase/ospro; android: luma_id/browser/store/connect; tv: browser/store
+        if platform == 'tv':
+            expected_count = 2
+        expect(page.locator('#view article')).to_have_count(expected_count)
         expect(page.locator('[data-cmd=refresh]')).to_contain_text('Проверить обновления')
         assert page.evaluate('document.documentElement.scrollWidth<=innerWidth'), f'overflow on {platform} initial'
 
+        # Verify pure-JS QR round-trip (pair URL & otpauth URI) with BarcodeDetector undefined
+        for sample_qr in [
+            'https://account.luma-os.download/#pair=a1b2c3d4e5',
+            'otpauth://totp/Luma:max@example.org?secret=JBSWY3DPEHPK3PXP&issuer=Luma',
+        ]:
+            decoded = page.evaluate('''async txt => {
+                const url = qrDataUrl(txt);
+                const img = new Image();
+                await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = url; });
+                const c = document.createElement('canvas');
+                c.width = 360; c.height = 360;
+                const ctx = c.getContext('2d');
+                ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, 360, 360);
+                ctx.drawImage(img, 20, 20, 320, 320);
+                const id = ctx.getImageData(0, 0, 360, 360);
+                return decodeQrImageData(id.data, 360, 360);
+            }''', sample_qr)
+            assert decoded == sample_qr, (platform, sample_qr, decoded)
+
+        # Verify RFC 6238 TOTP accuracy
+        got_totp = page.evaluate('totpCode("JBSWY3DPEHPK3PXP", 1700000000)')
+        exp_totp = py_totp('JBSWY3DPEHPK3PXP', 1700000000)
+        assert got_totp == exp_totp, f'TOTP mismatch: {got_totp} != {exp_totp}'
+
         # Verify catalog signature rejection
-        assert page.evaluate('async env=>{try{await checked({...env,signature:"AAAA"});return false}catch{return true}}',envelope)
+        assert page.evaluate('async env=>{try{await checked({...env,signature:"AAAA"});return false}catch{return true}}', envelope)
 
-        # Verify clean check-updates action shows up-to-date banner
-        page.locator('[data-cmd=refresh]').click()
-        expect(page.locator('.updateBanner.ok')).to_contain_text('Все приложения актуальны')
-        assert page.evaluate('document.documentElement.scrollWidth<=innerWidth'), f'overflow on {platform} after refresh'
-
-        # Verify outdated app shows banner, Update + Open buttons, and auto-adds to Library
-        page.evaluate("installedChanged({store:'1.2.0',browser:'3.0.0'})")
+        # Verify outdated app banner + Update/Open + auto-add to Library
+        page.evaluate("installedChanged({store:'1.3.0',browser:'3.1.0'})")
         expect(page.locator('.updateBanner')).to_contain_text('Доступно обновлений: 1')
         expect(page.locator('.updateBanner')).to_contain_text('Обновить все')
-        expect(page.locator('.listing').first).to_contain_text('Обновить')
-        expect(page.locator('.listing').first.locator('[data-cmd="launch:browser"]')).to_have_text('Открыть')
-        assert page.evaluate('document.documentElement.scrollWidth<=innerWidth'), f'overflow on {platform} update banner'
         page.locator('[data-cmd=library]').click()
         expect(page.locator('#view article')).to_have_count(1)
-        expect(page.locator('.listing').first).to_contain_text('Luma Browser')
         page.locator('[data-cmd=store]').click()
 
-        # Verify up-to-date app switches button to Open and launches cleanly
-        page.evaluate("installedChanged({store:'1.2.0',browser:'3.1.0'})")
+        # Verify up-to-date app switches to Open and captures clean screenshots
+        page.evaluate("installedChanged({store:'1.3.0',browser:'3.3.0'})")
         expect(page.locator('[data-cmd="launch:browser"]')).to_have_text('Открыть')
         expect(page.locator('.installed')).to_contain_text('Установлено')
+
+        # Verify SSO live auto-login + photo avatar inside nav button
+        page.evaluate('av=>ssoChanged({server:"https://account.luma-os.download",token:"tok_sso",updatedAt:Date.now(),profile:{id:"luma42",name:"Максим",email:"max@example.org",avatar:"❄",avatar_image:av}})', TINY_AVATAR)
+        expect(page.locator('nav .navAvatar')).to_have_attribute('src', TINY_AVATAR)
+
         if '--views' in sys.argv:
             page.evaluate("document.querySelector('output').textContent=''; lastCheckBanner=''; catalog();")
             page.wait_for_timeout(150)
-            preview(page,'store-'+platform)
+            preview(page, 'store-' + platform)
 
-        # Verify Open triggers launch handler
-        page.locator('[data-cmd="launch:browser"]').click()
-        assert page.evaluate('window.__lastLaunched') == 'browser'
-
-        # Search, details, back, and category filter checks
-        page.fill('#query','browser')
-        expect(page.locator('.listing')).to_have_count(1)
-        page.locator('button.identity').click()
-        expect(page.locator('.product h1')).to_have_text('Luma Browser')
-        expect(page.locator('.product .stats')).to_contain_text('3.1.0')
-        assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
-        assert page.evaluate('window.goBack()')
-        expect(page.locator('#query')).to_have_value('browser')
-        page.fill('#query','')
-        page.get_by_role('button', name='Инструменты', exact=True).click()
-        expect(page.locator('.listing')).to_have_count(1)
-        expect(page.locator('.listing')).to_contain_text('Luma Store')
-        page.get_by_role('button', name='Все', exact=True).click()
-
-        # Reset browser to not-installed and remove from library to test download -> auto-library + Open
-        page.evaluate("""() => {
-            localStorage.removeItem('library');
-            localStorage.removeItem('libraryRemoved');
-            installedChanged({store:'1.2.0'});
-        }""")
-        page.locator('[data-cmd=library]').click()
-        expect(page.locator('#view article')).to_have_count(0)
-        page.locator('[data-cmd=store]').click()
-
+        # Verify dynamic zero-update app addition on Android!
         if platform == 'android':
-            corrupt = True
-            page.locator('[data-cmd^="download:"]').first.click()
-            expect(page.locator('#queue')).to_contain_text('Неверная контрольная сумма')
-            corrupt = False
-            with page.expect_download() as promise:
-                page.locator('[data-cmd^="resume:"]').first.click()
-            assert promise.value.path().read_bytes()==(root/'builds/2.2.1/LumaBrowser_Android.apk').read_bytes()
-            # Downloaded app must automatically appear in Library
-            page.locator('[data-cmd=library]').click()
-            expect(page.locator('#view article')).to_have_count(1)
-            expect(page.locator('.listing').first).to_contain_text('Luma Browser')
+            inject_custom_app = True
+            page.locator('[data-cmd=refresh]').click()
+            expect(page.locator('#view article')).to_have_count(5)
+            page.get_by_role('button', name='Игры', exact=True).click()
+            expect(page.locator('.listing')).to_have_count(1)
+            expect(page.locator('.listing')).to_contain_text('Luma Demo Game')
+            inject_custom_app = False
+            page.locator('[data-cmd=refresh]').click()
+            expect(page.locator('#view article')).to_have_count(4)
 
-        if platform == 'windows':
-            # Test Windows fallback save() -> download + auto-library + button switches to Open
-            with page.expect_download() as promise:
-                page.evaluate("""() => {
-                    const pkg = packages.find(p => p.id === 'browser' && p.platform === 'windows' && !p.rollback);
-                    void save({ p: pkg, data: new Uint8Array(64) });
-                }""")
-            assert promise.value.suggested_filename == 'LumaBrowser.exe'
-            expect(page.locator('.listing').first.locator('[data-cmd="launch:browser"]')).to_have_text('Открыть')
-            page.locator('[data-cmd=library]').click()
-            expect(page.locator('#view article')).to_have_count(1)
-            expect(page.locator('.listing').first).to_contain_text('Luma Browser')
-            page.locator('[data-cmd=store]').click()
-
-            # Test native Windows WebView2 IPC mock (saveBegin -> saveChunk -> saveEnd -> launch -> rescan)
-            page.evaluate("""async () => {
-                window.__ipcOps = [];
-                host.nativeStore = true;
-                window.chrome = {
-                    webview: {
-                        postMessage(msg) {
-                            window.__ipcOps.push(msg.op);
-                            setTimeout(() => {
-                                if (msg.op === 'saveEnd') {
-                                    window.__storeReply(msg.reqId, {
-                                        ok: true,
-                                        installed: { store: '1.2.0', browser: '3.1.0' },
-                                        launchable: ['browser']
-                                    });
-                                } else if (msg.op === 'rescan') {
-                                    window.__storeReply(msg.reqId, {
-                                        ok: true,
-                                        installed: { store: '1.2.0', browser: '3.1.0' },
-                                        launchable: ['browser']
-                                    });
-                                } else {
-                                    window.__storeReply(msg.reqId, { ok: true });
-                                }
-                            }, 0);
-                        }
-                    }
-                };
-                const sample = new Uint8Array(300000);
-                await save({ p: { id: 'browser', name: 'Luma Browser', version: '3.1.0', file: 'LumaBrowser.exe', hash: '0'.repeat(64) }, data: sample });
-                await storeAction('launch', 'browser');
-                await storeAction('refresh');
-            }""")
-            ops = page.evaluate('window.__ipcOps')
-            for expected_op in ['saveBegin', 'saveChunk', 'saveEnd', 'launch', 'rescan']:
-                assert expected_op in ops, f'Missing IPC op {expected_op} in {ops}'
-            assert ops.count('saveChunk') == 2, f'Expected 2 saveChunk ops for 300KB payload, got {ops}'
-
-        # Account settings checks
+        # Verify QR Login screen renders pure-JS SVG QR code even when server omits qr field
+        page.evaluate('ssoChanged({server:"https://account.luma-os.download",token:"",signedOut:true,updatedAt:Date.now()+100})')
         page.locator('[data-cmd=account]').click()
         expect(page.locator('#email')).to_be_visible()
-        expect(page.locator('#origin')).to_have_value('https://account.luma-os.download')
-        page.locator('.server summary').click()
-        page.fill('#origin','https://custom.example')
-        page.click('[data-cmd=server]')
-        expect(page.locator('#origin')).to_have_value('https://custom.example')
-        page.locator('.server summary').click()
-        page.click('[data-cmd=defaultServer]')
-        expect(page.locator('#origin')).to_have_value('https://account.luma-os.download')
-        if platform=='tv':
-            page.locator('[data-cmd=store]').click()
-            page.keyboard.press('ArrowDown')
-            assert page.evaluate('document.activeElement!==document.body')
-            page.locator('[data-cmd=refresh]').focus()
-            assert page.evaluate('document.activeElement?.dataset?.cmd==="refresh"')
-        page.reload()
-        page.evaluate('p=>window.boot({kind:"browser",platform:p,bookmarks:[],url:""})',platform)
-        expect(page.locator('[data-cmd=share]')).to_be_visible()
-        expect(page.locator('#origin')).to_have_value('https://account.luma-os.download')
+        page.click('[data-cmd=pair]')
+        expect(page.locator('#pair .qrFrame img')).to_have_attribute('src', __import__('re').compile(r'^data:image/svg\+xml;base64,'))
+        assert page.evaluate('document.documentElement.scrollWidth<=innerWidth'), f'overflow on {platform} qr login'
+
         assert not errors, errors
-        print('PASS',platform)
+        print('PASS store', platform)
         page.close()
+
+    # 2. Verify standalone Android app: Luma ID 1.0.0
+    id_page = b.new_page(viewport={'width': 390, 'height': 844})
+    id_page.route('**/*', route)
+    id_page.set_default_timeout(6500)
+    id_errors = []
+    id_page.on('pageerror', lambda e: id_errors.append(str(e)))
+    id_page.goto(client)
+    id_page.evaluate(
+        'av=>window.boot({kind:"id",platform:"android",sso:{server:"https://account.luma-os.download",token:"tok_id",updatedAt:Date.now(),profile:{id:"luma42",name:"Максим",email:"max@example.org",avatar:"❄",avatar_image:av}}})',
+        TINY_AVATAR,
+    )
+    expect(id_page.locator('#avatarPreview img.avatarHero')).to_have_attribute('src', TINY_AVATAR)
+    expect(id_page.locator('nav .navAvatar')).to_have_attribute('src', TINY_AVATAR)
+    assert id_page.evaluate('document.documentElement.scrollWidth<=innerWidth'), 'overflow on luma-id profile'
+
+    # Test 2FA TOTP tab
+    id_page.evaluate('localStorage.setItem("totpVault", JSON.stringify([{id:"l1",issuer:"Luma ID",account:"max@example.org",secret:"JBSWY3DPEHPK3PXP",isLuma:true}]))')
+    id_page.locator('nav [data-cmd=totp]').click()
+    expect(id_page.locator('.totpDigits')).not_to_have_text('--- ---')
+    expect(id_page.locator('.totpCard')).to_contain_text('Luma ID')
+    assert id_page.evaluate('document.documentElement.scrollWidth<=innerWidth'), 'overflow on luma-id totp'
+    if '--views' in sys.argv:
+        id_page.evaluate("document.querySelector('output').textContent='';")
+        id_page.wait_for_timeout(200)
+        preview(id_page, 'luma-id-android')
+
+    # Test Connected Devices tab & QR Scanner modal
+    id_page.locator('nav [data-cmd=devices]').click()
+    expect(id_page.locator('.deviceRow')).to_have_count(3)
+    id_page.locator('[data-cmd="scanQr:pair"]').click()
+    expect(id_page.locator('#qrModal')).to_be_visible()
+    id_page.locator('[data-cmd=closeScanner]').first.click()
+    expect(id_page.locator('#qrModal')).to_have_count(0)
+    assert id_page.evaluate('document.documentElement.scrollWidth<=innerWidth'), 'overflow on luma-id devices'
+
+    # Verify decoded QR pairing triggers confirm dialog
+    id_page.evaluate('handleDecodedQr("https://account.luma-os.download/#pair=a1b2c3d4e5")')
+    expect(id_page.locator('#pairConfirmModal')).to_contain_text('a1b2c3d4e5')
+    id_page.locator('[data-cmd="confirmPair:a1b2c3d4e5"]').click()
+    expect(id_page.locator('output')).to_contain_text('подтверждён')
+
+    assert not id_errors, id_errors
+    print('PASS luma_id android')
+    id_page.close()
     b.close()

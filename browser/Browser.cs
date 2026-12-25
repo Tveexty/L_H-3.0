@@ -91,6 +91,7 @@ sealed partial class Browser : Form
         ShowGreeting(false);
         Resize += (_, _) => Place();
         DpiChanged += (_, _) => Place();
+        Activated += (_, _) => PushAccountProfile();
         Shown += async (_, _) => await Start();
         writer.Tick += (_, _) => Save();
         titleTimer.Tick += (_, _) => { titleTimer.Stop(); Sync(); };
@@ -484,7 +485,7 @@ sealed partial class Browser : Form
                 sleeper.Start();
                 StartFilterWhenReady();
             }
-            Send(new { init = true, incognito = Program.Incognito, prefs.options, prefs.history, wallpaper = File.Exists(Wallpaper), maximized = cornerMode == 1, vault = VaultSnapshot(), translate = prefs.translate, groups = prefs.groups });
+            Send(new { init = true, incognito = Program.Incognito, prefs.options, prefs.history, wallpaper = File.Exists(Wallpaper), maximized = cornerMode == 1, vault = VaultSnapshot(), translate = prefs.translate, groups = prefs.groups, accountProfile = Program.Incognito ? null : LumaClient.LumaSso.ReadPublicProfile() });
             PublishDownloads();
             ShieldState();
             var initialTab = startupUrl.Length > 0
@@ -506,6 +507,7 @@ sealed partial class Browser : Form
                         NewTab(address.GetString()!);
                     if (result.TryGetProperty("bookmarks", out var marks)) Send(new { cloudBookmarks = marks });
                 });
+                client.SsoChanged += PushAccountProfile;
                 client.Show(this);
                 break;
             case "incognito": Program.OpenPrivateWindow(); break;
@@ -773,6 +775,11 @@ sealed partial class Browser : Form
         if (ready && !exiting) shell.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(message));
     }
     void Notify(string text) => Send(new { toast = text });
+    void PushAccountProfile()
+    {
+        if (!Program.Incognito && ready && !exiting)
+            Send(new { accountProfile = LumaClient.LumaSso.ReadPublicProfile() });
+    }
     void Dirty() { writer.Stop(); writer.Start(); }
     void Save()
     {

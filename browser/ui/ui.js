@@ -27,7 +27,8 @@ const paths={
  key:"M7.5 14.5A4.5 4.5 0 1 1 11.7 10H21V14H18V17H15V14H11.7A4.5 4.5 0 0 1 7.5 14.5Z",
  eye:"M2 12S5.5 6 12 6s10 6 10 6-3.5 6-10 6S2 12 2 12ZM15 12A3 3 0 1 1 9 12 3 3 0 1 1 15 12",
  copy:"M9 9H20V20H9ZM5 15H4Q3 15 3 14V4Q3 3 4 3H14Q15 3 15 4V5",
- upload:"M12 15V3M8 7 12 3 16 7M4 17V19Q4 21 6 21H18Q20 21 20 19V17"
+ upload:"M12 15V3M8 7 12 3 16 7M4 17V19Q4 21 6 21H18Q20 21 20 19V17",
+ account:"M16 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM4 21v-2c0-6 16-6 16 0v2"
 };
 const icon=k=>'<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="'+paths[k]+'"/></svg>';
 const logo='<svg><use href="#luma"/></svg>';
@@ -562,6 +563,7 @@ chrome.webview.addEventListener("message",({data:m})=>{
   }
   if(m.measure)send("marked",Number($(".tab.selected").dataset.id));
  }
+ if(m.accountProfile!==undefined){accountProfile=m.accountProfile;renderAccountButton();if(panel==="menu")renderMenu()}
  if(m.toast)toast(m.toast);
  if(m.action==="address"){address.focus();address.select()}
  else if(m.action==="type")search.focus();
@@ -569,4 +571,22 @@ chrome.webview.addEventListener("message",({data:m})=>{
  else if(m.action)action(m.action);
 });
 window.onresize=layout;
+let accountProfile=null;
+function renderAccountButton(){
+ const btn=$("#accountBtn");
+ if(!btn)return;
+ if(document.body.classList.contains("private")){btn.hidden=true;return}
+ btn.hidden=false;
+ if(accountProfile?.signedIn){
+  btn.classList.add("signedIn");
+  btn.title="Luma ID · "+(accountProfile.name||accountProfile.email||"Профиль");
+  btn.innerHTML=accountProfile.avatarImage
+   ?'<img class="accAvatar" src="'+esc(accountProfile.avatarImage)+'" alt="Luma ID">'
+   :'<span class="accEmoji">'+esc(accountProfile.avatar||"❄")+'</span>';
+ }else{
+  btn.classList.remove("signedIn");
+  btn.title="Войти в Luma ID";
+  btn.innerHTML=icon("account");
+ }
+}
 

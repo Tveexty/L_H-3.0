@@ -24,11 +24,11 @@ from werkzeug.security import check_password_hash, generate_password_hash
 
 WEB = Path(__file__).resolve().parents[2] / 'products/web'
 app = Flask(__name__, static_folder=None)
-app.config.update(DATABASE=os.getenv('LUMA_DB', 'account.sqlite'), MAX_CONTENT_LENGTH=262144)
+app.config.update(DATABASE=os.getenv('LUMA_DB', 'account.sqlite'), MAX_CONTENT_LENGTH=524288)
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS accounts(
  id TEXT PRIMARY KEY, email TEXT UNIQUE, password TEXT, name TEXT, avatar TEXT,
- otp TEXT DEFAULT '', pending TEXT DEFAULT '', used INTEGER DEFAULT 0);
+ avatar_image TEXT DEFAULT '', otp TEXT DEFAULT '', pending TEXT DEFAULT '', used INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS codes(
  email TEXT, purpose TEXT, code TEXT, expires INTEGER, PRIMARY KEY(email,purpose));
 CREATE TABLE IF NOT EXISTS devices(
@@ -47,6 +47,9 @@ def db():
         g.db = sqlite3.connect(app.config['DATABASE'], timeout=10)
         g.db.row_factory = sqlite3.Row
         g.db.executescript(SCHEMA)
+        cols = {r['name'] for r in g.db.execute('PRAGMA table_info(accounts)').fetchall()}
+        if 'avatar_image' not in cols:
+            g.db.execute("ALTER TABLE accounts ADD COLUMN avatar_image TEXT DEFAULT ''")
     return g.db
 
 
@@ -219,9 +222,33 @@ def start():
     return send_from_directory(WEB, 'index.html')
 
 
-@app.get('/<any("app.js","style.css","ui.js"):asset>')
+@app.get('/<any("app.js","style.css","ui.js","qr.js"):asset>')
 def assets(asset):
     return send_from_directory(WEB, asset)
+
+
+def valid_avatar_image(raw):
+    if raw == '':
+        return ''
+    if not isinstance(raw, str) or len(raw) > 140000:
+        return None
+    m = re.fullmatch(r'data:image/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)', raw)
+    if not m:
+        return None
+    kind, b64 = m.group(1), m.group(2)
+    try:
+        blob = base64.b64decode(b64, validate=True)
+    except (ValueError, base64.binascii.Error):
+        return None
+    if not blob or len(blob) > 98304:
+        return None
+    if kind == 'jpeg' and not blob.startswith(b'\xff\xd8\xff'):
+        return None
+    if kind == 'png' and not blob.startswith(b'\x89PNG\r\n\x1a\n'):
+        return None
+    if kind == 'webp' and not (len(blob) >= 12 and blob[:4] == b'RIFF' and blob[8:12] == b'WEBP'):
+        return None
+    return raw
 
 
 @app.errorhandler(HTTPException)
@@ -263,7 +290,7 @@ def api(op):
     with db() as con:
         run = con.execute
         run('BEGIN IMMEDIATE')
-        if op in ('register', 'recover', 'login', 'reset', 'verify', 'pair', 'approve', 'enable'):
+        if op in ('register', 'recover', 'login', 'reset', 'verify', 'pair', 'approve', 'enable', 'disable_otp'):
             run('DELETE FROM attempts WHERE ts<?', (now - 600,))
             limits = [('ip:' + request.remote_addr, 90), (op + ':' + (email or request.remote_addr), 6)]
             for key, cap in limits:
@@ -310,8 +337,8 @@ def api(op):
                     return denied
                 if op == 'verify':
                     uid = secrets.token_hex(8)
-                    run('INSERT INTO accounts(id,email,password,name,avatar) VALUES(?,?,?,?,?)',
-                        (uid, email, generate_password_hash(password), field('name', 40) or 'Luma', '❄'))
+                    run('INSERT INTO accounts(id,email,password,name,avatar,avatar_image) VALUES(?,?,?,?,?,?)',
+                        (uid, email, generate_password_hash(password), field('name', 40) or 'Luma', '❄', ''))
                     return issue(run, uid, name, now)
             if op == 'login' and not verify_totp(run, user, field('otp'), now):
                 return denied
@@ -324,9 +351,9 @@ def api(op):
             code, secret = secrets.token_hex(5), secrets.token_urlsafe(32)
             run('DELETE FROM pairing WHERE expires<=?', (now,))
             run('INSERT INTO pairing VALUES(?,?,?,?,NULL)', (code, digest(secret), name, now+180))
-            base = os.getenv('LUMA_ORIGIN', '').rstrip('/')
-            return {'secret': secret, 'code': code,
-                    'qr': qr(base+'/#pair='+code) if base.startswith('https://') else ''}
+            base = (os.getenv('LUMA_ORIGIN') or request.url_root).rstrip('/')
+            qr_target = base + '/#pair=' + code if base.startswith(('https://', 'http://')) else 'luma://pair?code=' + code
+            return {'secret': secret, 'code': code, 'qr': qr(qr_target)}
         if op == 'poll':
             row = run('SELECT * FROM pairing WHERE secret=? AND expires>?', (digest(field('secret')), now)).fetchone()
             if not row:
@@ -346,11 +373,19 @@ def api(op):
         if op == 'me':
             devices = run('SELECT id,name,created,expires FROM devices WHERE uid=? ORDER BY created DESC LIMIT 100', (uid,))
             return {'id': uid, 'device': dev['id'], 'name': user['name'], 'avatar': user['avatar'],
-                    'email': user['email'], 'otp': bool(user['otp']), 'devices': [dict(i) for i in devices]}
+                    'avatar_image': user['avatar_image'] or '', 'email': user['email'],
+                    'otp': bool(user['otp']), 'devices': [dict(i) for i in devices]}
         if op == 'profile':
             if not field('name', 40).strip():
                 return invalid
-            run('UPDATE accounts SET name=?,avatar=? WHERE id=?', (field('name', 40), field('avatar', 8), uid))
+            if 'avatar_image' in data:
+                img = valid_avatar_image(data.get('avatar_image'))
+                if img is None:
+                    return {'error': 'Некорректное изображение аватара'}, 400
+                run('UPDATE accounts SET name=?,avatar=?,avatar_image=? WHERE id=?',
+                    (field('name', 40), field('avatar', 8), img, uid))
+            else:
+                run('UPDATE accounts SET name=?,avatar=? WHERE id=?', (field('name', 40), field('avatar', 8), uid))
         elif op == 'setup' and not user['otp']:
             key = pyotp.random_base32()
             run('UPDATE accounts SET pending=? WHERE id=?', (key, uid))
@@ -359,6 +394,10 @@ def api(op):
             if not user['pending'] or not pyotp.TOTP(user['pending']).verify(field('otp')):
                 return denied
             run("UPDATE accounts SET otp=pending,pending='',used=? WHERE id=?", (now//30, uid))
+        elif op == 'disable_otp':
+            if not user['otp'] or not verify_totp(run, user, field('otp'), now):
+                return denied
+            run("UPDATE accounts SET otp='',pending='' WHERE id=?", (uid,))
         elif op == 'approve':
             if not run('UPDATE pairing SET uid=? WHERE code=? AND expires>? AND uid IS NULL',
                        (uid, field('code'), now)).rowcount:
@@ -383,12 +422,13 @@ def api(op):
             run('DELETE FROM remote WHERE device=?', (dev['id'],))
             return {'command': row[0] if row else ''}
         elif op == 'install':
-            if field('product') not in ('browser','store'):
+            prod = field('product', 32)
+            if not re.fullmatch(r'[a-z0-9_-]{1,32}', prod):
                 return invalid
             if not run("SELECT id FROM devices WHERE uid=? AND id=? AND expires>? AND name LIKE '% · store'",
                        (uid, field('id'), now)).fetchone():
                 return invalid
-            run('INSERT INTO inbox VALUES(?,?,?,?)', (secrets.token_hex(10), field('id'), 'install:'+field('product'), now+604800))
+            run('INSERT INTO inbox VALUES(?,?,?,?)', (secrets.token_hex(10), field('id'), 'install:'+prod, now+604800))
         elif op == 'send':
             url = field('url', 4096)
             if not re.match(r'^https?://[^\s/]+', url) or not run(

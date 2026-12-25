@@ -2,11 +2,146 @@ using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
 using System.Diagnostics;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
 namespace LumaClient;
+
+internal static class LumaSso
+{
+    [StructLayout(LayoutKind.Sequential)]
+    struct DataBlob
+    {
+        public int cbData;
+        public IntPtr pbData;
+    }
+
+    [DllImport("crypt32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    static extern bool CryptProtectData(
+        ref DataBlob dataIn, string? szDataDescr, ref DataBlob optionalEntropy,
+        IntPtr pvReserved, IntPtr pPromptStruct, int dwFlags, out DataBlob dataOut);
+
+    [DllImport("crypt32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    static extern bool CryptUnprotectData(
+        ref DataBlob dataIn, IntPtr ppszDataDescr, ref DataBlob optionalEntropy,
+        IntPtr pvReserved, IntPtr pPromptStruct, int dwFlags, out DataBlob dataOut);
+
+    [DllImport("kernel32.dll")]
+    static extern IntPtr LocalFree(IntPtr hMem);
+
+    const int CryptProtectUiForbidden = 0x1;
+    static readonly byte[] Entropy = Encoding.UTF8.GetBytes("Luma-OS-SSO-v1");
+
+    public static string FilePath => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "Luma", "sso_session.dat");
+
+    public static DateTime LastWriteUtc()
+    {
+        try { return File.Exists(FilePath) ? File.GetLastWriteTimeUtc(FilePath) : DateTime.MinValue; }
+        catch { return DateTime.MinValue; }
+    }
+
+    static byte[] Protect(byte[] plain)
+    {
+        var inPin = GCHandle.Alloc(plain, GCHandleType.Pinned);
+        var entPin = GCHandle.Alloc(Entropy, GCHandleType.Pinned);
+        try
+        {
+            var inBlob = new DataBlob { cbData = plain.Length, pbData = inPin.AddrOfPinnedObject() };
+            var entBlob = new DataBlob { cbData = Entropy.Length, pbData = entPin.AddrOfPinnedObject() };
+            if (!CryptProtectData(ref inBlob, "Luma ID SSO", ref entBlob, IntPtr.Zero, IntPtr.Zero, CryptProtectUiForbidden, out var outBlob))
+                throw new InvalidOperationException("DPAPI protect failed");
+            try
+            {
+                var result = new byte[outBlob.cbData];
+                Marshal.Copy(outBlob.pbData, result, 0, outBlob.cbData);
+                return result;
+            }
+            finally { LocalFree(outBlob.pbData); }
+        }
+        finally
+        {
+            inPin.Free();
+            entPin.Free();
+        }
+    }
+
+    static byte[] Unprotect(byte[] cipher)
+    {
+        var inPin = GCHandle.Alloc(cipher, GCHandleType.Pinned);
+        var entPin = GCHandle.Alloc(Entropy, GCHandleType.Pinned);
+        try
+        {
+            var inBlob = new DataBlob { cbData = cipher.Length, pbData = inPin.AddrOfPinnedObject() };
+            var entBlob = new DataBlob { cbData = Entropy.Length, pbData = entPin.AddrOfPinnedObject() };
+            if (!CryptUnprotectData(ref inBlob, IntPtr.Zero, ref entBlob, IntPtr.Zero, IntPtr.Zero, CryptProtectUiForbidden, out var outBlob))
+                throw new InvalidOperationException("DPAPI unprotect failed");
+            try
+            {
+                var result = new byte[outBlob.cbData];
+                Marshal.Copy(outBlob.pbData, result, 0, outBlob.cbData);
+                return result;
+            }
+            finally { LocalFree(outBlob.pbData); }
+        }
+        finally
+        {
+            inPin.Free();
+            entPin.Free();
+        }
+    }
+
+    public static JsonElement? ReadRawJson()
+    {
+        try
+        {
+            if (!File.Exists(FilePath)) return null;
+            var plain = Unprotect(File.ReadAllBytes(FilePath));
+            return JsonSerializer.Deserialize<JsonElement>(plain);
+        }
+        catch { return null; }
+    }
+
+    public static void SaveRawJson(string json)
+    {
+        try
+        {
+            var dir = Path.GetDirectoryName(FilePath)!;
+            Directory.CreateDirectory(dir);
+            var cipher = Protect(Encoding.UTF8.GetBytes(json));
+            var tmp = FilePath + ".tmp";
+            File.WriteAllBytes(tmp, cipher);
+            File.Move(tmp, FilePath, true);
+        }
+        catch { }
+    }
+
+    public static object ReadPublicProfile()
+    {
+        var raw = ReadRawJson();
+        if (raw is not JsonElement el || el.ValueKind != JsonValueKind.Object)
+            return new { signedIn = false };
+        if (el.TryGetProperty("signedOut", out var so) && so.ValueKind == JsonValueKind.True)
+            return new { signedIn = false };
+        var token = el.TryGetProperty("token", out var tk) && tk.ValueKind == JsonValueKind.String ? tk.GetString() : "";
+        if (string.IsNullOrEmpty(token))
+            return new { signedIn = false };
+        string name = "", email = "", avatar = "❄", avatarImage = "";
+        if (el.TryGetProperty("profile", out var pr) && pr.ValueKind == JsonValueKind.Object)
+        {
+            if (pr.TryGetProperty("name", out var n) && n.ValueKind == JsonValueKind.String) name = n.GetString() ?? "";
+            if (pr.TryGetProperty("email", out var em) && em.ValueKind == JsonValueKind.String) email = em.GetString() ?? "";
+            if (pr.TryGetProperty("avatar", out var av) && av.ValueKind == JsonValueKind.String) avatar = av.GetString() ?? "❄";
+            if (pr.TryGetProperty("avatar_image", out var ai) && ai.ValueKind == JsonValueKind.String) avatarImage = ai.GetString() ?? "";
+        }
+        long updatedAt = el.TryGetProperty("updatedAt", out var ts) && ts.TryGetInt64(out var v) ? v : 0;
+        return new { signedIn = true, name, email, avatar, avatarImage, updatedAt };
+    }
+}
 
 internal sealed class Client : Form
 {
@@ -21,10 +156,14 @@ internal sealed class Client : Form
 
     sealed record InstalledEntry(string Version, string File, string Path, string Hash);
 
+    public event Action? SsoChanged;
+
     readonly WebView2 view = new() { Dock = DockStyle.Fill, DefaultBackgroundColor = Color.FromArgb(9,13,24) };
     readonly object config;
     readonly string app;
     readonly Action<JsonElement>? receive;
+    DateTime lastSsoWrite = DateTime.MinValue;
+    bool webReady;
 
     string? activeId;
     string? activeVersion;
@@ -55,13 +194,30 @@ internal sealed class Client : Form
         StartPosition = FormStartPosition.CenterScreen;
         Controls.Add(view);
         Shown += Start;
+        Activated += OnActivatedSyncSso;
         FormClosed += (_, _) => AbortSave();
+    }
+
+    async void OnActivatedSyncSso(object? sender, EventArgs args)
+    {
+        if (!webReady || IsDisposed || view.CoreWebView2 == null) return;
+        var wt = LumaSso.LastWriteUtc();
+        if (wt <= lastSsoWrite) return;
+        lastSsoWrite = wt;
+        var sso = LumaSso.ReadRawJson();
+        if (sso == null) return;
+        try
+        {
+            await view.CoreWebView2.ExecuteScriptAsync("window.ssoChanged?.(" + JsonSerializer.Serialize(sso) + ")");
+            SsoChanged?.Invoke();
+        }
+        catch { }
     }
 
     static string CurrentStoreVersion()
     {
         var ver = Assembly.GetExecutingAssembly().GetName().Version;
-        if (ver == null || (ver.Major == 0 && ver.Minor == 0 && ver.Build == 0)) return "1.2.0";
+        if (ver == null || (ver.Major == 0 && ver.Minor == 0 && ver.Build == 0)) return "1.3.0";
         return $"{ver.Major}.{ver.Minor}.{Math.Max(0, ver.Build)}";
     }
 
@@ -441,12 +597,20 @@ internal sealed class Client : Form
             core.Settings.IsPasswordAutosaveEnabled = false;
             core.Settings.IsGeneralAutofillEnabled = false;
             core.Settings.AreDefaultContextMenusEnabled = false;
+            core.PermissionRequested += (_, e) => {
+                if (e.PermissionKind == CoreWebView2PermissionKind.Camera && e.Uri.StartsWith(ClientOrigin, StringComparison.Ordinal))
+                    e.State = CoreWebView2PermissionState.Allow;
+            };
             core.AddWebResourceRequestedFilter(ClientOrigin + "*", CoreWebView2WebResourceContext.All);
             core.WebResourceRequested += (_, e) => {
                 var path = new Uri(e.Request.Uri).AbsolutePath.TrimStart('/');
                 if (path.Length == 0) path = "index.html";
                 var mime = path switch {
-                    "index.html" => "text/html", "store-hero.jpg" => "image/jpeg", "app.js" or "ui.js" => "text/javascript", "style.css" => "text/css", _ => ""
+                    "index.html" => "text/html",
+                    "store-hero.jpg" => "image/jpeg",
+                    "app.js" or "ui.js" or "qr.js" => "text/javascript",
+                    "style.css" => "text/css",
+                    _ => ""
                 };
                 var body = mime == "" ? null : Assembly.GetExecutingAssembly().GetManifestResourceStream("client."+path);
                 e.Response = engine.CreateWebResourceResponse(body, body == null ? 404 : 200, body == null ? "Missing" : "OK",
@@ -457,19 +621,50 @@ internal sealed class Client : Form
             core.WebMessageReceived += (_,e) => {
                 if (e.Source != ClientOrigin && !e.Source.StartsWith(ClientOrigin + "#")) return;
                 var msg = JsonSerializer.Deserialize<JsonElement>(e.WebMessageAsJson);
-                if (app == "store" && msg.ValueKind == JsonValueKind.Object && msg.TryGetProperty("op", out JsonElement _))
-                    HandleStoreMessage(core, msg);
-                else
-                    receive?.Invoke(msg);
+                if (msg.ValueKind == JsonValueKind.Object && msg.TryGetProperty("op", out JsonElement opEl) && opEl.ValueKind == JsonValueKind.String)
+                {
+                    var opName = opEl.GetString();
+                    if (opName is "ssoSave" or "ssoClear")
+                    {
+                        if (msg.TryGetProperty("sso", out JsonElement ssoEl) && ssoEl.ValueKind == JsonValueKind.Object)
+                        {
+                            LumaSso.SaveRawJson(ssoEl.GetRawText());
+                            lastSsoWrite = LumaSso.LastWriteUtc();
+                            SsoChanged?.Invoke();
+                        }
+                        return;
+                    }
+                    if (app == "store")
+                    {
+                        HandleStoreMessage(core, msg);
+                        return;
+                    }
+                }
+                receive?.Invoke(msg);
             };
             core.DOMContentLoaded += async (_,_) => {
                 if (core.Source != ClientOrigin && !core.Source.StartsWith(ClientOrigin + "#")) return;
-                object bootConfig = config;
+                lastSsoWrite = LumaSso.LastWriteUtc();
+                var sso = LumaSso.ReadRawJson();
+                object bootConfig;
                 if (app == "store")
                 {
                     var (installed, launchable) = ScanInstalled();
-                    bootConfig = new { kind = app, platform = "windows", nativeStore = true, installed, launchable };
+                    bootConfig = new { kind = app, platform = "windows", nativeStore = true, installed, launchable, sso };
                 }
+                else
+                {
+                    var data = config as object;
+                    var serialized = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(JsonSerializer.Serialize(data))!;
+                    bootConfig = new {
+                        kind = serialized.TryGetValue("kind", out var k) ? k.GetString() : app,
+                        platform = "windows",
+                        url = serialized.TryGetValue("url", out var u) && u.ValueKind == JsonValueKind.String ? u.GetString() : null,
+                        bookmarks = serialized.TryGetValue("bookmarks", out var b) ? (object)b : Array.Empty<object>(),
+                        sso
+                    };
+                }
+                webReady = true;
                 await core.ExecuteScriptAsync("window.boot("+JsonSerializer.Serialize(bootConfig)+")");
             };
             core.Navigate(ClientOrigin);

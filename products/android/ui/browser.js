@@ -397,7 +397,19 @@ function menu() {
     button('voice', 'mic', 'Голосовой поиск');
   if (!state.private)
     tools +=
-      button('account', 'account', 'Luma ID · Устройства') +
+      '<button type="button" data-do="account">' +
+      (state.account?.signedIn && state.account.avatarImage
+        ? '<img class="accAvatar" src="' + escapeText(state.account.avatarImage) + '" alt="">'
+        : state.account?.signedIn
+          ? '<span class="accEmoji">' + escapeText(state.account.avatar || '❄') + '</span>'
+          : icon('account')) +
+      '<span>' +
+      escapeText(
+        state.account?.signedIn
+          ? state.account.name || 'Luma ID'
+          : 'Luma ID · Устройства',
+      ) +
+      '</span></button>' +
       button('marks', 'bookmark', titles.marks) +
       button('history', 'history', titles.history) +
       button('downloads', 'download', titles.downloads);
@@ -630,6 +642,20 @@ function render(next, focus) {
   ]
     .filter(Boolean)
     .join(' ');
+  const accountHeaderBtn = () =>
+    state.account?.signedIn
+      ? '<button type="button" class="accBtn" data-do="account" aria-label="Luma ID · ' +
+        escapeText(state.account.name || 'Профиль') +
+        '">' +
+        (state.account.avatarImage
+          ? '<img class="accAvatar" src="' +
+            escapeText(state.account.avatarImage) +
+            '" alt="Luma ID">'
+          : '<span class="accEmoji">' +
+            escapeText(state.account.avatar || '❄') +
+            '</span>') +
+        '</button>'
+      : button('account', 'account', '', 'Luma ID');
   if (state.tv) {
     $('header').innerHTML = front
       ? '<strong>' +
@@ -638,7 +664,7 @@ function render(next, focus) {
         button('theme', 'palette', '', 'Оформление') +
         (state.private
           ? button('incognito', 'x', '', 'Выйти из инкогнито')
-          : button('account', 'account', '', 'Luma ID')) +
+          : accountHeaderBtn()) +
         '</div>'
       : '<div>' +
         button('back', 'back', '', 'Назад') +
@@ -656,7 +682,7 @@ function render(next, focus) {
         '</div><div class="hdrRight">' +
         (state.private
           ? button('incognito', 'x', '', 'Выйти из инкогнито')
-          : button('account', 'account', '', 'Luma ID')) +
+          : accountHeaderBtn()) +
         '<button type="button" class="tabBadge" data-do="tabs" aria-label="Вкладки">' +
         state.tabs.length +
         '</button>' +

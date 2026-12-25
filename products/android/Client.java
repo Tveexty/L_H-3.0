@@ -1,7 +1,9 @@
 package os.luma.products;
 
+import android.Manifest;
 import android.app.*;
 import android.content.*;
+import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.*;
 import android.util.Base64;
@@ -9,14 +11,22 @@ import android.webkit.*;
 import android.widget.Toast;
 import java.io.*;
 import java.security.*;
+import java.util.Iterator;
 import java.util.Locale;
 import org.json.*;
 
 public class Client extends Activity {
   static final String SITE = "https://client.luma.invalid/";
+  static final int REQ_CAMERA = 31;
+  static final int REQ_FILE = 32;
+
   WebView page;
   boolean store;
+  boolean idApp;
+  String kind;
   Bridge bridge;
+  PermissionRequest pendingCamera;
+  ValueCallback<Uri[]> pendingFiles;
 
   static WebResourceResponse deny() {
     return new WebResourceResponse("text/plain", "UTF-8", new ByteArrayInputStream(new byte[0]));
@@ -26,6 +36,8 @@ public class Client extends Activity {
   public void onCreate(Bundle s) {
     super.onCreate(s);
     store = getPackageName().contains(".store");
+    idApp = getPackageName().equals("os.luma.id");
+    kind = store ? "store" : idApp ? "id" : "browser";
     boolean tv = getPackageName().endsWith(".tv");
     page = new WebView(this);
     setContentView(page);
@@ -35,9 +47,60 @@ public class Client extends Activity {
     prefs.setDomStorageEnabled(true);
     prefs.setAllowFileAccess(false);
     prefs.setAllowContentAccess(false);
+    prefs.setMediaPlaybackRequiresUserGesture(false);
     prefs.setCacheMode(WebSettings.LOAD_NO_CACHE);
     bridge = new Bridge();
     page.addJavascriptInterface(bridge, "Luma");
+    page.setWebChromeClient(
+        new WebChromeClient() {
+          @Override
+          public void onPermissionRequest(PermissionRequest request) {
+            runOnUiThread(
+                () -> {
+                  String origin = request.getOrigin() == null ? "" : request.getOrigin().toString();
+                  if (!origin.startsWith("https://client.luma.invalid")) {
+                    request.deny();
+                    return;
+                  }
+                  boolean wantsVideo = false;
+                  for (String res : request.getResources()) {
+                    if (PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(res)) wantsVideo = true;
+                  }
+                  if (!wantsVideo) {
+                    request.deny();
+                    return;
+                  }
+                  if (checkSelfPermission(Manifest.permission.CAMERA)
+                      == PackageManager.PERMISSION_GRANTED) {
+                    request.grant(new String[] {PermissionRequest.RESOURCE_VIDEO_CAPTURE});
+                  } else {
+                    if (pendingCamera != null) pendingCamera.deny();
+                    pendingCamera = request;
+                    requestPermissions(new String[] {Manifest.permission.CAMERA}, REQ_CAMERA);
+                  }
+                });
+          }
+
+          @Override
+          public boolean onShowFileChooser(
+              WebView webView,
+              ValueCallback<Uri[]> filePathCallback,
+              FileChooserParams fileChooserParams) {
+            if (pendingFiles != null) pendingFiles.onReceiveValue(null);
+            pendingFiles = filePathCallback;
+            try {
+              Intent intent = new Intent(Intent.ACTION_GET_CONTENT);
+              intent.addCategory(Intent.CATEGORY_OPENABLE);
+              intent.setType("image/*");
+              startActivityForResult(Intent.createChooser(intent, "Выбрать изображение"), REQ_FILE);
+              return true;
+            } catch (ActivityNotFoundException e) {
+              pendingFiles = null;
+              error("На устройстве нет выбора файлов");
+              return false;
+            }
+          }
+        });
     page.setWebViewClient(
         new WebViewClient() {
           @Override
@@ -59,7 +122,7 @@ public class Client extends Activity {
                         ? "text/css"
                         : file.equals("store-hero.jpg")
                             ? "image/jpeg"
-                            : file.equals("ui.js") || file.equals("app.js")
+                            : file.equals("ui.js") || file.equals("qr.js") || file.equals("app.js")
                                 ? "application/javascript"
                                 : null;
             if (mime == null) return deny();
@@ -76,10 +139,14 @@ public class Client extends Activity {
             try {
               JSONObject host =
                   new JSONObject()
-                      .put("kind", store ? "store" : "browser")
+                      .put("kind", kind)
                       .put("platform", tv ? "tv" : "android");
+              JSONObject sso = SsoStore.readBest(Client.this);
+              if (sso != null) host.put("sso", sso);
+              String pairCode = extractPairCode(getIntent());
+              if (pairCode != null) host.put("pairCode", pairCode);
               if (store) host.put("installed", versions());
-              else
+              else if (!idApp)
                 host.put("url", getIntent().getStringExtra("url"))
                     .put(
                         "bookmarks",
@@ -93,17 +160,57 @@ public class Client extends Activity {
     page.loadUrl(SITE);
   }
 
+  String extractPairCode(Intent intent) {
+    if (intent == null || intent.getData() == null) return null;
+    Uri data = intent.getData();
+    if ("luma".equals(data.getScheme()) && "pair".equals(data.getHost())) {
+      String code = data.getQueryParameter("code");
+      if (code != null && code.matches("[0-9a-fA-F]{10}")) return code.toLowerCase(Locale.ROOT);
+    }
+    return null;
+  }
+
+  @Override
+  public void onRequestPermissionsResult(int req, String[] perms, int[] results) {
+    if (req == REQ_CAMERA && pendingCamera != null) {
+      PermissionRequest r = pendingCamera;
+      pendingCamera = null;
+      if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) {
+        r.grant(new String[] {PermissionRequest.RESOURCE_VIDEO_CAPTURE});
+      } else {
+        r.deny();
+        error("Доступ к камере отклонён");
+      }
+    }
+  }
+
+  @Override
+  protected void onActivityResult(int req, int resultCode, Intent data) {
+    super.onActivityResult(req, resultCode, data);
+    if (req == REQ_FILE && pendingFiles != null) {
+      ValueCallback<Uri[]> cb = pendingFiles;
+      pendingFiles = null;
+      Uri[] out = null;
+      if (resultCode == RESULT_OK && data != null && data.getData() != null) {
+        out = new Uri[] {data.getData()};
+      }
+      cb.onReceiveValue(out);
+    }
+  }
+
   JSONObject versions() {
     JSONObject result = new JSONObject();
-    for (String app : new String[] {"browser", "store"}) {
+    String suffix = getPackageName().endsWith(".tv") ? ".tv" : "";
+    String[][] defaults = {
+      {"browser", "os.luma.browser" + suffix},
+      {"store", "os.luma.store" + suffix},
+      {"luma_id", "os.luma.id"},
+      {"connect", "com.lumaos.connect"}
+    };
+    for (String[] pair : defaults) {
       try {
-        result.put(
-            app,
-            getPackageManager()
-                .getPackageInfo(
-                    "os.luma." + app + (getPackageName().endsWith(".tv") ? ".tv" : ""), 0)
-                .versionName);
-      } catch (android.content.pm.PackageManager.NameNotFoundException | JSONException ignored) {
+        result.put(pair[0], getPackageManager().getPackageInfo(pair[1], 0).versionName);
+      } catch (PackageManager.NameNotFoundException | JSONException ignored) {
       }
     }
     return result;
@@ -112,8 +219,11 @@ public class Client extends Activity {
   @Override
   protected void onResume() {
     super.onResume();
-    if (store && SITE.equals(page.getUrl()))
-      page.evaluateJavascript("window.installedChanged?.(" + versions() + ")", null);
+    if (page != null && SITE.equals(page.getUrl())) {
+      JSONObject sso = SsoStore.readBest(this);
+      if (sso != null) page.evaluateJavascript("window.ssoChanged?.(" + sso + ")", null);
+      if (store) page.evaluateJavascript("window.installedChanged?.(" + versions() + ")", null);
+    }
   }
 
   @Override
@@ -131,7 +241,34 @@ public class Client extends Activity {
 
   final class Bridge {
     @JavascriptInterface
-    public void launchApp(String id) {
+    public void saveSso(String raw) {
+      SsoStore.saveAndBroadcast(Client.this, raw);
+    }
+
+    @JavascriptInterface
+    public String checkInstalled(String pkgMapJson) {
+      JSONObject result = versions();
+      if (!store) return result.toString();
+      try {
+        JSONObject map = new JSONObject(pkgMapJson);
+        Iterator<String> keys = map.keys();
+        while (keys.hasNext()) {
+          String id = keys.next();
+          String pkgName = map.optString(id, "");
+          if (pkgName.isEmpty() || !pkgName.matches("[a-zA-Z][a-zA-Z0-9_]*(\\.[a-zA-Z0-9_]+)+"))
+            continue;
+          try {
+            result.put(id, getPackageManager().getPackageInfo(pkgName, 0).versionName);
+          } catch (PackageManager.NameNotFoundException ignored) {
+          }
+        }
+      } catch (JSONException ignored) {
+      }
+      return result.toString();
+    }
+
+    @JavascriptInterface
+    public void launchPkg(String id, String pkgName) {
       if (!store) return;
       runOnUiThread(
           () -> {
@@ -140,7 +277,16 @@ public class Client extends Activity {
               return;
             }
             String suffix = getPackageName().endsWith(".tv") ? ".tv" : "";
-            String pkg = "browser".equals(id) ? "os.luma.browser" + suffix : null;
+            String pkg =
+                pkgName != null && pkgName.matches("[a-zA-Z][a-zA-Z0-9_]*(\\.[a-zA-Z0-9_]+)+")
+                    ? pkgName
+                    : "browser".equals(id)
+                        ? "os.luma.browser" + suffix
+                        : "luma_id".equals(id)
+                            ? "os.luma.id"
+                            : "connect".equals(id)
+                                ? "com.lumaos.connect"
+                                : null;
             if (pkg == null) {
               error("Приложение не установлено");
               return;
@@ -153,8 +299,13 @@ public class Client extends Activity {
     }
 
     @JavascriptInterface
+    public void launchApp(String id) {
+      launchPkg(id, "");
+    }
+
+    @JavascriptInterface
     public void launchBrowser() {
-      launchApp("browser");
+      launchPkg("browser", "");
     }
 
     @JavascriptInterface
@@ -169,12 +320,13 @@ public class Client extends Activity {
 
     FileOutputStream out;
     String expected;
+    String expectedPkg;
     MessageDigest digest;
     final File file = new File(getCacheDir(), "package.apk");
 
     @JavascriptInterface
     public void post(String raw) {
-      if (store) return;
+      if (store || idApp) return;
       try {
         JSONObject msg = new JSONObject(raw);
         if (msg.has("bookmarks"))
@@ -208,12 +360,18 @@ public class Client extends Activity {
     }
 
     @JavascriptInterface
-    public void begin(String name, String hash) throws Exception {
+    public void beginPkg(String name, String hash, String pkg) throws Exception {
       if (!store || !name.endsWith(".apk")) throw new SecurityException();
       if (out != null) out.close();
       expected = hash;
+      expectedPkg = pkg == null ? "" : pkg;
       digest = MessageDigest.getInstance("SHA-256");
       out = new FileOutputStream(file);
+    }
+
+    @JavascriptInterface
+    public void begin(String name, String hash) throws Exception {
+      beginPkg(name, hash, "");
     }
 
     @JavascriptInterface
@@ -236,10 +394,18 @@ public class Client extends Activity {
       }
       android.content.pm.PackageInfo info =
           getPackageManager().getPackageArchiveInfo(file.getPath(), 0);
-      String suffix = getPackageName().endsWith(".tv") ? ".tv" : "";
-      if (info == null
-          || !(info.packageName.equals(getPackageName())
-              || info.packageName.equals("os.luma.browser" + suffix))) {
+      boolean allowed = false;
+      if (info != null && info.packageName != null) {
+        if (!expectedPkg.isEmpty()) {
+          allowed = info.packageName.equals(expectedPkg);
+        } else {
+          allowed =
+              info.packageName.startsWith("os.luma.")
+                  || info.packageName.equals("com.lumaos.connect");
+        }
+      }
+      if (!allowed) {
+        file.delete();
         error("Несовместимый пакет");
         return;
       }
@@ -260,6 +426,14 @@ public class Client extends Activity {
 
   @Override
   public void onDestroy() {
+    if (pendingCamera != null) {
+      pendingCamera.deny();
+      pendingCamera = null;
+    }
+    if (pendingFiles != null) {
+      pendingFiles.onReceiveValue(null);
+      pendingFiles = null;
+    }
     if (bridge != null && bridge.out != null) {
       try {
         bridge.out.close();

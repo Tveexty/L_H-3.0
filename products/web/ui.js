@@ -55,6 +55,10 @@ Object.assign(paths, {
   desktop: 'M3 4h18v13H3zM12 17v4m-4 0h8',
   folder: 'M2 6q0-2 2-2h5l3 3h8q2 0 2 2v9q0 2-2 2H4q-2 0-2-2Z',
   sparkle: 'M12 2Q13 10 22 12Q13 13 12 22Q10 13 2 12Q10 10 12 2Z',
+  qr: 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM6 6h1v1H6zM17 6h1v1h-1zM6 17h1v1H6zM14 14h3v3h-3zM19 14h2v2h-2zM14 19h2v2h-2zM18 18h3v3h-3z',
+  camera: 'M4 8h3l2-3h6l2 3h3a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2zM12 10.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 1 0 0-7z',
+  phone: 'M7 2h10a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zM11 18h2',
+  tv: 'M3 5h18a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM8 21h8M12 18v3',
 });
 // Android TV moves by screen position, including across rows of unequal width.
 function moveFocus(event, scope = document) {

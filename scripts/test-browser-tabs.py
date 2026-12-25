@@ -161,7 +161,8 @@ with sync_playwright() as pl:
     }""")
     expect(page.get_by_text('◐ Инкогнито', exact=True)).to_be_visible()
     page.evaluate("action('menu')")
-    expect(page.locator('[data-go=account]')).to_have_count(0)
+    expect(page.locator('#accountBtn')).to_be_hidden()
+    expect(page.locator('.menuitem[data-go=account]')).to_have_count(0)
     assert not errors, errors
     print('PASS private window command, badge and hidden sync')
     browser.close()

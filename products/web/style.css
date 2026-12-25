@@ -726,3 +726,260 @@ button.secondary:hover {
 .listing {
   margin-bottom: 0;
 }
+
+/* ---- Luma ID, Avatars, QR Login/Scanner, TOTP & Devices ---- */
+.idapp #brand svg {
+  background: linear-gradient(135deg, #7c6eff, #4e8dff);
+  color: #fff;
+}
+.idapp nav [aria-current='page'] {
+  background: #282452;
+  color: #c8c2ff;
+}
+.avatarImg,
+.avatarEmoji {
+  display: inline-grid;
+  place-items: center;
+  border-radius: 50%;
+  object-fit: cover;
+  flex: none;
+  background: #2b3348;
+  color: #fff;
+}
+.navAvatar {
+  width: 24px;
+  height: 24px;
+  font-size: 14px;
+  border: 1.5px solid #9df2d5;
+}
+.avatarHero {
+  width: 72px;
+  height: 72px;
+  font-size: 34px;
+  border: 2px solid #9df2d5;
+  box-shadow: 0 8px 24px #0006;
+}
+.profileHead {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+.profileMeta {
+  min-width: 0;
+}
+.profileMeta h2,
+.profileMeta p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.profileMeta p {
+  margin-top: 4px;
+  font-size: 0.9em;
+}
+.mutedSmall {
+  font-size: 0.88em;
+  color: #aeb8cc;
+}
+.qrFrame {
+  background: #ffffff;
+  border-radius: 18px;
+  padding: 12px;
+  width: fit-content;
+  max-width: 240px;
+  margin: 14px auto;
+  box-shadow: 0 10px 32px #0007;
+}
+.qrFrame img {
+  margin: 0;
+  border-radius: 6px;
+  width: 196px;
+  height: 196px;
+  max-width: 100%;
+  object-fit: contain;
+}
+.pairCodeBig {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  letter-spacing: 0.14em;
+  text-align: center;
+  font-size: clamp(1.5rem, 5vw, 2.2rem);
+  margin: 10px 0 12px;
+  color: #aef4d9;
+}
+.qrModal {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  background: #070a12d9;
+  backdrop-filter: blur(8px);
+  display: grid;
+  place-items: center;
+  padding: 16px;
+}
+.qrDialog {
+  width: min(440px, 100%);
+  background: #1a1e28;
+  border: 1px solid #384152;
+  border-radius: 26px;
+  padding: 20px;
+  box-shadow: 0 24px 64px #000a;
+}
+.qrDialog h2 {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+}
+.qrHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+.qrViewport {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1;
+  background: #0a0e18;
+  border-radius: 18px;
+  overflow: hidden;
+  margin: 12px 0 16px;
+}
+.qrViewport video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.qrReticle {
+  position: absolute;
+  inset: 16%;
+  border: 2px solid #9df2d5cc;
+  border-radius: 18px;
+  box-shadow: 0 0 0 999px #00000055;
+  pointer-events: none;
+}
+.qrCamMsg {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  text-align: center;
+  color: #d8e2f0;
+  font-size: 0.94em;
+  background: #0a0e18cc;
+}
+.totpCard {
+  background: #141821;
+  border: 1px solid #2c3547;
+  border-radius: 20px;
+  padding: 16px;
+  margin-bottom: 12px;
+}
+.totpHead {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px;
+}
+.totpHead strong {
+  display: block;
+  font-size: 1.02em;
+}
+.totpHead small {
+  color: #9ba7be;
+  font-size: 0.84em;
+}
+.totpRem {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.85em;
+  color: #9df2d5;
+  background: #1f3b34;
+  padding: 4px 10px;
+  border-radius: 99px;
+}
+.totpDigits {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: clamp(2rem, 8vw, 2.5rem);
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  margin: 10px 0 8px;
+  color: #e9fff7;
+}
+.totpBar {
+  height: 5px;
+  background: #252d3e;
+  border-radius: 99px;
+  overflow: hidden;
+  margin-bottom: 14px;
+}
+.totpBar i {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, #68e0b8, #70a7ff);
+  transition: width 0.3s linear;
+}
+.totpForm {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid #2d3548;
+}
+.deviceRow {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 0;
+  border-bottom: 1px solid #ffffff12;
+}
+.deviceRow:last-child {
+  border-bottom: 0;
+}
+.deviceRow svg {
+  flex: none;
+  color: #9df2d5;
+}
+.deviceInfo {
+  flex: 1;
+  min-width: 0;
+}
+.deviceInfo b {
+  display: block;
+  font-size: 0.96em;
+  overflow-wrap: anywhere;
+}
+.deviceInfo small {
+  color: #9ca8bd;
+  font-size: 0.82em;
+}
+.deviceBadge {
+  font-size: 0.78em;
+  padding: 4px 10px;
+  border-radius: 99px;
+  background: #2a3140;
+  color: #aeb8cc;
+  white-space: nowrap;
+}
+.deviceBadge.current {
+  background: #1f4037;
+  color: #a4f5d7;
+}
+.appIconImg {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: inherit;
+  margin: 0;
+}
+hr {
+  border: 0;
+  border-top: 1px solid #ffffff1a;
+  margin: 16px 0;
+}
+code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  background: #0d1322;
+  padding: 2px 6px;
+  border-radius: 6px;
+  word-break: break-all;
+}
