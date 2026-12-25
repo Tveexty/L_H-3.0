@@ -1,7 +1,8 @@
 """Run Luma Browser's UI in Chromium with a local stand-in for the WebView2 host."""
 from pathlib import Path
 from playwright.sync_api import sync_playwright, expect
-import shutil
+import shutil, sys
+from urllib.parse import urlsplit
 
 ui = Path(__file__).resolve().parents[1] / 'browser/ui'
 html = (ui / 'index.html').read_text()
@@ -17,9 +18,24 @@ html = html.replace('/* luma-styles */', styles).replace('<!-- luma-code -->', f
 with sync_playwright() as pl:
     browser = pl.chromium.launch(executable_path=shutil.which('chromium'))
     page = browser.new_page()
-    page.route('**/*', lambda r: r.fulfill(body=html, content_type='text/html')
-               if r.request.resource_type == 'document' else r.abort())
+    def serve(r):
+        path = ui/Path(urlsplit(r.request.url).path).name
+        if r.request.resource_type == 'document':
+            return r.fulfill(body=html, content_type='text/html')
+        if path.suffix in ('.jpg','.ttf') and path.exists():
+            return r.fulfill(path=path)
+        r.abort()
+    page.route('**/*', serve)
     page.goto('http://localhost/')
+    if '--views' in sys.argv:
+        page.evaluate("""() => {
+          receive({data:{init:true,options:{scene:'aurora'},history:[],groups:[]}});
+          receive({data:{id:1,tabs:[{id:1,url:"",title:"Luma",groupId:""}],groups:[]}});
+        }""")
+        page.evaluate('artReady')
+        page.evaluate('document.fonts.ready')
+        page.screenshot(path=ui.parents[1]/'products/views/browser-windows.png', animations='disabled')
+        page.reload()
     page.evaluate("""() => {
       receive({data:{init:true,options:{verticalTabs:true},history:[],groups:[]}});
       receive({data:{id:1,tabs:[

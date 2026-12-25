@@ -26,6 +26,7 @@ def route(r):
     u = urlsplit(r.request.url)
     if u.hostname=='client.luma.invalid':
         path = root/'products/web'/(u.path.lstrip('/') or 'index.html')
+        if path.name=="dusk.jpg": path=root/"browser/ui/dusk.jpg"
         if path.exists():
             return r.fulfill(path=path)
     if u.hostname=='raw.githubusercontent.com' and '/release/2.2/' in u.path:
@@ -59,8 +60,29 @@ with sync_playwright() as pw:
         assert page.evaluate('async env=>{try{await checked({...env,signature:"AAAA"});return false}catch{return true}}',envelope)
         if '--views' in sys.argv:
             page.evaluate("document.querySelector('output').textContent=''")
-            page.evaluate("document.querySelectorAll('.art').forEach(img=>img.remove())")
+            if platform != 'windows':
+                page.evaluate("installedChanged({store:'1.1.0'})")
             preview(page,'store-'+platform)
+        page.fill('#query','browser')
+        expect(page.locator('.listing')).to_have_count(1)
+        page.locator('button.identity').click()
+        expect(page.locator('.product h1')).to_have_text('Luma Browser')
+        expect(page.locator('.product .stats')).to_contain_text('3.1.0')
+        assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
+        assert page.evaluate('window.goBack()')
+        expect(page.locator('#query')).to_have_value('browser')
+        page.fill('#query','')
+        page.get_by_role('button', name='Инструменты', exact=True).click()
+        expect(page.locator('.listing')).to_have_count(1)
+        expect(page.locator('.listing')).to_contain_text('Luma Store')
+        page.get_by_role('button', name='Все', exact=True).click()
+        if platform != 'windows':
+            page.evaluate("installedChanged({store:'1.1.0',browser:'3.0.0'})")
+            expect(page.locator('.listing').first).to_contain_text('Обновить')
+            page.evaluate("installedChanged({store:'1.1.0',browser:'3.1.0'})")
+            expect(page.locator('[data-cmd=launch]')).to_be_visible()
+            expect(page.locator('.installed')).to_have_text('Установлено')
+            page.evaluate("installedChanged({store:'1.1.0'})")
         page.locator('[data-cmd^="favorite:"]').first.click()
         page.locator('[data-cmd=library]').click()
         expect(page.locator('#view article')).to_have_count(1)
@@ -71,16 +93,24 @@ with sync_playwright() as pw:
             corrupt = False
             with page.expect_download() as promise:
                 page.locator('[data-cmd^="resume:"]').first.click()
-            assert promise.value.path().read_bytes()==(root/'builds/2.2.0/LumaBrowser_Android.apk').read_bytes()
+            assert promise.value.path().read_bytes()==(root/'builds/2.2.1/LumaBrowser_Android.apk').read_bytes()
         page.locator('[data-cmd=account]').click()
         expect(page.locator('#email')).to_be_visible()
+        expect(page.locator('#origin')).to_have_value('https://account.luma-os.download')
+        page.locator('.server summary').click()
+        page.fill('#origin','https://custom.example')
+        page.click('[data-cmd=server]')
+        expect(page.locator('#origin')).to_have_value('https://custom.example')
+        page.locator('.server summary').click()
+        page.click('[data-cmd=defaultServer]')
+        expect(page.locator('#origin')).to_have_value('https://account.luma-os.download')
         if platform=='tv':
             page.keyboard.press('ArrowDown')
             assert page.evaluate('document.activeElement!==document.body')
         page.reload()
         page.evaluate('p=>window.boot({kind:"browser",platform:p,bookmarks:[],url:""})',platform)
         expect(page.locator('[data-cmd=share]')).to_be_visible()
-        preview(page,'browser-'+platform)
+        expect(page.locator('#origin')).to_have_value('https://account.luma-os.download')
         assert not errors, errors
         print('PASS',platform)
         page.close()

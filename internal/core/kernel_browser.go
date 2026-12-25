@@ -147,7 +147,7 @@ func fetchBrowserSuggestions(query string) []string {
 	if err != nil {
 		return []string{}
 	}
-	req.Header.Set("User-Agent", "LumaBrowser/3.0.0")
+	req.Header.Set("User-Agent", "LumaBrowser/3.1.0")
 	resp, err := client.Do(req)
 	if err != nil {
 		return []string{}
@@ -517,7 +517,7 @@ func browserDownloadURL() string {
 	if isBetaChannel() {
 		return base + "beta/" + betaBrowserName
 	}
-	return "https://raw.githubusercontent.com/Tveexty/L_H-3.0/release/2.2/builds/2.2.0/LumaBrowser.exe"
+	return "https://raw.githubusercontent.com/Tveexty/L_H-3.0/release/2.2/builds/2.2.1/LumaBrowser.exe"
 }
 
 var (
@@ -534,7 +534,7 @@ func getStandaloneLumaBrowserStatus() map[string]interface{} {
 	if filepath.Base(exe) == betaBrowserName {
 		version = "2.2.1-beta"
 	} else if exe != "" && matchesBrowserRelease(exe) {
-		version = "3.0.0"
+		version = "3.1.0"
 	}
 	lbInstallMu.Lock()
 	downloading := lbInstallDownloading

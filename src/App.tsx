@@ -3259,7 +3259,7 @@ export default function App() {
           });
           const d = await r.json().catch(() => null);
           if (d?.launched) {
-            pushToast('Luma Browser 3.0.0', 'Открыт как отдельное приложение', 'success');
+            pushToast('Luma Browser 3.1.0', 'Открыт как отдельное приложение', 'success');
             return;
           }
         } catch {
@@ -3312,7 +3312,7 @@ export default function App() {
         });
         const d = await r.json().catch(() => null);
         if (d?.launched) {
-          pushToast('Luma Browser 3.0.0', 'Ссылка открыта в отдельном окне Luma Browser', 'success');
+          pushToast('Luma Browser 3.1.0', 'Ссылка открыта в отдельном окне Luma Browser', 'success');
           return;
         }
       } catch {
@@ -11082,7 +11082,7 @@ export default function App() {
           >
             <LumaAppStoreWindow
               isDark={isDark}
-              osVersion={liveSystem?.version || '2.2.0'}
+              osVersion={liveSystem?.version || '2.2.1'}
               onLaunchApp={(appId) => openWindow(appId)}
               onUninstalledIdsChange={setUninstalledStoreApps}
               onPushToast={pushToast}
@@ -11096,7 +11096,7 @@ export default function App() {
         <div style={{ display: isWinVisible('luma_browser') ? 'contents' : 'none' }}>
           <DexWindow
             id="luma_browser"
-            title="Luma Browser 3.0.0"
+            title="Luma Browser 3.1.0"
             subtitle="Отдельный браузер LumaBrowser.exe · Вкладки × · Импорт Chrome/Яндекс · Пароли DPAPI · AI-звезда Gemini"
             icon={<Globe className="w-4 h-4 text-blue-400" />}
             isDark={isDark}
@@ -11314,7 +11314,7 @@ export default function App() {
                     </div>
                     <div className="min-w-0 flex-1">
                       <div className="text-[11px] font-bold truncate">{customDeviceName || liveSystem?.hostname || 'Luma PC'}</div>
-                      <div className={`text-[10px] truncate ${mutedCls}`}>Luma OS {liveSystem?.version || '2.2.0'} · LumaCore-RS 4.0</div>
+                      <div className={`text-[10px] truncate ${mutedCls}`}>Luma OS {liveSystem?.version || '2.2.1'} · LumaCore-RS 4.0</div>
                     </div>
                   </button>
                 </div>
@@ -13440,14 +13440,14 @@ export default function App() {
                         id: `notif_${Date.now()}`,
                         app: 'LumaCore',
                         icon: 'Bell',
-                        title: `Проверка уведомлений Luma OS ${liveSystem?.version || '2.2.0'}`,
-                        message: `Система оповещений Luma OS ${liveSystem?.version || '2.2.0'} работает штатно.`,
+                        title: `Проверка уведомлений Luma OS ${liveSystem?.version || '2.2.1'}`,
+                        message: `Система оповещений Luma OS ${liveSystem?.version || '2.2.1'} работает штатно.`,
                         time: tStr,
                         unread: true,
                       },
                       ...prev,
                     ]);
-                    pushToast(`Luma OS ${liveSystem?.version || '2.2.0'}`, 'Тестовое уведомление доставлено', 'success');
+                    pushToast(`Luma OS ${liveSystem?.version || '2.2.1'}`, 'Тестовое уведомление доставлено', 'success');
                   }}
                   surfaceCls={surfaceCls}
                   btnCls={btnCls}
@@ -15210,14 +15210,14 @@ export default function App() {
               {settingsTab === 'about' && (() => {
                 const isRunningBeta = Boolean(liveSystem?.is_beta);
                 const activeBuildVer = isRunningBeta
-                  ? (liveSystem?.version || '2.2.0')
-                  : (liveSystem?.version || '2.2.0');
+                  ? (liveSystem?.version || '2.2.1')
+                  : (liveSystem?.version || '2.2.1');
                 const proDownloadHref = isRunningBeta
                   ? `/beta/LumaOS_${activeBuildVer}_Pro.exe`
-                  : '/LumaOS_2.2.0_Pro.exe';
+                  : '/LumaOS_2.2.1_Pro.exe';
                 const baseDownloadHref = isRunningBeta
                   ? `/beta/LumaOS_${activeBuildVer}_Base.exe`
-                  : '/LumaOS_2.2.0_Base.exe';
+                  : '/LumaOS_2.2.1_Base.exe';
                 const allVersionKeys = Object.keys(versionHistory??{});
                 const filteredEntries = Object.entries(versionHistory??{}).filter(([ver]) => {
                   if (changelogFilter === 'all') return true;
@@ -15249,7 +15249,7 @@ export default function App() {
                           )}
                         </div>
                         <div className={`text-xs mt-1 leading-relaxed ${mutedCls}`}>
-                          Гибридное Rust-ядро LumaCore-RS 4.0 · Luma Browser 3.0.0 (вкладки ×, импорт Chrome и Яндекс, хранилище паролей DPAPI/CSV, AI-звезда Gemini) · Всегда сгруппированная папка «Luma» и статичные перетаскиваемые приложения на панели задач · Luma Voice (Alt+V) · CircleX Search
+                          Гибридное Rust-ядро LumaCore-RS 4.0 · Luma Browser 3.1.0 (вкладки ×, импорт Chrome и Яндекс, хранилище паролей DPAPI/CSV, AI-звезда Gemini) · Всегда сгруппированная папка «Luma» и статичные перетаскиваемые приложения на панели задач · Luma Voice (Alt+V) · CircleX Search
                         </div>
                       </div>
                       <div className="flex flex-wrap items-center gap-2">
@@ -15292,7 +15292,7 @@ export default function App() {
                         <div className="font-black text-xs mb-1">Luma OS {activeBuildVer} Base (Без UAC)</div>
                         <ul className={`space-y-1 ${mutedCls}`}>
                           <li>• Гибридное ядро Rust LumaCore-RS 4.0 + вечное сохранение всех настроек на диске</li>
-                          <li>• Luma Browser 3.0.0 (вкладки ×, импорт Chrome/Яндекс, пароли DPAPI/CSV, AI-звезда Gemini)</li>
+                          <li>• Luma Browser 3.1.0 (вкладки ×, импорт Chrome/Яндекс, пароли DPAPI/CSV, AI-звезда Gemini)</li>
                           <li>• Центр автономности (смена браузера, обработчики файлов) + CircleX Search</li>
                           <li>• Отдельное обновление приложений с опубликованным пакетом</li>
                         </ul>
@@ -20943,7 +20943,7 @@ export default function App() {
             <div className={`p-3 rounded-xl border border-emerald-500/35 bg-emerald-500/10 text-[11px] flex items-start gap-2`}>
               <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
               <span>
-                Текущая сборка <b>{liveSystem?.version || '2.2.0'}</b> будет автоматически сохранена в <code>%APPDATA%/LumaOS/versions</code>, а все ваши виджеты, папки, обои и настройки останутся на месте.
+                Текущая сборка <b>{liveSystem?.version || '2.2.1'}</b> будет автоматически сохранена в <code>%APPDATA%/LumaOS/versions</code>, а все ваши виджеты, папки, обои и настройки останутся на месте.
               </span>
             </div>
 

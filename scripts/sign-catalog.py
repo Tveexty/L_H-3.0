@@ -15,15 +15,15 @@ if base64.b64encode(pub).decode() != trust or trust not in (root/'products/web/a
     raise ValueError('Signing key does not match client trust anchor')
 items = []
 for name, version, description in [
-    ('Browser','3.0.0','Вкладки, избранное, инкогнито и отправка страниц через Luma ID.'),
-    ('Store','1.0.0','Подписанный каталог приложений, загрузки и библиотека на ваших устройствах.'),
-    ('OS','2.2.0','Рабочий стол Winter Horizon с Dynamic Island.')
+    ('Browser','3.1.0','Собирайте вкладки в группы, выбирайте фон и поисковую систему, открывайте приватные окна и делитесь страницами через Luma ID.'),
+    ('Store','1.1.0','Ищите приложения, сохраняйте их в библиотеку и получайте обновления из подписанного каталога Luma.'),
+    ('OS','2.2.1','Рабочий стол Winter Horizon с Dynamic Island.')
 ]:
     targets = [('windows','.exe'),('android','_Android.apk'),('tv','_TV.apk')]
     if name=='OS':
-        targets=[('windows','_2.2.0_Base.exe'),('windows','_2.2.0_Pro.exe')]
+        targets=[('windows','_2.2.1_Base.exe'),('windows','_2.2.1_Pro.exe')]
     for platform, suffix in targets:
-        file = root/'builds/2.2.0'/('Luma'+name+suffix)
+        file = root/'builds/2.2.1'/('Luma'+name+suffix)
         edition = (' Pro' if 'Pro' in suffix else ' Base') if name=='OS' else ''
         preview = 'docs/assets/roadmap-2.2.png' if name=='OS' else f'products/views/{name.lower()}-{platform}.png'
         items.append(dict(id=(name+edition.strip()).lower(), name='Luma '+name+edition, version=version,

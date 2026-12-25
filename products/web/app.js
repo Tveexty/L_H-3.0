@@ -38,7 +38,9 @@ let host,
   notice,
   polling = 0,
   inbox = [];
-const server = () => (host.kind === 'web' ? location.origin : local.server);
+const defaultServer = 'https://account.luma-os.download';
+const server = () =>
+  host.kind === 'web' ? location.origin : local.server || defaultServer;
 const validUrl = (u) => {
   try {
     return ['https:', 'http:'].includes(new URL(u).protocol);
@@ -59,7 +61,10 @@ async function api(op, data = {}) {
   const base = server(),
     token = local.token;
   if (!base) throw Error('Укажите HTTPS-адрес сервера Luma Account');
+  const abort = new AbortController();
+  const timeout = setTimeout(() => abort.abort(), 20000);
   const r = await fetch(base + '/v1/' + op, {
+    signal: abort.signal,
     method: 'POST',
     redirect: 'error',
     credentials: 'omit',
@@ -71,7 +76,11 @@ async function api(op, data = {}) {
       ...data,
       device: host.platform + ' · ' + host.kind,
     }),
-  });
+  })
+    .catch(() => {
+      throw Error('Не удалось связаться с сервером Luma ID');
+    })
+    .finally(() => clearTimeout(timeout));
   const result = await r.json();
   if (base !== server() || token !== local.token) throw Error('Сеанс изменён');
   if (!r.ok) throw Error(result.error || 'Ошибка сервера');
@@ -89,22 +98,38 @@ function menu() {
   if (host.kind !== 'web')
     links.push(['share', host.kind === 'browser' ? 'Мои страницы' : 'Запросы']);
   $('nav').innerHTML = links
-    .map(([id, n]) => button(id, n, id === current))
+    .map(
+      ([id, n]) =>
+        '<button data-cmd="' +
+        id +
+        '" ' +
+        (id === current ? 'aria-current="page"' : '') +
+        '>' +
+        icon(id === 'store' ? 'home' : id) +
+        '<span>' +
+        esc(n) +
+        '</span></button>',
+    )
     .join('');
 }
 function login() {
   const address =
     host.kind === 'web'
       ? ''
-      : card(
-          'Сервер',
-          input('origin', 'HTTPS-адрес Luma Account', 'url', server()),
-          button('server', 'Подключить'),
-        );
+      : '<details class="server"><summary>' +
+        icon('settings') +
+        ' Сервер Luma ID</summary>' +
+        input('origin', 'HTTPS-адрес', 'url', server()) +
+        row(
+          button('server', 'Сохранить'),
+          button('defaultServer', 'По умолчанию'),
+        ) +
+        '</details>';
   view.innerHTML =
     '<div class="grid">' +
     card(
-      'Вход по почте',
+      'Войти в Luma ID',
+      '<p>' + esc(new URL(server()).hostname) + '</p>',
       input('email', 'Почта', 'email'),
       input('password', 'Пароль от 10 символов', 'password'),
       input('otp', 'Код приложения 2FA, если включено'),
@@ -350,18 +375,27 @@ async function action(cmd) {
     case 'share':
       polling++;
       current = op;
+      search = '';
+      category = 'all';
+      detailsHash = '';
+      window.scrollTo(0, 0);
       menu();
       if (op === 'account' || op === 'share') {
         await refresh();
         return op === 'account' ? account() : share();
       }
       return catalog();
+    case 'defaultServer':
+      $('#origin').value = defaultServer;
+      return action('server');
     case 'server': {
       const u = new URL(val('origin'));
       if (
         u.protocol !== 'https:' ||
         u.username ||
         u.password ||
+        u.hash ||
+        u.search ||
         u.pathname !== '/'
       )
         throw Error('Нужен HTTPS-адрес без пути');
@@ -442,11 +476,15 @@ async function action(cmd) {
       const cloud = (await api('sync', { kind: 'bookmarks' })).value || [];
       const list = [
         ...new Map(
-          [...host.bookmarks, ...cloud]
+          [...cloud, ...host.bookmarks]
             .filter((b) => validUrl(b?.url))
             .map((b) => [
               b.url,
-              { url: b.url, title: String(b.title || b.url) },
+              {
+                url: b.url,
+                title: String(b.title || b.url),
+                folder: String(b.folder || '').slice(0, 60),
+              },
             ]),
         ).values(),
       ];
@@ -479,29 +517,24 @@ async function action(cmd) {
 }
 document.onclick = (e) => {
   const cmd = e.target.closest('button')?.dataset.cmd;
-  if (cmd) action(cmd).catch((e) => toast(e.message));
+  if (cmd)
+    action(cmd)
+      .then(() => {
+        if (
+          host.platform === 'tv' &&
+          document.activeElement === document.body
+        ) {
+          focusCmd(cmd);
+          if (document.activeElement === document.body)
+            $('#view button, #view input')?.focus();
+        }
+      })
+      .catch((e) => toast(e.message));
 };
 document.onkeydown = (e) => {
-  if (
-    !host?.platform.includes('tv') ||
-    !['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)
-  )
-    return;
-  if (
-    e.target.tagName === 'INPUT' &&
-    ['ArrowLeft', 'ArrowRight'].includes(e.key)
-  )
-    return;
-  const items = [...document.querySelectorAll('button,input,select')];
-  e.preventDefault();
-  items[
-    (items.indexOf(e.target) +
-      items.length +
-      (['ArrowDown', 'ArrowRight'].includes(e.key) ? 1 : -1)) %
-      items.length
-  ]?.focus();
+  if (e.key === 'Escape' && window.goBack()) e.preventDefault();
+  if (host?.platform === 'tv') moveFocus(e);
 };
-
 const root = 'https://raw.githubusercontent.com/Tveexty/L_H-3.0/release/2.2/';
 const channel = () => local.channel || 'stable';
 const library = () => JSON.parse(local.library || '[]');
@@ -577,86 +610,324 @@ async function update() {
       );
     }
     local.catalog = JSON.stringify(env);
-    toast('Подпись проверена');
+    catalogStatus = 'Подпись каталога проверена';
   } catch (e) {
-    toast(e.message + ' · локальный каталог');
+    catalogStatus = local.catalog
+      ? 'Сохранённый каталог · подпись проверена'
+      : 'Каталог недоступен';
+    toast(e.message);
     if (local.catalog) packages = await checked(JSON.parse(local.catalog));
   }
-  if (['store', 'library'].includes(current)) catalog();
+  if (['store', 'library'].includes(current)) {
+    const typing = document.activeElement?.id === 'query';
+    catalog();
+    if (typing) $('#query')?.focus();
+  }
+}
+let search = '',
+  category = 'all',
+  detailsHash = '',
+  featured = 0,
+  catalogStatus = 'Проверка каталога…';
+const device = () =>
+  ({ windows: 'Windows', android: 'Android', tv: 'Android TV' })[host.platform];
+const genre = (p) =>
+  ({ browser: 'Интернет', store: 'Инструменты' })[p.id] || 'Система';
+const size = (p) =>
+  (p.size / 1048576).toLocaleString('ru', { maximumFractionDigits: 2 }) + ' МБ';
+const logo = (p) =>
+  '<span aria-hidden="true" class="appIcon ' +
+  esc(p.id) +
+  '">' +
+  icon(
+    { browser: 'globe', store: 'store', ospro: 'sparkle' }[p.id] || 'desktop',
+  ) +
+  '</span>';
+function tool(cmd, glyph, title, active = false) {
+  return (
+    '<button class="tool" type="button" data-cmd="' +
+    esc(cmd) +
+    '" aria-label="' +
+    esc(title) +
+    '" title="' +
+    esc(title) +
+    '"' +
+    (active ? ' aria-pressed="true"' : '') +
+    '>' +
+    icon(glyph) +
+    '</button>'
+  );
+}
+function packageActions(p) {
+  const index = packages.indexOf(p),
+    saved = library().includes(p.id);
+  const installed = host.installed?.[p.id];
+  const same =
+    installed &&
+    installed.localeCompare(p.version, 'en', { numeric: true }) >= 0;
+  const download = p.rollback
+    ? 'Скачать предыдущую'
+    : host.platform === 'windows'
+      ? 'Скачать'
+      : same
+        ? p.id === 'browser'
+          ? 'Открыть'
+          : 'Установлено'
+        : installed
+          ? 'Обновить'
+          : 'Установить';
+  const act = same
+    ? p.id === 'store'
+      ? '<span class="installed">' + icon('check') + download + '</span>'
+      : button('launch', download, true)
+    : button('download:' + index, download, true);
+  return (
+    '<div class="actions">' +
+    act +
+    tool(
+      'favorite:' + index,
+      saved ? 'check' : 'bookmark',
+      saved ? 'Убрать из библиотеки' : 'В библиотеку',
+      saved,
+    ) +
+    '</div>'
+  );
+}
+function listing(p) {
+  return (
+    '<article class="listing"><button class="identity" data-cmd="details:' +
+    packages.indexOf(p) +
+    '">' +
+    logo(p) +
+    '<span><b>' +
+    esc(p.name) +
+    '</b><small>' +
+    genre(p) +
+    ' · ' +
+    size(p) +
+    '</small></span></button>' +
+    packageActions(p) +
+    '</article>'
+  );
+}
+function packagePage(p) {
+  const previous = packages.find(
+    (a) => a.rollback && a.id === p.id && a.platform === p.platform,
+  );
+  return (
+    '<button class="goBack" data-cmd="return">' +
+    icon('back') +
+    (current === 'library' ? 'Библиотека' : 'Каталог') +
+    '</button>' +
+    '<div class="product"><div class="productHead">' +
+    logo(p) +
+    '<div><h1>' +
+    esc(p.name) +
+    '</h1><small>Luma OS　·　' +
+    genre(p) +
+    '</small></div>' +
+    packageActions(p) +
+    '</div>' +
+    '<div class="stats"><div><b>' +
+    esc(p.version) +
+    '</b>Версия</div><div><b>' +
+    size(p) +
+    '</b>Размер</div><div><b>' +
+    esc(p.requirements) +
+    '</b>Требования</div></div>' +
+    '<div class="productBody"><div><h2>О приложении</h2><p>' +
+    esc(p.description) +
+    '</p>' +
+    '<details><summary>' +
+    icon('shield') +
+    ' Подпись каталога проверена</summary><p>' +
+    esc(p.file) +
+    '</p><small>SHA-256 · ' +
+    esc(p.hash) +
+    '</small></details>' +
+    (previous
+      ? '<h2>Предыдущая версия</h2>' +
+        button(
+          'download:' + packages.indexOf(previous),
+          'Скачать ' + previous.version,
+        )
+      : '') +
+    '</div>' +
+    (p.image
+      ? '<img class="art" alt="Интерфейс ' +
+        esc(p.name) +
+        '" src="' +
+        esc(root + p.image) +
+        '">'
+      : '') +
+    '</div></div>'
+  );
+}
+function focusCmd(cmd) {
+  for (const b of document.querySelectorAll('button[data-cmd]'))
+    if (b.dataset.cmd === cmd) {
+      b.focus({ preventScroll: true });
+      return;
+    }
 }
 function catalog() {
-  const winter = new Date().getMonth() === 11 || new Date().getMonth() === 0;
-  const shown = packages.filter(
+  const selected = packages.find((p) => p.hash === detailsHash && !p.rollback);
+  if (selected) {
+    view.innerHTML = packagePage(selected);
+    return;
+  }
+  detailsHash = '';
+  const candidates = packages.filter(
     (p) =>
       p.platform === host.platform &&
       p.channel === channel() &&
+      !p.rollback &&
       (current === 'store' || library().includes(p.id)),
   );
+  const groups = [...new Set(candidates.map(genre))];
+  if (!groups.includes(category)) category = 'all';
+  const filters = ['all', ...groups]
+    .map(
+      (key) =>
+        '<button data-cmd="filter:' +
+        key +
+        '" aria-pressed="' +
+        (key === category) +
+        '">' +
+        (key === 'all' ? 'Все' : key) +
+        '</button>',
+    )
+    .join('');
   view.innerHTML =
-    '<div class="hero"><p>LUMA STORE　 /　 ' +
-    esc(host.platform.toUpperCase()) +
-    '</p><h1>' +
-    (current === 'library'
-      ? 'Библиотека'
-      : winter
-        ? '❄ Winter Horizon'
-        : 'Приложения Luma') +
-    '</h1>' +
-    row(
-      button('refresh', 'Проверить обновления', true),
-      button(
-        'channel',
-        channel() === 'stable' ? 'Канал · Стабильный' : 'Канал · Тестовый',
-      ),
-    ) +
-    '</div><div class="grid">' +
-    (shown.length
-      ? shown
-          .map((p) => {
-            const i = packages.indexOf(p);
-            return card(
-              p.name + ' · ' + p.version,
-              p.image
-                ? '<img class="art" alt="Интерфейс приложения" src="' +
-                    esc(root + p.image) +
-                    '">'
-                : '',
-              '<p>' +
-                esc(p.description) +
-                '</p><p>' +
-                esc(p.requirements) +
-                ' · ' +
-                (p.size / 1048576).toFixed(2) +
-                ' МБ</p>',
-              row(
-                button(
-                  'download:' + i,
-                  p.rollback
-                    ? 'Предыдущая версия'
-                    : p.id === 'store'
-                      ? 'Скачать магазин'
-                      : 'Скачать',
-                  true,
-                ),
-                button(
-                  'favorite:' + i,
-                  library().includes(p.id) ? 'Убрать' : 'В библиотеку',
-                ),
-              ),
-              '<details><summary>Сведения о пакете</summary><small>SHA-256 · ' +
-                esc(p.hash) +
-                '</small></details>',
-            );
-          })
-          .join('')
-      : card(
-          'Нет доступных пакетов',
-          packages.length
-            ? 'Проверьте канал и библиотеку.'
-            : 'Для первой проверки каталога подключитесь к интернету.',
-        )) +
-    '</div>';
+    '<div class="catalogHead"><label class="query">' +
+    icon('search') +
+    '<input type="search" id="query" placeholder="Найти приложение" aria-label="Найти приложение" value="' +
+    esc(search) +
+    '"></label>' +
+    tool('refresh', 'refresh', 'Проверить обновления') +
+    '<button class="channel ' +
+    channel() +
+    '" aria-label="Канал обновлений" data-cmd="channel">' +
+    icon('tune') +
+    (channel() === 'stable' ? 'Стабильный' : 'Тестовый') +
+    '</button></div>' +
+    '<div class="chips">' +
+    filters +
+    '</div><div id="results"></div>';
+  function show() {
+    const found = candidates.filter(
+      (p) =>
+        (category === 'all' || category === genre(p)) &&
+        [p.name, genre(p), p.description]
+          .join(' ')
+          .toLowerCase()
+          .includes(search.trim().toLowerCase()),
+    );
+    const browsing =
+      current === 'store' && category === 'all' && !search.trim();
+    const hero = found[featured % found.length];
+    let content = '';
+    if (browsing && hero) {
+      const titles = {
+        browser: 'Интернет на ваших устройствах',
+        store: 'Все приложения Luma',
+        osbase: 'Ваш рабочий стол',
+        ospro: 'Рабочий стол для профи',
+      };
+      content =
+        '<div class="spotlight ' +
+        esc(hero.id) +
+        '"><div><strong>' +
+        icon('sparkle') +
+        ' Выбор Luma</strong><h1>' +
+        titles[hero.id] +
+        '</h1>' +
+        '<button data-cmd="details:' +
+        packages.indexOf(hero) +
+        '">' +
+        esc(hero.name) +
+        ' ' +
+        icon('forward') +
+        '</button></div>' +
+        (found.length > 1
+          ? '<div class="pager">' +
+            found
+              .map(
+                (p, i) =>
+                  '<button data-cmd="feature:' +
+                  i +
+                  '" aria-label="' +
+                  esc(p.name) +
+                  '" aria-pressed="' +
+                  (p === hero) +
+                  '"></button>',
+              )
+              .join('') +
+            '</div>'
+          : '') +
+        '</div>';
+    }
+    content +=
+      '<div class="sectionTitle"><h2>' +
+      (search
+        ? 'Результаты поиска'
+        : current === 'library'
+          ? 'Библиотека'
+          : 'Для ' + device()) +
+      '</h2><small>' +
+      found.length +
+      ' из ' +
+      candidates.length +
+      '</small></div>';
+    if (found.length)
+      content +=
+        '<div class="listings">' + found.map(listing).join('') + '</div>';
+    else
+      content +=
+        '<div class="empty">' +
+        icon(search ? 'search' : 'library') +
+        '<h2>' +
+        (search
+          ? 'Ничего не найдено'
+          : current === 'library'
+            ? 'Сохраните приложения из каталога'
+            : channel() === 'test'
+              ? 'В тестовом канале пока пусто'
+              : catalogStatus) +
+        '</h2>' +
+        button('reset', 'Все приложения') +
+        '</div>';
+    $('#results').innerHTML =
+      content +
+      '<div class="catalogStatus">' +
+      icon('shield') +
+      esc(catalogStatus) +
+      '</div>';
+  }
+  $('#query').oninput = (e) => {
+    search = e.target.value;
+    show();
+  };
+  show();
 }
+window.goBack = () => {
+  if (detailsHash) {
+    void storeAction('return');
+    return true;
+  }
+  if (
+    host.kind === 'store' &&
+    (current !== 'store' || search || category !== 'all')
+  ) {
+    void action('store');
+    return true;
+  }
+  if (host.kind === 'browser' && current === 'share') {
+    void action('account');
+    return true;
+  }
+  return false;
+};
 function renderQueue() {
   $('#queue').innerHTML = jobs
     .map((j, i) =>
@@ -680,11 +951,37 @@ async function storeAction(op, id) {
   const j = jobs[id],
     p = packages[id];
   switch (op) {
+    case 'details':
+      detailsHash = p.hash;
+      catalog();
+      window.scrollTo(0, 0);
+      return;
+    case 'return': {
+      const i = packages.findIndex((p) => p.hash === detailsHash);
+      detailsHash = '';
+      catalog();
+      focusCmd('details:' + i);
+      document.activeElement.scrollIntoView({ block: 'nearest' });
+      return;
+    }
+    case 'launch':
+      return window.Luma?.launchBrowser();
+    case 'filter':
+      category = id;
+      return catalog();
+    case 'feature':
+      featured = +id;
+      return catalog();
+    case 'reset':
+      local.channel = 'stable';
+      return action('store');
     case 'channel':
       local.channel = channel() === 'stable' ? 'test' : 'stable';
       return catalog();
     case 'refresh':
-      return update();
+      await update();
+      toast(catalogStatus);
+      return;
     case 'favorite':
       local.library = JSON.stringify(
         library().includes(p.id)
@@ -698,6 +995,9 @@ async function storeAction(op, id) {
         return;
       }
       jobs.push({ p, count: 0, parts: [], state: 'Ожидает' });
+      requestAnimationFrame(() =>
+        $('#queue').scrollIntoView({ block: 'nearest' }),
+      );
       break;
     case 'pause':
       j.paused = true;
@@ -755,6 +1055,16 @@ async function pump() {
       throw Error('Повторите загрузку');
     }
     if (!r.ok) throw Error('HTTP ' + r.status);
+    if (
+      r.status === 206 &&
+      !r.headers.get('Content-Range')?.startsWith('bytes ' + j.count + '-')
+    ) {
+      j.count = 0;
+      j.parts = [];
+      throw Error(
+        'Сервер не подтвердил продолжение загрузки. Повторите с начала.',
+      );
+    }
     if (r.status !== 206) {
       j.count = 0;
       j.parts = [];
@@ -763,6 +1073,10 @@ async function pump() {
     while (true) {
       const { value, done } = await reader.read();
       if (done) break;
+      if (j.paused) {
+        await reader.cancel();
+        return;
+      }
       if (j.count + value.length > j.p.size) {
         await reader.cancel();
         throw Error('Неверный размер');
@@ -793,6 +1107,10 @@ async function pump() {
     }
   } catch (e) {
     if (!j.paused) {
+      if (j.done) {
+        j.state = 'Файл проверен. Повторите сохранение или установку';
+        return;
+      }
       j.state = e.message;
       j.paused = true;
     }
@@ -802,17 +1120,26 @@ async function pump() {
     void pump();
   }
 }
+window.installedChanged = (values) => {
+  host.installed = values;
+  if (['store', 'library'].includes(current)) catalog();
+};
 window.boot = async (config) => {
   host = config;
   if (host.platform.includes('tv')) document.body.classList.add('tv');
   if (host.kind === 'store') {
-    document.title = $('#brand').textContent = '◈ Luma Store';
+    document.body.classList.add('shop');
+    document.title = 'Luma Store';
+    $('#brand').innerHTML = icon('store') + 'Luma Store';
     current = 'store';
     menu();
     catalog();
     await update();
-  } else await action('account');
-  document.querySelector('button')?.focus();
+  } else {
+    $('#brand').innerHTML = icon('sparkle') + 'Luma ID';
+    await action('account');
+  }
+  if (host.platform === 'tv') document.querySelector('button')?.focus();
 };
 if (location.hostname !== 'client.luma.invalid')
   window.boot({ kind: 'web', platform: 'web' });

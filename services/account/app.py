@@ -90,7 +90,7 @@ def start():
     return send_from_directory(WEB, 'index.html')
 
 
-@app.get('/<any("app.js","style.css"):asset>')
+@app.get('/<any("app.js","style.css","ui.js"):asset>')
 def assets(asset):
     return send_from_directory(WEB, asset)
 

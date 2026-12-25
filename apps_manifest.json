@@ -1,15 +1,15 @@
 {
   "schema_version": 2,
-  "os_version": "2.2.0",
+  "os_version": "2.2.1",
   "repo": "Tveexty/L_H-3.0",
-  "manifest_url": "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/apps_manifest.json",
+  "manifest_url": "https://raw.githubusercontent.com/Tveexty/L_H-3.0/release/2.2/apps_manifest.json",
   "updated_at": "2026-12-22T10:50:00Z",
   "apps": [
     {
       "id": "luma_browser",
       "name": "Luma Browser",
       "category": "Интернет и Автономность",
-      "version": "3.0.0",
+      "version": "3.1.0",
       "min_os_version": "2.1.0",
       "size_mb": 55.0,
       "icon": "Globe",
@@ -17,9 +17,9 @@
       "author": "Luma OS Core",
       "removable": true,
       "core": false,
-      "summary": "Отдельный нативный браузер Luma Browser 3.0.0: вертикальные вкладки, папки, расширения, AdBlock Pro, Cookie, автопереводчик и новый логотип",
+      "summary": "Отдельный нативный браузер Luma Browser 3.1.0: вертикальные вкладки, папки, расширения, AdBlock Pro, Cookie, автопереводчик и новый логотип",
       "description": "Полноценное отдельное приложение Windows на Chromium WebView2 (обновляется независимо от Luma OS 2.1.2): вертикальные вкладки слева (как в Chrome) с переключением в горизонтальный режим (Ctrl+Shift+B) и единой кнопкой трея сверху; папки вкладок (создание, цвета, перетаскивание, сворачивание, поиск); менеджер расширений (распакованные папки и архивы .zip/.crx CRX2/CRX3); кнопка полного удаления базы данных браузера (2-шаговое подтверждение); расширенная кастомизация (10 тем, ширина и прозрачность панели, цвет фона, шрифт, масштаб, скругление адреса); AdBlock Pro (4 категории, трекеры, cookie-баннеры, счётчик блокировок, свои домены и Element Zapper); менеджер Cookie по сайтам; встроенный автопереводчик страниц (14 языков, двуязычный режим, перевод выделения); обновлённая крупная иконка и импорт Chrome/Яндекс с DPAPI-хранилищем паролей.",
-      "changelog": "v2.2.0 (отдельное обновление браузера, ОС остаётся 2.1.2): вертикальные вкладки слева + единый верхний трей, папки вкладок с drag-and-drop, менеджер расширений (.zip/.crx/папки), кнопка полного удаления базы данных (2-шаговый сброс), 10 тем и тонкая кастомизация, AdBlock Pro с Element Zapper и статистикой, менеджер Cookie по сайтам, автопереводчик страниц (14 языков, двуязычный режим) и обновлённая крупная иконка.",
+      "changelog": "Luma ID открывается с настроенным сервером. Доступны передача страниц и синхронизация закладок.",
       "module_url": "https://raw.githubusercontent.com/Tveexty/L_H-3.0/release/2.2/apps/luma_browser/module.json",
       "standalone": true,
       "bundle_mode": "native",
@@ -126,7 +126,7 @@
       "summary": "Файловый менеджер с вкладками, быстрым просмотром, поиском и интеграцией с рабочим столом Windows",
       "description": "Быстрый двухпанельный и вкладочный проводник Windows с предпросмотром изображений и текста, недавними файлами, контекстным меню «Открыть с помощью» и синхронизацией рабочего стола.",
       "changelog": "v2.0.2: Прямая интеграция с файлами рабочего стола Windows.",
-      "module_url": "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/apps_manifest.json",
+      "module_url": "https://raw.githubusercontent.com/Tveexty/L_H-3.0/release/2.2/apps_manifest.json",
       "standalone": false,
       "bundle_mode": "native"
     },
@@ -145,7 +145,7 @@
       "summary": "Центр управления системой, Бета-тест клиентом H26.12.x, Wallpaper Engine, бэкапом настроек и всеми отчётами",
       "description": "Все параметры Luma OS: персонализация, нативная интеграция Wallpaper Engine, встроенные часы на обоях, экспорт/импорт всех настроек, переключение канала на Бета-тест клиент H26.12.x и полная история отчётов всех версий 2.0+.",
       "changelog": "v2.0.5: Добавлен Бета-тест клиент (канал H26.12.x), полностью удалён старый Dynamic Island, восстановлены все отчёты после версии 2.0.",
-      "module_url": "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/apps_manifest.json",
+      "module_url": "https://raw.githubusercontent.com/Tveexty/L_H-3.0/release/2.2/apps_manifest.json",
       "standalone": false,
       "bundle_mode": "native"
     },
@@ -164,7 +164,7 @@
       "summary": "Независимый менеджер 21 автономного приложения-дополнения с выборочным пакетным обновлением без смены версии ОС",
       "description": "Все встроенные программы отделены от ядра Luma OS как самостоятельные модули-дополнения: можно выбрать 1, 2 или 3 приложения и обновить их напрямую из GitHub (apps/<id>/) или откатить без обновления самой системы.",
       "changelog": "v2.0.5: Полное отделение 21 приложения от ядра ОС, мультивыбор и пакетное обновление выбранных модулей, live-загрузка автономных пакетов (LumaModularAppHost) и откат модулей.",
-      "module_url": "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/apps_manifest.json",
+      "module_url": "https://raw.githubusercontent.com/Tveexty/L_H-3.0/release/2.2/apps_manifest.json",
       "standalone": false,
       "bundle_mode": "native"
     },

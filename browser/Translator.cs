@@ -19,7 +19,7 @@ sealed partial class Browser
     static HttpClient CreateTranslateClient()
     {
         var client = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
-        client.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (Windows NT 10.0; Win64; x64) LumaBrowser/3.0.0");
+        client.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (Windows NT 10.0; Win64; x64) LumaBrowser/3.1.0");
         return client;
     }
 

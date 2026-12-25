@@ -28,7 +28,7 @@ jobs:
             fi
           }
           select_job desktop 'browser/|products/(store|web)/|scripts/build-products-win.sh'
-          select_job android 'products/(android|web)/'
+          select_job android 'products/(android|web)/|browser/(ui|filters)/|scripts/test-mobile-browser.py'
           select_job shell 'src/|public/|internal/|rust_kernel/|scripts/build-2.2.sh|package.*json|go\.|main.go|vite.config'
           select_job service 'services/account/|products/web/'
   desktop:
@@ -57,6 +57,9 @@ jobs:
           openssl rand -hex 24 > "$LUMA_KEY_PASSWORD_FILE"
           keytool -genkeypair -keystore "$LUMA_KEYSTORE_PATH" -storepass:file "$LUMA_KEY_PASSWORD_FILE" -alias ci -keyalg RSA -dname CN=CI
           bash products/android/build.sh
+          python3 -m pip install playwright
+          python3 -m playwright install --with-deps chromium
+          python3 scripts/test-mobile-browser.py
   shell:
     needs: paths
     if: needs.paths.outputs.shell == 'true'
