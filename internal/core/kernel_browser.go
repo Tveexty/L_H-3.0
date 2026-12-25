@@ -147,7 +147,7 @@ func fetchBrowserSuggestions(query string) []string {
 	if err != nil {
 		return []string{}
 	}
-	req.Header.Set("User-Agent", "LumaBrowser/3.1.0")
+	req.Header.Set("User-Agent", "LumaBrowser/3.4.0")
 	resp, err := client.Do(req)
 	if err != nil {
 		return []string{}
@@ -478,6 +478,21 @@ func registerLumaBrowserRoutes(mux *http.ServeMux) {
 				st["pid"] = pid
 			}
 			_ = json.NewEncoder(w).Encode(st)
+		case "uninstall":
+			target := standaloneLumaBrowserInstallTarget()
+			lbInstallMu.Lock()
+			if lbInstallDownloading || !strings.EqualFold(target, findStandaloneLumaBrowserExe()) || !matchesBrowserRelease(target) {
+				lbInstallMu.Unlock()
+				_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error": "Удалять можно только установленную Luma Store копию"})
+				return
+			}
+			err := os.Remove(target)
+			lbInstallMu.Unlock()
+			if err != nil {
+				_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error": "Закройте браузер и повторите попытку"})
+				return
+			}
+			_ = json.NewEncoder(w).Encode(getStandaloneLumaBrowserStatus())
 		case "install", "download":
 			started := startStandaloneLumaBrowserDownload()
 			st := getStandaloneLumaBrowserStatus()
@@ -517,7 +532,7 @@ func browserDownloadURL() string {
 	if isBetaChannel() {
 		return base + "beta/" + betaBrowserName
 	}
-	return "https://raw.githubusercontent.com/Tveexty/L_H-3.0/release/2.2/builds/2.2.1/LumaBrowser.exe"
+	return base + "builds/browser-3.4.0/LumaBrowser.exe"
 }
 
 var (
@@ -534,7 +549,7 @@ func getStandaloneLumaBrowserStatus() map[string]interface{} {
 	if filepath.Base(exe) == betaBrowserName {
 		version = "2.2.1-beta"
 	} else if exe != "" && matchesBrowserRelease(exe) {
-		version = "3.1.0"
+		version = "3.4.0"
 	}
 	lbInstallMu.Lock()
 	downloading := lbInstallDownloading
@@ -553,6 +568,7 @@ func getStandaloneLumaBrowserStatus() map[string]interface{} {
 	return map[string]interface{}{
 		"ok":               true,
 		"installed":        exe != "",
+		"managed":          version == "3.4.0" && strings.EqualFold(exe, standaloneLumaBrowserInstallTarget()),
 		"path":             exe,
 		"supported":        isLumaBrowserNativeSupported(),
 		"version":          version,

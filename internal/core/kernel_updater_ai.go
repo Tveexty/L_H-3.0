@@ -834,6 +834,14 @@ func ListRollbackReleases(repoURL string) []RollbackReleaseEntry {
 	baseRaw := fmt.Sprintf("https://github.com/%s/%s/raw/main", owner, repo)
 
 	curated := []RollbackReleaseEntry{
+		{Version: "2.2.3 Pro", Tag: "v2.2.3", Title: "Luma OS 2.2.3 Pro (Luma Store 1.4 · Browser 3.4 · Luma ID в системе · Единый OTA)", DownloadURL: baseRaw + "/builds/2.2.3/LumaOS_2.2.3_Pro.exe", Summary: "Актуальный стабильный релиз 2.2.3 на гибридном Rust-ядре LumaCore-RS 4.0: новый широкий Luma Store 1.4 с новой иконкой и анимацией установки, Luma Browser 3.4 (браузер по умолчанию), Luma ID с фото-аватаром прямо в Профиле Luma OS, объединённый OTA (основная/бета ветки) и фикс подключения Store к Luma OS"},
+		{Version: "2.2.3 Base", Tag: "v2.2.3", Title: "Luma OS 2.2.3 Base (Без UAC при старте)", DownloadURL: baseRaw + "/builds/2.2.3/LumaOS_2.2.3_Base.exe", Summary: "Обычная редакция 2.2.3 без окна UAC: Luma Store 1.4, Luma Browser 3.4, Luma ID SSO с фото-аватаром и обновлённый OTA"},
+		{Version: "2.2.2 Pro", Tag: "v2.2.2", Title: "Luma OS 2.2.2 Pro (Архив builds/2.2.2/)", DownloadURL: baseRaw + "/builds/2.2.2/LumaOS_2.2.2_Pro.exe", Summary: "Стабильный релиз 2.2.2 с 14 подписанными .luma-дополнениями (архив для отката)"},
+		{Version: "2.2.2 Base", Tag: "v2.2.2", Title: "Luma OS 2.2.2 Base (Архив builds/2.2.2/)", DownloadURL: baseRaw + "/builds/2.2.2/LumaOS_2.2.2_Base.exe", Summary: "Обычная редакция 2.2.2 (архив для отката)"},
+		{Version: "2.2.1 Pro", Tag: "v2.2.1", Title: "Luma OS 2.2.1 Pro (Архив builds/2.2.1/)", DownloadURL: baseRaw + "/builds/2.2.1/LumaOS_2.2.1_Pro.exe", Summary: "Релиз 2.2.1 Winter Horizon — Browser 3.1, Store 1.1 и Luma ID Mail (архив для отката)"},
+		{Version: "2.2.1 Base", Tag: "v2.2.1", Title: "Luma OS 2.2.1 Base (Архив builds/2.2.1/)", DownloadURL: baseRaw + "/builds/2.2.1/LumaOS_2.2.1_Base.exe", Summary: "Обычная редакция 2.2.1 (архив для отката)"},
+		{Version: "2.2.0 Pro", Tag: "v2.2.0", Title: "Luma OS 2.2.0 Pro (Архив builds/2.2.0/)", DownloadURL: baseRaw + "/builds/2.2.0/LumaOS_2.2.0_Pro.exe", Summary: "Релиз 2.2.0 Winter Horizon (архив для отката)"},
+		{Version: "2.2.0 Base", Tag: "v2.2.0", Title: "Luma OS 2.2.0 Base (Архив builds/2.2.0/)", DownloadURL: baseRaw + "/builds/2.2.0/LumaOS_2.2.0_Base.exe", Summary: "Обычная редакция 2.2.0 (архив для отката)"},
 		{Version: "2.1.2 Pro", Tag: "v2.1.2", Title: "Luma OS 2.1.2 Pro (Horizon · Luma Browser 2.1.2: вкладки ×, импорт Chrome и Яндекс, AI-звезда Gemini, статичная панель задач)", DownloadURL: baseRaw + "/LumaOS_2.1.2_Pro.exe", Summary: "Стабильный релиз 2.1.2 на гибридном Rust-ядре LumaCore-RS 4.0: кнопка закрытия (×) на вкладках Luma Browser 2.1.2, расширенный импорт из Google Chrome и Яндекс Браузера (открытые вкладки SNSS, закладки, история, Top Sites, автозаполнение, сайты аккаунтов), встроенное DPAPI-хранилище паролей с импортом/экспортом CSV и автоподстановкой, кнопка-звезда в левом верхнем углу для запуска Google Gemini или выбранной нейросети, всегда включённая папка «Luma» (переключатель свёртывания убран) и статичные перетаскиваемые закреплённые приложения на панели задач без прыжков по порядку запуска"},
 		{Version: "2.1.2 Base", Tag: "v2.1.2", Title: "Luma OS 2.1.2 Base (Horizon · Без UAC при старте)", DownloadURL: baseRaw + "/LumaOS_2.1.2_Base.exe", Summary: "Обычная редакция 2.1.2 без окна UAC: Luma Browser 2.1.2 (вкладки ×, импорт Chrome/Яндекс, хранилище паролей DPAPI/CSV, AI-звезда Gemini), статичные перетаскиваемые иконки на панели задач и всегда сгруппированная папка «Luma»"},
 		{Version: "2.1.1 Pro", Tag: "v2.1.1", Title: "Luma OS 2.1.1 Pro (Архив builds/2.1_Horizon/)", DownloadURL: baseRaw + "/builds/2.1_Horizon/LumaOS_2.1.1_Pro.exe", Summary: "Предыдущий стабильный релиз 2.1.1 (архив для быстрого отката)"},
@@ -1313,7 +1321,7 @@ func HandleAIChatRequest(req AIChatRequest, kernel *LumaKernel) map[string]inter
 
 	sysPrompt := strings.TrimSpace(req.SystemPrompt)
 	if sysPrompt == "" {
-		sysPrompt = "Ты — Luma AI 2.0, системный ассистент Luma OS 2.0 (LumaCore 3.0). Отвечай чётко, грамотно и по сути вопроса."
+		sysPrompt = "Ты — Luma AI 2.0, системный ассистент Luma OS 2.2.3 (LumaCore-RS 4.0). Отвечай чётко, грамотно и по сути вопроса."
 	}
 	_ = autonomousMode
 	_ = webSearchEnabled

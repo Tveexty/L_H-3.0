@@ -1,12 +1,15 @@
 package os.luma.products;
 
 import android.app.*;
+import android.app.role.RoleManager;
 import android.content.*;
+import android.content.pm.ResolveInfo;
 import android.content.res.Configuration;
 import android.graphics.*;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.*;
+import android.provider.Settings;
 import android.speech.RecognizerIntent;
 import android.view.*;
 import android.view.inputmethod.*;
@@ -811,6 +814,7 @@ public class Browser extends Activity {
       for (String key : new String[] {"restore", "ads", "cookies"})
         snap.put(key, option(key));
       snap.put("top", prefs.contains("top") ? option("top") : true);
+      snap.put("defaultBrowser", isDefaultBrowser());
       for (String key : new String[] {"marks", "history"})
         snap.put(key, incognito ? new JSONArray() : array(key));
       if (!incognito && prefs.contains("pins")) snap.put("pins", array("pins"));
@@ -962,6 +966,9 @@ public class Browser extends Activity {
         return;
       case "account":
         startActivityForResult(new Intent(this, Client.class).putExtra("url", url), 21);
+        return;
+      case "setDefaultBrowser":
+        requestDefaultBrowser();
         return;
       case "disconnect":
         stopRemote();
@@ -1210,6 +1217,42 @@ public class Browser extends Activity {
     }
   }
 
+  boolean isDefaultBrowser() {
+    try {
+      if (Build.VERSION.SDK_INT >= 29) {
+        RoleManager rm = getSystemService(RoleManager.class);
+        if (rm != null && rm.isRoleAvailable(RoleManager.ROLE_BROWSER))
+          return rm.isRoleHeld(RoleManager.ROLE_BROWSER);
+      }
+      Intent probe = new Intent(Intent.ACTION_VIEW, Uri.parse("https://example.com"));
+      ResolveInfo ri =
+          getPackageManager()
+              .resolveActivity(probe, android.content.pm.PackageManager.MATCH_DEFAULT_ONLY);
+      return ri != null
+          && ri.activityInfo != null
+          && getPackageName().equals(ri.activityInfo.packageName);
+    } catch (Exception e) {
+      return false;
+    }
+  }
+
+  void requestDefaultBrowser() {
+    try {
+      if (Build.VERSION.SDK_INT >= 29) {
+        RoleManager rm = getSystemService(RoleManager.class);
+        if (rm != null
+            && rm.isRoleAvailable(RoleManager.ROLE_BROWSER)
+            && !rm.isRoleHeld(RoleManager.ROLE_BROWSER)) {
+          startActivityForResult(rm.createRequestRoleIntent(RoleManager.ROLE_BROWSER), 41);
+          return;
+        }
+      }
+      startActivity(new Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS));
+    } catch (Exception e) {
+      message("Откройте «Приложения по умолчанию» в настройках Android");
+    }
+  }
+
   protected void onActivityResult(int request, int result, Intent data) {
     super.onActivityResult(request, result, data);
     if (request == 22 && fileCallback != null) {
@@ -1222,6 +1265,10 @@ public class Browser extends Activity {
           }
       fileCallback.onReceiveValue(chosen);
       fileCallback = null;
+      return;
+    }
+    if (request == 41) {
+      if (dashboard.isShown()) show("settings");
       return;
     }
     if (result != RESULT_OK || data == null) {
@@ -1373,7 +1420,9 @@ public class Browser extends Activity {
       dashboard.evaluateJavascript(
           "if(typeof state==='object'&&typeof panel==='string'&&typeof render==='function'){state.account="
               + SsoStore.readPublicProfile(this)
-              + ";if(panel==='home'||panel==='menu')render(panel);}",
+              + ";state.defaultBrowser="
+              + isDefaultBrowser()
+              + ";if(panel==='home'||panel==='menu'||panel==='settings')render(panel);}",
           null);
     }
   }

@@ -1002,3 +1002,18 @@ func addFileToOxygenOutbox(targetPath string) {
 		Timestamp:  time.Now().UnixMilli(),
 	})
 }
+
+// Use the existing shell event stream; do not persist launch requests across sessions.
+func notifyStoreChange(id string) bool {
+	extOpenSubsMu.Lock()
+	defer extOpenSubsMu.Unlock()
+	sent := false
+	for _, ch := range extOpenSubs {
+		select {
+		case ch <- ExternalOpenRequest{Mode: "store", Name: id}:
+			sent = true
+		default:
+		}
+	}
+	return sent
+}

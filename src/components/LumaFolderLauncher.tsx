@@ -38,6 +38,7 @@ type LauncherCategory = 'all' | 'system' | 'devices';
 
 interface DrawerEntry {
   id: string;
+  addon?: string;
   name: string;
   subtitle?: string;
   category: 'system' | 'devices' | 'app';
@@ -48,6 +49,7 @@ interface DrawerEntry {
 }
 
 export interface LumaFolderLauncherProps {
+  missingApps: string[];
   open: boolean;
   onClose: () => void;
   isDark: boolean;
@@ -61,6 +63,7 @@ export interface LumaFolderLauncherProps {
 const ITEMS_PER_PAGE = 40; // 8 columns x 5 rows
 
 export const LumaFolderLauncher: React.FC<LumaFolderLauncherProps> = ({
+  missingApps,
   open,
   onClose,
   isDark,
@@ -184,33 +187,33 @@ export const LumaFolderLauncher: React.FC<LumaFolderLauncherProps> = ({
   const allEntries = useMemo<DrawerEntry[]>(() => {
     const sysApps: DrawerEntry[] = [
       { id: 'sys_explorer', name: 'Проводник', subtitle: 'Файлы и диски', category: 'system', color: 'from-amber-400 to-yellow-500', icon: <FolderOpen className="w-7 h-7 text-white" />, run: () => onOpenWindow('explorer') },
-      { id: 'sys_notes', name: 'Заметки', subtitle: 'Luma Notes & Canvas', category: 'system', color: 'from-yellow-400 to-amber-500', icon: <StickyNote className="w-7 h-7 text-white" />, run: () => onOpenWindow('notes') },
+      { id: 'sys_notes', addon: 'notes', name: 'Заметки', subtitle: 'Luma Notes & Canvas', category: 'system', color: 'from-yellow-400 to-amber-500', icon: <StickyNote className="w-7 h-7 text-white" />, run: () => onOpenWindow('notes') },
       { id: 'sys_settings', name: 'Настройки', subtitle: 'Параметры ОС', category: 'system', color: 'from-zinc-500 to-zinc-700', icon: <Settings className="w-7 h-7 text-white" />, run: () => onOpenWindow('settings') },
       { id: 'sys_ai', name: 'Luma AI', subtitle: 'ИИ 2 100+ параметров', category: 'system', color: 'from-sky-400 via-indigo-500 to-fuchsia-500', icon: <Sparkles className="w-7 h-7 text-white" />, run: () => onOpenAI() },
-      { id: 'sys_broadcast', name: 'Broadcast Studio', subtitle: 'Запись и стрим (все кодеки)', category: 'system', color: 'from-rose-600 to-purple-700', icon: <Film className="w-7 h-7 text-white" />, run: () => onOpenWindow('broadcast_studio') },
-      { id: 'sys_store', name: 'Магазин Luma', subtitle: 'Приложения и GitHub OTA', category: 'system', color: 'from-blue-500 to-cyan-500', icon: <Layers className="w-7 h-7 text-white" />, run: () => onOpenWindow('app_store') },
-      { id: 'sys_office', name: 'Luma Office', subtitle: 'Документы и таблицы', category: 'system', color: 'from-blue-500 to-indigo-600', icon: <FileText className="w-7 h-7 text-white" />, run: () => onOpenWindow('office') },
-      { id: 'sys_photo', name: 'Photo Studio', subtitle: 'Редактор фото', category: 'system', color: 'from-pink-500 to-rose-600', icon: <ImageIcon className="w-7 h-7 text-white" />, run: () => onOpenWindow('photo_editor') },
-      { id: 'sys_cut', name: 'Cut Studio', subtitle: 'Видеомонтаж', category: 'system', color: 'from-rose-500 to-orange-500', icon: <Film className="w-7 h-7 text-white" />, run: () => onOpenWindow('cut_studio') },
-      { id: 'sys_code', name: 'Code Studio', subtitle: 'IDE и скрипты', category: 'system', color: 'from-indigo-500 to-cyan-500', icon: <Code2 className="w-7 h-7 text-white" />, run: () => onOpenWindow('code_studio') },
+      { id: 'sys_broadcast', addon: 'broadcast_studio', name: 'Broadcast Studio', subtitle: 'Запись и стрим (все кодеки)', category: 'system', color: 'from-rose-600 to-purple-700', icon: <Film className="w-7 h-7 text-white" />, run: () => onOpenWindow('broadcast_studio') },
+      { id: 'sys_store', name: 'Luma Store', subtitle: 'Установка и обновления', category: 'system', color: 'from-blue-500 to-cyan-500', icon: <Layers className="w-7 h-7 text-white" />, run: () => onOpenWindow('app_store') },
+      { id: 'sys_office', addon: 'office', name: 'Luma Office', subtitle: 'Документы и таблицы', category: 'system', color: 'from-blue-500 to-indigo-600', icon: <FileText className="w-7 h-7 text-white" />, run: () => onOpenWindow('office') },
+      { id: 'sys_photo', addon: 'photo_editor', name: 'Photo Studio', subtitle: 'Редактор фото', category: 'system', color: 'from-pink-500 to-rose-600', icon: <ImageIcon className="w-7 h-7 text-white" />, run: () => onOpenWindow('photo_editor') },
+      { id: 'sys_cut', addon: 'cut_studio', name: 'Cut Studio', subtitle: 'Видеомонтаж', category: 'system', color: 'from-rose-500 to-orange-500', icon: <Film className="w-7 h-7 text-white" />, run: () => onOpenWindow('cut_studio') },
+      { id: 'sys_code', addon: 'code_studio', name: 'Code Studio', subtitle: 'IDE и скрипты', category: 'system', color: 'from-indigo-500 to-cyan-500', icon: <Code2 className="w-7 h-7 text-white" />, run: () => onOpenWindow('code_studio') },
+      { id: 'sys_sdk', addon: 'sdk_studio', name: 'Developer SDK Studio', category: 'system', color: 'from-purple-600 to-blue-600', icon: <Terminal className="w-7 h-7 text-white" />, run: () => onOpenWindow('sdk_studio') },
       { id: 'sys_term', name: 'Терминал', subtitle: 'Консоль ОС', category: 'system', color: 'from-zinc-700 to-zinc-900', icon: <Terminal className="w-7 h-7 text-white" />, run: () => onOpenWindow('terminal') },
       { id: 'sys_taskmgr', name: 'Диспетчер задач', subtitle: 'Процессы и GPU', category: 'system', color: 'from-emerald-500 to-teal-600', icon: <Cpu className="w-7 h-7 text-white" />, run: () => onOpenWindow('taskmgr') },
       { id: 'sys_utils', name: 'Утилиты ОС', subtitle: 'Диагностика и очистка', category: 'system', color: 'from-cyan-500 to-teal-600', icon: <Wrench className="w-7 h-7 text-white" />, run: () => onOpenWindow('utilities') },
-      { id: 'sys_tracker', name: 'Трекер времени', subtitle: 'Экранное время', category: 'system', color: 'from-violet-500 to-purple-600', icon: <Activity className="w-7 h-7 text-white" />, run: () => onOpenWindow('tracker') },
-      { id: 'sys_scenarios', name: 'Сценарии', subtitle: 'Автоматизация', category: 'system', color: 'from-amber-500 to-orange-600', icon: <Zap className="w-7 h-7 text-white" />, run: () => onOpenWindow('scenarios') },
-      { id: 'sys_calc', name: 'Калькулятор', subtitle: 'Инженерный', category: 'system', color: 'from-slate-600 to-slate-800', icon: <Calculator className="w-7 h-7 text-white" />, run: () => onOpenWindow('calculator') },
-      { id: 'sys_cal', name: 'Календарь', subtitle: 'События и даты', category: 'system', color: 'from-sky-500 to-blue-600', icon: <Calendar className="w-7 h-7 text-white" />, run: () => onOpenWindow('calendar') },
-      { id: 'sys_vpn', name: 'Luma VPN', subtitle: 'Защищённый канал', category: 'system', color: 'from-emerald-500 to-cyan-600', icon: <Shield className="w-7 h-7 text-white" />, run: () => onOpenSettingsTab('vpn') },
+      { id: 'sys_tracker', addon: 'tracker', name: 'Трекер времени', subtitle: 'Экранное время', category: 'system', color: 'from-violet-500 to-purple-600', icon: <Activity className="w-7 h-7 text-white" />, run: () => onOpenWindow('tracker') },
+      { id: 'sys_scenarios', addon: 'scenarios', name: 'Сценарии', subtitle: 'Автоматизация', category: 'system', color: 'from-amber-500 to-orange-600', icon: <Zap className="w-7 h-7 text-white" />, run: () => onOpenWindow('scenarios') },
+      { id: 'sys_calc', addon: 'calculator', name: 'Калькулятор', subtitle: 'Инженерный', category: 'system', color: 'from-slate-600 to-slate-800', icon: <Calculator className="w-7 h-7 text-white" />, run: () => onOpenWindow('calculator') },
+      { id: 'sys_cal', addon: 'calendar', name: 'Календарь', subtitle: 'События и даты', category: 'system', color: 'from-sky-500 to-blue-600', icon: <Calendar className="w-7 h-7 text-white" />, run: () => onOpenWindow('calendar') },
+      { id: 'sys_vpn', addon: 'vpn', name: 'Luma VPN', subtitle: 'Защищённый канал', category: 'system', color: 'from-emerald-500 to-cyan-600', icon: <Shield className="w-7 h-7 text-white" />, run: () => onOpenWindow('luma_vpn') },
       { id: 'sys_apps', name: 'Все программы', subtitle: 'Каталог приложений', category: 'system', color: 'from-blue-600 to-sky-500', icon: <Layers className="w-7 h-7 text-white" />, run: () => onOpenWindow('apps') },
       { id: 'sys_trash', name: 'Корзина', subtitle: 'Удалённые файлы', category: 'system', color: 'from-zinc-600 to-slate-700', icon: <Trash2 className="w-7 h-7 text-white" />, run: () => onOpenWindow('trash') },
       { id: 'sys_uninst', name: 'Удаление ПО', subtitle: 'Деинсталлятор', category: 'system', color: 'from-red-500 to-rose-600', icon: <HardDrive className="w-7 h-7 text-white" />, run: () => onOpenWindow('uninstaller') },
     ];
 
     const baseDevices: DrawerEntry[] = [
-      { id: 'dev_connect', name: 'Luma Connect', subtitle: 'Смартфон, QR и экран', category: 'devices', color: 'from-sky-500 to-indigo-600', icon: <Smartphone className="w-7 h-7 text-white" />, run: () => onOpenWindow('connect20') },
-      { id: 'dev_super', name: 'Суперустройство', subtitle: 'Экосистема Luma Connect', category: 'devices', color: 'from-indigo-500 to-blue-600', icon: <Smartphone className="w-7 h-7 text-white" />, run: () => onOpenWindow('superdevice') },
+      { id: 'dev_connect', addon: 'connect20', name: 'Luma Connect', subtitle: 'Смартфон, QR и экран', category: 'devices', color: 'from-sky-500 to-indigo-600', icon: <Smartphone className="w-7 h-7 text-white" />, run: () => onOpenWindow('connect20') },
       { id: 'dev_monitors', name: 'Дисплеи и яркость', subtitle: 'Мониторы и DDC/CI', category: 'devices', color: 'from-cyan-500 to-blue-600', icon: <Monitor className="w-7 h-7 text-white" />, run: () => onOpenSettingsTab('display_brightness') },
-      { id: 'dev_gamepad', name: 'Геймпады', subtitle: 'Контроллеры', category: 'devices', color: 'from-purple-500 to-indigo-600', icon: <Gamepad2 className="w-7 h-7 text-white" />, run: () => onOpenWindow('gamepad') },
+      { id: 'dev_gamepad', addon: 'gamepad', name: 'Геймпады', subtitle: 'Контроллеры', category: 'devices', color: 'from-purple-500 to-indigo-600', icon: <Gamepad2 className="w-7 h-7 text-white" />, run: () => onOpenWindow('gamepad') },
       { id: 'dev_wifi', name: 'Wi-Fi и Сеть', subtitle: 'Беспроводная сеть', category: 'devices', color: 'from-blue-500 to-sky-500', icon: <Wifi className="w-7 h-7 text-white" />, run: () => onOpenSettingsTab('network') },
       { id: 'dev_bt', name: 'Bluetooth и 2.4 ГГц', subtitle: 'Периферия', category: 'devices', color: 'from-indigo-500 to-blue-600', icon: <Bluetooth className="w-7 h-7 text-white" />, run: () => onOpenSettingsTab('bluetooth') },
     ];
@@ -286,8 +289,8 @@ export const LumaFolderLauncher: React.FC<LumaFolderLauncherProps> = ({
       });
     }
 
-    return [...sysApps, ...baseDevices, ...discoveredDevices, ...userApps, ...pcApps];
-  }, [apps, installedApps, liveDevices, isDark, onLaunchApp, onOpenWindow, onOpenSettingsTab, onOpenAI]);
+    return [...sysApps, ...baseDevices, ...discoveredDevices, ...userApps, ...pcApps].filter(a => !a.addon || !missingApps.includes(a.addon));
+  }, [missingApps, apps, installedApps, liveDevices, isDark, onLaunchApp, onOpenWindow, onOpenSettingsTab, onOpenAI]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();

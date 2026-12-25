@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Zero-update catalog manager for Luma Store 1.3.0+.
+"""Zero-update catalog manager for Luma Store 1.4.0+.
 
 Usage:
   # Rebuild products/store_catalog.json from the current ecosystem releases
@@ -19,6 +19,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 CATALOG = ROOT / 'products' / 'store_catalog.json'
+ADDONS = ROOT / 'products' / 'addons.json'
 BASE_URL = 'https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/'
 
 
@@ -40,38 +41,38 @@ def build_defaults():
         {
             'id': 'luma_id',
             'name': 'Luma ID',
-            'version': '1.0.0',
+            'version': '1.0.1',
             'category': 'Безопасность',
             'platform': 'android',
             'channel': 'stable',
             'packageName': 'os.luma.id',
             'icon': 'shield',
-            'accent': '#5b4ef0',
+            'accent': '#14b89a',
             'headline': 'Ваш единый вход и 2FA',
-            'description': 'Центр безопасности Luma ID для Android: единый вход на всех устройствах, живой 2FA-аутентификатор (TOTP), сканер QR-кодов для входа на ПК/ТВ, фото-аватар и управление подключёнными устройствами.',
+            'description': 'Центр безопасности Luma ID 1.0.1 для Android: обновлённый экран входа и регистрации с выбором фото-аватара, живой 2FA-аутентификатор (TOTP), сканер QR-кодов для входа на ПК/ТВ и единый SSO со всеми приложениями.',
             'image': 'products/views/luma-id-android.png',
             'requirements': 'Android 9+ · Камера для QR',
-            **file_meta('builds/id-1.0.0/LumaID_Android.apk'),
+            **file_meta('builds/id-1.0.1/LumaID_Android.apk'),
         },
         {
             'id': 'browser',
             'name': 'Luma Browser',
-            'version': '3.3.0',
+            'version': '3.4.0',
             'category': 'Интернет',
             'platform': 'windows',
             'channel': 'stable',
             'icon': 'globe',
             'accent': '#5b8dff',
             'headline': 'Интернет на ваших устройствах',
-            'description': 'Luma Browser 3.3.0 для Windows: 8 оригинальных тем, мульти-виджеты (до 6 одновременно), Drag&Drop вкладок в папки, автоматический вход Luma ID SSO с фото-аватаром и вход по QR-коду.',
+            'description': 'Luma Browser 3.4.0 для Windows: кнопка «Сделать браузером по умолчанию», 8 оригинальных тем, мульти-виджеты (до 6 сразу), Drag&Drop вкладок в папки, обновлённый вход Luma ID SSO с фото-аватаром и QR-кодом.',
             'image': 'products/views/browser-windows.png',
             'requirements': 'Windows 10/11 x64 · WebView2',
-            **file_meta('builds/browser-3.3.0/LumaBrowser.exe'),
+            **file_meta('builds/browser-3.4.0/LumaBrowser.exe'),
         },
         {
             'id': 'browser',
             'name': 'Luma Browser',
-            'version': '3.3.0',
+            'version': '3.4.0',
             'category': 'Интернет',
             'platform': 'android',
             'channel': 'stable',
@@ -79,15 +80,15 @@ def build_defaults():
             'icon': 'globe',
             'accent': '#5b8dff',
             'headline': 'Интернет на ваших устройствах',
-            'description': 'Luma Browser 3.3.0 для Android: интерфейс в стиле Chrome Mobile, 8 тем, Luma Shield, автоматический вход Luma ID SSO, фото-аватар в шапке и вход по QR-коду.',
+            'description': 'Luma Browser 3.4.0 для Android: «Сделать браузером по умолчанию» (RoleManager), стиль Chrome Mobile, 8 тем, Luma Shield, автоматический вход Luma ID SSO и фото-аватар.',
             'image': 'products/views/browser-android.png',
             'requirements': 'Android 9+ · WebView',
-            **file_meta('builds/browser-3.3.0/LumaBrowser_Android.apk'),
+            **file_meta('builds/browser-3.4.0/LumaBrowser_Android.apk'),
         },
         {
             'id': 'browser',
             'name': 'Luma Browser',
-            'version': '3.3.0',
+            'version': '3.4.0',
             'category': 'Интернет',
             'platform': 'tv',
             'channel': 'stable',
@@ -95,30 +96,30 @@ def build_defaults():
             'icon': 'globe',
             'accent': '#5b8dff',
             'headline': 'Интернет на вашем телевизоре',
-            'description': 'Luma Browser 3.3.0 для Android TV / Google TV: 8 тем, навигация пультом, виртуальный курсор, вход по QR-коду с телефона, SSO и фото-аватар Luma ID.',
+            'description': 'Luma Browser 3.4.0 для Android TV / Google TV: 8 тем, навигация пультом, виртуальный курсор, вход по QR-коду с телефона, SSO и фото-аватар Luma ID.',
             'image': 'products/views/browser-tv.png',
             'requirements': 'Android TV 9+ · WebView',
-            **file_meta('builds/browser-3.3.0/LumaBrowser_TV.apk'),
+            **file_meta('builds/browser-3.4.0/LumaBrowser_TV.apk'),
         },
         {
             'id': 'store',
             'name': 'Luma Store',
-            'version': '1.3.0',
+            'version': '1.4.0',
             'category': 'Инструменты',
             'platform': 'windows',
             'channel': 'stable',
             'icon': 'store',
             'accent': '#14b89a',
             'headline': 'Все приложения Luma',
-            'description': 'Luma Store 1.3.0 для Windows: динамический каталог (новые приложения появляются мгновенно без обновления магазина), автодобавление в «Библиотеку», кнопка «Открыть», проверка обновлений, SSO и QR-вход.',
+            'description': 'Luma Store 1.4.0 для Windows: широкая раскладка без лишних полей, новая иконка-эмблема, единые состояния «Установить / Открыть / Обновить / Удалить», анимация кольца загрузки вокруг иконки, фикс связи с Luma OS 2.2.2+ и обновлённый Luma ID.',
             'image': 'products/views/store-windows.png',
             'requirements': 'Windows 10/11 x64 · WebView2',
-            **file_meta('builds/store-1.3.0/LumaStore.exe'),
+            **file_meta('builds/store-1.4.0/LumaStore.exe'),
         },
         {
             'id': 'store',
             'name': 'Luma Store',
-            'version': '1.3.0',
+            'version': '1.4.0',
             'category': 'Инструменты',
             'platform': 'android',
             'channel': 'stable',
@@ -126,15 +127,15 @@ def build_defaults():
             'icon': 'store',
             'accent': '#14b89a',
             'headline': 'Все приложения Luma',
-            'description': 'Luma Store 1.3.0 для Android: динамический каталог без обновления магазина, установка любых APK с проверкой SHA-256, автодобавление в «Библиотеку», кнопка «Открыть», SSO и QR-сканер.',
+            'description': 'Luma Store 1.4.0 для Android: новая иконка-эмблема, состояния «Установить / Открыть / Обновить / Удалить», анимированное кольцо прогресса, динамический каталог без обновления магазина и обновлённый Luma ID.',
             'image': 'products/views/store-android.png',
             'requirements': 'Android 9+ · WebView',
-            **file_meta('builds/store-1.3.0/LumaStore_Android.apk'),
+            **file_meta('builds/store-1.4.0/LumaStore_Android.apk'),
         },
         {
             'id': 'store',
             'name': 'Luma Store',
-            'version': '1.3.0',
+            'version': '1.4.0',
             'category': 'Инструменты',
             'platform': 'tv',
             'channel': 'stable',
@@ -142,10 +143,10 @@ def build_defaults():
             'icon': 'store',
             'accent': '#14b89a',
             'headline': 'Все приложения Luma',
-            'description': 'Luma Store 1.3.0 для Android TV / Google TV: динамический каталог, вход по QR-коду с телефона, SSO, автодобавление в «Библиотеку», кнопка «Открыть» и проверка обновлений.',
+            'description': 'Luma Store 1.4.0 для Android TV / Google TV: новая иконка, обновлённый вход по QR-коду с телефона, SSO, динамический каталог и состояния «Установить / Открыть / Обновить».',
             'image': 'products/views/store-tv.png',
             'requirements': 'Android TV 9+ · WebView',
-            **file_meta('builds/store-1.3.0/LumaStore_TV.apk'),
+            **file_meta('builds/store-1.4.0/LumaStore_TV.apk'),
         },
         {
             'id': 'connect',
@@ -165,34 +166,54 @@ def build_defaults():
         {
             'id': 'osbase',
             'name': 'Luma OS Base',
-            'version': '2.2.1',
+            'version': '2.2.3',
             'category': 'Система',
             'platform': 'windows',
             'channel': 'stable',
             'icon': 'desktop',
             'accent': '#3b82f6',
             'headline': 'Ваш рабочий стол',
-            'description': 'Рабочий стол Luma OS 2.2.1 Winter Horizon (без окна UAC) с Dynamic Island 2.0, Widget Studio, Face ID v3 и LumaCore-RS 4.0.',
+            'description': 'Luma OS 2.2.3 Horizon (без UAC): Luma ID и фото-аватар в профиле и меню «Пуск», обновлённый раздел «Обновления и откат», фикс магазина Luma Store 1.4.0 и LumaCore-RS 4.0.',
             'image': 'docs/assets/roadmap-2.2.png',
             'requirements': 'Windows 10/11 x64 · WebView2',
-            **file_meta('builds/2.2.1/LumaOS_2.2.1_Base.exe'),
+            **file_meta('builds/2.2.3/LumaOS_2.2.3_Base.exe'),
         },
         {
             'id': 'ospro',
             'name': 'Luma OS Pro',
-            'version': '2.2.1',
+            'version': '2.2.3',
             'category': 'Система',
             'platform': 'windows',
             'channel': 'stable',
             'icon': 'sparkle',
             'accent': '#e85d99',
             'headline': 'Рабочий стол для профи',
-            'description': 'Полная редакция Luma OS 2.2.1 Winter Horizon с правами UAC для расширенных системных настроек Windows и Dynamic Island 2.0.',
+            'description': 'Полная редакция Luma OS 2.2.3 Horizon с правами Администратора (UAC), Luma ID SSO в профиле, новым OTA-обновителем и LumaCore-RS 4.0.',
             'image': 'docs/assets/roadmap-2.2.png',
             'requirements': 'Windows 10/11 x64 · UAC · WebView2',
-            **file_meta('builds/2.2.1/LumaOS_2.2.1_Pro.exe'),
+            **file_meta('builds/2.2.3/LumaOS_2.2.3_Pro.exe'),
         },
     ]
+
+    # Include all 14 signed .luma add-ons from products/addons.json
+    if ADDONS.is_file():
+        addons = json.loads(ADDONS.read_text())
+        for addon in addons:
+            rel_path = f"builds/2.2.2/apps/{addon['id']}-{addon['version']}.luma"
+            items.append({
+                'id': addon['id'],
+                'name': addon['name'],
+                'version': addon['version'],
+                'category': addon['category'],
+                'platform': 'windows',
+                'channel': 'stable',
+                'kind': 'addon',
+                'icon': addon.get('icon', 'box'),
+                'description': addon.get('description', addon['name']),
+                'requirements': 'Luma OS 2.2.2+',
+                **file_meta(rel_path),
+            })
+
     return {'schema': 2, 'baseUrl': BASE_URL, 'packages': items}
 
 

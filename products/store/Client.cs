@@ -189,9 +189,10 @@ internal sealed class Client : Form
         config = new { kind, platform = "windows", url = data?.GetProperty("url").GetString(),
             bookmarks = data?.GetProperty("bookmarks") };
         Text = kind == "store" ? "Luma Store" : "Luma Account";
-        Size = new Size(1080, 800);
+        Size = new Size(kind == "store" ? 1340 : 1080, kind == "store" ? 840 : 800);
         MinimumSize = new Size(430, 460);
         StartPosition = FormStartPosition.CenterScreen;
+        try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
         Controls.Add(view);
         Shown += Start;
         Activated += OnActivatedSyncSso;
@@ -217,7 +218,7 @@ internal sealed class Client : Form
     static string CurrentStoreVersion()
     {
         var ver = Assembly.GetExecutingAssembly().GetName().Version;
-        if (ver == null || (ver.Major == 0 && ver.Minor == 0 && ver.Build == 0)) return "1.3.0";
+        if (ver == null || (ver.Major == 0 && ver.Minor == 0 && ver.Build == 0)) return "1.4.0";
         return $"{ver.Major}.{ver.Minor}.{Math.Max(0, ver.Build)}";
     }
 
@@ -581,6 +582,37 @@ internal sealed class Client : Form
                 }
                 return;
             }
+            case "uninstallLocal":
+            {
+                var id = GetString(msg, "id") ?? "";
+                if (!SafeId.IsMatch(id))
+                {
+                    Reply(core, reqId, new { ok = false, error = "Неверный идентификатор приложения" });
+                    return;
+                }
+                var manifest = LoadManifest();
+                if (manifest.TryGetValue(id, out var entry) && entry != null && !string.IsNullOrWhiteSpace(entry.Path) && IsInsideAppsDir(entry.Path))
+                {
+                    try
+                    {
+                        if (File.Exists(entry.Path)) File.Delete(entry.Path);
+                        var dir = Path.GetDirectoryName(entry.Path);
+                        if (!string.IsNullOrEmpty(dir) && IsInsideAppsDir(dir + Path.DirectorySeparatorChar) && Directory.Exists(dir) && !Directory.EnumerateFileSystemEntries(dir).Any())
+                            Directory.Delete(dir);
+                    }
+                    catch (IOException)
+                    {
+                        Reply(core, reqId, new { ok = false, error = "Закройте приложение перед удалением" });
+                        return;
+                    }
+                }
+                manifest.Remove(id);
+                try { SaveManifest(manifest); } catch { }
+                var (installed, launchable) = ScanInstalled();
+                PushInstalled(core, installed, launchable);
+                Reply(core, reqId, new { ok = true, installed, launchable });
+                return;
+            }
         }
     }
 
@@ -606,6 +638,7 @@ internal sealed class Client : Form
                 var path = new Uri(e.Request.Uri).AbsolutePath.TrimStart('/');
                 if (path.Length == 0) path = "index.html";
                 var mime = path switch {
+                    "windows.json" or "store_catalog.json" => "application/json",
                     "index.html" => "text/html",
                     "store-hero.jpg" => "image/jpeg",
                     "app.js" or "ui.js" or "qr.js" => "text/javascript",
@@ -618,32 +651,48 @@ internal sealed class Client : Form
             };
             core.NewWindowRequested += (_,e) => e.Handled = true;
             core.NavigationStarting += (_,e) => e.Cancel = e.Uri != ClientOrigin && !e.Uri.StartsWith(ClientOrigin+"#");
-            core.WebMessageReceived += (_,e) => {
-                if (e.Source != ClientOrigin && !e.Source.StartsWith(ClientOrigin + "#")) return;
+#if LUMA_STORE
+            var packages = new ShellPackages();
+            FormClosed += (_,_) => packages.Dispose();
+#endif
+            core.WebMessageReceived += async (_,e) => {
+                if (!e.Source.StartsWith(ClientOrigin, StringComparison.OrdinalIgnoreCase)) return;
                 var msg = JsonSerializer.Deserialize<JsonElement>(e.WebMessageAsJson);
-                if (msg.ValueKind == JsonValueKind.Object && msg.TryGetProperty("op", out JsonElement opEl) && opEl.ValueKind == JsonValueKind.String)
+                if (msg.ValueKind == JsonValueKind.Object)
                 {
-                    var opName = opEl.GetString();
-                    if (opName is "ssoSave" or "ssoClear")
+#if LUMA_STORE
+                    if (app == "store" && msg.TryGetProperty("ticket", out var ticket) && ticket.ValueKind == JsonValueKind.Number && ticket.TryGetInt32(out int _))
                     {
-                        if (msg.TryGetProperty("sso", out JsonElement ssoEl) && ssoEl.ValueKind == JsonValueKind.Object)
-                        {
-                            LumaSso.SaveRawJson(ssoEl.GetRawText());
-                            lastSsoWrite = LumaSso.LastWriteUtc();
-                            SsoChanged?.Invoke();
-                        }
+                        var result = await packages.Execute(msg);
+                        if (!IsDisposed && !view.IsDisposed && core.Source.StartsWith(ClientOrigin, StringComparison.OrdinalIgnoreCase))
+                            core.PostWebMessageAsJson(JsonSerializer.Serialize(result));
                         return;
                     }
-                    if (app == "store")
+#endif
+                    if (msg.TryGetProperty("op", out JsonElement opEl) && opEl.ValueKind == JsonValueKind.String)
                     {
-                        HandleStoreMessage(core, msg);
-                        return;
+                        var opName = opEl.GetString();
+                        if (opName is "ssoSave" or "ssoClear")
+                        {
+                            if (msg.TryGetProperty("sso", out JsonElement ssoEl) && ssoEl.ValueKind == JsonValueKind.Object)
+                            {
+                                LumaSso.SaveRawJson(ssoEl.GetRawText());
+                                lastSsoWrite = LumaSso.LastWriteUtc();
+                                SsoChanged?.Invoke();
+                            }
+                            return;
+                        }
+                        if (app == "store")
+                        {
+                            HandleStoreMessage(core, msg);
+                            return;
+                        }
                     }
                 }
                 receive?.Invoke(msg);
             };
             core.DOMContentLoaded += async (_,_) => {
-                if (core.Source != ClientOrigin && !core.Source.StartsWith(ClientOrigin + "#")) return;
+                if (!core.Source.StartsWith(ClientOrigin, StringComparison.OrdinalIgnoreCase)) return;
                 lastSsoWrite = LumaSso.LastWriteUtc();
                 var sso = LumaSso.ReadRawJson();
                 object bootConfig;

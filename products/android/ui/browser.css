@@ -821,3 +821,19 @@ article {
   font-size: 18px;
   line-height: 1;
 }
+.defaultOk {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: #153932;
+  border: 1px solid #3ae0be44;
+  color: #a7ffec;
+  font-weight: 600;
+}
+.defaultOk svg {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+}

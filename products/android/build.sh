@@ -4,7 +4,7 @@ cd "$(dirname "$0")/../.."
 sdk=${ANDROID_HOME:?}
 tools=$sdk/build-tools/35.0.0
 platform=$sdk/platforms/android-34/android.jar
-out=${LUMA_OUT_DIR:-$PWD/builds/browser-3.3.0}
+out=${LUMA_OUT_DIR:-$PWD/builds/browser-3.4.0}
 products=${LUMA_PRODUCTS:-"browser store id"}
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
@@ -19,16 +19,28 @@ javac --release 8 -classpath "$platform" -d "$tmp/classes" products/android/*.ja
 "$tools/d8" --min-api 28 --lib "$platform" --output "$tmp/dex" "$tmp"/classes/os/luma/products/*.class
 for product in $products; do
   name="Luma ${product^}"
-  version=3.3.0; code=30300; color='#4557d8'
+  version=3.4.0; code=30400; color='#4557d8'
   devices="Android TV"
-  if [[ $product == store ]]; then version=1.3.0; code=10300; color='#08786c'; fi
-  if [[ $product == id ]]; then name="Luma ID"; version=1.0.0; code=10000; color='#5b4ef0'; devices="Android"; fi
+  if [[ $product == store ]]; then version=1.4.0; code=10400; color='#0f9c92'; fi
+  if [[ $product == id ]]; then name="Luma ID"; version=1.0.1; code=10001; color='#5b4ef0'; devices="Android"; fi
   if [[ $product == id ]]; then
     cat > "$tmp/res/drawable/icon.xml" <<XML
 <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="96dp" android:height="96dp" android:viewportWidth="96" android:viewportHeight="96">
 <path android:fillColor="$color" android:pathData="M0,0h96v96h-96z"/>
 <path android:fillColor="#ffffff" android:pathData="M48,16L74,26V46C74,63 62,75 48,81C34,75 22,63 22,46V26Z"/>
 <path android:fillColor="$color" android:pathData="M48,30C51,42 54,45 66,48C54,51 51,54 48,66C45,54 42,51 30,48C42,45 45,42 48,30Z"/>
+</vector>
+XML
+  elif [[ $product == store ]]; then
+    cat > "$tmp/res/drawable/icon.xml" <<XML
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="96dp" android:height="96dp" android:viewportWidth="96" android:viewportHeight="96">
+<path android:fillColor="#0e959c" android:pathData="M0,0h96v96h-96z"/>
+<path android:fillColor="#18d8ac" android:pathData="M0,0h96L0,80z"/>
+<path android:fillColor="#2660e8" android:pathData="M96,96H22L96,34z"/>
+<path android:strokeColor="#f4fffd" android:strokeWidth="6" android:pathData="M34,39V32A14,14 0 0,1 62,32V39"/>
+<path android:fillColor="#fafffd" android:pathData="M24,38Q24,33 29,33H67Q72,33 72,38L77,72Q77.5,79 70,79H26Q18.5,79 19,72Z"/>
+<path android:fillColor="#0f8fb8" android:pathData="M47,44Q49,54 59,56Q49,58 47,68Q45,58 35,56Q45,54 47,44Z"/>
+<path android:fillColor="#18b4a0" android:pathData="M61,40Q62,44 66,45Q62,46 61,50Q60,46 56,45Q60,44 61,40Z"/>
 </vector>
 XML
   else
@@ -84,9 +96,9 @@ XML
     label=$([[ $product == id ]] && echo ID || echo "${product^}")
     apk_out="$out"
     if [[ -n "${LUMA_SPLIT_OUT:-}" ]]; then
-      if [[ $product == browser ]]; then apk_out="$PWD/builds/browser-3.3.0";
-      elif [[ $product == store ]]; then apk_out="$PWD/builds/store-1.3.0";
-      elif [[ $product == id ]]; then apk_out="$PWD/builds/id-1.0.0"; fi
+      if [[ $product == browser ]]; then apk_out="$PWD/builds/browser-3.4.0";
+      elif [[ $product == store ]]; then apk_out="$PWD/builds/store-1.4.0";
+      elif [[ $product == id ]]; then apk_out="$PWD/builds/id-1.0.1"; fi
       mkdir -p "$apk_out"
     fi
     apk="$apk_out/Luma${label}_$device.apk"

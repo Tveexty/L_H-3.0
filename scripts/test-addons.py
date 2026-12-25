@@ -1,0 +1,111 @@
+"""Exercise the bundled shell and a real Go package store with a disposable profile."""
+from contextlib import contextmanager
+import json
+import os
+from pathlib import Path
+import shutil
+import socket
+import subprocess
+import tempfile
+import time
+from urllib.parse import urlsplit
+from urllib.request import urlopen
+
+from playwright.sync_api import expect, sync_playwright
+
+root = Path(__file__).resolve().parents[1]
+apps = json.loads((root/'products/addons.json').read_text())
+
+
+def port():
+    with socket.socket() as s:
+        s.bind(('127.0.0.1', 0))
+        return s.getsockname()[1]
+
+
+@contextmanager
+def kernel(folder):
+    binary = folder/'desktop'
+    subprocess.run(['go','build','-buildvcs=false','-o',binary,'.'],check=True,cwd=root)
+    endpoint = port()
+    base = f'http://127.0.0.1:{endpoint}'
+    env = dict(os.environ, HOME=str(folder), XDG_CONFIG_HOME=str(folder), APPDATA=str(folder))
+    proc = subprocess.Popen([binary,'-headless','-port',str(endpoint),'-rpc-port',str(port())],
+                            cwd=folder,env=env,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+    try:
+        for _ in range(120):
+            if proc.poll() is not None:
+                raise RuntimeError('The test kernel exited')
+            try:
+                with urlopen(base+'/api/kernel/store/apps',timeout=1) as response:
+                    assert json.load(response)['installed']=={}
+                break
+            except OSError:
+                time.sleep(.1)
+        else:
+            raise TimeoutError('Luma kernel startup')
+        yield base
+    finally:
+        proc.terminate()
+        proc.wait(timeout=10)
+
+
+def route(r):
+    url=urlsplit(r.request.url)
+    if url.hostname=='127.0.0.1':
+        return r.continue_()
+    if url.hostname=='raw.githubusercontent.com' and '/release/2.2/' in url.path:
+        file=(root/url.path.split('/release/2.2/',1)[1]).resolve()
+        if file.is_relative_to(root) and file.is_file():
+            return r.fulfill(body=file.read_bytes(),headers={'Access-Control-Allow-Origin':'*'})
+    r.abort()
+
+
+with tempfile.TemporaryDirectory() as temp, kernel(Path(temp)) as base, sync_playwright() as pw:
+    browser=pw.chromium.launch(executable_path=shutil.which('chromium'))
+    page=browser.new_page(viewport={'width':1440,'height':900})
+    page.set_default_timeout(15000)
+    page.route('**/*',route)
+    errors=[]
+    page.on('pageerror', lambda e:errors.append(str(e)))
+    page.on('console',lambda e:errors.append(e.text) if '[LumaWindowErrorBoundary]' in e.text else None)
+    page.on('dialog',lambda d:d.accept())
+    api = base+'/api/kernel/store/'
+    product = page.frame_locator('iframe[title="Luma Store"]')
+
+    def show_office():
+        page.goto(base+'/',wait_until='domcontentloaded')
+        page.locator('[data-luma-taskbar]').wait_for()
+        page.evaluate("""window.dispatchEvent(new CustomEvent('luma-open-window-with-file',
+                       {detail:{windowId:'office'}}))""")
+        expect(product.locator('h1')).to_have_text('Luma Office Suite')
+
+    show_office()
+    product.get_by_role('button',name='Установить',exact=True).click()
+    product.get_by_role('button',name='Открыть',exact=True).click()
+    expect(page.get_by_text('Luma Word').first).to_be_visible()
+    installed = Path(temp)/'LumaOS/packages/office_suite.luma'
+    assert installed.is_file()
+    installed.write_bytes(b'damaged')
+    show_office()
+    product.get_by_role('button',name='Восстановить').click()
+    product.get_by_role('button',name='Удалить').click()
+    expect(product.get_by_role('button',name='Установить',exact=True)).to_be_visible()
+    assert not installed.exists()
+    print('PASS Office redirect, installation, launch, repair and uninstall')
+
+    page.goto(base+'/',wait_until='domcontentloaded')
+    page.locator('[data-luma-taskbar]').wait_for()
+    for app in apps:
+        name=app['id']
+        data=(root/'builds/2.2.2/apps'/f"{name}-{app['version']}.luma").read_bytes()
+        result=page.request.post(api+'install?id='+name,data=data)
+        assert result.ok, (name,result.status,result.text())
+        with page.expect_response(lambda r:r.url.startswith(api+'module/'+name+'?') and r.status==200):
+            result=page.request.post(api+'launch?id='+name)
+            assert result.ok, (name,result.status,result.text())
+        page.wait_for_timeout(300)
+        assert not errors, (name, errors)
+    assert len(page.request.get(api+'apps').json()['installed'])==len(apps)
+    print('PASS desktop launch through the kernel event stream for',len(apps),'packages')
+    browser.close()

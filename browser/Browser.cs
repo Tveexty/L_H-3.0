@@ -485,7 +485,7 @@ sealed partial class Browser : Form
                 sleeper.Start();
                 StartFilterWhenReady();
             }
-            Send(new { init = true, incognito = Program.Incognito, prefs.options, prefs.history, wallpaper = File.Exists(Wallpaper), maximized = cornerMode == 1, vault = VaultSnapshot(), translate = prefs.translate, groups = prefs.groups, accountProfile = Program.Incognito ? null : LumaClient.LumaSso.ReadPublicProfile() });
+            Send(new { init = true, incognito = Program.Incognito, prefs.options, prefs.history, wallpaper = File.Exists(Wallpaper), maximized = cornerMode == 1, vault = VaultSnapshot(), translate = prefs.translate, groups = prefs.groups, accountProfile = Program.Incognito ? null : LumaClient.LumaSso.ReadPublicProfile(), isDefaultBrowser = DefaultBrowser.IsDefault() });
             PublishDownloads();
             ShieldState();
             var initialTab = startupUrl.Length > 0
@@ -501,6 +501,11 @@ sealed partial class Browser : Form
             || action is "importChrome" or "chromeProfiles" or "account")) return;
         switch (action)
         {
+            case "setDefaultBrowser":
+                var (_, defMsg) = DefaultBrowser.RegisterAndOpenSettings();
+                Notify(defMsg);
+                Send(new { defaultBrowser = DefaultBrowser.IsDefault() });
+                break;
             case "account":
                 var client = new LumaClient.Client("browser", arg.Clone(), result => {
                     if (result.TryGetProperty("open", out var address) && Web(address.GetString()))
@@ -777,8 +782,11 @@ sealed partial class Browser : Form
     void Notify(string text) => Send(new { toast = text });
     void PushAccountProfile()
     {
-        if (!Program.Incognito && ready && !exiting)
-            Send(new { accountProfile = LumaClient.LumaSso.ReadPublicProfile() });
+        if (ready && !exiting)
+            Send(new {
+                accountProfile = Program.Incognito ? null : LumaClient.LumaSso.ReadPublicProfile(),
+                defaultBrowser = DefaultBrowser.IsDefault(),
+            });
     }
     void Dirty() { writer.Stop(); writer.Start(); }
     void Save()

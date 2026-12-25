@@ -65,7 +65,7 @@ const defaults={
  remember:true,restore:false,sleep:5,bookmarks:[],
  tiles:[["YouTube","https://www.youtube.com/"],["VK","https://vk.com/"],["Telegram","https://web.telegram.org/"],["GitHub","https://github.com/"],["Яндекс","https://ya.ru/"]].map(([title,url])=>({title,url}))
 };
-let p=structuredClone(defaults), state={}, tab={}, visits=[], panel="", timer, dragId, prevId, editing=-1, wallpaper=false;
+let p=structuredClone(defaults), state={}, tab={}, visits=[], panel="", timer, dragId, prevId, editing=-1, wallpaper=false, defaultBrowserState=false;
 const icons=new Map();
 const address=$("#address"),search=$("#search"),content=$("#content");
 function esc(x){return String(x).replaceAll("&","&amp;").replaceAll('"',"&quot;").replaceAll("<","&lt;").replaceAll(">","&gt;")}
@@ -315,7 +315,11 @@ function render(){
   renderStyle();
   break;
  case "settings":
-  content.innerHTML='<h3>Основные</h3>'+select("engine","Поисковик",Object.fromEntries(Object.keys(engines).map(n=>[n,n])))+
+  content.innerHTML='<h3>Браузер по умолчанию</h3>'+
+   (defaultBrowserState
+    ?'<div class="group"><div class="row">'+icon("check")+'<span>Luma Browser — браузер по умолчанию</span></div></div>'
+    :'<div class="group"><div class="muted">Открывайте ссылки из других программ прямо в Luma Browser.</div><button class="primary" data-go="setDefaultBrowser">Сделать браузером по умолчанию</button></div>')+
+   '<h3>Основные</h3>'+select("engine","Поисковик",Object.fromEntries(Object.keys(engines).map(n=>[n,n])))+
    select("aiProvider","Нейросеть (кнопка звезды)",Object.fromEntries(Object.entries(aiProviders).map(([k,v])=>[k,v.name])))+
    (p.aiProvider==="custom"?'<label>Адрес своей нейросети<input id="aiCustomUrl" class="field" data-key="aiCustomUrl" placeholder="https://gemini.google.com/" value="'+esc(p.aiCustomUrl||"")+'"></label>':"")+
    '<button class="secondary" data-go="ai">Открыть нейросеть: '+esc(currentAi().name)+'</button>'+
@@ -398,6 +402,7 @@ function action(cmd){
  case "clockStyle":section="clock";if(panel==="theme"){renderStyle();content.scrollTop=0}else show("theme");return;
  case "game":switchMode(!p.game);return;
  case "pickWallpaper":case "resetWallpaper":send(cmd);return;
+ case "setDefaultBrowser":send("setDefaultBrowser");return;
  case "sidebar":p.sidebar=!p.sidebar;appearance();save();return;
  case "bookmark":bookmark();return;
  case "home":show("");if(tab.url)send("new");else search.focus();return;
@@ -535,6 +540,7 @@ chrome.webview.addEventListener("message",({data:m})=>{
  if("full" in m)document.body.classList.toggle("full",m.full);
  if(m.cloudBookmarks){p.bookmarks=m.cloudBookmarks;save();activeButtons();return}
  if(m.init){
+  if(typeof m.isDefaultBrowser==="boolean")defaultBrowserState=m.isDefaultBrowser;
   if(m.incognito){
    document.body.classList.add("private");
    const badge=document.createElement("button");
@@ -547,6 +553,7 @@ chrome.webview.addEventListener("message",({data:m})=>{
   p=loadStyle(m.options);appearance();tiles();pins();
   pendingReveal=true;
  }
+ if(typeof m.defaultBrowser==="boolean"){defaultBrowserState=m.defaultBrowser;if(panel==="settings")render()}
  if(m.history){visits=m.history;if(panel==="history")entries()}
  if(m.visit){visits=[m.visit,...visits.filter(v=>v.url!==m.visit.url)].slice(0,400);if(panel==="history")entries()}
  if(m.tabs){

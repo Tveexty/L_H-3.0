@@ -3,10 +3,11 @@
     <OutputType>WinExe</OutputType>
     <TargetFramework>net10.0-windows</TargetFramework>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
-    <Version>1.3.0</Version>
+    <DefineConstants>$(DefineConstants);LUMA_STORE</DefineConstants>
+    <Version>1.4.0</Version>
     <Product>Luma Store</Product>
     <Company>Luma OS</Company>
-    <Description>Luma Store 1.3.0 — динамический каталог, Luma ID SSO, QR-вход и аватары</Description>
+    <Description>Luma Store 1.4.0 — широкий каталог, новая иконка, анимация установки, Luma ID SSO и офлайн-поддержка Luma OS 2.2.3</Description>
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
     <UseWindowsForms>true</UseWindowsForms>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
@@ -19,7 +20,7 @@
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <AssemblyName>LumaStore</AssemblyName>
     <RootNamespace>LumaStore</RootNamespace>
-    <ApplicationIcon>../../browser/ui/luma.ico</ApplicationIcon>
+    <ApplicationIcon>store.ico</ApplicationIcon>
     <PublishSingleFile>true</PublishSingleFile>
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
     <DebugType>none</DebugType>
@@ -27,7 +28,7 @@
   <ItemGroup>
     <Compile Include="*.cs" />
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4402.50" />
-    <EmbeddedResource Include="../web/*.js;../web/*.html;../web/*.css;../web/store-hero.jpg" LogicalName="client.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="../windows.json;../store_catalog.json;../addons.json;../web/trust.txt;../web/*.js;../web/*.html;../web/*.css;../web/store-hero.jpg" LogicalName="client.%(Filename)%(Extension)" />
   </ItemGroup>
   <Target Name="UseWinFormsOnly" BeforeTargets="ResolveAssemblyReferences">
     <ItemGroup>

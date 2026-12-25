@@ -382,12 +382,11 @@ export const LumaAutonomyPanel: React.FC<LumaAutonomyPanelProps> = ({
       <div className={`p-4 rounded-2xl border flex flex-wrap items-center justify-between gap-4 ${cardCls}`}>
         <div className="space-y-1">
           <div className="text-xs font-black uppercase tracking-wider flex items-center gap-1.5">
-            <HardDrive className="w-4 h-4 text-emerald-400" /> Автономные приложения системы
+            <HardDrive className="w-4 h-4 text-emerald-400" /> Дополнения Luma Store
           </div>
           <p className={`text-xs ${mutedCls}`}>
-            Всего модулей: <b className="text-white">{summary.total}</b> · Автономных:{' '}
-            <b className="text-cyan-300">{summary.standalone}</b> · Установлено:{' '}
-            <b className="text-emerald-300">{summary.installed}</b> · Удалено:{' '}
+            В каталоге <b>{summary.total}</b> · Установлено{' '}
+            <b className="text-emerald-300">{summary.installed}</b> · Не установлено{' '}
             <b className="text-amber-300">{summary.removed}</b>
           </p>
         </div>
@@ -396,7 +395,7 @@ export const LumaAutonomyPanel: React.FC<LumaAutonomyPanelProps> = ({
           onClick={onOpenStore}
           className="px-4 py-2 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 hover:opacity-95 text-white text-xs font-extrabold inline-flex items-center gap-2 cursor-pointer"
         >
-          <Store className="w-4 h-4" /> Управлять приложениями в Магазине
+          <Store className="w-4 h-4" /> Управлять приложениями в Luma Store
         </button>
       </div>
     </div>

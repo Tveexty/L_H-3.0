@@ -20,7 +20,7 @@ with sync_playwright() as pw:
     for platform, width, height in platforms:
         tv = platform == 'tv'
         package = 'TV' if tv else 'Android'
-        zipfile = ZipFile(root/f'builds/browser-3.3.0/LumaBrowser_{package}.apk')
+        zipfile = ZipFile(root/f'builds/browser-3.4.0/LumaBrowser_{package}.apk')
         page = b.new_page(viewport=dict(width=width, height=height))
         page.set_default_timeout(2500)
         errors = []
@@ -124,6 +124,12 @@ with sync_playwright() as pw:
         click('pointer' if tv else 'print')
         assert last()['action']==('pointer' if tv else 'print')
         show('settings')
+        if not tv:
+            click('setDefaultBrowser')
+            assert last()['action'] == 'setDefaultBrowser', last()
+            show('settings', defaultBrowser=True)
+            expect(page.locator('.defaultOk')).to_be_visible()
+            show('settings')
         click('engine:Яндекс')
         assert last()['value']=='Яндекс'
         show('home', account=dict(signedIn=True, name='Максим', avatar='❄', avatarImage='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='))

@@ -85,6 +85,7 @@ func findStandaloneLumaBrowserExe() string {
 		candidates = append(candidates, standaloneLumaBrowserInstallTarget())
 	}
 	if !isBetaChannel() {
+		candidates = append(candidates, standaloneLumaBrowserInstallTarget())
 		if host := os.Getenv("LUMA_HOST_EXE"); host != "" {
 			candidates = append(candidates, filepath.Join(filepath.Dir(host), "LumaBrowser.exe"))
 		}

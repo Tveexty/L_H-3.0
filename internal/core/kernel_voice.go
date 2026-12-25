@@ -304,7 +304,7 @@ func executeVoiceCommand(rawText string, kernel *LumaKernel) map[string]interfac
 	}{
 		{[]string{"браузер", "browser", "интернет"}, "luma_browser", "Luma Browser"},
 		{[]string{"настройк", "параметр", "settings"}, "settings", "Настройки"},
-		{[]string{"магазин", "store", "app store"}, "app_store", "Магазин приложений Luma"},
+		{[]string{"магазин", "store", "app store"}, "app_store", "Luma Store"},
 		{[]string{"проводник", "файлы", "explorer", "files"}, "explorer", "Проводник"},
 		{[]string{"терминал", "консоль", "terminal"}, "terminal", "Терминал"},
 		{[]string{"калькулятор", "calculator"}, "calculator", "Калькулятор"},

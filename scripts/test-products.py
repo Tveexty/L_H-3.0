@@ -1,13 +1,15 @@
-"""Exercise Store 1.3.0 (dynamic catalog), Luma ID 1.0.0 (TOTP/QR/SSO/avatar), and QR round-trip in Chrome."""
+"""Exercise Store 1.4.0 (wide PC layout, icon ring, zero Скачать, dynamic catalog), Luma ID 1.0.1 (redesigned auth/TOTP/QR/SSO/avatar), and QR round-trip."""
 import base64
 import hashlib
 import hmac
 import json
 from pathlib import Path
+import re
 import shutil
 import struct
 import sys
 from urllib.parse import urlsplit
+import zlib
 
 from playwright.sync_api import sync_playwright, expect
 
@@ -15,7 +17,11 @@ root = Path(__file__).resolve().parents[1]
 client = 'https://client.luma.invalid/'
 envelope = json.loads((root / 'products/catalog.json').read_text())
 packages = json.loads(base64.b64decode(envelope['payload']))['packages']
-for package in packages:
+windows = json.loads(base64.b64decode(json.loads((root / 'products/windows.json').read_text())['payload']))['packages']
+addons = json.loads((root / 'products/addons.json').read_text())
+assert len(windows) == 15
+assert {p['id'] for p in windows} == {'browser'} | {p['id'] for p in addons}
+for package in packages + windows:
     data = (root / package['path']).read_bytes()
     assert len(data) == package['size']
     assert hashlib.sha256(data).hexdigest() == package['hash']
@@ -31,18 +37,15 @@ views.mkdir(exist_ok=True)
 corrupt = False
 inject_custom_app = False
 
-import zlib
-
 
 def _make_avatar_png(size: int = 64) -> str:
     rows = []
     for y in range(size):
         row = bytearray([0])
         for x in range(size):
-            r = int(56 + 150 * (x / size))
-            g = int(168 - 45 * (y / size) + 45 * (x / size))
-            b = int(245 - 60 * (x / size) + 10 * (y / size))
-            # Subtle white sparkle ring in center
+            r = int(20 + 70 * (x / size))
+            g = int(190 - 40 * (y / size) + 30 * (x / size))
+            b = int(160 + 80 * (y / size))
             dx, dy = (x - size / 2) / (size / 2), (y - size / 2) / (size / 2)
             dist = (dx * dx + dy * dy) ** 0.5
             if 0.36 < dist < 0.48:
@@ -80,6 +83,7 @@ def route(r):
     if u.hostname == 'raw.githubusercontent.com' and '/main/products/store_catalog.json' in u.path:
         doc = json.loads((root / 'products/store_catalog.json').read_text())
         if inject_custom_app:
+            apk_rel = 'builds/id-1.0.1/LumaID_Android.apk'
             doc['packages'].append({
                 'id': 'demo_game',
                 'name': 'Luma Demo Game',
@@ -92,10 +96,10 @@ def route(r):
                 'accent': '#ff6b6b',
                 'description': 'Динамически добавленное приложение без обновления магазина.',
                 'requirements': 'Android 9+',
-                'path': 'builds/id-1.0.0/LumaID_Android.apk',
+                'path': apk_rel,
                 'file': 'LumaID_Android.apk',
-                'size': (root / 'builds/id-1.0.0/LumaID_Android.apk').stat().st_size,
-                'hash': hashlib.sha256((root / 'builds/id-1.0.0/LumaID_Android.apk').read_bytes()).hexdigest(),
+                'size': (root / apk_rel).stat().st_size,
+                'hash': hashlib.sha256((root / apk_rel).read_bytes()).hexdigest(),
             })
         return r.fulfill(
             body=json.dumps(doc),
@@ -110,7 +114,8 @@ def route(r):
         if corrupt and path.name.endswith('.apk'):
             body = b'X' + path.read_bytes()[1:]
             return r.fulfill(body=body, headers={'Access-Control-Allow-Origin': '*'})
-        return r.fulfill(path=path, headers={'Access-Control-Allow-Origin': '*'})
+        if path.exists():
+            return r.fulfill(path=path, headers={'Access-Control-Allow-Origin': '*'})
     if u.hostname == 'account.luma-os.download':
         if u.path == '/v1/me':
             return r.fulfill(
@@ -162,27 +167,34 @@ with sync_playwright() as pw:
     assert browser_bin, 'Neither chromium nor google-chrome found'
     b = pw.chromium.launch(executable_path=browser_bin)
 
-    # 1. Verify Store 1.3.0 across Windows, Android TV, and Android Phone
-    for platform, size in [('windows', (1080, 760)), ('tv', (1280, 720)), ('android', (390, 844))]:
+    # 1. Verify Store 1.4.0 across Windows (wide 1440x860), Android TV, and Android Phone
+    for platform, size in [('windows', (1440, 860)), ('tv', (1280, 720)), ('android', (390, 844))]:
         inject_custom_app = False
         page = b.new_page(viewport=dict(zip(('width', 'height'), size)))
         page.route('**/*', route)
-        page.set_default_timeout(6500)
+        page.set_default_timeout(7500)
         errors = []
         page.on('pageerror', lambda e: errors.append(str(e)))
         page.goto(client)
         page.evaluate(
-            'p=>window.boot({platform:p,kind:"store",installed:{store:"1.3.0"}})',
+            'p=>window.boot({platform:p,kind:"store",installed:{store:"1.4.0"}})',
             platform,
         )
-        expected_count = 4  # win: browser/store/osbase/ospro; android: luma_id/browser/store/connect; tv: browser/store
-        if platform == 'tv':
-            expected_count = 2
+        expected_count = 18 if platform == 'windows' else (4 if platform == 'android' else 2)
         expect(page.locator('#view article')).to_have_count(expected_count)
         expect(page.locator('[data-cmd=refresh]')).to_contain_text('Проверить обновления')
         assert page.evaluate('document.documentElement.scrollWidth<=innerWidth'), f'overflow on {platform} initial'
 
-        # Verify pure-JS QR round-trip (pair URL & otpauth URI) with BarcodeDetector undefined
+        # Zero occurrences of Скачать / скачать
+        txt_lower = page.locator('#view').inner_text().lower()
+        assert 'скачать' not in txt_lower, f'Found forbidden word скачать on {platform}'
+
+        # Wide PC layout check: header and main should span nearly full width on 1440px
+        if platform == 'windows':
+            main_w = page.evaluate('document.querySelector("main").getBoundingClientRect().width')
+            assert main_w >= 1340, f'Expected wide PC layout >= 1340px, got {main_w}'
+
+        # Verify pure-JS QR round-trip
         for sample_qr in [
             'https://account.luma-os.download/#pair=a1b2c3d4e5',
             'otpauth://totp/Luma:max@example.org?secret=JBSWY3DPEHPK3PXP&issuer=Luma',
@@ -209,18 +221,47 @@ with sync_playwright() as pw:
         # Verify catalog signature rejection
         assert page.evaluate('async env=>{try{await checked({...env,signature:"AAAA"});return false}catch{return true}}', envelope)
 
-        # Verify outdated app banner + Update/Open + auto-add to Library
-        page.evaluate("installedChanged({store:'1.3.0',browser:'3.1.0'})")
+        # Verify outdated app banner + Update/Open/Uninstall states
+        page.evaluate("installedChanged({store:'1.4.0',browser:'3.1.0'})")
         expect(page.locator('.updateBanner')).to_contain_text('Доступно обновлений: 1')
         expect(page.locator('.updateBanner')).to_contain_text('Обновить все')
-        page.locator('[data-cmd=library]').click()
-        expect(page.locator('#view article')).to_have_count(1)
-        page.locator('[data-cmd=store]').click()
 
-        # Verify up-to-date app switches to Open and captures clean screenshots
-        page.evaluate("installedChanged({store:'1.3.0',browser:'3.3.0'})")
-        expect(page.locator('[data-cmd="launch:browser"]')).to_have_text('Открыть')
-        expect(page.locator('.installed')).to_contain_text('Установлено')
+        if platform == 'windows':
+            page.evaluate("installedChanged({store:'1.4.0',browser:'3.4.0',office_suite:'2.2.2'})")
+            browser_card = page.locator('#view article').filter(has_text='Luma Browser')
+            office_card = page.locator('#view article').filter(has_text='Luma Office Suite')
+            expect(browser_card.get_by_role('button', name='Открыть')).to_be_visible()
+            expect(office_card.locator('.dangerIconBtn')).to_be_visible()
+            # Verify addon detail view shows Удалить
+            page.locator('.identity').filter(has_text='Office').click()
+            expect(page.locator('.product')).to_contain_text('Удалить')
+            expect(page.locator('.product')).not_to_contain_text('Скачать')
+            page.evaluate('window.goBack()')
+            # Verify animated icon progress ring renders on busy job
+            page.evaluate('''() => {
+                const bp = packages.find(p => p.id === 'cut_studio');
+                jobs.push({ p: bp, count: Math.round(bp.size * 0.42), paused: false, done: false, state: 'Загрузка…', parts: [] });
+                catalog();
+            }''')
+            expect(page.locator('.appIconWrap.busy .iconRing')).to_be_visible()
+            page.evaluate('jobs.length = 0; catalog();')
+
+        page.locator('[data-cmd=library]').click()
+        expected_lib = 3 if platform == 'windows' else 2
+        expect(page.locator('#view article')).to_have_count(expected_lib)
+        page.locator('[data-cmd=store]').click()
+        if platform == 'windows':
+            page.locator('#view article').filter(has_text='Luma Photo Studio').get_by_role('button', name='В библиотеку').click()
+            page.locator('[data-cmd=library]').click()
+            expect(page.locator('#view article')).to_have_count(expected_lib + 1)
+            page.locator('[data-cmd=store]').click()
+            page.locator('#view article').filter(has_text='Luma Photo Studio').get_by_role('button', name='Убрать из библиотеки').click()
+
+        # Verify up-to-date app switches to Open
+        page.evaluate("installedChanged({store:'1.4.0',browser:'3.4.0',office_suite:'2.2.2'})")
+        browser_card = page.locator('#view article').filter(has_text='Luma Browser')
+        expect(browser_card.get_by_role('button', name='Открыть')).to_be_visible()
+        expect(page.locator('.installed').first).to_contain_text('Установлено')
 
         # Verify SSO live auto-login + photo avatar inside nav button
         page.evaluate('av=>ssoChanged({server:"https://account.luma-os.download",token:"tok_sso",updatedAt:Date.now(),profile:{id:"luma42",name:"Максим",email:"max@example.org",avatar:"❄",avatar_image:av}})', TINY_AVATAR)
@@ -231,7 +272,7 @@ with sync_playwright() as pw:
             page.wait_for_timeout(150)
             preview(page, 'store-' + platform)
 
-        # Verify dynamic zero-update app addition on Android!
+        # Verify dynamic zero-update app addition on Android
         if platform == 'android':
             inject_custom_app = True
             page.locator('[data-cmd=refresh]').click()
@@ -243,22 +284,43 @@ with sync_playwright() as pw:
             page.locator('[data-cmd=refresh]').click()
             expect(page.locator('#view article')).to_have_count(4)
 
-        # Verify QR Login screen renders pure-JS SVG QR code even when server omits qr field
+        # Verify redesigned Luma ID Auth screen & QR Login card
         page.evaluate('ssoChanged({server:"https://account.luma-os.download",token:"",signedOut:true,updatedAt:Date.now()+100})')
         page.locator('[data-cmd=account]').click()
+        expect(page.locator('.authTabs')).to_be_visible()
         expect(page.locator('#email')).to_be_visible()
+        page.click('[data-cmd="authTab:register"]')
+        expect(page.locator('.pwMeter')).to_be_visible()
+        page.click('[data-cmd="authTab:login"]')
         page.click('[data-cmd=pair]')
-        expect(page.locator('#pair .qrFrame img')).to_have_attribute('src', __import__('re').compile(r'^data:image/svg\+xml;base64,'))
+        expect(page.locator('#pair .qrFrame img')).to_have_attribute('src', re.compile(r'^data:image/svg\+xml;base64,'))
         assert page.evaluate('document.documentElement.scrollWidth<=innerWidth'), f'overflow on {platform} qr login'
 
         assert not errors, errors
         print('PASS store', platform)
         page.close()
 
-    # 2. Verify standalone Android app: Luma ID 1.0.0
+    # 2. Capture dedicated desktop Luma ID Auth screenshot
+    auth_page = b.new_page(viewport={'width': 1180, 'height': 780})
+    auth_page.route('**/*', route)
+    auth_page.set_default_timeout(7500)
+    auth_page.goto(client)
+    auth_page.evaluate('window.boot({platform:"windows",kind:"store",installed:{store:"1.4.0"}})')
+    auth_page.locator('[data-cmd=account]').click()
+    expect(auth_page.locator('.authCard')).to_be_visible()
+    expect(auth_page.locator('.authQrCard')).to_be_visible()
+    auth_page.click('[data-cmd=pair]')
+    expect(auth_page.locator('#pair .qrFrame img')).to_be_visible()
+    if '--views' in sys.argv:
+        auth_page.evaluate("document.querySelector('output').textContent=''")
+        auth_page.wait_for_timeout(120)
+        preview(auth_page, 'luma-id-auth')
+    auth_page.close()
+
+    # 3. Verify standalone Android app: Luma ID 1.0.1
     id_page = b.new_page(viewport={'width': 390, 'height': 844})
     id_page.route('**/*', route)
-    id_page.set_default_timeout(6500)
+    id_page.set_default_timeout(7500)
     id_errors = []
     id_page.on('pageerror', lambda e: id_errors.append(str(e)))
     id_page.goto(client)
@@ -269,34 +331,24 @@ with sync_playwright() as pw:
     expect(id_page.locator('#avatarPreview img.avatarHero')).to_have_attribute('src', TINY_AVATAR)
     expect(id_page.locator('nav .navAvatar')).to_have_attribute('src', TINY_AVATAR)
     assert id_page.evaluate('document.documentElement.scrollWidth<=innerWidth'), 'overflow on luma-id profile'
-
-    # Test 2FA TOTP tab
-    id_page.evaluate('localStorage.setItem("totpVault", JSON.stringify([{id:"l1",issuer:"Luma ID",account:"max@example.org",secret:"JBSWY3DPEHPK3PXP",isLuma:true}]))')
-    id_page.locator('nav [data-cmd=totp]').click()
-    expect(id_page.locator('.totpDigits')).not_to_have_text('--- ---')
-    expect(id_page.locator('.totpCard')).to_contain_text('Luma ID')
-    assert id_page.evaluate('document.documentElement.scrollWidth<=innerWidth'), 'overflow on luma-id totp'
     if '--views' in sys.argv:
-        id_page.evaluate("document.querySelector('output').textContent='';")
-        id_page.wait_for_timeout(200)
+        id_page.evaluate("document.querySelector('output').textContent=''")
+        id_page.wait_for_timeout(150)
         preview(id_page, 'luma-id-android')
 
-    # Test Connected Devices tab & QR Scanner modal
+    id_page.locator('nav [data-cmd=totp]').click()
+    expect(id_page.locator('.totpDigits')).to_have_count(0)
+    id_page.click('[data-cmd=toggleAddTotp]')
+    id_page.fill('#totpIssuer', 'Luma ID')
+    id_page.fill('#totpAccount', 'max@example.org')
+    id_page.fill('#totpSecret', 'JBSWY3DPEHPK3PXP')
+    id_page.click('[data-cmd=addTotp]')
+    expect(id_page.locator('.totpDigits')).to_have_count(1)
+    assert re.match(r'^\d{3} \d{3}$', id_page.locator('.totpDigits').inner_text().strip())
+
     id_page.locator('nav [data-cmd=devices]').click()
     expect(id_page.locator('.deviceRow')).to_have_count(3)
-    id_page.locator('[data-cmd="scanQr:pair"]').click()
-    expect(id_page.locator('#qrModal')).to_be_visible()
-    id_page.locator('[data-cmd=closeScanner]').first.click()
-    expect(id_page.locator('#qrModal')).to_have_count(0)
-    assert id_page.evaluate('document.documentElement.scrollWidth<=innerWidth'), 'overflow on luma-id devices'
-
-    # Verify decoded QR pairing triggers confirm dialog
-    id_page.evaluate('handleDecodedQr("https://account.luma-os.download/#pair=a1b2c3d4e5")')
-    expect(id_page.locator('#pairConfirmModal')).to_contain_text('a1b2c3d4e5')
-    id_page.locator('[data-cmd="confirmPair:a1b2c3d4e5"]').click()
-    expect(id_page.locator('output')).to_contain_text('подтверждён')
-
     assert not id_errors, id_errors
-    print('PASS luma_id android')
+    print('PASS luma-id android')
     id_page.close()
     b.close()

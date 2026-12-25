@@ -359,6 +359,15 @@ function preferences() {
       state[key],
     );
   return (
+    (!state.tv
+      ? '<h3>Браузер по умолчанию</h3><div class="tools">' +
+        (state.defaultBrowser
+          ? '<span class="defaultOk">' +
+            icon('check') +
+            ' Luma Browser — по умолчанию</span>'
+          : button('setDefaultBrowser', 'globe', 'Сделать браузером по умолчанию', '', true)) +
+        '</div>'
+      : '') +
     '<h3>Поиск</h3><div id="engines" class="tools">' +
     ['Google', 'Яндекс', 'DuckDuckGo', 'Bing']
       .map((e) => button('engine:' + e, '', e, '', state.engine === e))
@@ -382,7 +391,7 @@ function preferences() {
     button('erase:cache', 'x', 'Очистить кеш') +
     button('erase:sites', 'x', 'Удалить данные сайтов') +
     '</div>' +
-    '<p>Luma Browser 3.2 · Android WebView<br>Luma Shield использует домены EasyList и RU AdList.</p>'
+    '<p>Luma Browser 3.4 · Android WebView<br>Luma Shield использует домены EasyList и RU AdList.</p>'
   );
 }
 

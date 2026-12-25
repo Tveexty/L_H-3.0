@@ -17,6 +17,7 @@ import {
   ShieldCheck,
   StickyNote,
   Globe,
+  ShoppingBag,
   Smartphone,
 } from 'lucide-react';
 
@@ -44,6 +45,8 @@ export interface LumaStartMenu20Props {
   onClose: () => void;
   isDark: boolean;
   userName: string;
+  userAvatarImage?: string;
+  userEmail?: string;
   activeDesktop: number;
   desktopsCount: number;
   privateDesktopActive: boolean;
@@ -53,6 +56,7 @@ export interface LumaStartMenu20Props {
   onOpenExplorerRecent: () => void;
   onOpenAllApps: () => void;
   onOpenSettings: () => void;
+  onOpenProfile?: () => void;
   onOpenWindow: (win: string) => void;
   onPowerAction: (action: 'shutdown' | 'sleep' | 'restart' | 'lock' | 'signout' | 'exit_luma') => void;
   recentAppsOverride?: StartRecentApp[];
@@ -83,6 +87,8 @@ export const LumaStartMenu20: React.FC<LumaStartMenu20Props> = ({
   onClose,
   isDark,
   userName,
+  userAvatarImage,
+  userEmail,
   activeDesktop,
   desktopsCount,
   privateDesktopActive,
@@ -92,6 +98,7 @@ export const LumaStartMenu20: React.FC<LumaStartMenu20Props> = ({
   onOpenExplorerRecent,
   onOpenAllApps,
   onOpenSettings,
+  onOpenProfile,
   onOpenWindow,
   onPowerAction,
   recentAppsOverride,
@@ -148,9 +155,9 @@ export const LumaStartMenu20: React.FC<LumaStartMenu20Props> = ({
     },
     {
       id: 'app_store',
-      label: 'Магазин Luma',
-      color: 'from-blue-500 to-cyan-500',
-      icon: <Globe className="w-6 h-6 text-white" />,
+      label: 'Luma Store',
+      color: 'from-emerald-400 via-teal-500 to-blue-600',
+      icon: <ShoppingBag className="w-6 h-6 text-white" />,
       onLaunch: () => onOpenWindow('app_store'),
     },
     {
@@ -356,17 +363,34 @@ export const LumaStartMenu20: React.FC<LumaStartMenu20Props> = ({
           type="button"
           onClick={() => {
             onClose();
-            onOpenSettings();
+            (onOpenProfile || onOpenSettings)();
           }}
-          className="flex items-center gap-2.5 hover:opacity-90 transition cursor-pointer"
+          className="flex items-center gap-2.5 hover:opacity-90 transition cursor-pointer min-w-0"
         >
-          <div
-            style={{ backgroundColor: 'var(--luma-accent)' }}
-            className="w-8 h-8 rounded-full text-white font-black text-xs flex items-center justify-center shadow-sm"
-          >
-            {(userName || 'L')[0].toUpperCase()}
+          {userAvatarImage ? (
+            <img
+              src={userAvatarImage}
+              alt=""
+              className="w-8 h-8 rounded-full object-cover shadow-sm ring-1 ring-white/20 shrink-0"
+            />
+          ) : (
+            <div
+              style={{ backgroundColor: 'var(--luma-accent)' }}
+              className="w-8 h-8 rounded-full text-white font-black text-xs flex items-center justify-center shadow-sm shrink-0"
+            >
+              {(userName || 'L')[0].toUpperCase()}
+            </div>
+          )}
+          <div className="text-left min-w-0">
+            <div className="text-[13px] font-semibold leading-tight truncate max-w-[240px]">
+              {userName || 'Пользователь Luma'}
+            </div>
+            {userEmail && (
+              <div className="text-[10.5px] opacity-55 leading-tight truncate max-w-[240px]">
+                {userEmail}
+              </div>
+            )}
           </div>
-          <span className="text-[13px] font-semibold">{userName || 'Пользователь Luma'}</span>
         </button>
 
         <div className="flex items-center gap-1.5">

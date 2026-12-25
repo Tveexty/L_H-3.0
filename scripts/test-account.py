@@ -50,6 +50,8 @@ with tempfile.TemporaryDirectory() as d, patch.object(app,'mail') as smtp, sync_
     phone.locator('[data-cmd^="send:"]').click()
     expect(phone.locator('output')).to_contain_text('передана')
     tv.click('[data-cmd=share]')
-    tv.wait_for_selector('[data-cmd^="open:"]')
+    tv.evaluate('window.Luma = {post: data => window.received = JSON.parse(data)}')
+    tv.get_by_role('button', name='Открыть', exact=True).click()
+    assert tv.evaluate('window.received.open') == 'https://example.org/'
     b.close()
     print('PASS Client to Flask: registration, pairing QR, approve and share')

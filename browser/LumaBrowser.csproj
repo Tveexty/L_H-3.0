@@ -3,10 +3,10 @@
     <OutputType>WinExe</OutputType>
     <TargetFramework>net10.0-windows</TargetFramework>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
-    <Version>3.3.0</Version>
+    <Version>3.4.0</Version>
     <Product>Luma Browser</Product>
     <Company>Luma OS</Company>
-    <Description>Luma Browser 3.3.0 — автоматический вход Luma ID SSO, QR-вход и сканер, фото-аватар</Description>
+    <Description>Luma Browser 3.4.0 — браузер по умолчанию, Luma ID SSO, QR-вход и фото-аватар</Description>
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
     <UseWindowsForms>true</UseWindowsForms>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>

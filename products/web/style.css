@@ -16,9 +16,10 @@ body {
 }
 main,
 header {
-  max-width: 1170px;
-  margin: auto;
-  padding: 26px clamp(20px, 4vw, 52px);
+  max-width: 1760px;
+  width: 100%;
+  margin: 0 auto;
+  padding: 18px clamp(14px, 2vw, 28px);
 }
 header,
 nav,
@@ -139,12 +140,13 @@ summary,
   gap: 9px;
 }
 #brand svg {
-  background: #a2e5ce;
+  background: linear-gradient(135deg, #14e0ac, #0898a8 52%, #2660e8);
   border-radius: 12px;
-  color: #0b382e;
-  padding: 7px;
-  width: 36px;
-  height: 36px;
+  color: #ffffff;
+  padding: 6px;
+  width: 38px;
+  height: 38px;
+  box-shadow: 0 4px 16px #0f9c9255;
 }
 nav {
   gap: 4px;
@@ -731,6 +733,7 @@ button.secondary:hover {
 .idapp #brand svg {
   background: linear-gradient(135deg, #7c6eff, #4e8dff);
   color: #fff;
+  box-shadow: 0 4px 16px #6366f155;
 }
 .idapp nav [aria-current='page'] {
   background: #282452;
@@ -758,6 +761,13 @@ button.secondary:hover {
   font-size: 34px;
   border: 2px solid #9df2d5;
   box-shadow: 0 8px 24px #0006;
+}
+.avatarPickSm {
+  width: 56px;
+  height: 56px;
+  font-size: 26px;
+  border: 2px solid #79e8d2;
+  box-shadow: 0 6px 18px #0006;
 }
 .profileHead {
   display: flex;
@@ -790,13 +800,15 @@ button.secondary:hover {
   margin: 14px auto;
   box-shadow: 0 10px 32px #0007;
 }
-.qrFrame img {
+.qrFrame img,
+.qrFrame svg {
   margin: 0;
   border-radius: 6px;
   width: 196px;
   height: 196px;
   max-width: 100%;
   object-fit: contain;
+  display: block;
 }
 .pairCodeBig {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
@@ -982,4 +994,474 @@ code {
   padding: 2px 6px;
   border-radius: 6px;
   word-break: break-all;
+}
+
+/* ---- Addon Icon Gradients (2.2.2+ signed .luma packages) ---- */
+.appIcon.office_suite {
+  background: linear-gradient(135deg, #709bff, #3043de);
+}
+.appIcon.photo_editor {
+  background: linear-gradient(135deg, #ff8068, #d52389);
+}
+.appIcon.cut_studio,
+.appIcon.gamepad_studio {
+  background: linear-gradient(135deg, #9953ff, #5231c5);
+}
+.appIcon.broadcast_studio {
+  background: linear-gradient(135deg, #f94984, #9228c2);
+}
+.appIcon.notes_canvas,
+.appIcon.scenarios {
+  background: linear-gradient(135deg, #ffb529, #db6807);
+}
+.appIcon.calendar {
+  background: linear-gradient(135deg, #ff815d, #df3434);
+}
+.appIcon.calculator,
+.appIcon.luma_vpn {
+  background: linear-gradient(135deg, #00c7be, #007f82);
+}
+.appIcon.code_studio,
+.appIcon.connect20 {
+  background: linear-gradient(135deg, #30bffc, #164dda);
+}
+.appIcon.sdk_studio {
+  background: linear-gradient(135deg, #c034f5, #841baa);
+}
+.appIcon.tracker {
+  background: linear-gradient(135deg, #13c87a, #04785b);
+}
+.management {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  color: #a2e5ce;
+  font-size: 0.94em;
+  margin-bottom: 16px;
+}
+.management button,
+button.dangerBtn {
+  color: #ffb9bf;
+  background: #512c39;
+}
+.management button:hover,
+button.dangerBtn:hover {
+  background: #77364c;
+}
+button.dangerIconBtn {
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  display: inline-grid;
+  place-items: center;
+  background: #3d222c;
+  color: #ff9ea8;
+  border-radius: 50%;
+}
+button.dangerIconBtn:hover {
+  background: #6f2d3f;
+  color: #ffd6db;
+}
+.identity b {
+  overflow-wrap: break-word;
+}
+
+/* ---- Animated Avatar Download Progress Ring (Store 1.4.0) ---- */
+.appIconWrap {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  flex: none;
+}
+.appIconWrap.lg {
+  width: 84px;
+  height: 84px;
+}
+.appIconWrap .appIcon {
+  transition:
+    transform 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+    filter 0.28s ease;
+}
+.appIconWrap.busy::before {
+  content: '';
+  position: absolute;
+  inset: -4px;
+  border-radius: 50%;
+  background: radial-gradient(circle, #38f2c944 0%, #3b82f618 58%, transparent 74%);
+  animation: lumaRingPulse 1.5s ease-in-out infinite;
+  pointer-events: none;
+}
+.appIconWrap.busy .appIcon {
+  transform: scale(0.76);
+  border-radius: 50%;
+  filter: brightness(0.92);
+}
+.iconRing {
+  position: absolute;
+  inset: -3px;
+  width: calc(100% + 6px);
+  height: calc(100% + 6px);
+  transform: rotate(-90deg);
+  pointer-events: none;
+}
+.iconRing circle {
+  fill: none;
+  stroke-width: 3.4;
+}
+.iconRing .ringTrack {
+  stroke: #ffffff22;
+}
+.iconRing .ringFill {
+  stroke: url(#lumaRingGrad);
+  stroke-linecap: round;
+  transition: stroke-dashoffset 0.22s ease-out;
+}
+.iconRing.indeterminate {
+  animation: lumaRingSpin 1.15s linear infinite;
+}
+.iconPct {
+  position: absolute;
+  bottom: -4px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 1px 6px;
+  border-radius: 99px;
+  background: #0d1620ee;
+  border: 1px solid #59f0d288;
+  color: #a9ffec;
+  font-size: 0.64rem;
+  font-weight: 700;
+  line-height: 1.25;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  white-space: nowrap;
+  box-shadow: 0 2px 8px #0009;
+}
+.busyPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0.54em 0.9em;
+  border-radius: 24px;
+  background: #173338;
+  border: 1px solid #44e2c555;
+  color: #9df9e5;
+  font-size: 0.88em;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+@keyframes lumaRingSpin {
+  to {
+    transform: rotate(270deg);
+  }
+}
+@keyframes lumaRingPulse {
+  0%,
+  100% {
+    opacity: 0.55;
+    transform: scale(0.95);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.06);
+  }
+}
+
+/* ---- Redesigned Wide Elevated Store Cards ---- */
+.checkBtn {
+  gap: 8px;
+  white-space: nowrap;
+}
+.listings {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(395px, 100%), 1fr));
+  gap: 12px 16px;
+}
+.tv .listings {
+  grid-template-columns: repeat(auto-fill, minmax(min(460px, 100%), 1fr));
+}
+.listing {
+  background: #191d26cc;
+  border: 1px solid #ffffff0f;
+  border-radius: 22px;
+  padding: 14px 16px;
+  gap: 12px;
+  transition:
+    background 0.16s ease,
+    border-color 0.16s ease;
+}
+.listing:hover {
+  background: #202634;
+  border-color: #6ce8d044;
+}
+.listing .identity {
+  min-width: 0;
+  flex: 1 1 0;
+}
+.listing .identity b,
+.listing .identity small {
+  overflow-wrap: normal;
+  word-break: normal;
+}
+.listing .actions {
+  gap: 6px;
+  flex-wrap: nowrap;
+  flex: none;
+}
+.listing .actions .installed {
+  white-space: nowrap;
+  gap: 5px;
+}
+.listing .actions button.primary,
+.listing .actions button.secondary {
+  padding: 0.58em 0.95em;
+  font-size: 0.9em;
+  white-space: nowrap;
+}
+.product {
+  background: linear-gradient(160deg, #1b202c, #141822);
+  border: 1px solid #ffffff12;
+  border-radius: 28px;
+}
+
+/* ---- Redesigned Glassmorphic Luma ID Auth UI ---- */
+.authWrap {
+  display: grid;
+  grid-template-columns: minmax(0, 1.18fr) minmax(300px, 0.82fr);
+  gap: 20px;
+  align-items: start;
+  max-width: 1060px;
+  margin: 12px auto 24px;
+}
+.authWrap.single {
+  grid-template-columns: minmax(0, 560px);
+  justify-content: center;
+}
+.authCard,
+.authQrCard {
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(165deg, #1d2233f2, #121622f5);
+  border: 1px solid #ffffff18;
+  border-radius: 30px;
+  padding: 28px;
+  box-shadow: 0 24px 64px #00000066;
+}
+.authCard::before {
+  content: '';
+  position: absolute;
+  inset: -40% -20% auto -20%;
+  height: 220px;
+  background: radial-gradient(ellipse at 30% 20%, #6d5dfc3d, #0fb8a522 50%, transparent 78%);
+  pointer-events: none;
+}
+.authHero {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 18px;
+}
+.authEmblem {
+  width: 50px;
+  height: 50px;
+  border-radius: 16px;
+  display: grid;
+  place-items: center;
+  background: linear-gradient(135deg, #7466ff, #38bdf8 55%, #16d9a8);
+  color: #fff;
+  flex: none;
+  box-shadow: 0 8px 26px #5b4ef066;
+}
+.authEmblem svg {
+  width: 26px;
+  height: 26px;
+}
+.authHero h1,
+.authHero h2 {
+  margin: 0;
+  font-size: clamp(1.32rem, 2.4vw, 1.7rem);
+  letter-spacing: -0.03em;
+  line-height: 1.15;
+}
+.authHero p {
+  margin: 4px 0 0;
+  font-size: 0.9em;
+  color: #adb8cf;
+}
+.authTabs {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+  padding: 4px;
+  border-radius: 16px;
+  background: #0d1220;
+  border: 1px solid #ffffff12;
+  margin-bottom: 18px;
+}
+.authTabs button {
+  border-radius: 12px;
+  background: transparent;
+  color: #aeb8cc;
+  padding: 0.56em 0.5em;
+  font-size: 0.9em;
+  font-weight: 600;
+}
+.authTabs button[aria-selected='true'] {
+  background: linear-gradient(135deg, #5b4ef0, #0ea5b7);
+  color: #ffffff;
+  box-shadow: 0 4px 16px #5b4ef044;
+}
+.authForm {
+  position: relative;
+}
+.pwField {
+  position: relative;
+}
+.pwField input {
+  padding-right: 46px;
+}
+.pwToggle {
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  transform: translateY(-60%);
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: #9aa7bf;
+  display: grid;
+  place-items: center;
+}
+.pwToggle:hover {
+  background: #ffffff14;
+  color: #fff;
+}
+.pwMeter {
+  margin: -8px 0 14px;
+  display: grid;
+  gap: 5px;
+}
+.pwMeterTrack {
+  height: 5px;
+  border-radius: 99px;
+  background: #232a3c;
+  overflow: hidden;
+}
+.pwMeterFill {
+  display: block;
+  height: 100%;
+  border-radius: 99px;
+  background: #ef4444;
+  transition:
+    width 0.2s ease,
+    background 0.2s ease;
+}
+.pwMeter small {
+  font-size: 0.8em;
+  color: #9aa7bf;
+}
+.authSteps {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 14px;
+  font-size: 0.82em;
+  color: #9eb0cb;
+}
+.authStep {
+  padding: 3px 10px;
+  border-radius: 99px;
+  background: #ffffff0e;
+  border: 1px solid #ffffff12;
+}
+.authStep.on {
+  background: #1a4742;
+  border-color: #46e2c266;
+  color: #b4ffef;
+}
+.authSubmit {
+  width: 100%;
+  justify-content: center;
+  padding: 0.82em 1.2em;
+  font-size: 1em;
+  background: linear-gradient(135deg, #27e0b0, #16b2b8 55%, #5b78ff);
+  color: #051b1a;
+  font-weight: 700;
+  box-shadow: 0 8px 26px #18c4a640;
+}
+.authSubmit:hover {
+  filter: brightness(1.08);
+  background: linear-gradient(135deg, #42f2c4, #28c5cc 55%, #718bff);
+}
+.authRegAvatar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 18px;
+  background: #0d1322;
+  border: 1px solid #ffffff12;
+  margin: 4px 0 14px;
+}
+.authQrCard h2 {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin: 0 0 6px;
+}
+.authQrSteps {
+  margin: 14px 0 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 8px;
+  font-size: 0.86em;
+  color: #b9c5dc;
+}
+.authQrSteps li {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+}
+.authQrSteps b {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: #2b3550;
+  color: #a4f5e1;
+  font-size: 0.8em;
+}
+.authServerBox {
+  margin-top: 14px;
+  padding: 12px 16px;
+  background: #141926;
+  border: 1px solid #ffffff10;
+  border-radius: 18px;
+}
+@media (max-width: 820px) {
+  .authWrap {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .authCard,
+  .authQrCard {
+    padding: 20px;
+    border-radius: 24px;
+  }
+}
+@media (max-width: 600px) {
+  .listings {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .listing .actions {
+    flex-wrap: wrap;
+  }
 }

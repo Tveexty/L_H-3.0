@@ -51,13 +51,51 @@ const OS_CHANNEL: &str = match option_env!("LUMA_CHANNEL") {
 
 const OS_VERSION: &str = match option_env!("LUMA_OS_VERSION") {
     Some(v) => v,
-    None => "2.2.1",
+    None => "2.2.3",
 };
 
 const BETA_VERSION: &str = match option_env!("LUMA_BETA_VERSION") {
     Some(v) => v,
     None => "",
 };
+
+#[cfg(windows)]
+fn shell_port_path() -> Option<std::path::PathBuf> {
+    let base = env::var_os("LOCALAPPDATA")?;
+    Some(std::path::PathBuf::from(base).join("Luma").join("shell_port.json"))
+}
+
+#[cfg(windows)]
+fn write_shell_port_file(port: u16) {
+    if let Some(path) = shell_port_path() {
+        if let Some(parent) = path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        let tmp = path.with_extension("json.tmp");
+        let payload = format!(
+            "{{\"port\":{},\"pid\":{},\"version\":\"{}\"}}",
+            port,
+            std::process::id(),
+            OS_VERSION
+        );
+        if std::fs::write(&tmp, payload.as_bytes()).is_ok() {
+            let _ = std::fs::rename(&tmp, &path);
+        }
+    }
+}
+
+#[cfg(windows)]
+fn remove_shell_port_file() {
+    if let Some(path) = shell_port_path() {
+        let _ = std::fs::remove_file(path);
+    }
+}
+
+#[cfg(not(windows))]
+fn write_shell_port_file(_port: u16) {}
+
+#[cfg(not(windows))]
+fn remove_shell_port_file() {}
 
 #[cfg(windows)]
 fn install_console_ctrl_handler() {
@@ -286,6 +324,7 @@ fn main() {
         None => return,
     };
     listen_port = chosen_port;
+    write_shell_port_file(listen_port);
 
     // Internal loopback port for the supervised Go subsystems + Native Win32 WebView2 Shell engine
     let subsystem_port: u16 = if listen_port < 65534 {
@@ -356,6 +395,7 @@ fn main() {
                 if !wait_for_port_ready(subsystem_port, 24000) {
                     eprintln!("[LumaCore-RS] Subsystem readiness timeout");
                     stop_flag.store(true, Ordering::Relaxed);
+                    remove_shell_port_file();
                     thread::sleep(Duration::from_millis(400));
                     if !headless { restore_windows_taskbar_failsafe(); }
                     std::process::exit(1);
@@ -364,6 +404,7 @@ fn main() {
         }
         Err(e) => {
             eprintln!("[LumaCore-RS 4.0] Subsystem extraction failed: {}", e);
+            remove_shell_port_file();
             if !headless { restore_windows_taskbar_failsafe(); }
             std::process::exit(1);
         }
@@ -375,5 +416,6 @@ fn main() {
     }
 
     stop_flag.store(true, Ordering::Relaxed);
+    remove_shell_port_file();
     restore_windows_taskbar_failsafe();
 }

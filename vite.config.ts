@@ -20,6 +20,12 @@ const segmentation = path.join(rootDir,'node_modules/@mediapipe/selfie_segmentat
 for(const name of readdirSync(segmentation).filter(n=>n.startsWith('selfie_segmentation') && !n.endsWith('.data'))) {
   offlineAssets.set('segment/'+name,path.join(segmentation,name));
 }
+for (const file of ['app.js','ui.js','qr.js','index.html','style.css','store-hero.jpg']) {
+  offlineAssets.set('luma-store/' + file, path.join(rootDir,'products/web', file));
+}
+offlineAssets.set('luma-store/windows.json', path.join(rootDir, 'products/windows.json'));
+offlineAssets.set('luma-store/store_catalog.json', path.join(rootDir, 'products/store_catalog.json'));
+offlineAssets.set('luma-store/glacier.jpg', path.join(rootDir, 'browser/ui/glacier.jpg'));
 const companion = 'LumaConnect_H26.12.11.apk';
 offlineAssets.set(companion, path.join(rootDir, 'LumaConnect_Android', companion));
 
@@ -32,10 +38,11 @@ export default defineConfig(() => {
         name: 'offline-assets',
         configureServer(server) {
           server.middlewares.use((req, res, next) => {
-            const key = req.url?.split('?')[0].slice(1) || '';
+            const url = req.url?.split('?')[0].slice(1) || '';
+            const key = url === 'luma-store/' ? url + 'index.html' : url;
             const file = offlineAssets.get(key);
             if (!file) return next();
-            res.setHeader('Content-Type', key.endsWith('.js') ? 'text/javascript' : key.endsWith('.wasm') ? 'application/wasm' : key.endsWith('.json') ? 'application/json' : 'application/octet-stream');
+            res.setHeader('Content-Type', key.endsWith('.css') ? 'text/css' : key.endsWith('.html') ? 'text/html' : key.endsWith('.jpg') ? 'image/jpeg' : key.endsWith('.js') ? 'text/javascript' : key.endsWith('.wasm') ? 'application/wasm' : key.endsWith('.json') ? 'application/json' : 'application/octet-stream');
             res.end(readFileSync(file));
           });
         },
@@ -64,15 +71,6 @@ export default defineConfig(() => {
             }
             if (id.includes('node_modules/lucide-react/')) {
               return 'lucide-vendor';
-            }
-            if (
-              id.includes('LumaBroadcastStudioWindow') ||
-              id.includes('LumaCutStudioWindow') ||
-              id.includes('LumaCodeStudioWindow') ||
-              id.includes('LumaOfficeSuiteWindow') ||
-              id.includes('LumaPhotoEditorWindow')
-            ) {
-              return 'studio-suite';
             }
             return undefined;
           },

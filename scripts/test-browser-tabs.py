@@ -163,6 +163,15 @@ with sync_playwright() as pl:
     page.evaluate("action('menu')")
     expect(page.locator('#accountBtn')).to_be_hidden()
     expect(page.locator('.menuitem[data-go=account]')).to_have_count(0)
+
+    # Default browser setting check
+    page.evaluate("action('settings')")
+    page.locator('[data-go="setDefaultBrowser"]').click()
+    assert page.evaluate("sent.some(m => m.cmd === 'setDefaultBrowser')")
+    page.evaluate("receive({data:{defaultBrowser:true}})")
+    expect(page.get_by_text('Luma Browser — браузер по умолчанию', exact=True)).to_be_visible()
+    print('PASS default browser button and live status update')
+
     assert not errors, errors
     print('PASS private window command, badge and hidden sync')
     browser.close()
