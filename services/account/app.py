@@ -13,6 +13,8 @@ import ssl
 import time
 from email.message import EmailMessage
 from pathlib import Path
+from urllib.error import HTTPError
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 import pyotp
 import qrcode
@@ -70,7 +72,52 @@ def smtp_connect(host, port, context):
     return smtp
 
 
+class MailApiError(OSError):
+    def __init__(self, status):
+        super().__init__('Mail API rejected the request')
+        self.status = status
+
+
+class NoMailRedirects(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def send_resend(email, subject, body):
+    key = os.environ['RESEND_API_KEY'].strip()
+    sender = os.environ['MAIL_FROM'].strip()
+    if not (key and sender):
+        raise ValueError('Missing mail API configuration')
+    payload = json.dumps({
+        'from': sender, 'to': [email], 'subject': subject, 'text': body,
+    }).encode('utf-8')
+    request = Request('https://api.resend.com/emails', data=payload, headers={
+        'Authorization': 'Bearer ' + key,
+        'Content-Type': 'application/json',
+        'User-Agent': 'Luma-ID/1.0',
+    }, method='POST')
+    try:
+        with build_opener(NoMailRedirects()).open(request, timeout=8) as response:
+            try:
+                result = json.loads(response.read(65536))
+            except (ValueError, UnicodeError):
+                raise MailApiError(response.status) from None
+            if not isinstance(result, dict) or not result.get('id'):
+                raise MailApiError(response.status)
+    except HTTPError as exc:
+        exc.close()
+        raise MailApiError(exc.code) from None
+
+
 def mail(email, code):
+    subject = 'Ваш код Luma ID'
+    body = 'Код Luma ID на 10 минут — ' + code + '. Никому его не сообщайте.'
+    transport = os.getenv('MAIL_TRANSPORT', 'smtp').strip().lower()
+    if transport == 'resend':
+        send_resend(email, subject, body)
+        return
+    if transport != 'smtp':
+        raise ValueError('Unknown mail transport')
     host = os.environ['SMTP_HOST'].strip().lower()
     port = int(os.getenv('SMTP_PORT', '465').strip() or '465')
     sender = os.environ['SMTP_FROM'].strip()
@@ -86,8 +133,8 @@ def mail(email, code):
     message = EmailMessage()
     message['From'] = sender
     message['To'] = email
-    message['Subject'] = 'Ваш код Luma ID'
-    message.set_content('Код Luma ID на 10 минут — ' + code + '. Никому его не сообщайте.')
+    message['Subject'] = subject
+    message.set_content(body)
     context = ssl.create_default_context()
     try:
         smtp = smtp_connect(host, port, context)
@@ -114,7 +161,10 @@ def mail(email, code):
 
 
 def mail_failure(exc):
-    if isinstance(exc, smtplib.SMTPAuthenticationError):
+    if isinstance(exc, MailApiError):
+        reason = 'MAIL_API_AUTH' if exc.status in (401, 403) else 'MAIL_API'
+        message = 'Почтовый API отклонил запрос Luma ID.'
+    elif isinstance(exc, smtplib.SMTPAuthenticationError):
         reason = 'MAIL_AUTH'
         message = 'Почтовый сервер отклонил вход отправителя Luma ID.'
     elif isinstance(exc, (ssl.SSLError, smtplib.SMTPNotSupportedError)):
@@ -133,8 +183,9 @@ def mail_failure(exc):
         reason = 'MAIL_CONNECTION'
         message = 'Не удалось подключиться к почте Luma ID. Попробуйте позже.'
     # SMTP exception bodies can contain credentials, addresses and message contents.
-    app.logger.warning('Luma ID mail: %s type=%s smtp=%s errno=%s', reason,
-                       type(exc).__name__, getattr(exc, 'smtp_code', None), getattr(exc, 'errno', None))
+    app.logger.warning('Luma ID mail: %s type=%s smtp=%s errno=%s http=%s', reason,
+                       type(exc).__name__, getattr(exc, 'smtp_code', None), getattr(exc, 'errno', None),
+                       getattr(exc, 'status', None))
     return {'error': f'{message} ({reason})', 'reason': reason}, 503
 
 

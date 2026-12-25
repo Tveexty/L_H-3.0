@@ -1,8 +1,11 @@
+import io
+import json
 import os
 import smtplib
 import sqlite3
 import ssl
 import tempfile
+from urllib.error import HTTPError
 from unittest import TestCase
 from unittest.mock import call, patch, ANY
 
@@ -16,7 +19,7 @@ class MailDelivery(TestCase):
         self.database = folder.name + '/test.sqlite'
         self.enterContext(patch.dict(app.app.config, TESTING=True, DATABASE=self.database))
         self.enterContext(patch.dict(
-            os.environ, SMTP_HOST='smtp.gmail.com', SMTP_PORT='465',
+            os.environ, MAIL_TRANSPORT='smtp', SMTP_HOST='smtp.gmail.com', SMTP_PORT='465',
             SMTP_USER='sender@example.org', SMTP_FROM='sender@example.org',
             SMTP_PASSWORD='abcd efgh ijkl mnop'))
         self.implicit = self.enterContext(patch('smtplib.SMTP_SSL'))
@@ -33,6 +36,41 @@ class MailDelivery(TestCase):
             return con.execute('SELECT purpose,code,expires FROM codes').fetchall()
         finally:
             con.close()
+
+    def test_resend_registration_uses_https_and_activates_code(self):
+        with patch.dict(os.environ, MAIL_TRANSPORT='resend',
+                        MAIL_FROM='Luma ID <id@example.org>', RESEND_API_KEY='test-key'):
+            with patch('app.build_opener') as opener, patch('app.secrets.randbelow', return_value=12345678):
+                http = opener.return_value.open
+                http.return_value.__enter__.return_value.read.return_value = b'{"id":"message-id"}'
+                self.assertEqual(self.register().status_code, 200)
+                request = http.call_args.args[0]
+                self.assertEqual(request.full_url, 'https://api.resend.com/emails')
+                self.assertEqual(request.get_header('Authorization'), 'Bearer test-key')
+                self.assertIsInstance(opener.call_args.args[0], app.NoMailRedirects)
+                payload = json.loads(request.data)
+                self.assertEqual(payload['from'], 'Luma ID <id@example.org>')
+                self.assertEqual(payload['to'], [self.email])
+                self.assertIn('12345678', payload['text'])
+        self.implicit.assert_not_called()
+        self.submission.assert_not_called()
+        result = self.client.post('/v1/verify', json={
+            'email': self.email, 'password': 'passphrase123', 'code': '12345678'})
+        self.assertEqual(result.status_code, 200)
+
+    def test_resend_denial_does_not_log_response_or_activate_code(self):
+        with patch.dict(os.environ, MAIL_TRANSPORT='resend',
+                        MAIL_FROM='id@example.org', RESEND_API_KEY='test-key'):
+            with patch('app.build_opener') as opener, self.assertLogs(app.app.logger) as logs:
+                opener.return_value.open.side_effect = HTTPError(
+                    'https://api.resend.com/emails', 403, 'Rejected', {}, io.BytesIO(b'test-key'))
+                response = self.register()
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(response.json['reason'], 'MAIL_API_AUTH')
+        self.assertIn('http=403', str(logs.output))
+        self.assertNotIn('test-key', str(logs.output) + response.get_data(as_text=True))
+        self.assertEqual(self.stored_codes(), [])
+        self.implicit.assert_not_called()
 
     def test_gmail_app_password_and_recipient(self):
         response = self.register()
