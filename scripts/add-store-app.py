@@ -106,17 +106,17 @@ def build_defaults():
         {
             'id': 'store',
             'name': 'Luma Store',
-            'version': '1.5.0',
+            'version': '1.5.1',
             'category': 'Инструменты',
             'platform': 'windows',
             'channel': 'stable',
             'icon': 'store',
             'accent': '#14b89a',
             'headline': 'Все приложения Luma',
-            'description': 'Библиотека Luma ID, восстановление приложений, очередь на нескольких устройствах и обновление по блокам.',
+            'description': '14 самостоятельных программ для Windows. Установка из сети или папки Apps, проверка подписи, восстановление и запуск без Luma OS.',
             'image': 'products/views/store-windows.png',
             'requirements': 'Windows 10/11 x64 · WebView2',
-            **file_meta('builds/store-1.5.0/LumaStore.exe'),
+            **file_meta('builds/store-1.5.1/LumaStore.exe'),
         },
         {
             'id': 'store',
@@ -168,7 +168,7 @@ def build_defaults():
         {
             'id': 'osbase',
             'name': 'Luma OS Base',
-            'version': '2.3.0',
+            'version': '2.3.1',
             'category': 'Система',
             'platform': 'windows',
             'channel': 'stable',
@@ -178,12 +178,12 @@ def build_defaults():
             'description': 'Atmosphere для повседневной работы. Облако и перенос профиля. Обычный запуск без UAC.',
             'image': 'products/views/atmosphere-2.3.0.png',
             'requirements': 'Windows 10/11 x64 · WebView2',
-            **file_meta('builds/2.3.0/LumaOS_2.3.0_Base.exe'),
+            **file_meta('builds/2.3.1/LumaOS_2.3.1_Base.exe'),
         },
         {
             'id': 'ospro',
             'name': 'Luma OS Pro',
-            'version': '2.3.0',
+            'version': '2.3.1',
             'category': 'Система',
             'platform': 'windows',
             'channel': 'stable',
@@ -193,7 +193,7 @@ def build_defaults():
             'description': 'Atmosphere с запросом прав администратора. Облако, перенос настроек и рабочего стола.',
             'image': 'products/views/atmosphere-2.3.0.png',
             'requirements': 'Windows 10/11 x64 · UAC · WebView2',
-            **file_meta('builds/2.3.0/LumaOS_2.3.0_Pro.exe'),
+            **file_meta('builds/2.3.1/LumaOS_2.3.1_Pro.exe'),
         },
     ]
 
@@ -216,6 +216,19 @@ def build_defaults():
                 **file_meta(rel_path),
             })
 
+    for app_id, package, name, title, icon, color, category, description in [
+        ('office_suite','office','OfficeSuite','Office Suite','document','#475de9','Работа',
+         'Документы, таблицы с формулами и слайды. Сохраняйте копии в DOCX, XLSX и PPTX. Импорт текста и первого листа без исходного оформления.'),
+        ('cut_studio','cut','CutStudio','Cut Studio','film','#8653ef','Творчество',
+         'Обрезайте и соединяйте видео, добавляйте титры, эффекты и звук клипов. Экспорт 720p в MP4 или WebM зависит от кодеков WebView.'),
+        ('code_studio','code','CodeStudio','Code Studio','code','#037c97','Разработка',
+         'Редактор с вкладками, подсветкой кода, поиском и экспортом ZIP. Локальный предпросмотр HTML, CSS и JavaScript.'),
+    ]:
+        items.append(dict(id=app_id, name='Luma '+title, version='1.0.0',
+                          platform='android', channel='stable', category=category,
+                          packageName='os.luma.'+package, icon=icon, accent=color,
+                          description=description, requirements='Android 9+ · актуальный Android System WebView',
+                          **file_meta('builds/mobile-1.0.0/Luma'+name+'_Android.apk')))
     return {'schema': 2, 'baseUrl': BASE_URL, 'packages': items}
 
 

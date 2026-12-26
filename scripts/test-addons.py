@@ -18,6 +18,7 @@ apps = json.loads((root/'products/addons.json').read_text())
 
 
 bundle = os.getenv('LUMA_DESKTOP_BUNDLE')
+remote = os.getenv('LUMA_DESKTOP_DOWNLOAD')
 
 def port():
     with socket.socket() as s:
@@ -57,7 +58,7 @@ def kernel(folder):
 def route(r):
     url=urlsplit(r.request.url)
     if bundle and url.hostname!='127.0.0.1':return r.abort()
-    if not bundle and url.path.endswith('/desktop.json'):
+    if not remote and not bundle and url.path.endswith('/desktop.json'):
         return r.fulfill(status=404,body='')  # Legacy feed compatibility
     if url.hostname=='127.0.0.1':
         return r.continue_()
@@ -87,6 +88,29 @@ with tempfile.TemporaryDirectory() as temp, kernel(Path(temp)) as base, sync_pla
                        {detail:{windowId:'office'}}))""")
         expect(product.locator('h1')).to_have_text('Luma Office Suite')
 
+    if remote:
+        show_office()
+        assert not page.request.get(api+'apps').json()['portable']
+        product.get_by_role('button',name='Установить',exact=True).click()
+        expect(product.get_by_role('button',name='Открыть',exact=True)).to_be_visible(timeout=25000)
+        for app in apps:
+            name=app['id']
+            if name!='office_suite':
+                product.locator('body').evaluate("""async (_,id)=>{
+                  const index=packages.findIndex(p=>p.id===id && p.platform==='windows' && p.standalone)
+                  if(index<0)throw Error(id)
+                  await storeAction('install',String(index))
+                }""",name)
+                for _ in range(160):
+                    if name in page.request.get(api+'apps').json()['programs']:break
+                    page.wait_for_timeout(200)
+            exe=Path(temp)/'Luma/Programs'/name/app['exe']
+            expected=root/'builds/desktop'/app['desktopVersion']/app['exe']
+            assert exe.exists() and exe.read_bytes()==expected.read_bytes(),(name,product.locator('body').inner_text()[-250:])
+            print('PASS store download',app['exe'])
+        assert not errors,errors
+        browser.close()
+        raise SystemExit(0)
     if bundle:
         folder=Path(temp)/'Luma'
         office=folder/'Programs/office_suite/LumaOffice.exe'

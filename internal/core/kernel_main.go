@@ -909,6 +909,9 @@ func lumaSecurityMiddleware(next http.Handler) http.Handler {
 				strings.Contains(p, "/ai2/") || p == "/api/kernel/notes" || p == "/api/kernel/oxygen-connect/upload" || strings.Contains(p, "/fs") {
 				maxBytes = 32 << 20
 			}
+			if p == "/api/kernel/store/install" && r.Method == http.MethodPost && r.URL.Query().Get("format") == "exe" {
+				maxBytes = system.DesktopProgramLimit
+			}
 			r.Body = http.MaxBytesReader(w, r.Body, maxBytes)
 		}
 

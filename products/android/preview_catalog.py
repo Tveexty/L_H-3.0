@@ -20,6 +20,10 @@ for item in catalog['packages']:
                     description='Облачный профиль и общее фото Luma ID.' if is_id else
                     'История, группы вкладок, продолжение работы и чтение без сети.',
                     packageName=item['packageName'].replace('os.luma.', 'os.luma.preview.', 1))
+    elif item['id'] in ('office_suite','cut_studio','code_studio'):
+        src = Path(item['path'])
+        if hashlib.sha256(src.read_bytes()).hexdigest() != item['hash']:
+            raise ValueError('Mismatched editor APK '+src.name)
     elif item['id'] == 'connect':
         src = Path(item['path'])
         item['name'] += ' (бета)'
@@ -30,5 +34,5 @@ for item in catalog['packages']:
     item.pop('blocks', None)
     item.update(path=src.name, file=src.name, size=len(data), hash=hashlib.sha256(data).hexdigest())
     packages.append(item)
-assert len(packages) == (1 if device=='TV' else 3)
+assert len(packages) == (1 if device=='TV' else 6)
 (assets/'preview.json').write_text(json.dumps({'packages': packages},ensure_ascii=False))

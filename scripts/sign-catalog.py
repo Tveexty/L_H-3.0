@@ -30,6 +30,23 @@ def package(file, **attrs):
                 size=file.stat().st_size, hash=hashlib.sha256(file.read_bytes()).hexdigest())
 
 
+if '--editors' in sys.argv:
+    allowed = {'office_suite': 'os.luma.office', 'cut_studio': 'os.luma.cut', 'code_studio': 'os.luma.code'}
+    editors = []
+    for p in json.loads((root/'products/store_catalog.json').read_text())['packages']:
+        if p['platform'] != 'android' or p['id'] not in allowed:
+            continue
+        file = (root / p['path']).resolve()
+        if (not file.is_relative_to(root/'builds') or file.name != p['file'] or
+                not file.name.endswith('.apk') or allowed[p['id']] != p['packageName'] or
+                file.stat().st_size != p['size'] or hashlib.sha256(file.read_bytes()).hexdigest() != p['hash']):
+            raise ValueError('Invalid editor artifact '+p['id'])
+        editors.append(p)
+    if len(editors) != len(allowed) or {p['id'] for p in editors} != set(allowed):
+        raise ValueError('Incomplete mobile catalog')
+    sign('editors.json', editors)
+    sys.exit(0)
+
 items = []
 for name, version, description in [
     ('Browser','3.1.0','Собирайте вкладки в группы, выбирайте фон и поисковую систему, открывайте приватные окна и делитесь страницами через Luma ID.'),

@@ -34,7 +34,9 @@ with sync_playwright() as pl:
             for p in entries:
                 raw=z.read('assets/'+p['file'])
                 assert len(raw)==p['size'] and hashlib.sha256(raw).hexdigest()==p['hash']
-                if p['id'] != 'connect':
+                if p['id'] in ('office_suite','cut_studio','code_studio'):
+                    assert raw==(Path('builds/mobile-1.0.0')/p['file']).read_bytes()
+                elif p['id'] != 'connect':
                     assert p['packageName'] in names
                     assert raw==(out/p['file']).read_bytes()
             def route(r):
@@ -58,7 +60,7 @@ with sync_playwright() as pl:
                 launchPkg(id,pkg){window.launched=pkg}
               };
               await window.boot({kind:'store',platform,preview:true,installed:{store:'1.5.0'}});
-              local.library=JSON.stringify(['luma_id','browser']);
+              local.library=JSON.stringify(packages.filter(p=>p.id!=='connect').map(p=>p.id));
               await action('library');
               await action('batch:restore');
             }""",platform)
@@ -74,7 +76,7 @@ with sync_playwright() as pl:
                 page.evaluate('v=>installedChanged(v)',installed)
             page.wait_for_function('!jobs.length && !busy')
             page.evaluate("storeAction('open',packages.findIndex(p=>p.id==='browser'))")
-            assert page.evaluate('launched')==expected[-1]['packageName']
+            assert page.evaluate('launched')==next(p['packageName'] for p in expected if p['id']=='browser')
             print('PASS', label, 'bundled APK integrity, queue waiting on Android, launch')
             page.close()
     chrome.close()

@@ -200,7 +200,7 @@ func RegisterAppStoreRoutes(mux *http.ServeMux, notify func(string) bool) {
 				}
 				limit := int64(packageLimit)
 				if r.URL.Query().Get("format") == "exe" {
-					limit = programLimit
+					limit = DesktopProgramLimit
 				}
 				data, err = io.ReadAll(http.MaxBytesReader(w, r.Body, limit))
 				if err != nil {

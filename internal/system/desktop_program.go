@@ -17,14 +17,14 @@ import (
 
 // Standalone programs use a PE overlay. The signature covers the original EXE,
 // the identity, version, metadata length and magic. No sidecar is trusted at launch.
-const programLimit = 48 << 20
+const DesktopProgramLimit = 48 << 20
 const programMagic = "LUMAEXE2"
 
 func verifyProgram(id string, data []byte) (string, error) {
 	invalid := errors.New("Неверный файл или подпись приложения")
 	a, ok := supportedApps[id]
 	n := len(data)
-	if !ok || n < 80 || n > programLimit || string(data[:2]) != "MZ" || string(data[n-72:n-64]) != programMagic {
+	if !ok || n < 80 || n > DesktopProgramLimit || string(data[:2]) != "MZ" || string(data[n-72:n-64]) != programMagic {
 		return "", invalid
 	}
 	size := int(binary.LittleEndian.Uint32(data[n-76 : n-72]))
@@ -75,7 +75,7 @@ func programData(path string) ([]byte, error) {
 		return nil, err
 	}
 	defer f.Close()
-	return io.ReadAll(io.LimitReader(f, programLimit+1))
+	return io.ReadAll(io.LimitReader(f, DesktopProgramLimit+1))
 }
 
 // Inventory is refreshed frequently. Reuse verification only for inventory, never execution.
@@ -99,7 +99,7 @@ func programStatus(id string, bundle bool) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if !st.Mode().IsRegular() || st.Size() > programLimit {
+	if !st.Mode().IsRegular() || st.Size() > DesktopProgramLimit {
 		return "", errors.New("Некорректный файл приложения")
 	}
 	if prev, ok := programCache.Load(path); ok {

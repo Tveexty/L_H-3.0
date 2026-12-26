@@ -2091,12 +2091,31 @@ async function update() {
   const feed = windows ? 'windows.json' : 'catalog.json';
   const synced = inventory();
   const programs = windows && (embedded || host.nativeStore) ? desktopFeed() : Promise.resolve([]);
-  // The Preview package has a separate SSO group and only offers its bundled mobile builds.
+  // Keep Preview SSO packages isolated. Only signed, matching editor updates
+  // can replace the offline copies, never the account, browser or TV apps.
   if (host.preview && window.Luma) {
     const doc = await (await fetch('preview.json')).json();
     packages = doc.packages.map(p => validateLivePackage(p,mainRoot)).filter(Boolean);
     for(const item of packages) item.downloadUrl=new URL(item.file,location.href).href;
     catalogStatus='Preview · пакеты из комплекта';
+    if (host.platform === 'android') {
+      try {
+        const r = await fetch(mainRoot + 'products/editors.json', {
+          credentials: 'omit', cache: 'no-store', signal: AbortSignal.timeout(3000),
+        });
+        if (r.ok) {
+          const signed = await checked(await r.json());
+          packages = packages.map(bundled => {
+            if (!['office_suite', 'code_studio', 'cut_studio'].includes(bundled.id)) return bundled;
+            const item = signed.find(p => p.platform === 'android' && p.channel === 'stable' &&
+              p.id === bundled.id && p.packageName === bundled.packageName);
+            if (!item || cmpVersion(item.version, bundled.version) <= 0) return bundled;
+            return validateLivePackage(item, mainRoot) || bundled;
+          });
+          catalogStatus = 'Preview · обновления редакторов проверены';
+        }
+      } catch { /* The verified APK already includes all three editors. */ }
+    }
     await synced;
     syncDynamicAndroidVersions();
     redraw();

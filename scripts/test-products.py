@@ -176,13 +176,13 @@ with sync_playwright() as pw:
         errors = []
         page.on('pageerror', lambda e: errors.append(str(e)))
         page.goto(client)
-        store_ver, browser_ver = ('1.5.0', '3.5.0') if platform == 'windows' else ('1.4.0', '3.4.0')
+        store_ver, browser_ver = ('1.5.1', '3.5.0') if platform == 'windows' else ('1.4.0', '3.4.0')
         installed = dict(store=store_ver, browser=browser_ver, office_suite='2.2.2')
         page.evaluate(
             '([p,version])=>window.boot({platform:p,kind:"store",installed:{store:version}})',
             [platform, store_ver],
         )
-        expected_count = 18 if platform == 'windows' else (4 if platform == 'android' else 2)
+        expected_count = 18 if platform == 'windows' else (7 if platform == 'android' else 2)
         expect(page.locator('#view article')).to_have_count(expected_count)
         expect(page.locator('[data-cmd=refresh]')).to_contain_text('Проверить обновления')
         assert page.evaluate('document.documentElement.scrollWidth<=innerWidth'), f'overflow on {platform} initial'
@@ -285,13 +285,13 @@ with sync_playwright() as pw:
         if platform == 'android':
             inject_custom_app = True
             page.locator('[data-cmd=refresh]').click()
-            expect(page.locator('#view article')).to_have_count(5)
+            expect(page.locator('#view article')).to_have_count(expected_count + 1)
             page.get_by_role('button', name='Игры', exact=True).click()
             expect(page.locator('.listing')).to_have_count(1)
             expect(page.locator('.listing')).to_contain_text('Luma Demo Game')
             inject_custom_app = False
             page.locator('[data-cmd=refresh]').click()
-            expect(page.locator('#view article')).to_have_count(4)
+            expect(page.locator('#view article')).to_have_count(expected_count)
 
         # Verify redesigned Luma ID Auth screen & QR Login card
         page.evaluate('ssoChanged({server:"https://account.luma-os.download",token:"",signedOut:true,updatedAt:Date.now()+100})')

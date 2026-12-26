@@ -2,7 +2,7 @@
 
 <a href="docs/patch_notes/PATCH_NOTES_2.3.0.md"><img src="https://raw.githubusercontent.com/Tveexty/L_H-3.0/v2.3.0/products/views/atmosphere-2.3.0.png" width="100%" alt="Luma OS 2.3.0 Atmosphere — Luma Cloud, Account 1.5, Browser 3.5 и Store 1.5" /></a>
 
-# Luma OS 2.3.0 · Atmosphere
+# Luma OS 2.3.1 · Atmosphere
 
 **Настольная оболочка для Windows 10 и 11**　·　LumaCore-RS 4.0
 
@@ -17,15 +17,25 @@
 
 | Для кого | Файл | Размер |
 | :-- | :-- | --: |
-| **Windows 10/11 x64** · обычный запуск | [**Luma OS 2.3.0 Base**](https://raw.githubusercontent.com/Tveexty/L_H-3.0/v2.3.0/builds/2.3.0/LumaOS_2.3.0_Base.exe) | 56,13 МиБ |
-| **Windows 10/11 x64** · запуск с правами администратора | [**Luma OS 2.3.0 Pro**](https://raw.githubusercontent.com/Tveexty/L_H-3.0/v2.3.0/builds/2.3.0/LumaOS_2.3.0_Pro.exe) | 56,13 МиБ |
-| Windows · отдельный магазин | [Luma Store 1.5.0](https://raw.githubusercontent.com/Tveexty/L_H-3.0/v2.3.0/builds/store-1.5.0/LumaStore.exe) | 49,96 МиБ |
+| **Windows 10/11 x64** · обычный запуск | [Luma OS 2.3.1 Base](https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/builds/2.3.1/LumaOS_2.3.1_Base.exe) | 56,62 МиБ |
+| **Windows 10/11 x64** · запуск с правами администратора | [Luma OS 2.3.1 Pro](https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/builds/2.3.1/LumaOS_2.3.1_Pro.exe) | 56,62 МиБ |
+| Windows · отдельный магазин | [Luma Store 1.5.1](https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/builds/store-1.5.1/LumaStore.exe) | 50,19 МиБ |
 | Windows · отдельный браузер | [Luma Browser 3.5.0](https://raw.githubusercontent.com/Tveexty/L_H-3.0/v2.3.0/builds/browser-3.5.0/LumaBrowser.exe) | 53,80 МиБ |
-| Android 9+ · **Preview** | [Store](https://raw.githubusercontent.com/Tveexty/L_H-3.0/v2.3.0/builds/android-preview-1.5.0/LumaStore_Android.apk) · [Browser](https://raw.githubusercontent.com/Tveexty/L_H-3.0/v2.3.0/builds/android-preview-1.5.0/LumaBrowser_Android.apk) · [Luma ID](https://raw.githubusercontent.com/Tveexty/L_H-3.0/v2.3.0/builds/android-preview-1.5.0/LumaID_Android.apk) | 2,17 · 1,64 · 0,24 МиБ |
+| Android 9+ · **Preview** | [Store 1.5.1](https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/builds/android-preview-1.5.1/LumaStore_Android.apk) · [Browser](https://raw.githubusercontent.com/Tveexty/L_H-3.0/v2.3.0/builds/android-preview-1.5.0/LumaBrowser_Android.apk) · [Luma ID](https://raw.githubusercontent.com/Tveexty/L_H-3.0/v2.3.0/builds/android-preview-1.5.0/LumaID_Android.apk) | 2,68 · 1,64 · 0,24 МиБ |
 | Android TV / Google TV 9+ · **Preview** | [Store TV](https://raw.githubusercontent.com/Tveexty/L_H-3.0/v2.3.0/builds/android-preview-1.5.0/LumaStore_TV.apk) · [Browser TV](https://raw.githubusercontent.com/Tveexty/L_H-3.0/v2.3.0/builds/android-preview-1.5.0/LumaBrowser_TV.apk) | 1,88 · 1,64 МиБ |
 | Сервер для администратора · Python и SQLite | [Luma Account 1.5 для Bot-Hosting](https://raw.githubusercontent.com/Tveexty/L_H-3.0/v2.3.0/builds/2.3.0/Luma-Account-1.5-Bot-Hosting.zip) | 80 КиБ |
 
-Проверка SHA-256　·　[Base, Pro и сервер](https://raw.githubusercontent.com/Tveexty/L_H-3.0/v2.3.0/builds/2.3.0/SHA256SUMS)　·　[Browser](https://raw.githubusercontent.com/Tveexty/L_H-3.0/v2.3.0/builds/browser-3.5.0/SHA256SUMS)　·　[Store](https://raw.githubusercontent.com/Tveexty/L_H-3.0/v2.3.0/builds/store-1.5.0/SHA256SUMS)　·　[Все APK](https://raw.githubusercontent.com/Tveexty/L_H-3.0/v2.3.0/builds/android-preview-1.5.0/SHA256SUMS)
+**Приложения в Luma Store**
+
+На ПК откройте **Luma Store 1.5.1** или встроенный магазин Luma OS 2.3.1. Выберите программу и нажмите «Установить». Все 14 программ запускаются отдельно. Папка Apps нужна только для установки без сети. Для записи и экспорта видео на ПК нужен FFmpeg в PATH.
+
+На телефоне обновите **Store Preview до 1.5.1**. В нём есть [Office Suite, Cut Studio и Code Studio](products/mobile/README.md). Откройте карточку и подтвердите установку в Android. Для обычного Store 1.4 обновите каталог и запускайте установленные программы через меню телефона. Сохраните старый магазин, если в нём есть нужные данные. Версии Store и Store Preview устанавливаются отдельно.
+
+<p align="center"><img src="products/views/office-phone.png" width="29%" alt="Luma Office Suite на Android" />　<img src="products/views/cut-phone.png" width="29%" alt="Luma Cut Studio на Android" />　<img src="products/views/code-phone.png" width="29%" alt="Luma Code Studio на Android" /></p>
+
+Контрольные суммы SHA-256　·　[Base и Pro](https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/builds/2.3.1/SHA256SUMS)　·　[Store для ПК](https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/builds/store-1.5.1/SHA256SUMS)　·　[14 EXE](https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/builds/desktop/2.3.1/SHA256SUMS)　·　[Store Preview](https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/builds/android-preview-1.5.1/SHA256SUMS)　·　[Три редактора](https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/builds/mobile-1.0.0/SHA256SUMS)
+
+Архив SHA-256 версии 2.3.0　·　[Base, Pro и сервер](https://raw.githubusercontent.com/Tveexty/L_H-3.0/v2.3.0/builds/2.3.0/SHA256SUMS)　·　[Browser](https://raw.githubusercontent.com/Tveexty/L_H-3.0/v2.3.0/builds/browser-3.5.0/SHA256SUMS)　·　[Store](https://raw.githubusercontent.com/Tveexty/L_H-3.0/v2.3.0/builds/store-1.5.0/SHA256SUMS)　·　[Все APK](https://raw.githubusercontent.com/Tveexty/L_H-3.0/v2.3.0/builds/android-preview-1.5.0/SHA256SUMS)
 
 **Для первого запуска** выберите Base. Для Pro понадобятся права администратора. На Android и Android TV начните со Store Preview. Приложения Preview устанавливаются рядом с прежними версиями. Войдите в тот же аккаунт заново.
 
@@ -81,7 +91,7 @@
 <a id="build"></a>
 ## Для разработчиков
 
-Исходники и сборки Luma OS `2.3.0` находятся в `main` (ветка каталога `release/2.2` сохранена — **не удаляйте** её, так как опубликованные клиенты и 14 `.luma`-дополнений ссылаются на `products/catalog.json`, `products/windows.json` и `builds/2.2.2/*`). Интерфейс написан на React и TypeScript, системные службы на Go, запуском управляет `LumaCore-RS` на Rust, отдельные клиенты Windows — на C# / `.NET 10`, мобильные и TV-клиенты — на Android Java.
+Исходники и сборки Luma OS `2.3.1` находятся в `main` (ветка каталога `release/2.2` сохранена — **не удаляйте** её, так как опубликованные клиенты и 14 `.luma`-дополнений ссылаются на `products/catalog.json`, `products/windows.json` и `builds/2.2.2/*`). Интерфейс написан на React и TypeScript, системные службы на Go, запуском управляет `LumaCore-RS` на Rust, отдельные клиенты Windows — на C# / `.NET 10`, мобильные и TV-клиенты — на Android Java.
 
 Подробные команды сборки всех продуктов, подписания каталога и запуска тестов собраны в [`products/BUILD.md`](products/BUILD.md) и [`services/account/README.md`](services/account/README.md).
 
