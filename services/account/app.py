@@ -16,6 +16,10 @@ from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
+if __package__:
+    from . import cloud
+else:
+    import cloud
 import pyotp
 import qrcode
 from flask import Flask, g, request, send_from_directory
@@ -46,7 +50,7 @@ def db():
     if 'db' not in g:
         g.db = sqlite3.connect(app.config['DATABASE'], timeout=10)
         g.db.row_factory = sqlite3.Row
-        g.db.executescript(SCHEMA)
+        g.db.executescript(SCHEMA + cloud.SCHEMA)
         cols = {r['name'] for r in g.db.execute('PRAGMA table_info(accounts)').fetchall()}
         if 'avatar_image' not in cols:
             g.db.execute("ALTER TABLE accounts ADD COLUMN avatar_image TEXT DEFAULT ''")
@@ -214,7 +218,7 @@ def health():
         db().execute('SELECT 1 FROM accounts LIMIT 1')
     except sqlite3.Error:
         return {'ok': False, 'service': 'luma-account'}, 503
-    return {'ok': True, 'service': 'luma-account'}
+    return {'ok': True, 'service': 'luma-account'}, 200, {'X-Luma-Account': '1.5.0'}
 
 
 @app.get('/')
@@ -222,9 +226,14 @@ def start():
     return send_from_directory(WEB, 'index.html')
 
 
-@app.get('/<any("app.js","style.css","ui.js","qr.js"):asset>')
+@app.get('/<any("app.js","style.css","ui.js","qr.js","cloud.js"):asset>')
 def assets(asset):
     return send_from_directory(WEB, asset)
+
+
+@app.get('/download/<token>')
+def download(token):
+    return cloud.download(db(), token)
 
 
 def valid_avatar_image(raw):
@@ -331,6 +340,10 @@ def api(op):
                 purpose = 'register' if op == 'verify' else 'recover'
                 if op == 'reset' and user and not verify_totp(run, user, field('otp'), now):
                     return denied
+                if op == 'verify':
+                    avatar = valid_avatar_image(data.get('avatar_image', ''))
+                    if avatar is None:
+                        return {'error': 'Проверьте изображение профиля'}, 400
                 if bool(user) != (op == 'reset') or not run(
                     'DELETE FROM codes WHERE email=? AND purpose=? AND code=? AND expires>?',
                     (email, purpose, digest(field('code')), now)).rowcount:
@@ -338,8 +351,8 @@ def api(op):
                 if op == 'verify':
                     uid = secrets.token_hex(8)
                     run('INSERT INTO accounts(id,email,password,name,avatar,avatar_image) VALUES(?,?,?,?,?,?)',
-                        (uid, email, generate_password_hash(password), field('name', 40) or 'Luma', '❄', ''))
-                    return issue(run, uid, name, now)
+                        (uid, email, generate_password_hash(password), field('name', 40) or 'Luma', '❄', avatar))
+                    return {**issue(run, uid, name, now), 'avatarSaved': bool(avatar)}
             if op == 'login' and not verify_totp(run, user, field('otp'), now):
                 return denied
             if op == 'reset':
@@ -370,6 +383,11 @@ def api(op):
             return denied
         uid = dev['uid']
         user = run('SELECT * FROM accounts WHERE id=?', (uid,)).fetchone()
+        if op == 'cloud':
+            return cloud.cloud(run, uid, data, now)
+        if op == 'logout':
+            run('UPDATE devices SET expires=0 WHERE id=?', (dev['id'],))
+            return {'ok': True}
         if op == 'me':
             devices = run('SELECT id,name,created,expires FROM devices WHERE uid=? ORDER BY created DESC LIMIT 100', (uid,))
             return {'id': uid, 'device': dev['id'], 'name': user['name'], 'avatar': user['avatar'],
@@ -405,11 +423,29 @@ def api(op):
         elif op == 'revoke':
             if not run('UPDATE devices SET expires=0 WHERE id=? AND uid=?', (field('id'), uid)).rowcount:
                 return invalid
-        elif op == 'sync' and field('kind') in ('bookmarks', 'library', 'settings'):
+        elif op == 'sync' and field('kind') in ('bookmarks', 'library', 'settings', 'browser', 'vault', 'desktop'):
             if 'value' in data:
+                if field('kind') == 'vault':
+                    v = data['value']
+                    if not isinstance(v,dict) or set(v) != {'salt','iv','cipher','v'} or v['v'] != 1:
+                        return invalid
+                    try:
+                        if any(not isinstance(v[k],str) for k in ('salt','iv','cipher')) or not (
+                                len(base64.b64decode(v['salt'],validate=True))==16 and
+                                len(base64.b64decode(v['iv'],validate=True))==12 and
+                                len(base64.b64decode(v['cipher'],validate=True))>=16):
+                            return invalid
+                    except ValueError:
+                        return invalid
+                if len(json.dumps(data['value']).encode()) > 460000:
+                    return {'error':'Слишком большой профиль для синхронизации'},413
+                if 'base' in data:
+                    old=run('SELECT data FROM sync WHERE uid=? AND kind=?',(uid,field('kind'))).fetchone()
+                    if data['base'] != (digest(old[0]) if old else ''):
+                        return {'error':'Обновлено с другого устройства. Сначала получите копию.'},409
                 run('INSERT OR REPLACE INTO sync VALUES(?,?,?)', (uid, field('kind'), json.dumps(data['value'])))
             row = run('SELECT data FROM sync WHERE uid=? AND kind=?', (uid, field('kind'))).fetchone()
-            return {'value': json.loads(row[0]) if row else None}
+            return {'value': json.loads(row[0]) if row else None, 'revision': digest(row[0]) if row else ''}
         elif op == 'remote':
             if field('command') not in ('up','down','back','forward','reload'):
                 return invalid
@@ -425,10 +461,22 @@ def api(op):
             prod = field('product', 32)
             if not re.fullmatch(r'[a-z0-9_-]{1,32}', prod):
                 return invalid
-            if not run("SELECT id FROM devices WHERE uid=? AND id=? AND expires>? AND name LIKE '% · store'",
-                       (uid, field('id'), now)).fetchone():
+            ids = data.get('targets', [field('id')])
+            if not isinstance(ids,list) or not 1 <= len(ids) <= 20 or not all(isinstance(i,str) for i in ids):
                 return invalid
-            run('INSERT INTO inbox VALUES(?,?,?,?)', (secrets.token_hex(10), field('id'), 'install:'+prod, now+604800))
+            for target in ids:
+                if not run('SELECT id FROM devices WHERE uid=? AND id=? AND expires>?', (uid,target,now)).fetchone():
+                    return invalid
+            run('DELETE FROM inbox WHERE expires<=?',(now,))
+            for target in set(ids):
+                if not run('SELECT 1 FROM inbox WHERE device=? AND url=?',(target,'install:'+prod)).fetchone():
+                    run('INSERT INTO inbox VALUES(?,?,?,?)', (secrets.token_hex(10),target,'install:'+prod,now+604800))
+        elif op == 'queue':
+            return {'items':[dict(r) for r in run('''SELECT i.id,i.device,i.url,d.name FROM inbox i JOIN devices d
+                     ON d.id=i.device WHERE d.uid=? AND i.expires>? AND d.expires>? AND i.url LIKE 'install:%'
+                     ORDER BY i.rowid DESC LIMIT 100''',(uid,now,now))]}
+        elif op == 'cancel':
+            run("DELETE FROM inbox WHERE id=? AND device IN (SELECT id FROM devices WHERE uid=?) AND url LIKE 'install:%'", (field('id'),uid))
         elif op == 'send':
             url = field('url', 4096)
             if not re.match(r'^https?://[^\s/]+', url) or not run(

@@ -10,6 +10,23 @@
 
 Клиенты используют `https://account.luma-os.download` при первом входе. Личный адрес задаётся в разделе «Сервер Luma ID». Пароли SMTP нужны только серверу.
 
-[Запуск Luma Account](../services/account/README.md). После установки его зависимостей выполните `python3 scripts/test-account.py`. Для сценария не нужны секреты SMTP.
+[Запуск Luma Account](../services/account/README.md). После установки его зависимостей и тестовых библиотек `cryptography`, `playwright` выполните `python3 scripts/test-account.py`. Для сценария не нужны секреты SMTP.
 
 Workflow проверяет изменения по путям. Он использует одноразовый ключ CI и не публикует сборки. Подпись каталога не заменяет Windows Authenticode. Обновление EXE выполняется сохранением файла и заменой закрытой программы. На Android разрешение установки и окончательное подтверждение остаются у системного установщика.
+
+## Комплект Cloud 1.5
+
+Для сборки Shell и браузера в одном каталоге используйте одинаковый `LUMA_OUT_DIR` для обеих команд. При сборке ядро получает SHA-256 локального браузера. В версии 2.3.0 ядро проверяет загруженный Browser 3.5.0 по файлу `internal/core/browser_35.sha256` и распознаёт ранее установленный Browser 3.4.0.
+
+```sh
+LUMA_OUT_DIR="$PWD/build/windows" bash scripts/build-products-win.sh
+LUMA_OUT_DIR="$PWD/build/windows" bash scripts/build-2.2.sh
+LUMA_ANDROID_VARIANT=preview bash products/android/build.sh
+python3 scripts/test-store-preview.py
+LUMA_OUT_DIR=build/android-preview python3 scripts/test-mobile-browser.py
+python3 scripts/package-account.py build/account-1.5.zip
+```
+
+Android Preview устанавливается рядом с обычными версиями. Все пять APK должны быть подписаны одним ключом. Preview использует свои идентификаторы, разрешение SSO и поставщики данных. Store Preview содержит соответствующие APK Browser и ID для телефона, Browser для ТВ. Входите в прежний серверный аккаунт. Локальные профили обычных приложений остаются в них.
+
+Чтобы обновить обычный Android-клиент поверх выпущенной версии, используйте исходный ключ подписи в защищённой среде сборки. Сверяйте идентификатор, растущий versionCode и сертификат через `apksigner verify --print-certs`. Не подставляйте APK Preview и ключи CI в стабильный мобильный канал. Публикуйте только проверенные файлы по новым путям. После этого добавляйте их через `scripts/add-store-app.py --id …`. Параметр `--rebuild-defaults` использует новые Windows-сборки и прежние стабильные APK. Карты блоков для частичных обновлений создаются из реальных файлов.

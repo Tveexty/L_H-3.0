@@ -91,7 +91,7 @@ sealed partial class Browser : Form
         ShowGreeting(false);
         Resize += (_, _) => Place();
         DpiChanged += (_, _) => Place();
-        Activated += (_, _) => PushAccountProfile();
+        Activated += (_, _) => { PushAccountProfile(); _ = RefreshProfileAsync(); };
         Shown += async (_, _) => await Start();
         writer.Tick += (_, _) => Save();
         titleTimer.Tick += (_, _) => { titleTimer.Stop(); Sync(); };
@@ -507,13 +507,7 @@ sealed partial class Browser : Form
                 Send(new { defaultBrowser = DefaultBrowser.IsDefault() });
                 break;
             case "account":
-                var client = new LumaClient.Client("browser", arg.Clone(), result => {
-                    if (result.TryGetProperty("open", out var address) && Web(address.GetString()))
-                        NewTab(address.GetString()!);
-                    if (result.TryGetProperty("bookmarks", out var marks)) Send(new { cloudBookmarks = marks });
-                });
-                client.SsoChanged += PushAccountProfile;
-                client.Show(this);
+                _ = OpenCloud(arg.Clone());
                 break;
             case "incognito": Program.OpenPrivateWindow(); break;
             case "about":

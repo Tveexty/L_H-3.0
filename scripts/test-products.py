@@ -1,4 +1,4 @@
-"""Exercise Store 1.4.0 (wide PC layout, icon ring, zero Скачать, dynamic catalog), Luma ID 1.0.1 (redesigned auth/TOTP/QR/SSO/avatar), and QR round-trip."""
+"""Exercise Store 1.5.0 (wide PC layout, icon ring, zero Скачать, dynamic catalog), Luma ID 1.5.0 (redesigned auth/TOTP/QR/SSO/avatar), and QR round-trip."""
 import base64
 import hashlib
 import hmac
@@ -167,7 +167,7 @@ with sync_playwright() as pw:
     assert browser_bin, 'Neither chromium nor google-chrome found'
     b = pw.chromium.launch(executable_path=browser_bin)
 
-    # 1. Verify Store 1.4.0 across Windows (wide 1440x860), Android TV, and Android Phone
+    # 1. Verify Store 1.5.0 across Windows (wide 1440x860), Android TV, and Android Phone
     for platform, size in [('windows', (1440, 860)), ('tv', (1280, 720)), ('android', (390, 844))]:
         inject_custom_app = False
         page = b.new_page(viewport=dict(zip(('width', 'height'), size)))
@@ -176,9 +176,11 @@ with sync_playwright() as pw:
         errors = []
         page.on('pageerror', lambda e: errors.append(str(e)))
         page.goto(client)
+        store_ver, browser_ver = ('1.5.0', '3.5.0') if platform == 'windows' else ('1.4.0', '3.4.0')
+        installed = dict(store=store_ver, browser=browser_ver, office_suite='2.2.2')
         page.evaluate(
-            'p=>window.boot({platform:p,kind:"store",installed:{store:"1.4.0"}})',
-            platform,
+            '([p,version])=>window.boot({platform:p,kind:"store",installed:{store:version}})',
+            [platform, store_ver],
         )
         expected_count = 18 if platform == 'windows' else (4 if platform == 'android' else 2)
         expect(page.locator('#view article')).to_have_count(expected_count)
@@ -222,12 +224,12 @@ with sync_playwright() as pw:
         assert page.evaluate('async env=>{try{await checked({...env,signature:"AAAA"});return false}catch{return true}}', envelope)
 
         # Verify outdated app banner + Update/Open/Uninstall states
-        page.evaluate("installedChanged({store:'1.4.0',browser:'3.1.0'})")
+        page.evaluate("store=>installedChanged({store,browser:'3.1.0'})", store_ver)
         expect(page.locator('.updateBanner')).to_contain_text('Доступно обновлений: 1')
         expect(page.locator('.updateBanner')).to_contain_text('Обновить все')
 
         if platform == 'windows':
-            page.evaluate("installedChanged({store:'1.4.0',browser:'3.4.0',office_suite:'2.2.2'})")
+            page.evaluate("pkg=>installedChanged(pkg)", installed)
             browser_card = page.locator('#view article').filter(has_text='Luma Browser')
             office_card = page.locator('#view article').filter(has_text='Luma Office Suite')
             expect(browser_card.get_by_role('button', name='Открыть')).to_be_visible()
@@ -258,11 +260,18 @@ with sync_playwright() as pw:
             page.locator('#view article').filter(has_text='Luma Photo Studio').get_by_role('button', name='Убрать из библиотеки').click()
 
         # Verify up-to-date app switches to Open
-        page.evaluate("installedChanged({store:'1.4.0',browser:'3.4.0',office_suite:'2.2.2'})")
+        page.evaluate("pkg=>installedChanged(pkg)", installed)
         browser_card = page.locator('#view article').filter(has_text='Luma Browser')
         expect(browser_card.get_by_role('button', name='Открыть')).to_be_visible()
         expect(page.locator('.installed').first).to_contain_text('Установлено')
 
+        if platform in ('android','tv'):
+            page.evaluate("window.Luma={launchPkg:(id,name)=>window.launched=[id,name]}")
+            browser_card.get_by_role('button', name='Открыть').click()
+            assert page.evaluate('window.launched')==['browser','os.luma.browser'+('.tv' if platform=='tv' else '')]
+            page.evaluate("installedChanged({store:'1.4.0'})")
+            expect(browser_card.get_by_role('button',name='Установить',exact=True)).to_be_visible()
+            page.evaluate("delete window.Luma;installedChanged({store:'1.4.0',browser:'3.4.0'})")
         # Verify SSO live auto-login + photo avatar inside nav button
         page.evaluate('av=>ssoChanged({server:"https://account.luma-os.download",token:"tok_sso",updatedAt:Date.now(),profile:{id:"luma42",name:"Максим",email:"max@example.org",avatar:"❄",avatar_image:av}})', TINY_AVATAR)
         expect(page.locator('nav .navAvatar')).to_have_attribute('src', TINY_AVATAR)
@@ -305,7 +314,7 @@ with sync_playwright() as pw:
     auth_page.route('**/*', route)
     auth_page.set_default_timeout(7500)
     auth_page.goto(client)
-    auth_page.evaluate('window.boot({platform:"windows",kind:"store",installed:{store:"1.4.0"}})')
+    auth_page.evaluate('window.boot({platform:"windows",kind:"store",installed:{store:"1.5.0"}})')
     auth_page.locator('[data-cmd=account]').click()
     expect(auth_page.locator('.authCard')).to_be_visible()
     expect(auth_page.locator('.authQrCard')).to_be_visible()
@@ -317,7 +326,7 @@ with sync_playwright() as pw:
         preview(auth_page, 'luma-id-auth')
     auth_page.close()
 
-    # 3. Verify standalone Android app: Luma ID 1.0.1
+    # 3. Verify standalone Android app: Luma ID 1.5.0
     id_page = b.new_page(viewport={'width': 390, 'height': 844})
     id_page.route('**/*', route)
     id_page.set_default_timeout(7500)

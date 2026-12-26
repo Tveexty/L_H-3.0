@@ -380,13 +380,13 @@ internal sealed class ShellPackages : IDisposable
 
         localFallback:
             if (browser)
-                return new { ticket, error = "Запустите Luma OS 2.2.3 для управления встроенным браузером." };
+                return new { ticket, error = "Запустите Luma OS для управления встроенным браузером." };
 
             return op switch
             {
                 "install" => new { ticket, result = LocalInstall(id, message.GetProperty("data").GetBytesFromBase64()) },
                 "uninstall" => new { ticket, result = LocalUninstall(id) },
-                "launch" => new { ticket, error = "Приложение установлено! Запустите Luma OS 2.2.3, чтобы открыть его." },
+                "launch" => new { ticket, error = "Приложение установлено! Запустите Luma OS, чтобы открыть его." },
                 _ => new { ticket, error = "Неизвестная операция" }
             };
         }
@@ -396,7 +396,7 @@ internal sealed class ShellPackages : IDisposable
         }
         catch (Exception)
         {
-            return new { ticket, error = "Не удалось выполнить операцию. Повторите попытку или перезапустите Luma OS 2.2.3." };
+            return new { ticket, error = "Не удалось выполнить операцию. Повторите попытку или перезапустите Luma OS." };
         }
     }
 }

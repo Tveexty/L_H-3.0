@@ -1465,3 +1465,22 @@ button.dangerIconBtn:hover {
     flex-wrap: wrap;
   }
 }
+
+.cloudPanel { display:grid; gap:16px; max-width:1020px; margin:auto; }
+.cloudPanel article { margin:0; min-width:0; overflow-wrap:anywhere; }
+.cloudPanel progress { width:100%; height:9px; accent-color:var(--accent,#82edc6); }
+.cloudNote { opacity:.84; line-height:1.5; }
+.cloudFile { padding:16px 0; border-top:1px solid #8fa4cc39; }
+.cloudPanel label { flex:1; min-width: min(230px,100%); }
+.cloudPanel input[hidden] {display:none}
+.cloudPanel .row { flex-wrap:wrap; align-items:center; }
+.cloudFile .row + .row { margin-top:10px; }
+.cloudFile .row > span { font-size:.88em; opacity:.78; }
+.cloudFile strong { flex:1; min-width:130px; }
+.cloudPanel button { white-space:normal; }
+.cloudPanel button:focus-visible { outline:3px solid #65d9fa; outline-offset:3px; }
+.readerText { white-space:pre-wrap; overflow-wrap:anywhere; max-width:70ch; margin:auto; line-height:1.75; }
+.cloudPhoto { color:inherit; background:#141921; border:1px solid #536476; border-radius:20px; padding:16px; width:min(92vw,900px); overflow-wrap:anywhere; }
+.cloudPhoto img { display:block; width:100%; max-height:72vh; object-fit:contain; margin-bottom:16px; }
+.cloudPhoto .row { justify-content:space-between; }
+.cloudPhoto::backdrop { background:#020715bf; }

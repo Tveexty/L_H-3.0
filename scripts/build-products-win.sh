@@ -8,7 +8,7 @@ if [[ -n "${LUMA_OUT_DIR:-}" ]]; then
 elif [[ -n "${LUMA_CATALOG_KEY:-}" ]]; then
   node scripts/build-addons.mjs
   python3 scripts/sign-catalog.py --apps
-  out=$PWD/builds/2.2.3
+  out=$PWD/builds/2.3.0
 else
   out=$PWD/build/windows
 fi
@@ -17,6 +17,7 @@ projects=${LUMA_PROJECTS:-"products/store/LumaStore.csproj browser/LumaBrowser.c
 for project in $projects; do
   dotnet publish "$project" -c Release -r win-x64 -o "$out" -p:NuGetAudit=false "$@"
 done
+# Do not overwrite the pinned SHA-256 of the still-published browser.
 if [[ -f "$out/LumaBrowser.exe" ]]; then
-  sha256sum "$out/LumaBrowser.exe" | cut -d' ' -f1 > internal/core/browser_release.sha256
+  sha256sum "$out/LumaBrowser.exe" | cut -d' ' -f1 > "$out/LumaBrowser.sha256"
 fi

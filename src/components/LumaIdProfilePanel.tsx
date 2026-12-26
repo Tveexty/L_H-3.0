@@ -153,9 +153,12 @@ export const LumaIdProfilePanel: React.FC<LumaIdProfilePanelProps> = ({
 
   useEffect(() => {
     setProfile(session.profile);
-    if (session.profile?.name) setEditName(session.profile.name);
-    if (session.profile?.avatar) setEditAvatar(session.profile.avatar);
   }, [session.profile]);
+
+  useEffect(() => {
+    setEditName(session.profile?.name || '');
+    setEditAvatar(session.profile?.avatar || '❄');
+  }, [session.profile?.id, session.profile?.name, session.profile?.avatar]);
 
   const stopPolling = () => {
     if (pollRef.current !== null) {
@@ -258,16 +261,25 @@ export const LumaIdProfilePanel: React.FC<LumaIdProfilePanelProps> = ({
           password,
           code: code.trim(),
           name: regName.trim() || email.trim().split('@')[0],
+          avatar_image: pendingAvatar,
         });
-        if (pendingAvatar && res?.token) {
-          await callApi('profile', {
-            name: regName.trim() || res?.user?.name || 'Пользователь Luma',
-            avatar: '❄',
-            avatar_image: pendingAvatar,
-          }).catch(() => {});
-          setPendingAvatar(undefined);
+        let photoSaved = !pendingAvatar || res?.avatarSaved;
+        if (pendingAvatar && !photoSaved) {
+          // Servers before 1.5 only accept the image through the profile endpoint.
+          try {
+            await callApi('profile', {
+              name: regName.trim() || email.trim().split('@')[0],
+              avatar: '❄',
+              avatar_image: pendingAvatar,
+            });
+            photoSaved = true;
+          } catch {
+            photoSaved = false;
+          }
         }
-        onPushToast('Luma ID', 'Аккаунт создан и синхронизирован!', 'success');
+        setPendingAvatar(undefined);
+        if (photoSaved) onPushToast('Luma ID', 'Аккаунт создан', 'success');
+        else onPushToast('Luma ID', 'Аккаунт создан. Повторите загрузку фото в профиле.', 'warning');
       } else {
         await callApi('reset', {
           email: email.trim(),
@@ -331,7 +343,7 @@ export const LumaIdProfilePanel: React.FC<LumaIdProfilePanelProps> = ({
         });
         setProfile((prev) => ({ ...(prev || {}), avatar_image: dataUrl }));
         await onSessionRefresh();
-        onPushToast('Luma ID', 'Фото профиля обновлено на всех устройствах', 'success');
+        onPushToast('Luma ID', 'Фото сохранено в Luma ID. Оно появится на других устройствах при синхронизации.', 'success');
       } else {
         setPendingAvatar(dataUrl);
       }
@@ -413,7 +425,7 @@ export const LumaIdProfilePanel: React.FC<LumaIdProfilePanelProps> = ({
     setBusy(true);
     setErrorText('');
     try {
-      await fetch('/api/kernel/luma-id/logout', { method: 'POST' });
+      if (!(await fetch('/api/kernel/luma-id/logout', { method: 'POST' })).ok) throw Error();
       await onSessionRefresh();
       onPushToast('Luma ID', 'Вы вышли из аккаунта на этом ПК', 'info');
     } catch {

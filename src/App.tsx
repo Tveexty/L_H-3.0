@@ -2945,7 +2945,7 @@ export default function App() {
       : [
           {
             id: 'clip_init_1',
-            text: 'Luma OS 2.2.3 (Horizon · LumaCore-RS 4.0) — Буфер обмена Luma Capsule готов к работе',
+            text: 'Luma OS 2.3.0 (Atmosphere · LumaCore-RS 4.0) — Буфер обмена Luma Capsule готов к работе',
             pinned: false,
             time: 'сейчас',
           },
@@ -2974,7 +2974,10 @@ export default function App() {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ op: 'me', server: d.server, payload: { device: 'windows · os' } }),
           })
-            .then((mr) => (mr.ok ? mr.json() : null))
+            .then((mr) => {
+              if (mr.status === 401) void refreshLumaIdSession(true, false);
+              return mr.ok ? mr.json() : null;
+            })
             .then((me) => {
               if (me && me.id) {
                 setLumaIdSession((prev) => ({
@@ -3001,6 +3004,9 @@ export default function App() {
   useEffect(() => {
     void refreshLumaIdSession(false, true);
     const onFocus = () => void refreshLumaIdSession(false, true);
+    const timer = window.setInterval(() => {
+      if (!document.hidden) onFocus();
+    }, 60000);
     const onMsg = (e: MessageEvent) => {
       if (e.origin === location.origin && e.data?.type === 'luma-sso-updated') {
         void refreshLumaIdSession(false, false);
@@ -3009,6 +3015,7 @@ export default function App() {
     window.addEventListener('focus', onFocus);
     window.addEventListener('message', onMsg);
     return () => {
+      window.clearInterval(timer);
       window.removeEventListener('focus', onFocus);
       window.removeEventListener('message', onMsg);
     };
@@ -3067,7 +3074,7 @@ export default function App() {
   const [githubRepoUrl, setGithubRepoUrl] = useState<string>(
     savedState?.githubRepoUrl || 'https://github.com/Tveexty/L_H-3.0'
   );
-  const [githubUpdateStatus, setGithubUpdateStatus] = useState<string>('Установлена сборка Luma OS 2.2.3 (Horizon · LumaCore-RS 4.0)');
+  const [githubUpdateStatus, setGithubUpdateStatus] = useState<string>('Установлена сборка Luma OS 2.3.0 (Atmosphere · LumaCore-RS 4.0)');
   const [checkingGithub, setCheckingGithub] = useState<boolean>(false);
   const [diagnosticsTime, setDiagnosticsTime] = useState<string>('Готово к проверке');
   const [cryptoKeyVersion, setCryptoKeyVersion] = useState<number>(1);
@@ -3083,7 +3090,7 @@ export default function App() {
       id: 'ev_boot',
       time: new Date().toLocaleTimeString('ru-RU'),
       source: 'LumaCore-RS 4.0',
-      message: 'Инициализация оболочки Luma OS 2.2.3 (Horizon), LumaCore-RS 4.0, LumaShield 3.2 Zero-Freeze и Luma AI 2.0',
+      message: 'Инициализация оболочки Luma OS 2.3.0 (Atmosphere), LumaCore-RS 4.0, LumaShield 3.2 Zero-Freeze и Luma AI 2.0',
       level: 'success',
     },
   ]);
@@ -3338,7 +3345,7 @@ export default function App() {
         });
         const d = await r.json().catch(() => null);
         if (d?.launched) {
-          pushToast('Luma Browser 3.4.0', 'Ссылка открыта в отдельном окне Luma Browser', 'success');
+          pushToast('Luma Browser 3.5.0', 'Ссылка открыта в отдельном окне Luma Browser', 'success');
           return;
         }
       } catch {
@@ -11146,12 +11153,12 @@ export default function App() {
         </div>
       )}
 
-      {/* WINDOW: LUMA BROWSER 3.4.0 (COMPANION + STANDALONE LUMABROWSER.EXE + CHROME/YANDEX IMPORT) */}
+      {/* WINDOW: LUMA BROWSER 3.5.0 (COMPANION + STANDALONE LUMABROWSER.EXE + CHROME/YANDEX IMPORT) */}
       {windows.luma_browser.open && (
         <div style={{ display: isWinVisible('luma_browser') ? 'contents' : 'none' }}>
           <DexWindow
             id="luma_browser"
-            title="Luma Browser 3.4.0"
+            title="Luma Browser 3.5.0"
             subtitle="Отдельный браузер LumaBrowser.exe · Браузер по умолчанию · Luma ID SSO · Темы и виджеты"
             icon={<Globe className="w-4 h-4 text-blue-400" />}
             isDark={isDark}
@@ -11286,7 +11293,7 @@ export default function App() {
         <DexWindow
           id="settings"
           title={t('settings', 'Настройки системы')}
-          subtitle={`Luma OS ${liveSystem?.version || '2.0.5'} (${liveSystem?.is_beta ? 'Бета-тест клиент' : 'Horizon'} · LumaCore 3.0 · Luma Glass UI)`}
+          subtitle={`Luma OS ${liveSystem?.version || '2.3.0'} (${liveSystem?.is_beta ? 'Бета-тест клиент' : 'Atmosphere'} · LumaCore-RS 4.0 · Luma Glass UI)`}
           icon={<Settings className="w-4 h-4" />}
           isDark={isDark}
           designStyle={designStyle}
@@ -11475,6 +11482,11 @@ export default function App() {
             {/* Settings 2.0 Right Content Pane */}
             <div className="flex-1 min-w-0 overflow-y-auto p-5 space-y-4">
               {settingsTab === 'luma_profile' && (
+                <div><button className="rounded-2xl px-4 py-3 mb-3 bg-teal-500/15 font-semibold hover:bg-teal-500/25" onClick={() => {
+                  setStoreTarget('cloud');
+                  openWindow('app_store');
+                  storeFrame.current?.contentWindow?.postMessage({showCloud:true},location.origin);
+                }}>Luma Cloud · Файлы и резервные копии</button>
                 <LumaIdProfilePanel
                   isDark={isDark}
                   surfaceCls={surfaceCls}
@@ -11484,7 +11496,7 @@ export default function App() {
                   onSessionRefresh={() => refreshLumaIdSession(true, false)}
                   onOpenFaceId={() => setSettingsTab('faceid')}
                   onPushToast={pushToast}
-                />
+                /></div>
               )}
 
               {settingsTab === 'autonomy' && (
@@ -14841,7 +14853,7 @@ export default function App() {
                   surfaceCls={surfaceCls}
                   btnCls={btnCls}
                   mutedCls={mutedCls}
-                  currentVersion={liveSystem?.version || '2.2.3'}
+                  currentVersion={liveSystem?.version || '2.3.0'}
                   isRunningBeta={Boolean(liveSystem?.is_beta)}
                   isPro={Boolean(editionInfo.is_pro)}
                   updateChannel={updateChannel}
@@ -14890,14 +14902,14 @@ export default function App() {
               {settingsTab === 'about' && (() => {
                 const isRunningBeta = Boolean(liveSystem?.is_beta);
                 const activeBuildVer = isRunningBeta
-                  ? (liveSystem?.version || '2.2.3')
-                  : (liveSystem?.version || '2.2.3');
+                  ? (liveSystem?.version || '2.3.0')
+                  : (liveSystem?.version || '2.3.0');
                 const proDownloadHref = isRunningBeta
                   ? `/beta/LumaOS_${activeBuildVer}_Pro.exe`
-                  : '/LumaOS_2.2.3_Pro.exe';
+                  : '/LumaOS_2.3.0_Pro.exe';
                 const baseDownloadHref = isRunningBeta
                   ? `/beta/LumaOS_${activeBuildVer}_Base.exe`
-                  : '/LumaOS_2.2.3_Base.exe';
+                  : '/LumaOS_2.3.0_Base.exe';
                 const allVersionKeys = Object.keys(versionHistory??{});
                 const filteredEntries = Object.entries(versionHistory??{}).filter(([ver]) => {
                   if (changelogFilter === 'all') return true;
@@ -14929,7 +14941,7 @@ export default function App() {
                           )}
                         </div>
                         <div className={`text-xs mt-1 leading-relaxed ${mutedCls}`}>
-                          Гибридное Rust-ядро LumaCore-RS 4.0 · Luma Store 1.4.0 · Luma Browser 3.4.0 (браузер по умолчанию, вкладки ×, импорт Chrome и Яндекс, пароли DPAPI/CSV, AI-звезда) · Luma ID SSO и фото-аватар на всех устройствах · Luma Voice (Alt+V) · CircleX Search
+                          Гибридное Rust-ядро LumaCore-RS 4.0 · Luma Store 1.5.0 · Luma Browser 3.5.0 (браузер по умолчанию, вкладки ×, импорт Chrome и Яндекс, пароли DPAPI/CSV, AI-звезда) · Luma ID SSO и фото-аватар на всех устройствах · Luma Voice (Alt+V) · CircleX Search
                         </div>
                       </div>
                       <div className="flex flex-wrap items-center gap-2">
@@ -14972,8 +14984,8 @@ export default function App() {
                         <div className="font-black text-xs mb-1">Luma OS {activeBuildVer} Base (Без UAC)</div>
                         <ul className={`space-y-1 ${mutedCls}`}>
                           <li>• Гибридное ядро Rust LumaCore-RS 4.0 + вечное сохранение всех настроек на диске</li>
-                          <li>• Luma Browser 3.4.0 (браузер по умолчанию, вкладки ×, импорт Chrome/Яндекс, пароли DPAPI/CSV)</li>
-                          <li>• Luma Store 1.4.0 и Luma ID SSO (единый вход, QR-код и фото профиля)</li>
+                          <li>• Luma Browser 3.5.0 (история, группы вкладок, шифрование паролей и офлайн-чтение)</li>
+                          <li>• Luma Store 1.5.0, Luma Cloud и Luma ID (восстановление библиотеки, файлов и профиля)</li>
                           <li>• Отдельное обновление приложений с опубликованным пакетом</li>
                         </ul>
                       </div>
@@ -18887,7 +18899,9 @@ export default function App() {
         open={startMenuOpen}
         onClose={() => setStartMenuOpen(false)}
         isDark={isDark}
-        userName={customDeviceName || liveSystem?.hostname || 'Пользователь Luma'}
+        userName={lumaIdSession.profile?.name || customDeviceName || liveSystem?.hostname || 'Пользователь Luma'}
+        userAvatarImage={lumaIdSession.profile?.avatar_image}
+        userEmail={lumaIdSession.profile?.email}
         activeDesktop={activeDesktop}
         desktopsCount={virtualDesktops.length}
         privateDesktopActive={privateDesktopActive}
@@ -19873,7 +19887,7 @@ export default function App() {
                   {t('multitasking', 'Обзор окон и Мультизадачность')} · {t('desktopLabel', 'Стол')} {activeDesktop}
                 </div>
                 <div className="text-xs font-mono text-zinc-400">
-                  Luma OS {liveSystem?.is_beta ? `Beta ${liveSystem.version}` : liveSystem?.version || '2.2.3'} · Space — Luma Peek · Alt+W — Обзор · Ctrl+Shift+C — CircleX Search
+                  Luma OS {liveSystem?.is_beta ? `Beta ${liveSystem.version}` : liveSystem?.version || '2.3.0'} · Space — Luma Peek · Alt+W — Обзор · Ctrl+Shift+C — CircleX Search
                 </div>
               </div>
             </div>
@@ -20574,7 +20588,7 @@ export default function App() {
             <div className={`p-3 rounded-xl border border-emerald-500/35 bg-emerald-500/10 text-[11px] flex items-start gap-2`}>
               <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
               <span>
-                Текущая сборка <b>{liveSystem?.version || '2.2.3'}</b> будет автоматически сохранена в <code>%APPDATA%/LumaOS/versions</code>, а все ваши виджеты, папки, обои и настройки останутся на месте.
+                Текущая сборка <b>{liveSystem?.version || '2.3.0'}</b> будет автоматически сохранена в <code>%APPDATA%/LumaOS/versions</code>, а все ваши виджеты, папки, обои и настройки останутся на месте.
               </span>
             </div>
 

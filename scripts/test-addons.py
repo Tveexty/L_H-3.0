@@ -54,8 +54,8 @@ def route(r):
     url=urlsplit(r.request.url)
     if url.hostname=='127.0.0.1':
         return r.continue_()
-    if url.hostname=='raw.githubusercontent.com' and '/release/2.2/' in url.path:
-        file=(root/url.path.split('/release/2.2/',1)[1]).resolve()
+    if url.hostname=='raw.githubusercontent.com' and ('/release/2.2/' in url.path or '/main/' in url.path):
+        file=(root/url.path.replace('/main/', '/release/2.2/').split('/release/2.2/',1)[1]).resolve()
         if file.is_relative_to(root) and file.is_file():
             return r.fulfill(body=file.read_bytes(),headers={'Access-Control-Allow-Origin':'*'})
     r.abort()
@@ -89,12 +89,18 @@ with tempfile.TemporaryDirectory() as temp, kernel(Path(temp)) as base, sync_pla
     installed.write_bytes(b'damaged')
     show_office()
     product.get_by_role('button',name='Восстановить').click()
-    product.get_by_role('button',name='Удалить').click()
+    product.get_by_role('button',name='Удалить',exact=True).click()
     expect(product.get_by_role('button',name='Установить',exact=True)).to_be_visible()
     assert not installed.exists()
-    print('PASS Office redirect, installation, launch, repair and uninstall')
+    product.locator('[data-cmd="library"]').click()
+    product.locator('[data-cmd="batch:restore"]').click()
+    office = product.locator('.listing').filter(has_text='Luma Office Suite')
+    expect(office.get_by_role('button',name='Открыть',exact=True)).to_be_visible()
+    assert installed.is_file()
+    print('PASS Office redirect, installation, launch, repair, uninstall and library restore')
 
-    page.goto(base+'/',wait_until='domcontentloaded')
+    with page.expect_response(lambda r:'/api/kernel/external-open/events' in r.url and r.ok):
+        page.goto(base+'/',wait_until='domcontentloaded')
     page.locator('[data-luma-taskbar]').wait_for()
     for app in apps:
         name=app['id']

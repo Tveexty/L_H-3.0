@@ -85,9 +85,14 @@ func findStandaloneLumaBrowserExe() string {
 		candidates = append(candidates, standaloneLumaBrowserInstallTarget())
 	}
 	if !isBetaChannel() {
-		candidates = append(candidates, standaloneLumaBrowserInstallTarget())
 		if host := os.Getenv("LUMA_HOST_EXE"); host != "" {
-			candidates = append(candidates, filepath.Join(filepath.Dir(host), "LumaBrowser.exe"))
+			companion := filepath.Join(filepath.Dir(host), "LumaBrowser.exe")
+			if browserFileVersion(companion) == "3.5.0" {
+				return companion
+			}
+			candidates = append(candidates, standaloneLumaBrowserInstallTarget(), companion)
+		} else {
+			candidates = append(candidates, standaloneLumaBrowserInstallTarget())
 		}
 	}
 	if exe, err := os.Executable(); err == nil {
@@ -126,7 +131,7 @@ func launchStandaloneLumaBrowser(targetURL string, openImport bool, private ...b
 	args := []string{}
 	if len(private) > 0 && private[0] {
 		if !matchesBrowserRelease(exePath) {
-			return 0, exePath, true, fmt.Errorf("Для инкогнито установите Luma Browser 3.1.0 из комплекта 2.2")
+			return 0, exePath, true, fmt.Errorf("Для инкогнито установите проверенную версию Luma Browser из комплекта Luma OS")
 		}
 		args = append(args, "--incognito")
 	}

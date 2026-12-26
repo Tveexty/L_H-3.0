@@ -52,9 +52,9 @@ var (
 )
 
 const (
-	KernelVersion       = "2.2.3"
-	KernelBuildTag      = "2.2.3-r1"
-	KernelCodename      = "Horizon"
+	KernelVersion       = "2.3.0"
+	KernelBuildTag      = "2.3.0-r1"
+	KernelCodename      = "Atmosphere"
 	KernelEngineVersion = "4.0.0"
 	SecurityCoreVersion = "3.5"
 	DefaultRpcPort      = 49215
@@ -4254,6 +4254,7 @@ func Run(edition string, distFS fs.FS, srcFS fs.FS) {
 		for _, p := range []string{
 			name,
 			filepath.Join("beta", name),
+			filepath.Join("builds", "2.3.0", name),
 			filepath.Join("builds", "2.2.3", name),
 			filepath.Join("builds", "2.2.2", name),
 			filepath.Join("builds", "2.2.1", name),
@@ -4273,9 +4274,9 @@ func Run(edition string, distFS fs.FS, srcFS fs.FS) {
 		return ""
 	}
 
-	// Serve standalone executable download for LumaOS_2.2.3 (plus archived 2.2.x, 2.1.x, 2.0.x & beta H26.12.x)
+	// Serve standalone executable download for LumaOS_2.3.0 (plus archived 2.2.x, 2.1.x, 2.0.x & beta H26.12.x)
 	serveExe := func(w http.ResponseWriter, r *http.Request) {
-		for _, candidate := range []string{"LumaOS_2.2.3_Pro.exe", "LumaOS_2.2.3_Base.exe", "LumaOS_2.2.2_Pro.exe", "LumaOS_2.2.2_Base.exe", "LumaOS_2.2.1_Pro.exe", "LumaOS_2.2.1_Base.exe", "LumaOS_2.2.0_Pro.exe", "LumaOS_2.2.0_Base.exe", "LumaOS_2.1.2_Pro.exe", "LumaOS_2.1.2_Base.exe", "LumaOS_2.1.1_Pro.exe", "LumaOS_2.1.1_Base.exe", "LumaOS_2.1.0_Pro.exe", "LumaOS_2.1.0_Base.exe", "LumaOS_2.0.5_Pro.exe", "LumaOS_2.0.5_Base.exe", "LumaOS_H26.12.8_Pro.exe", "LumaOS_H26.12.8_Base.exe", "LumaOS_H26.12.7_Pro.exe", "LumaOS_H26.12.7_Base.exe", "LumaOS_H26.12.6_Pro.exe", "LumaOS_H26.12.6_Base.exe", "LumaOS_H26.12.5_Pro.exe", "LumaOS_H26.12.5_Base.exe", "LumaOS_H26.12.4_Pro.exe", "LumaOS_H26.12.4_Base.exe", "LumaOS_H26.12.3_Pro.exe", "LumaOS_H26.12.3_Base.exe", "LumaOS_H26.12.2_Pro.exe", "LumaOS_H26.12.2_Base.exe", "LumaOS_H26.12.1_Pro.exe", "LumaOS_H26.12.1_Base.exe", "LumaOS_2.0.4b_Pro.exe", "LumaOS_2.0.4b_Base.exe", "LumaOS_2.0.4_Pro.exe", "LumaOS_2.0.4_Base.exe", "LumaOS_2.0.3_Pro.exe", "LumaOS_2.0.3_Base.exe", "LumaOS_2.0.2_Pro.exe", "LumaOS_2.0.2_Base.exe", "LumaOS_2.0.1_Pro.exe", "LumaOS_2.0.1_Base.exe", "LumaOS_2.0.0_Pro.exe", "LumaOS_2.0.0_Base.exe", "LumaOS_1.9_Pro.exe", "LumaOS_1.9_Base.exe"} {
+		for _, candidate := range []string{"LumaOS_2.3.0_Pro.exe", "LumaOS_2.3.0_Base.exe", "LumaOS_2.2.3_Pro.exe", "LumaOS_2.2.3_Base.exe", "LumaOS_2.2.2_Pro.exe", "LumaOS_2.2.2_Base.exe", "LumaOS_2.2.1_Pro.exe", "LumaOS_2.2.1_Base.exe", "LumaOS_2.2.0_Pro.exe", "LumaOS_2.2.0_Base.exe", "LumaOS_2.1.2_Pro.exe", "LumaOS_2.1.2_Base.exe", "LumaOS_2.1.1_Pro.exe", "LumaOS_2.1.1_Base.exe", "LumaOS_2.1.0_Pro.exe", "LumaOS_2.1.0_Base.exe", "LumaOS_2.0.5_Pro.exe", "LumaOS_2.0.5_Base.exe", "LumaOS_H26.12.8_Pro.exe", "LumaOS_H26.12.8_Base.exe", "LumaOS_H26.12.7_Pro.exe", "LumaOS_H26.12.7_Base.exe", "LumaOS_H26.12.6_Pro.exe", "LumaOS_H26.12.6_Base.exe", "LumaOS_H26.12.5_Pro.exe", "LumaOS_H26.12.5_Base.exe", "LumaOS_H26.12.4_Pro.exe", "LumaOS_H26.12.4_Base.exe", "LumaOS_H26.12.3_Pro.exe", "LumaOS_H26.12.3_Base.exe", "LumaOS_H26.12.2_Pro.exe", "LumaOS_H26.12.2_Base.exe", "LumaOS_H26.12.1_Pro.exe", "LumaOS_H26.12.1_Base.exe", "LumaOS_2.0.4b_Pro.exe", "LumaOS_2.0.4b_Base.exe", "LumaOS_2.0.4_Pro.exe", "LumaOS_2.0.4_Base.exe", "LumaOS_2.0.3_Pro.exe", "LumaOS_2.0.3_Base.exe", "LumaOS_2.0.2_Pro.exe", "LumaOS_2.0.2_Base.exe", "LumaOS_2.0.1_Pro.exe", "LumaOS_2.0.1_Base.exe", "LumaOS_2.0.0_Pro.exe", "LumaOS_2.0.0_Base.exe", "LumaOS_1.9_Pro.exe", "LumaOS_1.9_Base.exe"} {
 			if found := resolveExeOnDisk(candidate); found != "" {
 				w.Header().Set("Content-Type", "application/vnd.microsoft.portable-executable")
 				w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, filepath.Base(found)))
@@ -4301,6 +4302,10 @@ func Run(edition string, distFS fs.FS, srcFS fs.FS) {
 				w.Header().Set("Content-Type", "application/vnd.microsoft.portable-executable")
 				w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, target))
 				http.ServeFile(w, r, found)
+				return
+			}
+			if strings.HasPrefix(target, "LumaOS_2.3.0_") {
+				http.Redirect(w, r, "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/builds/2.3.0/"+target, http.StatusFound)
 				return
 			}
 			if strings.HasPrefix(target, "LumaOS_2.2.3_") {
@@ -4331,11 +4336,13 @@ func Run(edition string, distFS fs.FS, srcFS fs.FS) {
 		}
 		http.NotFound(w, r)
 	})
+	mux.HandleFunc("/LumaOS_2.3.0_Pro.exe", serveNamedExe("LumaOS_2.3.0_Pro.exe"))
 	mux.HandleFunc("/LumaOS_2.2.3_Pro.exe", serveNamedExe("LumaOS_2.2.3_Pro.exe"))
 	mux.HandleFunc("/LumaOS_2.2.2_Pro.exe", serveNamedExe("LumaOS_2.2.2_Pro.exe"))
 	mux.HandleFunc("/LumaOS_2.2.1_Pro.exe", serveNamedExe("LumaOS_2.2.1_Pro.exe"))
 	mux.HandleFunc("/LumaOS_2.2.0_Pro.exe", serveNamedExe("LumaOS_2.2.0_Pro.exe"))
 	mux.HandleFunc("/LumaOS_2.1.2_Pro.exe", serveNamedExe("LumaOS_2.1.2_Pro.exe"))
+	mux.HandleFunc("/LumaOS_2.3.0_Base.exe", serveNamedExe("LumaOS_2.3.0_Base.exe"))
 	mux.HandleFunc("/LumaOS_2.2.3_Base.exe", serveNamedExe("LumaOS_2.2.3_Base.exe"))
 	mux.HandleFunc("/LumaOS_2.2.2_Base.exe", serveNamedExe("LumaOS_2.2.2_Base.exe"))
 	mux.HandleFunc("/LumaOS_2.2.1_Base.exe", serveNamedExe("LumaOS_2.2.1_Base.exe"))

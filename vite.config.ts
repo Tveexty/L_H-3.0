@@ -20,7 +20,7 @@ const segmentation = path.join(rootDir,'node_modules/@mediapipe/selfie_segmentat
 for(const name of readdirSync(segmentation).filter(n=>n.startsWith('selfie_segmentation') && !n.endsWith('.data'))) {
   offlineAssets.set('segment/'+name,path.join(segmentation,name));
 }
-for (const file of ['app.js','ui.js','qr.js','index.html','style.css','store-hero.jpg']) {
+for (const file of ['app.js','cloud.js','ui.js','qr.js','index.html','style.css','store-hero.jpg']) {
   offlineAssets.set('luma-store/' + file, path.join(rootDir,'products/web', file));
 }
 offlineAssets.set('luma-store/windows.json', path.join(rootDir, 'products/windows.json'));

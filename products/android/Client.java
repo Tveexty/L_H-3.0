@@ -19,6 +19,10 @@ public class Client extends Activity {
   static final String SITE = "https://client.luma.invalid/";
   static final int REQ_CAMERA = 31;
   static final int REQ_FILE = 32;
+  static final int SAVE_FILE = 33;
+  static final int INSTALL_PERMISSION = 34;
+  File pendingExport;
+  boolean preview;
 
   WebView page;
   boolean store;
@@ -35,8 +39,9 @@ public class Client extends Activity {
   @Override
   public void onCreate(Bundle s) {
     super.onCreate(s);
+    preview = getPackageName().startsWith("os.luma.preview.");
     store = getPackageName().contains(".store");
-    idApp = getPackageName().equals("os.luma.id");
+    idApp = getPackageName().equals(SsoStore.prefix(this) + "id");
     kind = store ? "store" : idApp ? "id" : "browser";
     boolean tv = getPackageName().endsWith(".tv");
     page = new WebView(this);
@@ -91,8 +96,10 @@ public class Client extends Activity {
             try {
               Intent intent = new Intent(Intent.ACTION_GET_CONTENT);
               intent.addCategory(Intent.CATEGORY_OPENABLE);
-              intent.setType("image/*");
-              startActivityForResult(Intent.createChooser(intent, "Выбрать изображение"), REQ_FILE);
+              String[] accept = fileChooserParams.getAcceptTypes();
+              intent.setType(accept.length>0 && accept[0].startsWith("image/") ? "image/*" : "*/*");
+              intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, fileChooserParams.getMode()==FileChooserParams.MODE_OPEN_MULTIPLE);
+              startActivityForResult(Intent.createChooser(intent, "Выбрать файлы"), REQ_FILE);
               return true;
             } catch (ActivityNotFoundException e) {
               pendingFiles = null;
@@ -118,11 +125,13 @@ public class Client extends Activity {
             String mime =
                 file.equals("index.html")
                     ? "text/html"
+                    : preview && store && file.matches("Luma[A-Za-z0-9_.-]+\\.apk") ? "application/octet-stream"
+                        : file.equals("store_catalog.json") || preview && file.equals("preview.json") ? "application/json"
                     : file.equals("style.css")
                         ? "text/css"
                         : file.equals("store-hero.jpg")
                             ? "image/jpeg"
-                            : file.equals("ui.js") || file.equals("qr.js") || file.equals("app.js")
+                            : file.equals("ui.js") || file.equals("qr.js") || file.equals("cloud.js") || file.equals("app.js")
                                 ? "application/javascript"
                                 : null;
             if (mime == null) return deny();
@@ -139,7 +148,8 @@ public class Client extends Activity {
             try {
               JSONObject host =
                   new JSONObject()
-                      .put("kind", kind)
+                      .put("preview", preview)
+                    .put("kind", kind)
                       .put("platform", tv ? "tv" : "android");
               JSONObject sso = SsoStore.readBest(Client.this);
               if (sso != null) host.put("sso", sso);
@@ -148,6 +158,9 @@ public class Client extends Activity {
               if (store) host.put("installed", versions());
               else if (!idApp)
                 host.put("url", getIntent().getStringExtra("url"))
+                    .put("history", new JSONArray(getSharedPreferences("prefs",0).getString("history","[]")))
+                    .put("tabs",new JSONArray(getIntent().getStringExtra("tabs")==null?"[]":getIntent().getStringExtra("tabs")))
+                    .put("article",new JSONObject().put("text",getIntent().getStringExtra("article")).put("title",getIntent().getStringExtra("title")))
                     .put(
                         "bookmarks",
                         new JSONArray(getSharedPreferences("prefs", 0).getString("marks", "[]")));
@@ -187,12 +200,38 @@ public class Client extends Activity {
   @Override
   protected void onActivityResult(int req, int resultCode, Intent data) {
     super.onActivityResult(req, resultCode, data);
+    if(req==INSTALL_PERMISSION){
+      if(getPackageManager().canRequestPackageInstalls())bridge.openInstaller();
+      else error("Установка не разрешена. Повторите из очереди.");
+      return;
+    }
+    if(req==SAVE_FILE && pendingExport!=null){
+      File source=pendingExport;
+      pendingExport=null;
+      Uri dest=data==null?null:data.getData();
+      if(resultCode!=RESULT_OK||dest==null){source.delete();return;}
+      new Thread(()->{
+        try(InputStream in=new FileInputStream(source);OutputStream stream=getContentResolver().openOutputStream(dest)){
+          if(stream==null)throw new IOException();
+          byte[] buffer=new byte[65536];
+          int n;
+          while((n=in.read(buffer))!=-1)stream.write(buffer,0,n);
+        }catch(Exception ex){error("Не удалось сохранить файл");}
+        finally{source.delete();}
+      }).start();
+      return;
+    }
     if (req == REQ_FILE && pendingFiles != null) {
       ValueCallback<Uri[]> cb = pendingFiles;
       pendingFiles = null;
       Uri[] out = null;
       if (resultCode == RESULT_OK && data != null && data.getData() != null) {
         out = new Uri[] {data.getData()};
+      }
+      if(resultCode==RESULT_OK && data!=null && data.getClipData()!=null){
+        ClipData clip=data.getClipData();
+        out=new Uri[clip.getItemCount()];
+        for(int i=0;i<out.length;i++)out[i]=clip.getItemAt(i).getUri();
       }
       cb.onReceiveValue(out);
     }
@@ -202,10 +241,10 @@ public class Client extends Activity {
     JSONObject result = new JSONObject();
     String suffix = getPackageName().endsWith(".tv") ? ".tv" : "";
     String[][] defaults = {
-      {"browser", "os.luma.browser" + suffix},
-      {"store", "os.luma.store" + suffix},
-      {"luma_id", "os.luma.id"},
-      {"connect", "com.lumaos.connect"}
+      {"browser", SsoStore.prefix(this) + "browser" + suffix},
+      {"store", SsoStore.prefix(this) + "store" + suffix},
+      {"luma_id", SsoStore.prefix(this) + "id"},
+      {"connect", "com.lumaos.connect.beta"}
     };
     for (String[] pair : defaults) {
       try {
@@ -281,11 +320,11 @@ public class Client extends Activity {
                 pkgName != null && pkgName.matches("[a-zA-Z][a-zA-Z0-9_]*(\\.[a-zA-Z0-9_]+)+")
                     ? pkgName
                     : "browser".equals(id)
-                        ? "os.luma.browser" + suffix
+                        ? SsoStore.prefix(Client.this) + "browser" + suffix
                         : "luma_id".equals(id)
-                            ? "os.luma.id"
+                            ? SsoStore.prefix(Client.this) + "id"
                             : "connect".equals(id)
-                                ? "com.lumaos.connect"
+                                ? "com.lumaos.connect.beta"
                                 : null;
             if (pkg == null) {
               error("Приложение не установлено");
@@ -321,6 +360,28 @@ public class Client extends Activity {
     FileOutputStream out;
     String expected;
     String expectedPkg;
+    OutputStream export;
+    String exportName;
+    @JavascriptInterface public void beginFile(String name)throws IOException{
+      if(pendingExport!=null)throw new IOException("Уже выполняется сохранение");
+      pendingExport=File.createTempFile("cloud-", ".tmp",getCacheDir());
+      exportName=new File(name).getName();
+      export=new FileOutputStream(pendingExport);
+    }
+    @JavascriptInterface public void filePart(String data)throws IOException{
+      export.write(Base64.decode(data,Base64.DEFAULT));
+    }
+    @JavascriptInterface public void finishFile()throws IOException{
+      export.close();
+      runOnUiThread(()->{
+        try{
+          startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/octet-stream")
+            .addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,exportName),SAVE_FILE);
+        }catch(ActivityNotFoundException e){
+          pendingExport.delete();pendingExport=null;error("Выбор папки недоступен");
+        }
+      });
+    }
     MessageDigest digest;
     final File file = new File(getCacheDir(), "package.apk");
 
@@ -329,6 +390,12 @@ public class Client extends Activity {
       if (store || idApp) return;
       try {
         JSONObject msg = new JSONObject(raw);
+        if(msg.has("history"))getSharedPreferences("prefs",0).edit().putString("history",msg.getJSONArray("history").toString()).apply();
+        if(msg.has("restoreTabs")){
+          String tabs=msg.getJSONArray("restoreTabs").toString();
+          if(tabs.length()>180000){error("Слишком большая группа");return;}
+          runOnUiThread(()->{setResult(RESULT_OK,new Intent().putExtra("restoreTabs",tabs));finish();});
+        }
         if (msg.has("bookmarks"))
           getSharedPreferences("prefs", 0)
               .edit()
@@ -382,7 +449,7 @@ public class Client extends Activity {
     }
 
     @JavascriptInterface
-    public void install() throws Exception {
+    public boolean install() throws Exception {
       out.close();
       out = null;
       StringBuilder hex = new StringBuilder();
@@ -390,7 +457,7 @@ public class Client extends Activity {
       if (!hex.toString().equals(expected)) {
         file.delete();
         error("Повреждённый пакет");
-        return;
+        return false;
       }
       android.content.pm.PackageInfo info =
           getPackageManager().getPackageArchiveInfo(file.getPath(), 0);
@@ -401,14 +468,47 @@ public class Client extends Activity {
         } else {
           allowed =
               info.packageName.startsWith("os.luma.")
-                  || info.packageName.equals("com.lumaos.connect");
+                  || info.packageName.equals("com.lumaos.connect.beta");
         }
       }
       if (!allowed) {
         file.delete();
         error("Несовместимый пакет");
-        return;
+        return false;
       }
+      // Give an actionable message before Android displays the generic package conflict.
+      try {
+        android.content.pm.PackageInfo present = getPackageManager().getPackageInfo(
+            info.packageName, android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES);
+        android.content.pm.PackageInfo candidate = getPackageManager().getPackageArchiveInfo(
+            file.getPath(), android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES);
+        if (candidate == null || candidate.signingInfo == null || present.signingInfo == null)
+          throw new SecurityException("Invalid APK signature");
+        if (present.getLongVersionCode() > candidate.getLongVersionCode()) {
+          file.delete();
+          error("На устройстве уже установлена более новая версия");
+          return false;
+        }
+        if (!candidate.signingInfo.hasMultipleSigners() && !present.signingInfo.hasMultipleSigners()
+            && !java.util.Arrays.asList(candidate.signingInfo.getSigningCertificateHistory())
+               .contains(present.signingInfo.getApkContentsSigners()[0])) {
+          file.delete();
+          error("Подписи приложений различаются. Сохраните данные и запросите совместимую сборку.");
+          return false;
+        }
+      } catch (android.content.pm.PackageManager.NameNotFoundException firstInstall) {
+        // First installation, checked by the Android installer.
+      }
+      if(!getPackageManager().canRequestPackageInstalls()){
+        runOnUiThread(()->{
+          try{startActivityForResult(new Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.parse("package:"+getPackageName())),INSTALL_PERMISSION);}
+          catch(ActivityNotFoundException e){error("Разрешите установку из Luma Store в настройках Android");}
+        });
+      }else openInstaller();
+      return true;
+    }
+
+    void openInstaller(){
       runOnUiThread(
           () -> {
             try {

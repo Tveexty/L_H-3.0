@@ -16,7 +16,7 @@ import (
 const defaultLumaIDServer = "https://account.luma-os.download"
 
 var (
-	lumaSsoMu          sync.Mutex
+	lumaSsoMu         sync.Mutex
 	lumaSsoAllowedOps = map[string]bool{
 		"login":       true,
 		"register":    true,
@@ -37,10 +37,11 @@ var (
 		"enable":      true,
 		"inbox":       true,
 		"sync":        true,
-		"send":        true,
-		"dismiss":     true,
+		"cloud":       true, "install": true, "queue": true, "cancel": true,
+		"send":    true,
+		"dismiss": true,
 	}
-	lumaSsoHTTP = &http.Client{Timeout: 12 * time.Second}
+	lumaSsoHTTP = &http.Client{Timeout: 12 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 )
 
 type lumaSsoRecord struct {
@@ -181,7 +182,11 @@ func RegisterLumaIDRoutes(mux *http.ServeMux) {
 		token := rec.Token
 		srv := normalizeLumaIDServer(rec.Server)
 		cleared := lumaSsoRecord{Server: rec.Server, SignedOut: true, UpdatedAt: time.Now().UnixMilli()}
-		_ = writeLumaSsoRecord(cleared)
+		if err := writeLumaSsoRecord(cleared); err != nil {
+			lumaSsoMu.Unlock()
+			http.Error(w, "Не удалось завершить локальный сеанс", 500)
+			return
+		}
 		lumaSsoMu.Unlock()
 
 		if token != "" && srv != "" {
@@ -271,7 +276,7 @@ func RegisterLumaIDRoutes(mux *http.ServeMux) {
 			return
 		}
 		outReq.Header.Set("Content-Type", "application/json")
-		if rec.Token != "" && !rec.SignedOut {
+		if rec.Token != "" && !rec.SignedOut && srv == normalizeLumaIDServer(rec.Server) {
 			outReq.Header.Set("Authorization", "Bearer "+rec.Token)
 		}
 		resp, err := lumaSsoHTTP.Do(outReq)
@@ -281,22 +286,39 @@ func RegisterLumaIDRoutes(mux *http.ServeMux) {
 			return
 		}
 		defer resp.Body.Close()
-		rawResp, err := io.ReadAll(io.LimitReader(resp.Body, 512<<10))
+		rawResp, err := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
 		if err != nil {
 			w.WriteHeader(http.StatusBadGateway)
 			_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": "Ошибка ответа сервера"})
 			return
 		}
 
+		if op == "me" && resp.StatusCode == http.StatusUnauthorized && srv == normalizeLumaIDServer(rec.Server) {
+			lumaSsoMu.Lock()
+			if cur := readLumaSsoRecord(); cur.Token == rec.Token && cur.Token != "" {
+				if err := writeLumaSsoRecord(lumaSsoRecord{Server: srv, SignedOut: true, UpdatedAt: time.Now().UnixMilli()}); err != nil {
+					lumaSsoMu.Unlock()
+					http.Error(w, "Не удалось сохранить выход", 500)
+					return
+				}
+			}
+			lumaSsoMu.Unlock()
+		}
 		var parsed map[string]interface{}
 		if resp.StatusCode >= 200 && resp.StatusCode < 300 && json.Unmarshal(rawResp, &parsed) == nil {
 			lumaSsoMu.Lock()
 			cur := readLumaSsoRecord()
+			if cur.Token != rec.Token || cur.SignedOut != rec.SignedOut {
+				lumaSsoMu.Unlock()
+				http.Error(w, "Сеанс изменился", 409)
+				return
+			}
 			changed := false
 			switch op {
 			case "login", "verify", "reset", "poll":
 				if tok, ok := parsed["token"].(string); ok && tok != "" {
 					cur.Token = tok
+					cur.Profile = nil
 					cur.Server = srv
 					cur.SignedOut = false
 					if u, ok := parsed["user"].(map[string]interface{}); ok {
@@ -323,7 +345,11 @@ func RegisterLumaIDRoutes(mux *http.ServeMux) {
 			}
 			if changed {
 				cur.UpdatedAt = time.Now().UnixMilli()
-				_ = writeLumaSsoRecord(cur)
+				if err := writeLumaSsoRecord(cur); err != nil {
+					lumaSsoMu.Unlock()
+					http.Error(w, "Не удалось сохранить сеанс Luma ID", 500)
+					return
+				}
 			}
 			lumaSsoMu.Unlock()
 		}

@@ -9,12 +9,16 @@ import org.json.*;
 final class SsoStore {
   static final String PREFS = "luma_sso";
   static final String KEY = "session";
+  static String prefix(Context ctx) {
+    return ctx.getPackageName().startsWith("os.luma.preview.") ? "os.luma.preview." : "os.luma.";
+  }
+
   static final String[] AUTHORITIES = {
-    "os.luma.id.sso",
-    "os.luma.store.sso",
-    "os.luma.browser.sso",
-    "os.luma.store.tv.sso",
-    "os.luma.browser.tv.sso"
+    "id.sso",
+    "store.sso",
+    "browser.sso",
+    "store.tv.sso",
+    "browser.tv.sso"
   };
 
   static JSONObject parse(String raw) {
@@ -41,7 +45,8 @@ final class SsoStore {
     long bestTs = best == null ? 0 : best.optLong("updatedAt", 0);
     String selfAuth = ctx.getPackageName() + ".sso";
     ContentResolver cr = ctx.getContentResolver();
-    for (String auth : AUTHORITIES) {
+    for (String suffix : AUTHORITIES) {
+      String auth = prefix(ctx) + suffix;
       if (auth.equals(selfAuth)) continue;
       Cursor c = null;
       try {
@@ -81,12 +86,57 @@ final class SsoStore {
     ContentValues values = new ContentValues();
     values.put("json", obj.toString());
     ContentResolver cr = ctx.getContentResolver();
-    for (String auth : AUTHORITIES) {
+    for (String suffix : AUTHORITIES) {
+      String auth = prefix(ctx) + suffix;
       if (auth.equals(selfAuth)) continue;
       try {
         cr.insert(Uri.parse("content://" + auth + "/session"), values);
       } catch (Exception ignored) {
       }
+    }
+  }
+
+  static boolean refreshProfile(Context ctx) {
+    final String origin = "https://account.luma-os.download";
+    JSONObject session = readBest(ctx);
+    if (session == null || session.optBoolean("signedOut") || session.optString("token").isEmpty()
+        || !origin.equals(session.optString("server"))) return false;
+    javax.net.ssl.HttpsURLConnection conn = null;
+    try {
+      conn = (javax.net.ssl.HttpsURLConnection) new java.net.URL(origin + "/v1/me").openConnection();
+      conn.setConnectTimeout(5000);
+      conn.setReadTimeout(5000);
+      conn.setDoOutput(true);
+      conn.setInstanceFollowRedirects(false);
+      conn.setRequestProperty("Authorization", "Bearer " + session.getString("token"));
+      conn.setRequestProperty("Content-Type", "application/json");
+      try (java.io.OutputStream out = conn.getOutputStream()) { out.write(new byte[]{123,125}); }
+      if (conn.getResponseCode() == 401) {
+        session.put("token","").put("signedOut",true).remove("profile");
+      } else {
+        if (conn.getResponseCode() != 200) return false;
+        JSONObject next = new JSONObject(), old = session.optJSONObject("profile");
+        boolean same = old != null;
+        try (java.util.Scanner reader = new java.util.Scanner(conn.getInputStream(), "UTF-8")) {
+          JSONObject record = new JSONObject(reader.useDelimiter("\\A").next());
+          for (String k : new String[]{"id","name","email","avatar","avatar_image"}) {
+            next.put(k, record.getString(k));
+            same = same && record.getString(k).equals(old.optString(k));
+          }
+        }
+        if (same) return false;
+        session.put("profile", next);
+      }
+      JSONObject latest = readBest(ctx);
+      if (latest == null || latest.optLong("updatedAt") != session.optLong("updatedAt")) return false;
+      session.put("updatedAt", System.currentTimeMillis());
+      saveAndBroadcast(ctx, session.toString());
+      return true;
+    } catch (Exception ignored) {
+      // Keep the last known profile when offline.
+      return false;
+    } finally {
+      if (conn != null) conn.disconnect();
     }
   }
 

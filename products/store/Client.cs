@@ -157,6 +157,7 @@ internal sealed class Client : Form
     sealed record InstalledEntry(string Version, string File, string Path, string Hash);
 
     public event Action? SsoChanged;
+    internal Func<JsonElement,Task<object?>>? VaultRequest = null;
 
     readonly WebView2 view = new() { Dock = DockStyle.Fill, DefaultBackgroundColor = Color.FromArgb(9,13,24) };
     readonly object config;
@@ -185,9 +186,7 @@ internal sealed class Client : Form
     {
         app = kind;
         receive = callback;
-        var data = page as JsonElement?;
-        config = new { kind, platform = "windows", url = data?.GetProperty("url").GetString(),
-            bookmarks = data?.GetProperty("bookmarks") };
+        config = page ?? new { };
         Text = kind == "store" ? "Luma Store" : "Luma Account";
         Size = new Size(kind == "store" ? 1340 : 1080, kind == "store" ? 840 : 800);
         MinimumSize = new Size(430, 460);
@@ -218,7 +217,7 @@ internal sealed class Client : Form
     static string CurrentStoreVersion()
     {
         var ver = Assembly.GetExecutingAssembly().GetName().Version;
-        if (ver == null || (ver.Major == 0 && ver.Minor == 0 && ver.Build == 0)) return "1.4.0";
+        if (ver == null || (ver.Major == 0 && ver.Minor == 0 && ver.Build == 0)) return "1.5.0";
         return $"{ver.Major}.{ver.Minor}.{Math.Max(0, ver.Build)}";
     }
 
@@ -641,7 +640,7 @@ internal sealed class Client : Form
                     "windows.json" or "store_catalog.json" => "application/json",
                     "index.html" => "text/html",
                     "store-hero.jpg" => "image/jpeg",
-                    "app.js" or "ui.js" or "qr.js" => "text/javascript",
+                    "cloud.js" or "app.js" or "ui.js" or "qr.js" => "text/javascript",
                     "style.css" => "text/css",
                     _ => ""
                 };
@@ -689,6 +688,13 @@ internal sealed class Client : Form
                         }
                     }
                 }
+                if (VaultRequest != null && msg.TryGetProperty("vaultSync",out JsonElement _)) {
+                    try {
+                        var value=await VaultRequest(msg);
+                        if(value!=null && !IsDisposed)await core.ExecuteScriptAsync("window.vaultReady("+JsonSerializer.Serialize(value)+")");
+                    }catch(Exception){MessageBox.Show("Не удалось обработать хранилище. Проверьте фразу и размер копии (до 330 КБ).");}
+                    return;
+                }
                 receive?.Invoke(msg);
             };
             core.DOMContentLoaded += async (_,_) => {
@@ -710,6 +716,9 @@ internal sealed class Client : Form
                         platform = "windows",
                         url = serialized.TryGetValue("url", out var u) && u.ValueKind == JsonValueKind.String ? u.GetString() : null,
                         bookmarks = serialized.TryGetValue("bookmarks", out var b) ? (object)b : Array.Empty<object>(),
+                        history = serialized.GetValueOrDefault("history"),
+                        tabs = serialized.GetValueOrDefault("tabs"),
+                        article = serialized.GetValueOrDefault("article"),
                         sso
                     };
                 }

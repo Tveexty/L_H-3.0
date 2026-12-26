@@ -834,7 +834,9 @@ func ListRollbackReleases(repoURL string) []RollbackReleaseEntry {
 	baseRaw := fmt.Sprintf("https://github.com/%s/%s/raw/main", owner, repo)
 
 	curated := []RollbackReleaseEntry{
-		{Version: "2.2.3 Pro", Tag: "v2.2.3", Title: "Luma OS 2.2.3 Pro (Luma Store 1.4 · Browser 3.4 · Luma ID в системе · Единый OTA)", DownloadURL: baseRaw + "/builds/2.2.3/LumaOS_2.2.3_Pro.exe", Summary: "Актуальный стабильный релиз 2.2.3 на гибридном Rust-ядре LumaCore-RS 4.0: новый широкий Luma Store 1.4 с новой иконкой и анимацией установки, Luma Browser 3.4 (браузер по умолчанию), Luma ID с фото-аватаром прямо в Профиле Luma OS, объединённый OTA (основная/бета ветки) и фикс подключения Store к Luma OS"},
+		{Version: "2.3.0 Pro", Tag: "v2.3.0", Title: "Luma OS 2.3.0 Pro · Atmosphere", DownloadURL: baseRaw + "/builds/2.3.0/LumaOS_2.3.0_Pro.exe", Summary: "Luma Cloud, перенос настроек рабочего стола, Luma Account 1.5, Store 1.5 и Browser 3.5. Запрос прав администратора при запуске."},
+		{Version: "2.3.0 Base", Tag: "v2.3.0", Title: "Luma OS 2.3.0 Base · Atmosphere", DownloadURL: baseRaw + "/builds/2.3.0/LumaOS_2.3.0_Base.exe", Summary: "Luma Cloud, перенос настроек рабочего стола, Luma Account 1.5, Store 1.5 и Browser 3.5. Обычный запуск без UAC."},
+		{Version: "2.2.3 Pro", Tag: "v2.2.3", Title: "Luma OS 2.2.3 Pro (Luma Store 1.4 · Browser 3.4 · Luma ID в системе · Единый OTA)", DownloadURL: baseRaw + "/builds/2.2.3/LumaOS_2.2.3_Pro.exe", Summary: "Стабильный релиз 2.2.3 на гибридном Rust-ядре LumaCore-RS 4.0: новый широкий Luma Store 1.4 с новой иконкой и анимацией установки, Luma Browser 3.4 (браузер по умолчанию), Luma ID с фото-аватаром прямо в Профиле Luma OS, объединённый OTA (основная/бета ветки) и фикс подключения Store к Luma OS"},
 		{Version: "2.2.3 Base", Tag: "v2.2.3", Title: "Luma OS 2.2.3 Base (Без UAC при старте)", DownloadURL: baseRaw + "/builds/2.2.3/LumaOS_2.2.3_Base.exe", Summary: "Обычная редакция 2.2.3 без окна UAC: Luma Store 1.4, Luma Browser 3.4, Luma ID SSO с фото-аватаром и обновлённый OTA"},
 		{Version: "2.2.2 Pro", Tag: "v2.2.2", Title: "Luma OS 2.2.2 Pro (Архив builds/2.2.2/)", DownloadURL: baseRaw + "/builds/2.2.2/LumaOS_2.2.2_Pro.exe", Summary: "Стабильный релиз 2.2.2 с 14 подписанными .luma-дополнениями (архив для отката)"},
 		{Version: "2.2.2 Base", Tag: "v2.2.2", Title: "Luma OS 2.2.2 Base (Архив builds/2.2.2/)", DownloadURL: baseRaw + "/builds/2.2.2/LumaOS_2.2.2_Base.exe", Summary: "Обычная редакция 2.2.2 (архив для отката)"},
@@ -1321,7 +1323,7 @@ func HandleAIChatRequest(req AIChatRequest, kernel *LumaKernel) map[string]inter
 
 	sysPrompt := strings.TrimSpace(req.SystemPrompt)
 	if sysPrompt == "" {
-		sysPrompt = "Ты — Luma AI 2.0, системный ассистент Luma OS 2.2.3 (LumaCore-RS 4.0). Отвечай чётко, грамотно и по сути вопроса."
+		sysPrompt = "Ты — Luma AI 2.0, системный ассистент Luma OS 2.3.0 (LumaCore-RS 4.0). Отвечай чётко, грамотно и по сути вопроса."
 	}
 	_ = autonomousMode
 	_ = webSearchEnabled

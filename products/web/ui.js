@@ -1,6 +1,7 @@
 'use strict';
 // Shared browser and store controls, using the desktop Luma glyphs.
 const paths = {
+  cloud: 'M6 18a4 4 0 1 1 .4-8 6 6 0 0 1 11.5 1 3.5 3.5 0 1 1 .1 7Z',
   game: 'M9 6H15C19 5 20 7 21 12L22 17C22 20 19 20 17 18L15 16H9L7 18C5 20 2 20 2 17L3 12C4 7 5 5 9 6ZM6 11H10M8 9V13M15 12H15.2M18 10H18.2',
   check: 'M4 13L9 18 20 6',
   home: 'M3 10 12 3 21 10V20Q21 21 20 21H15V14H9V21H4Q3 21 3 20Z',

@@ -20,7 +20,7 @@ with sync_playwright() as pw:
     for platform, width, height in platforms:
         tv = platform == 'tv'
         package = 'TV' if tv else 'Android'
-        zipfile = ZipFile(root/f'builds/browser-3.4.0/LumaBrowser_{package}.apk')
+        zipfile = ZipFile(Path(os.environ.get('LUMA_OUT_DIR',root/'builds/browser-3.4.0'))/f'LumaBrowser_{package}.apk')
         page = b.new_page(viewport=dict(width=width, height=height))
         page.set_default_timeout(2500)
         errors = []

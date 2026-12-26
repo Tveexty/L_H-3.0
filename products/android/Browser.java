@@ -965,7 +965,20 @@ public class Browser extends Activity {
         voice();
         return;
       case "account":
-        startActivityForResult(new Intent(this, Client.class).putExtra("url", url), 21);
+        Intent account = new Intent(this, Client.class).putExtra("url", url);
+        String tabList = snapshots().toString();
+        if (tabList.length() <= 120000) account.putExtra("tabs", tabList);
+        if (current.web == null || !valid(url)) startActivityForResult(account, 21);
+        else {
+          account.putExtra("title", current.title);
+          current.web.evaluateJavascript("document.body ? document.body.innerText.slice(0,80000) : ''",
+              raw -> {
+                try {
+                  if (url.equals(current.url)) account.putExtra("article", new JSONArray("[" + raw + "]").optString(0, ""));
+                } catch (JSONException ignored) {}
+                if (!isFinishing() && !isDestroyed()) startActivityForResult(account, 21);
+              });
+        }
         return;
       case "setDefaultBrowser":
         requestDefaultBrowser();
@@ -1275,6 +1288,20 @@ public class Browser extends Activity {
       if (request == 21 && dashboard.isShown()) show("menu");
       return;
     }
+    if (request == 21 && !incognito && data.hasExtra("restoreTabs")) {
+      try {
+        JSONArray list = new JSONArray(data.getStringExtra("restoreTabs"));
+        Tab first = null;
+        for (int i=0;i<Math.min(list.length(),50);i++){
+          Tab tab = new Tab(list.getJSONObject(i));
+          if (!valid(tab.url)) continue;
+          tabs.add(tab);
+          if(first==null)first=tab;
+        }
+        if(first!=null)select(first);
+      } catch (JSONException ex) { message("Не удалось открыть группу"); }
+      return;
+    }
     if (request == 21 && tv && !incognito && data.hasExtra("token")) {
       startRemote(data.getStringExtra("server"), data.getStringExtra("token"));
       resumePage();
@@ -1416,7 +1443,21 @@ public class Browser extends Activity {
   protected void onResume() {
     super.onResume();
     if (current != null && current.web != null) current.web.onResume();
-    if (!incognito && dashboard != null && dashboard.isShown()) {
+    if (!incognito) {
+      updateAccountBadge();
+      if (SystemClock.elapsedRealtime() - lastAccountRefresh >= 15000) {
+        lastAccountRefresh = SystemClock.elapsedRealtime();
+        new Thread(() -> {
+          if (SsoStore.refreshProfile(getApplicationContext())) runOnUiThread(this::updateAccountBadge);
+        }, "LumaProfile").start();
+      }
+    }
+  }
+
+  private long lastAccountRefresh = -60000;
+
+  void updateAccountBadge() {
+    if (!incognito && !isDestroyed() && dashboard != null && dashboard.isShown()) {
       dashboard.evaluateJavascript(
           "if(typeof state==='object'&&typeof panel==='string'&&typeof render==='function'){state.account="
               + SsoStore.readPublicProfile(this)

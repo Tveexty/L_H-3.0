@@ -51,7 +51,7 @@ const OS_CHANNEL: &str = match option_env!("LUMA_CHANNEL") {
 
 const OS_VERSION: &str = match option_env!("LUMA_OS_VERSION") {
     Some(v) => v,
-    None => "2.2.3",
+    None => "2.3.0",
 };
 
 const BETA_VERSION: &str = match option_env!("LUMA_BETA_VERSION") {
