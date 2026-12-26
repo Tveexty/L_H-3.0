@@ -309,7 +309,7 @@ export const LumaVPNPanel: React.FC<LumaVPNPanelProps> = ({ isDark, onStatusChan
             </div>
             <div className="min-w-0">
               <div className="text-base font-extrabold flex flex-wrap items-center gap-2">
-                <span>Luma VPN 2.0.4 · {vpn?.connected ? 'Защищено' : 'Отключено'}</span>
+                <span>Luma VPN · {vpn?.connected ? 'Защищено' : 'Отключено'}</span>
                 {vpn?.connected && <CheckCircle2 className="w-4 h-4 text-emerald-400" />}
                 {vpn?.multi_hop_enabled && (
                   <span className="px-2 py-0.5 rounded-full bg-violet-500/20 text-violet-300 text-[10px] font-bold">

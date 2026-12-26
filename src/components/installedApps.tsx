@@ -29,6 +29,12 @@ export const useMissingApps = () =>
   useSyncExternalStore(subscribe, () => missing);
 export const isMissing = (id: string) => missing.includes(id);
 
+let programs = new Set<string>();
+export const hasProgram = (id:string) => programs.has(id);
+export async function launchProgram(id:string) {
+  const response=await fetch('/api/kernel/store/launch?id='+encodeURIComponent(id),{method:'POST'});
+  if(!response.ok)throw Error((await response.text()).slice(0,160));
+}
 let generation = 0;
 export async function refreshInstalled() {
   const request = ++generation;
@@ -36,6 +42,7 @@ export async function refreshInstalled() {
   if (!r.ok) throw Error('Luma Store недоступен');
   const data = await r.json();
   if (request !== generation || data.format !== 1) return;
+  programs=new Set(data.programs || []);
   if (
     Object.keys(versions).length === Object.keys(data.installed).length &&
     Object.keys(versions).every((id) => versions[id] === data.installed[id])
@@ -54,7 +61,7 @@ export function installedWindow<T extends React.ComponentType<any>>(
   return function Installed(props: React.ComponentProps<T>) {
     const version = useSyncExternalStore(subscribe, () => versions[id]);
     const mounted = useRef<React.LazyExoticComponent<T> | null>(null);
-    if (!mounted.current && version) {
+    if (!mounted.current && version && !hasProgram(id)) {
       const url =
         '/api/kernel/store/module/' + id + '?v=' + encodeURIComponent(version);
       mounted.current = React.lazy(() => import(/* @vite-ignore */ url));
@@ -69,11 +76,11 @@ export function installedWindow<T extends React.ComponentType<any>>(
             className="rounded-xl bg-blue-600 px-4 py-2 text-white"
             onClick={() =>
               window.dispatchEvent(
-                new CustomEvent('luma-show-product', { detail: id }),
+                new CustomEvent(hasProgram(id) ? 'luma-open-program' : 'luma-show-product', { detail: id }),
               )
             }
           >
-            Найти в Luma Store
+            {hasProgram(id) ? 'Открыть ' + app.name : 'Найти в Luma Store'}
           </button>
         </div>
       );

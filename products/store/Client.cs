@@ -217,7 +217,7 @@ internal sealed class Client : Form
     static string CurrentStoreVersion()
     {
         var ver = Assembly.GetExecutingAssembly().GetName().Version;
-        if (ver == null || (ver.Major == 0 && ver.Minor == 0 && ver.Build == 0)) return "1.5.0";
+        if (ver == null || (ver.Major == 0 && ver.Minor == 0 && ver.Build == 0)) return "1.5.1";
         return $"{ver.Major}.{ver.Minor}.{Math.Max(0, ver.Build)}";
     }
 
@@ -637,7 +637,7 @@ internal sealed class Client : Form
                 var path = new Uri(e.Request.Uri).AbsolutePath.TrimStart('/');
                 if (path.Length == 0) path = "index.html";
                 var mime = path switch {
-                    "windows.json" or "store_catalog.json" => "application/json",
+                    "desktop.json" or "windows.json" or "store_catalog.json" => "application/json",
                     "index.html" => "text/html",
                     "store-hero.jpg" => "image/jpeg",
                     "cloud.js" or "app.js" or "ui.js" or "qr.js" => "text/javascript",

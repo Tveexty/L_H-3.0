@@ -205,7 +205,7 @@ func listBroadcastRecordings() []BroadcastRecordingItem {
 	return out
 }
 
-func RegisterBroadcastStudioRoutes(mux *http.ServeMux) {
+func RegisterBroadcastStudioRoutes(mux *http.ServeMux) func() {
 	mux.HandleFunc("/api/kernel/broadcast/codecs", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		bcMu.Lock()
@@ -249,7 +249,7 @@ func RegisterBroadcastStudioRoutes(mux *http.ServeMux) {
 		_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "empty": true})
 	})
 
-	registerCreative(mux)
+	stop := registerCreative(mux)
 	mux.HandleFunc("/api/kernel/broadcast/save-blob", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		if r.Method != http.MethodPost {
@@ -337,4 +337,5 @@ func RegisterBroadcastStudioRoutes(mux *http.ServeMux) {
 		w.Header().Set("Cache-Control", "no-store")
 		http.ServeFile(w, r, fullPath)
 	})
+	return stop
 }

@@ -17,6 +17,8 @@ root = Path(__file__).resolve().parents[1]
 apps = json.loads((root/'products/addons.json').read_text())
 
 
+bundle = os.getenv('LUMA_DESKTOP_BUNDLE')
+
 def port():
     with socket.socket() as s:
         s.bind(('127.0.0.1', 0))
@@ -25,11 +27,13 @@ def port():
 
 @contextmanager
 def kernel(folder):
+    if bundle:
+        (folder/'Apps').symlink_to(Path(bundle).resolve()/'Apps',target_is_directory=True)
     binary = folder/'desktop'
     subprocess.run(['go','build','-buildvcs=false','-o',binary,'.'],check=True,cwd=root)
     endpoint = port()
     base = f'http://127.0.0.1:{endpoint}'
-    env = dict(os.environ, HOME=str(folder), XDG_CONFIG_HOME=str(folder), APPDATA=str(folder))
+    env = dict(os.environ, HOME=str(folder), XDG_CACHE_HOME=str(folder), XDG_CONFIG_HOME=str(folder), APPDATA=str(folder))
     proc = subprocess.Popen([binary,'-headless','-port',str(endpoint),'-rpc-port',str(port())],
                             cwd=folder,env=env,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
     try:
@@ -52,6 +56,9 @@ def kernel(folder):
 
 def route(r):
     url=urlsplit(r.request.url)
+    if bundle and url.hostname!='127.0.0.1':return r.abort()
+    if not bundle and url.path.endswith('/desktop.json'):
+        return r.fulfill(status=404,body='')  # Legacy feed compatibility
     if url.hostname=='127.0.0.1':
         return r.continue_()
     if url.hostname=='raw.githubusercontent.com' and ('/release/2.2/' in url.path or '/main/' in url.path):
@@ -79,6 +86,39 @@ with tempfile.TemporaryDirectory() as temp, kernel(Path(temp)) as base, sync_pla
         page.evaluate("""window.dispatchEvent(new CustomEvent('luma-open-window-with-file',
                        {detail:{windowId:'office'}}))""")
         expect(product.locator('h1')).to_have_text('Luma Office Suite')
+
+    if bundle:
+        folder=Path(temp)/'Luma'
+        office=folder/'Programs/office_suite/LumaOffice.exe'
+        marker=folder/'Profiles/office_suite/document'
+        marker.parent.mkdir(parents=True,exist_ok=True)
+        marker.write_text('draft')
+        show_office()
+        product.get_by_role('button',name='Установить',exact=True).click()
+        expect(product.get_by_role('button',name='Открыть',exact=True)).to_be_visible(timeout=14000)
+        assert office.read_bytes()==(Path(bundle)/'Apps/LumaOffice.exe').read_bytes()
+        office.write_bytes(b'MZ damaged')
+        assert not page.request.post(api+'launch?id=office_suite').ok
+        show_office()
+        product.get_by_role('button',name='Восстановить').click()
+        expect(product.get_by_role('button',name='Открыть',exact=True)).to_be_visible(timeout=14000)
+        product.get_by_role('button',name='Удалить',exact=True).click()
+        expect(product.get_by_role('button',name='Установить',exact=True)).to_be_visible()
+        assert marker.read_text()=='draft' and not office.exists()
+        product.locator('[data-cmd="library"]').click()
+        product.locator('[data-cmd="batch:restore"]').click()
+        expect(product.locator('.listing').filter(has_text='Luma Office Suite').get_by_role('button',name='Открыть',exact=True)).to_be_visible()
+        assert office.is_file()
+        for app in apps:
+            result=page.request.post(api+'install-local?id='+app['id'])
+            assert result.ok,(app['id'],result.text())
+        state=page.request.get(api+'apps').json()
+        assert set(state['programs'])=={a['id'] for a in apps}
+        assert state['installed']=={a['id']:a['desktopVersion'] for a in apps}
+        assert not errors,errors
+        print('PASS offline Windows Store installation, tamper detection, repair, profile retention, library restore and all EXEs')
+        browser.close()
+        raise SystemExit(0)
 
     show_office()
     product.get_by_role('button',name='Установить',exact=True).click()

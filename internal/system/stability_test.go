@@ -11,7 +11,7 @@ import (
 func isolatedConfig(t *testing.T) {
 	t.Helper()
 	root := t.TempDir()
-	for _, k := range []string{"APPDATA", "HOME", "XDG_CONFIG_HOME"} {
+	for _, k := range []string{"APPDATA", "HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "LOCALAPPDATA"} {
 		t.Setenv(k, root)
 	}
 	if cfg, err := os.UserConfigDir(); err != nil || !strings.HasPrefix(cfg, root) {

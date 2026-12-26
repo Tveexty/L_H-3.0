@@ -23,6 +23,7 @@ for(const name of readdirSync(segmentation).filter(n=>n.startsWith('selfie_segme
 for (const file of ['app.js','cloud.js','ui.js','qr.js','index.html','style.css','store-hero.jpg']) {
   offlineAssets.set('luma-store/' + file, path.join(rootDir,'products/web', file));
 }
+offlineAssets.set('luma-store/desktop.json', path.join(rootDir, 'products/desktop.json'));
 offlineAssets.set('luma-store/windows.json', path.join(rootDir, 'products/windows.json'));
 offlineAssets.set('luma-store/store_catalog.json', path.join(rootDir, 'products/store_catalog.json'));
 offlineAssets.set('luma-store/glacier.jpg', path.join(rootDir, 'browser/ui/glacier.jpg'));

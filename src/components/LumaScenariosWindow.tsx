@@ -228,14 +228,15 @@ interface LumaScenariosWindowProps {
   isDark: boolean;
   scenarios: LumaScenarioRule[];
   onChangeScenarios: (next: LumaScenarioRule[]) => void;
-  onExecuteScenario: (rule: LumaScenarioRule) => void;
+  onExecuteScenario: (rule: LumaScenarioRule) => void | Promise<boolean>;
+  available?: { actions: ScenarioActionType[]; triggers: ScenarioTriggerType[] };
 }
 
 export const LumaScenariosWindow: React.FC<LumaScenariosWindowProps> = ({
   isDark,
   scenarios,
   onChangeScenarios,
-  onExecuteScenario,
+  onExecuteScenario, available,
 }) => {
   const [showBuilder, setShowBuilder] = useState(false);
   const [filterCat, setFilterCat] = useState<'all' | 'gaming' | 'work' | 'power' | 'privacy' | 'media'>('all');
@@ -244,8 +245,8 @@ export const LumaScenariosWindow: React.FC<LumaScenariosWindowProps> = ({
   const [triggerType, setTriggerType] = useState<ScenarioTriggerType>('app_launch');
   const [triggerParam, setTriggerParam] = useState('chrome');
   const [conditionType, setConditionType] = useState<ScenarioConditionType>('none');
-  const [actionType, setActionType] = useState<ScenarioActionType>('set_dnd');
-  const [actionParam, setActionParam] = useState('on');
+  const [actionType, setActionType] = useState<ScenarioActionType>(available ? 'notify' : 'set_dnd');
+  const [actionParam, setActionParam] = useState(available ? 'Сценарий выполнен' : 'on');
   const [extraActions, setExtraActions] = useState<ScenarioActionStep[]>([]);
   const [justRanId, setJustRanId] = useState<string | null>(null);
 
@@ -346,8 +347,8 @@ export const LumaScenariosWindow: React.FC<LumaScenariosWindowProps> = ({
     setShowBuilder(false);
   };
 
-  const handleRun = (rule: LumaScenarioRule) => {
-    onExecuteScenario(rule);
+  const handleRun = async (rule: LumaScenarioRule) => {
+    if (await onExecuteScenario(rule) === false) return;
     setJustRanId(rule.id);
     setTimeout(() => setJustRanId(null), 1500);
   };
@@ -471,7 +472,7 @@ export const LumaScenariosWindow: React.FC<LumaScenariosWindowProps> = ({
                   }}
                   className={selectCls}
                 >
-                  {SCENARIO_TRIGGERS.map((t) => (
+                  {SCENARIO_TRIGGERS.filter(t => !available || available.triggers.includes(t.id)).map((t) => (
                     <option key={t.id} value={t.id}>{t.label}</option>
                   ))}
                 </select>
@@ -484,7 +485,7 @@ export const LumaScenariosWindow: React.FC<LumaScenariosWindowProps> = ({
               <div className={`p-3 rounded-xl border space-y-2 ${cardBg}`}>
                 <div className="text-[10px] font-bold uppercase tracking-wider text-purple-400">2. И УСЛОВИЕ (Опционально)</div>
                 <select value={conditionType} onChange={(e) => setConditionType(e.target.value as ScenarioConditionType)} className={selectCls}>
-                  {SCENARIO_CONDITIONS.map((c) => (
+                  {SCENARIO_CONDITIONS.filter(c=>!available || c.id!=='only_if_dnd_off').map((c) => (
                     <option key={c.id} value={c.id}>{c.label}</option>
                   ))}
                 </select>
@@ -504,7 +505,7 @@ export const LumaScenariosWindow: React.FC<LumaScenariosWindowProps> = ({
                   }}
                   className={selectCls}
                 >
-                  {SCENARIO_ACTIONS.map((a) => (
+                  {SCENARIO_ACTIONS.filter(a => !available || available.actions.includes(a.id)).map((a) => (
                     <option key={a.id} value={a.id}>{a.label}</option>
                   ))}
                 </select>
@@ -547,7 +548,7 @@ export const LumaScenariosWindow: React.FC<LumaScenariosWindowProps> = ({
                       }}
                       className={`col-span-5 ${selectCls}`}
                     >
-                      {SCENARIO_ACTIONS.map((a) => (
+                      {SCENARIO_ACTIONS.filter(a => !available || available.actions.includes(a.id)).map((a) => (
                         <option key={a.id} value={a.id}>{a.label}</option>
                       ))}
                     </select>
@@ -695,7 +696,7 @@ export const LumaScenariosWindow: React.FC<LumaScenariosWindowProps> = ({
             Библиотека готовых сценариев (12 шаблонов в 1 клик)
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
-            {TEMPLATES.map((tpl, idx) => (
+            {TEMPLATES.filter(t => !available || (available.triggers.includes(t.triggerType) && [t,...(t.extraActions||[])].every(s=>available.actions.includes(s.actionType)))).map((tpl, idx) => (
               <button
                 key={idx}
                 onClick={() =>

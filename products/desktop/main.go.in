@@ -1,0 +1,17 @@
+// Windows application entry point. The builder compiles this with exactly one renderer.
+package main
+
+import (
+ "embed"
+ "io/fs"
+ "github.com/Tveexty/L_H-3.0/internal/core"
+)
+
+//go:embed web
+var assets embed.FS
+
+func main() {
+ web, err := fs.Sub(assets,"web")
+ if err == nil { err = core.RunStandalone("APP_ID",web) }
+ if err != nil { core.ShowAppError(err) }
+}

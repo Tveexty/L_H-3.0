@@ -382,7 +382,7 @@ await fetch('/api/kernel/custom-apps/save', {
             </div>
             <div>
               <div className="text-sm font-extrabold flex flex-wrap items-center gap-2">
-                <span>Luma Developer SDK Studio 2.0.4</span>
+                <span>Luma Developer SDK Studio</span>
                 <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400 text-[10px] font-mono">
                   SDK v4.0 · LumaCore 3.0
                 </span>

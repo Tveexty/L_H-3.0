@@ -96,6 +96,8 @@ func readAddon(id string) (string, []byte, error) {
 }
 
 type inventory struct {
+	Programs  []string          `json:"programs"`
+	Portable  map[string]string `json:"portable"`
 	Installed map[string]string `json:"installed"`
 	Missing   []string          `json:"uninstalled_ids"`
 	Damaged   []string          `json:"damaged"`
@@ -103,8 +105,18 @@ type inventory struct {
 }
 
 func appInventory() inventory {
-	result := inventory{map[string]string{}, []string{}, []string{}, 1}
+	result := inventory{Programs: []string{}, Portable: map[string]string{}, Installed: map[string]string{}, Missing: []string{}, Damaged: []string{}, Format: 1}
 	for id, app := range supportedApps {
+		if version, e := programStatus(id, true); e == nil {
+			result.Portable[id] = version
+		}
+		if version, e := programStatus(id, false); e == nil {
+			result.Installed[id] = version
+			result.Programs = append(result.Programs, id)
+			continue
+		} else if !errors.Is(e, os.ErrNotExist) {
+			result.Damaged = append(result.Damaged, id)
+		}
 		v, _, err := readAddon(id)
 		if err == nil {
 			result.Installed[id] = v
@@ -172,7 +184,7 @@ func RegisterAppStoreRoutes(mux *http.ServeMux, notify func(string) bool) {
 		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
 		_, _ = w.Write(src)
 	})
-	for _, op := range []string{"install", "uninstall", "launch"} {
+	for _, op := range []string{"install", "install-local", "uninstall", "launch"} {
 		mux.HandleFunc("POST /api/kernel/store/"+op, func(w http.ResponseWriter, r *http.Request) {
 			id := r.URL.Query().Get("id")
 			path, err := appPath(id)
@@ -186,7 +198,11 @@ func RegisterAppStoreRoutes(mux *http.ServeMux, notify func(string) bool) {
 					http.Error(w, "Ожидается пакет Luma", 415)
 					return
 				}
-				data, err = io.ReadAll(http.MaxBytesReader(w, r.Body, packageLimit))
+				limit := int64(packageLimit)
+				if r.URL.Query().Get("format") == "exe" {
+					limit = programLimit
+				}
+				data, err = io.ReadAll(http.MaxBytesReader(w, r.Body, limit))
 				if err != nil {
 					http.Error(w, "Ошибка чтения пакета", 400)
 					return
@@ -196,11 +212,37 @@ func RegisterAppStoreRoutes(mux *http.ServeMux, notify func(string) bool) {
 			defer appStoreMu.Unlock()
 			switch op {
 			case "install":
-				err = installAddon(id, data)
+				if r.URL.Query().Get("format") == "exe" {
+					err = installProgram(id, data)
+				} else {
+					err = installAddon(id, data)
+				}
+			case "install-local":
+				var bundled string
+				bundled, err = bundledProgram(id)
+				if err == nil {
+					data, err = programData(bundled)
+				}
+				if err == nil {
+					err = installProgram(id, data)
+				}
 			case "uninstall":
-				err = os.Remove(path)
+				err = uninstallProgram(id)
+				if err == nil {
+					err = os.Remove(path)
+					if errors.Is(err, os.ErrNotExist) {
+						err = nil
+					}
+				}
 			case "launch":
-				if _, _, err = readAddon(id); err == nil && !notify(id) {
+				executable, e := programPath(id)
+				if e != nil {
+					err = e
+					break
+				}
+				if _, e = os.Stat(executable); !errors.Is(e, os.ErrNotExist) {
+					err = launchProgram(id)
+				} else if _, _, err = readAddon(id); err == nil && !notify(id) {
 					err = errors.New("Откройте рабочий стол Luma OS")
 				}
 			}

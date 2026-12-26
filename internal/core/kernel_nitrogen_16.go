@@ -799,36 +799,7 @@ func registerNitrogen16Routes(mux *http.ServeMux, kernel *LumaKernel, notifBridg
 		}
 		_ = json.NewEncoder(w).Encode(HandleAIChatRequest(req, kernel))
 	})
-	mux.HandleFunc("/api/kernel/ai/assist", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		if r.Method != http.MethodPost {
-			w.WriteHeader(http.StatusMethodNotAllowed)
-			return
-		}
-		var req struct {
-			App      string `json:"app"`
-			Action   string `json:"action"`
-			Content  string `json:"content"`
-			Prompt   string `json:"prompt"`
-			Filename string `json:"filename"`
-		}
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			w.WriteHeader(http.StatusBadRequest)
-			_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": err.Error()})
-			return
-		}
-		res := ai.RunAI20Chat(ai.AI20ChatRequest{
-			Message: strings.TrimSpace(req.App + " " + req.Action + ": " + req.Prompt + "\n" + req.Content),
-			Mode:    "assistant",
-		}, getCachedCurrencyRates)
-		_ = json.NewEncoder(w).Encode(map[string]interface{}{
-			"ok":      res.OK,
-			"reply":   res.Reply,
-			"result":  res.Reply,
-			"model":   res.Model,
-			"actions": res.ActionsExecuted,
-		})
-	})
+	registerAppAssist(mux)
 
 	// Item 7: Always on Top (HWND_TOPMOST / HWND_NOTOPMOST) for any external Windows window
 	mux.HandleFunc("/api/kernel/windows/topmost", func(w http.ResponseWriter, r *http.Request) {
@@ -855,68 +826,7 @@ func registerNitrogen16Routes(mux *http.ServeMux, kernel *LumaKernel, notifBridg
 		_ = json.NewEncoder(w).Encode(setExternalWindowTopmost(req.PID, req.HWND, req.Topmost, req.Toggle))
 	})
 
-	// Item 8: Luma Gamepad Studio (DS4Windows Alternative)
-	mux.HandleFunc("/api/kernel/gamepad/state", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		_ = json.NewEncoder(w).Encode(system.GetGamepadStudioSnapshot())
-	})
-	mux.HandleFunc("/api/kernel/gamepad/profiles", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		switch r.Method {
-		case http.MethodGet:
-			_ = json.NewEncoder(w).Encode(system.GetGamepadStudioSnapshot())
-		case http.MethodPost:
-			var req struct {
-				Action   string                `json:"action"` // save | select | delete
-				ID       string                `json:"id"`
-				Activate bool                  `json:"activate"`
-				Profile  system.GamepadProfile `json:"profile"`
-			}
-			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-				w.WriteHeader(http.StatusBadRequest)
-				_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": err.Error()})
-				return
-			}
-			switch strings.ToLower(req.Action) {
-			case "select":
-				_ = json.NewEncoder(w).Encode(system.SelectGamepadProfile(req.ID))
-			case "delete":
-				_ = json.NewEncoder(w).Encode(system.DeleteGamepadProfile(req.ID))
-			default:
-				_ = json.NewEncoder(w).Encode(system.UpsertGamepadProfile(req.Profile, req.Activate))
-			}
-		default:
-			w.WriteHeader(http.StatusMethodNotAllowed)
-		}
-	})
-	mux.HandleFunc("/api/kernel/gamepad/lightbar", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		if r.Method != http.MethodPost {
-			w.WriteHeader(http.StatusMethodNotAllowed)
-			return
-		}
-		var req struct {
-			Index      int    `json:"index"`
-			Hex        string `json:"hex"`
-			R          uint8  `json:"r"`
-			G          uint8  `json:"g"`
-			B          uint8  `json:"b"`
-			Brightness int    `json:"brightness"`
-		}
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			w.WriteHeader(http.StatusBadRequest)
-			return
-		}
-		if req.Hex != "" {
-			req.R, req.G, req.B = system.ParseHexRGB(req.Hex)
-		}
-		if req.Brightness < 0 || req.Brightness > 100 {
-			w.WriteHeader(http.StatusBadRequest)
-			_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error": "Яркость от 0 до 100"})
-			return
-		}
-		_ = json.NewEncoder(w).Encode(system.ApplyNativeGamepadLightbar(req.Index, req.R, req.G, req.B, req.Brightness))
-	})
+	registerAppGamepad(mux)
 	mux.HandleFunc("/api/kernel/time/resync", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		if r.Method != http.MethodPost {
@@ -937,39 +847,6 @@ func registerNitrogen16Routes(mux *http.ServeMux, kernel *LumaKernel, notifBridg
 			return
 		}
 		_ = json.NewEncoder(w).Encode(map[string]bool{"ok": true})
-	})
-	mux.HandleFunc("/api/kernel/gamepad/rumble", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		if r.Method != http.MethodPost {
-			w.WriteHeader(http.StatusMethodNotAllowed)
-			return
-		}
-		var req struct {
-			Index      int   `json:"index"`
-			Left       uint8 `json:"left"`
-			Right      uint8 `json:"right"`
-			DurationMs int   `json:"duration_ms"`
-		}
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			w.WriteHeader(http.StatusBadRequest)
-			return
-		}
-		_ = json.NewEncoder(w).Encode(system.ApplyNativeGamepadRumble(req.Index, req.Left, req.Right, req.DurationMs))
-	})
-	mux.HandleFunc("/api/kernel/gamepad/emulation", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		if r.Method != http.MethodPost {
-			w.WriteHeader(http.StatusMethodNotAllowed)
-			return
-		}
-		var req struct {
-			Enabled bool `json:"enabled"`
-		}
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			w.WriteHeader(http.StatusBadRequest)
-			return
-		}
-		_ = json.NewEncoder(w).Encode(system.SetGamepadEmulationMode(req.Enabled))
 	})
 
 	// Item 9: Built-in Leftover Cleaner / Uninstaller (Revo / BCUninstaller Analog)
@@ -1130,6 +1007,135 @@ func registerNitrogen16Routes(mux *http.ServeMux, kernel *LumaKernel, notifBridg
 		_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "task": task})
 	})
 
+	registerAppCapture(mux)
+
+	// Luma OS 1.6.2: Luma Обвести для поиска (Lens OCR + Dominant Colors + Translation + Live Web Search)
+	mux.HandleFunc("/api/kernel/lens/search", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		if r.Method != http.MethodPost {
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
+		var req LumaLensSearchRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": err.Error()})
+			return
+		}
+		var trashRef *LumaTrashStore
+		if kernel != nil {
+			trashRef = kernel.trash
+		}
+		_ = json.NewEncoder(w).Encode(handleLumaLensSearch(req, kernel, trashRef))
+	})
+
+	// Luma OS 1.6.2b: 100% Native Wi-Fi & Bluetooth Picker/Connect Routes
+	registerConnectivity162bRoutes(mux, kernel)
+}
+
+func registerAppGamepad(mux *http.ServeMux) {
+	// Item 8: Luma Gamepad Studio (DS4Windows Alternative)
+	mux.HandleFunc("/api/kernel/gamepad/state", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		_ = json.NewEncoder(w).Encode(system.GetGamepadStudioSnapshot())
+	})
+
+	mux.HandleFunc("/api/kernel/gamepad/profiles", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		switch r.Method {
+		case http.MethodGet:
+			_ = json.NewEncoder(w).Encode(system.GetGamepadStudioSnapshot())
+		case http.MethodPost:
+			var req struct {
+				Action   string                `json:"action"` // save | select | delete
+				ID       string                `json:"id"`
+				Activate bool                  `json:"activate"`
+				Profile  system.GamepadProfile `json:"profile"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+				w.WriteHeader(http.StatusBadRequest)
+				_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": err.Error()})
+				return
+			}
+			switch strings.ToLower(req.Action) {
+			case "select":
+				_ = json.NewEncoder(w).Encode(system.SelectGamepadProfile(req.ID))
+			case "delete":
+				_ = json.NewEncoder(w).Encode(system.DeleteGamepadProfile(req.ID))
+			default:
+				_ = json.NewEncoder(w).Encode(system.UpsertGamepadProfile(req.Profile, req.Activate))
+			}
+		default:
+			w.WriteHeader(http.StatusMethodNotAllowed)
+		}
+	})
+
+	mux.HandleFunc("/api/kernel/gamepad/lightbar", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		if r.Method != http.MethodPost {
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
+		var req struct {
+			Index      int    `json:"index"`
+			Hex        string `json:"hex"`
+			R          uint8  `json:"r"`
+			G          uint8  `json:"g"`
+			B          uint8  `json:"b"`
+			Brightness int    `json:"brightness"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		if req.Hex != "" {
+			req.R, req.G, req.B = system.ParseHexRGB(req.Hex)
+		}
+		if req.Brightness < 0 || req.Brightness > 100 {
+			w.WriteHeader(http.StatusBadRequest)
+			_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error": "Яркость от 0 до 100"})
+			return
+		}
+		_ = json.NewEncoder(w).Encode(system.ApplyNativeGamepadLightbar(req.Index, req.R, req.G, req.B, req.Brightness))
+	})
+
+	mux.HandleFunc("/api/kernel/gamepad/rumble", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		if r.Method != http.MethodPost {
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
+		var req struct {
+			Index      int   `json:"index"`
+			Left       uint8 `json:"left"`
+			Right      uint8 `json:"right"`
+			DurationMs int   `json:"duration_ms"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(system.ApplyNativeGamepadRumble(req.Index, req.Left, req.Right, req.DurationMs))
+	})
+
+	mux.HandleFunc("/api/kernel/gamepad/emulation", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		if r.Method != http.MethodPost {
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
+		var req struct {
+			Enabled bool `json:"enabled"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(system.SetGamepadEmulationMode(req.Enabled))
+	})
+}
+
+func registerAppCapture(mux *http.ServeMux) {
 	// Luma OS 1.7.2B: Instant Live Screen Capture for Unified Luma Screen Search (ZERO double data-URI prefix, supports pre-captured frame & JPEG mode!)
 	mux.HandleFunc("/api/kernel/capture/screen-now", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
@@ -1173,27 +1179,37 @@ func registerNitrogen16Routes(mux *http.ServeMux, kernel *LumaKernel, notifBridg
 			"height":       height,
 		})
 	})
+}
 
-	// Luma OS 1.6.2: Luma Обвести для поиска (Lens OCR + Dominant Colors + Translation + Live Web Search)
-	mux.HandleFunc("/api/kernel/lens/search", func(w http.ResponseWriter, r *http.Request) {
+func registerAppAssist(mux *http.ServeMux) {
+	mux.HandleFunc("/api/kernel/ai/assist", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		if r.Method != http.MethodPost {
 			w.WriteHeader(http.StatusMethodNotAllowed)
 			return
 		}
-		var req LumaLensSearchRequest
+		var req struct {
+			App      string `json:"app"`
+			Action   string `json:"action"`
+			Content  string `json:"content"`
+			Prompt   string `json:"prompt"`
+			Filename string `json:"filename"`
+		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			w.WriteHeader(http.StatusBadRequest)
 			_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": err.Error()})
 			return
 		}
-		var trashRef *LumaTrashStore
-		if kernel != nil {
-			trashRef = kernel.trash
-		}
-		_ = json.NewEncoder(w).Encode(handleLumaLensSearch(req, kernel, trashRef))
+		res := ai.RunAI20Chat(ai.AI20ChatRequest{
+			Message: strings.TrimSpace(req.App + " " + req.Action + ": " + req.Prompt + "\n" + req.Content),
+			Mode:    "assistant",
+		}, getCachedCurrencyRates)
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{
+			"ok":      res.OK,
+			"reply":   res.Reply,
+			"result":  res.Reply,
+			"model":   res.Model,
+			"actions": res.ActionsExecuted,
+		})
 	})
-
-	// Luma OS 1.6.2b: 100% Native Wi-Fi & Bluetooth Picker/Connect Routes
-	registerConnectivity162bRoutes(mux, kernel)
 }

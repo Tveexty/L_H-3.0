@@ -9,7 +9,7 @@ import { usePhoneFeed } from './utils/phoneFeed';
  */
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { addonFor, installedWindow, isMissing, refreshInstalled, useMissingApps } from './components/installedApps';
+import { addonFor, hasProgram, launchProgram, installedWindow, isMissing, refreshInstalled, useMissingApps } from './components/installedApps';
 
 
 import { LumaVoiceAssistant } from './components/LumaVoiceAssistant';
@@ -936,7 +936,10 @@ export default function App() {
   const [openCustomApps, setOpenCustomApps] = useState<{ id: string; z: number; minimized?: boolean; reloadKey: number }[]>([]);
 
   useEffect(() => {
-    void refreshInstalled().catch(() => {});
+    const refresh=()=>void refreshInstalled().catch(() => {});
+    refresh();
+    window.addEventListener('focus',refresh);
+    return ()=>window.removeEventListener('focus',refresh);
   }, []);
 
   const launchCustomSystemApp = (appId: string) => {
@@ -2945,7 +2948,7 @@ export default function App() {
       : [
           {
             id: 'clip_init_1',
-            text: 'Luma OS 2.3.0 (Atmosphere · LumaCore-RS 4.0) — Буфер обмена Luma Capsule готов к работе',
+            text: 'Luma OS 2.3.1 (Atmosphere · LumaCore-RS 4.0) — Буфер обмена Luma Capsule готов к работе',
             pinned: false,
             time: 'сейчас',
           },
@@ -3074,7 +3077,7 @@ export default function App() {
   const [githubRepoUrl, setGithubRepoUrl] = useState<string>(
     savedState?.githubRepoUrl || 'https://github.com/Tveexty/L_H-3.0'
   );
-  const [githubUpdateStatus, setGithubUpdateStatus] = useState<string>('Установлена сборка Luma OS 2.3.0 (Atmosphere · LumaCore-RS 4.0)');
+  const [githubUpdateStatus, setGithubUpdateStatus] = useState<string>('Установлена сборка Luma OS 2.3.1 (Atmosphere · LumaCore-RS 4.0)');
   const [checkingGithub, setCheckingGithub] = useState<boolean>(false);
   const [diagnosticsTime, setDiagnosticsTime] = useState<string>('Готово к проверке');
   const [cryptoKeyVersion, setCryptoKeyVersion] = useState<number>(1);
@@ -3090,7 +3093,7 @@ export default function App() {
       id: 'ev_boot',
       time: new Date().toLocaleTimeString('ru-RU'),
       source: 'LumaCore-RS 4.0',
-      message: 'Инициализация оболочки Luma OS 2.3.0 (Atmosphere), LumaCore-RS 4.0, LumaShield 3.2 Zero-Freeze и Luma AI 2.0',
+      message: 'Инициализация оболочки Luma OS 2.3.1 (Atmosphere), LumaCore-RS 4.0, LumaShield 3.2 Zero-Freeze и Luma AI 2.0',
       level: 'success',
     },
   ]);
@@ -3230,6 +3233,14 @@ export default function App() {
       return;
     }
     const addon = addonFor(rawStr === 'settings_vpn' ? 'vpn' : rawStr);
+    if (addon && hasProgram(addon.id)) {
+      setStartMenuOpen(false);
+      void launchProgram(addon.id).catch(e=>{
+        pushToast(addon.name, e.message || 'Не удалось открыть приложение', 'warning');
+        void refreshInstalled().catch(()=>{});
+      });
+      return;
+    }
     if (addon && isMissing(addon.id)) {
       showStoreProduct(addon.id);
       return openWindow('app_store');
@@ -3310,6 +3321,14 @@ export default function App() {
 
   const storeOpenRef = useRef(openWindow);
   storeOpenRef.current = openWindow;
+  useEffect(()=>{
+    const launch=(e:Event)=>{
+      const id=(e as CustomEvent<string>).detail;
+      if(hasProgram(id))storeOpenRef.current(id);
+    };
+    window.addEventListener('luma-open-program',launch);
+    return ()=>window.removeEventListener('luma-open-program',launch);
+  },[]);
   useEffect(() => {
     const show = (e: Event) => {
       const id = (e as CustomEvent<string>).detail;
@@ -11293,7 +11312,7 @@ export default function App() {
         <DexWindow
           id="settings"
           title={t('settings', 'Настройки системы')}
-          subtitle={`Luma OS ${liveSystem?.version || '2.3.0'} (${liveSystem?.is_beta ? 'Бета-тест клиент' : 'Atmosphere'} · LumaCore-RS 4.0 · Luma Glass UI)`}
+          subtitle={`Luma OS ${liveSystem?.version || '2.3.1'} (${liveSystem?.is_beta ? 'Бета-тест клиент' : 'Atmosphere'} · LumaCore-RS 4.0 · Luma Glass UI)`}
           icon={<Settings className="w-4 h-4" />}
           isDark={isDark}
           designStyle={designStyle}
@@ -14853,7 +14872,7 @@ export default function App() {
                   surfaceCls={surfaceCls}
                   btnCls={btnCls}
                   mutedCls={mutedCls}
-                  currentVersion={liveSystem?.version || '2.3.0'}
+                  currentVersion={liveSystem?.version || '2.3.1'}
                   isRunningBeta={Boolean(liveSystem?.is_beta)}
                   isPro={Boolean(editionInfo.is_pro)}
                   updateChannel={updateChannel}
@@ -14902,14 +14921,14 @@ export default function App() {
               {settingsTab === 'about' && (() => {
                 const isRunningBeta = Boolean(liveSystem?.is_beta);
                 const activeBuildVer = isRunningBeta
-                  ? (liveSystem?.version || '2.3.0')
-                  : (liveSystem?.version || '2.3.0');
+                  ? (liveSystem?.version || '2.3.1')
+                  : (liveSystem?.version || '2.3.1');
                 const proDownloadHref = isRunningBeta
                   ? `/beta/LumaOS_${activeBuildVer}_Pro.exe`
-                  : '/LumaOS_2.3.0_Pro.exe';
+                  : '/LumaOS_2.3.1_Pro.exe';
                 const baseDownloadHref = isRunningBeta
                   ? `/beta/LumaOS_${activeBuildVer}_Base.exe`
-                  : '/LumaOS_2.3.0_Base.exe';
+                  : '/LumaOS_2.3.1_Base.exe';
                 const allVersionKeys = Object.keys(versionHistory??{});
                 const filteredEntries = Object.entries(versionHistory??{}).filter(([ver]) => {
                   if (changelogFilter === 'all') return true;
@@ -14941,7 +14960,7 @@ export default function App() {
                           )}
                         </div>
                         <div className={`text-xs mt-1 leading-relaxed ${mutedCls}`}>
-                          Гибридное Rust-ядро LumaCore-RS 4.0 · Luma Store 1.5.0 · Luma Browser 3.5.0 (браузер по умолчанию, вкладки ×, импорт Chrome и Яндекс, пароли DPAPI/CSV, AI-звезда) · Luma ID SSO и фото-аватар на всех устройствах · Luma Voice (Alt+V) · CircleX Search
+                          Гибридное Rust-ядро LumaCore-RS 4.0 · Luma Store 1.5.1 · Luma Browser 3.5.0 (браузер по умолчанию, вкладки ×, импорт Chrome и Яндекс, пароли DPAPI/CSV, AI-звезда) · Luma ID SSO и фото-аватар на всех устройствах · Luma Voice (Alt+V) · CircleX Search
                         </div>
                       </div>
                       <div className="flex flex-wrap items-center gap-2">
@@ -14985,7 +15004,7 @@ export default function App() {
                         <ul className={`space-y-1 ${mutedCls}`}>
                           <li>• Гибридное ядро Rust LumaCore-RS 4.0 + вечное сохранение всех настроек на диске</li>
                           <li>• Luma Browser 3.5.0 (история, группы вкладок, шифрование паролей и офлайн-чтение)</li>
-                          <li>• Luma Store 1.5.0, Luma Cloud и Luma ID (восстановление библиотеки, файлов и профиля)</li>
+                          <li>• Luma Store 1.5.1, Luma Cloud и Luma ID (восстановление библиотеки, файлов и профиля)</li>
                           <li>• Отдельное обновление приложений с опубликованным пакетом</li>
                         </ul>
                       </div>
@@ -19887,7 +19906,7 @@ export default function App() {
                   {t('multitasking', 'Обзор окон и Мультизадачность')} · {t('desktopLabel', 'Стол')} {activeDesktop}
                 </div>
                 <div className="text-xs font-mono text-zinc-400">
-                  Luma OS {liveSystem?.is_beta ? `Beta ${liveSystem.version}` : liveSystem?.version || '2.3.0'} · Space — Luma Peek · Alt+W — Обзор · Ctrl+Shift+C — CircleX Search
+                  Luma OS {liveSystem?.is_beta ? `Beta ${liveSystem.version}` : liveSystem?.version || '2.3.1'} · Space — Luma Peek · Alt+W — Обзор · Ctrl+Shift+C — CircleX Search
                 </div>
               </div>
             </div>
@@ -20588,7 +20607,7 @@ export default function App() {
             <div className={`p-3 rounded-xl border border-emerald-500/35 bg-emerald-500/10 text-[11px] flex items-start gap-2`}>
               <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
               <span>
-                Текущая сборка <b>{liveSystem?.version || '2.3.0'}</b> будет автоматически сохранена в <code>%APPDATA%/LumaOS/versions</code>, а все ваши виджеты, папки, обои и настройки останутся на месте.
+                Текущая сборка <b>{liveSystem?.version || '2.3.1'}</b> будет автоматически сохранена в <code>%APPDATA%/LumaOS/versions</code>, а все ваши виджеты, папки, обои и настройки останутся на месте.
               </span>
             </div>
 

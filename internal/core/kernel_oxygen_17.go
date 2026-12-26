@@ -492,16 +492,16 @@ type AudioAppSession struct {
 }
 
 type OxygenOSDState struct {
-	OK             bool   `json:"ok"`
-	CapsLock       bool   `json:"caps_lock"`
-	NumLock        bool   `json:"num_lock"`
-	ScrollLock     bool   `json:"scroll_lock"`
-	MicMuted       bool   `json:"mic_muted"`
-	Recording      bool   `json:"recording"`
-	RecordingSec   int    `json:"recording_sec"`
-	ActiveDND      bool   `json:"active_dnd"`
-	NoCompositor   bool   `json:"disable_compositor"`
-	MatchedRules   int    `json:"matched_rules"`
+	OK           bool `json:"ok"`
+	CapsLock     bool `json:"caps_lock"`
+	NumLock      bool `json:"num_lock"`
+	ScrollLock   bool `json:"scroll_lock"`
+	MicMuted     bool `json:"mic_muted"`
+	Recording    bool `json:"recording"`
+	RecordingSec int  `json:"recording_sec"`
+	ActiveDND    bool `json:"active_dnd"`
+	NoCompositor bool `json:"disable_compositor"`
+	MatchedRules int  `json:"matched_rules"`
 }
 
 var (
@@ -617,10 +617,10 @@ func registerOxygen17Routes(mux *http.ServeMux, kernel *LumaKernel, nativeRec *N
 		loadShelfItems()
 		if r.Method == http.MethodPost {
 			var req struct {
-				Action     string     `json:"action"` // add | remove | clear | copy_all | move_all | zip_all
-				Item       *ShelfItem `json:"item"`
-				ID         string     `json:"id"`
-				TargetDir  string     `json:"target_dir"`
+				Action    string     `json:"action"` // add | remove | clear | copy_all | move_all | zip_all
+				Item      *ShelfItem `json:"item"`
+				ID        string     `json:"id"`
+				TargetDir string     `json:"target_dir"`
 			}
 			if err := json.NewDecoder(io.LimitReader(r.Body, 16*1024*1024)).Decode(&req); err != nil {
 				w.WriteHeader(http.StatusBadRequest)
@@ -769,22 +769,7 @@ func registerOxygen17Routes(mux *http.ServeMux, kernel *LumaKernel, nativeRec *N
 		_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "pid": req.PID})
 	})
 
-	mux.HandleFunc("/api/kernel/audio/mic-mute", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		var req struct {
-			Muted *bool `json:"muted"`
-		}
-		_ = json.NewDecoder(r.Body).Decode(&req)
-		oxygenMicMu.Lock()
-		next := !oxygenMicMuted
-		if req.Muted != nil {
-			next = *req.Muted
-		}
-		oxygenMicMuted = next
-		oxygenMicMu.Unlock()
-		_ = toggleMicMuteOS(next)
-		_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "mic_muted": next})
-	})
+	registerAppMic(mux)
 
 	// 5. Smart Clipboard Auto-OCR & Plain-Text Paste (Ctrl+Shift+V)
 	mux.HandleFunc("/api/kernel/clipboard/ocr", func(w http.ResponseWriter, r *http.Request) {
@@ -861,5 +846,28 @@ func registerOxygen17Routes(mux *http.ServeMux, kernel *LumaKernel, nativeRec *N
 			NoCompositor: rt.ActiveDisableCompositor,
 			MatchedRules: len(rt.MatchedRuleNames),
 		})
+	})
+}
+
+func registerAppMic(mux *http.ServeMux) {
+	mux.HandleFunc("/api/kernel/audio/mic-mute", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		var req struct {
+			Muted *bool `json:"muted"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		oxygenMicMu.Lock()
+		next := !oxygenMicMuted
+		if req.Muted != nil {
+			next = *req.Muted
+		}
+		if err := toggleMicMuteOS(next); err != nil {
+			oxygenMicMu.Unlock()
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": err.Error()})
+			return
+		}
+		oxygenMicMuted = next
+		oxygenMicMu.Unlock()
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "mic_muted": next})
 	})
 }

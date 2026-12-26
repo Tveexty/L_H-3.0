@@ -74,7 +74,7 @@ export const LumaCutStudioWindow: React.FC<LumaCutStudioWindowProps> = ({ isDark
   ]);
   const [brushStrokes, setBrushStrokes] = useState<BrushStroke[]>([]);
 
-  // Broadcast Studio H26.12.13 Direct Recordings Importer
+  // Broadcast Studio Direct Recordings Importer
   const [bcPickerOpen, setBcPickerOpen] = useState(false);
   const [bcRecordings, setBcRecordings] = useState<{ name: string; size_bytes: number; ext: string }[]>([]);
   const [bcLoading, setBcLoading] = useState(false);
@@ -145,7 +145,7 @@ export const LumaCutStudioWindow: React.FC<LumaCutStudioWindowProps> = ({ isDark
     'EditPilot · команды готов! Попробуйте: «сделай ч/б», «формат 9:16», «включи глитч», «добавь титр Привет», «ускорь в 2 раза», «разрежь», «аватар»',
   ]);
   const [aiGenPrompt, setAiGenPrompt] = useState('Неоновый киберпанк город под дождём');
-  const [scriptText, setScriptText] = useState('Привет! Это видео собрано в Luma Cut Studio H26.12.13.\nЗдесь есть 18 LUT, маски, ключи, озвучка и ИИ.\nПодписывайся и пробуй прямо сейчас!');
+  const [scriptText, setScriptText] = useState('Привет! Это видео собрано в Luma Cut Studio.\nЗдесь есть 18 LUT, маски, ключи, озвучка и ИИ.\nПодписывайся и пробуй прямо сейчас!');
   const [avatarEnabled, setAvatarEnabled] = useState(false);
   const [avatarName, setAvatarName] = useState('Ведущий');
 
@@ -166,7 +166,7 @@ export const LumaCutStudioWindow: React.FC<LumaCutStudioWindowProps> = ({ isDark
   const [exportBitrate, setExportBitrate] = useState<2 | 5 | 10 | 15 | 25>(10);
   const [exporting, setExporting] = useState(false);
   const [exportProgress, setExportProgress] = useState(0);
-  const [statusMsg, setStatusMsg] = useState('Luma Cut Studio H26.12.13 · проект открыт');
+  const [statusMsg, setStatusMsg] = useState('Luma Cut Studio · проект открыт');
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const mediaElementsRef = useRef<Record<string, HTMLVideoElement | HTMLImageElement>>({});
@@ -727,7 +727,7 @@ export const LumaCutStudioWindow: React.FC<LumaCutStudioWindowProps> = ({ isDark
         ctx.restore();
       });
 
-      // 7) Live Audio Spectrum Visualizer Overlay (Cut Studio H26.12.13)
+      // 7) Live Audio Spectrum Visualizer Overlay (Cut Studio)
       if (fxSpectrum) {
         const bars = 28;
         const barW = Math.max(4, (W * 0.68) / bars);
@@ -2091,7 +2091,7 @@ export const LumaCutStudioWindow: React.FC<LumaCutStudioWindowProps> = ({ isDark
           <div className={`h-48 shrink-0 border-t flex flex-col overflow-hidden ${panelBg}`}>
             <div className="px-3 py-1 border-b border-white/10 flex items-center justify-between text-[11px] shrink-0 gap-2">
               <div className="flex items-center gap-3 font-mono truncate">
-                <span className="text-cyan-300 font-bold">ТАЙМЛАЙН H26.12.13</span>
+                <span className="text-cyan-300 font-bold">ТАЙМЛАЙН</span>
                 <span className={subText}>V1 · V2 (PiP) · T1 · A1 · 🚩 Глав: {chapterMarkers.length} · ◆ Биты: {beatMarkers.length}</span>
               </div>
               <div className="flex items-center gap-1 shrink-0">

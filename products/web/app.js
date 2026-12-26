@@ -1842,13 +1842,13 @@ if (location.hostname === 'client.luma.invalid')
     }
   });
 
-async function shell(operation, id = '', data) {
+async function shell(operation, id = '', data, program = false) {
   const browser = id === 'browser';
   let value;
   if (embedded) {
     const url = browser
       ? '/api/kernel/browser/standalone'
-      : '/api/kernel/store/' + operation + '?id=' + encodeURIComponent(id);
+      : '/api/kernel/store/' + operation + '?id=' + encodeURIComponent(id) + (program ? '&format=exe' : '');
     const r = await fetch(
       url,
       operation === 'apps'
@@ -1879,7 +1879,7 @@ async function shell(operation, id = '', data) {
         reject(Error('Нет ответа от системы'));
       }, 22000);
       pending.set(n, { resolve, reject, timer });
-      send({ ticket: n, operation, id, data: encoded });
+      send({ ticket: n, operation, id, data: encoded, program });
     });
   }
   if (value?.ok === false)
@@ -1887,6 +1887,7 @@ async function shell(operation, id = '', data) {
   return value;
 }
 
+let desktopPrograms = null, portable = {};
 let syncNumber = 0;
 async function inventory() {
   if (!desktop()) return;
@@ -1902,6 +1903,10 @@ async function inventory() {
   ]);
   if (n !== syncNumber) return;
   connected = state?.format === 1;
+  if (connected) {
+    desktopPrograms = Array.isArray(state.programs) ? new Set(state.programs) : null;
+    portable = state.portable || {};
+  }
   standaloneFallback = Boolean(state?.standaloneFallback);
   const mergedInstalled = { ...(host.installed || {}) };
   if (connected && state.installed) {
@@ -1970,6 +1975,7 @@ async function manage(op, p) {
   try {
     if (op === 'open') {
       if(window.Luma)return storeAction('launch',p.id);
+      if(desktopPrograms?.has(p.id))return await shell('launch',p.id);
       if (embedded) {
         window.parent.postMessage(
           { launch: browser ? 'luma_browser' : p.id },
@@ -2053,11 +2059,38 @@ function userApps() {
     : '';
 }
 
+// A separate signed channel keeps older shells on compatible .luma modules.
+// A local signed feed and adjacent Apps folder also work without the network.
+async function desktopFeed() {
+  const byId = new Map();
+  const sources = [
+    fetch('desktop.json').then(r=>r.json()),
+    Promise.resolve().then(()=>JSON.parse(local.programFeed||'null')),
+    fetch(mainRoot+'products/desktop.json',{cache:'no-store',credentials:'omit',signal:AbortSignal.timeout(4500)}).then(r=>r.json()),
+  ];
+  const results=await Promise.allSettled(sources);
+  for (const [i,result] of results.entries()) {
+    if(result.status!=='fulfilled'||!result.value)continue;
+    try {
+      const list=await checked(result.value);
+      for(const p of list) {
+        if(!p.standalone||p.kind!=='addon'||p.platform!=='windows'||!p.file.endsWith('.exe'))continue;
+        const previous=byId.get(p.id);
+        if(!previous||cmpVersion(p.version,previous.version)>0)
+          byId.set(p.id,{...p,baseUrl:mainRoot});
+      }
+      if(i===2)local.programFeed=JSON.stringify(result.value);
+    } catch { /* Reject an invalid feed while retaining verified local releases. */ }
+  }
+  return [...byId.values()];
+}
+
 async function update() {
   const windows = desktop(),
     key = windows ? 'desktopCatalog' : 'catalog';
   const feed = windows ? 'windows.json' : 'catalog.json';
   const synced = inventory();
+  const programs = windows && (embedded || host.nativeStore) ? desktopFeed() : Promise.resolve([]);
   // The Preview package has a separate SSO group and only offers its bundled mobile builds.
   if (host.preview && window.Luma) {
     const doc = await (await fetch('preview.json')).json();
@@ -2165,6 +2198,9 @@ async function update() {
     merged.set(`${p.id}|${p.platform}|${p.channel}`, p);
   for (const p of livePkgs)
     merged.set(`${p.id}|${p.platform}|${p.channel}`, p);
+  await synced;
+  if(desktopPrograms) for(const program of await programs)
+    merged.set([program.id,program.platform,program.channel].join('|'),program);
   packages = [...merged.values()];
   for(const old of signedPkgs){
     const latest=merged.get([old.id,old.platform,old.channel].join('|'));
@@ -2749,7 +2785,7 @@ function catalog() {
       icon('shield') +
       esc(catalogStatus) +
       (standaloneFallback
-        ? ' · Автономная установка .luma активна'
+        ? ' · Установка приложений доступна без запуска Luma OS'
         : '') +
       '</div>';
   }
@@ -3005,7 +3041,8 @@ async function save(j) {
     renderQueue();
     updateIconProgress(j.p, 96);
     try {
-      await shell('install', j.p.id, j.data);
+      if(j.bundled)await shell('install-local',j.p.id);
+      else await shell('install', j.p.id, j.data, !!j.p.standalone);
     } finally {
       j.installing = false;
       renderQueue();
@@ -3086,6 +3123,14 @@ async function pump() {
   if (!j) return;
   busy = true;
   try {
+    if(j.p.standalone && portable[j.p.id]===j.p.version) {
+      j.bundled=true;
+      j.done=true;
+      j.count=j.p.size;
+      j.state='Установка из комплекта';
+      await save(j);
+      return;
+    }
     j.controller = new AbortController();
     j.state = 'Загрузка';
     renderQueue();

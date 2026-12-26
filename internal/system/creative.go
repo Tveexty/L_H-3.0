@@ -252,7 +252,7 @@ func (j *studioJob) close(commit bool) error {
 	return nil
 }
 
-func registerCreative(mux *http.ServeMux) {
+func registerCreative(mux *http.ServeMux) func() {
 	var jobs sync.Map
 	var count atomic.Int32
 	drop := func(id string) {
@@ -391,4 +391,17 @@ func registerCreative(mux *http.ServeMux) {
 		}
 		send(200, map[string]any{"ok": true, "frames": j.frames.Load(), "time": j.outputTime.Load(), "name": j.file})
 	})
+	// Close unfinished pipes when a standalone window is dismissed during recording.
+	return func() {
+		jobs.Range(func(key, value any) bool {
+			j := value.(*studioJob)
+			j.Lock()
+			if !j.closed {
+				_ = j.close(j.writer != nil && j.file != "")
+			}
+			j.Unlock()
+			drop(key.(string))
+			return true
+		})
+	}
 }

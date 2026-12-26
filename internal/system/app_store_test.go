@@ -6,6 +6,7 @@ import (
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/sha256"
+	"encoding/binary"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -104,5 +105,61 @@ func TestPublishedPackages(t *testing.T) {
 	}
 	if inv := appInventory(); len(inv.Missing) != 0 || len(inv.Installed) != 14 {
 		t.Fatal(inv)
+	}
+}
+
+func TestDesktopLifecycle(t *testing.T) {
+	isolatedConfig(t)
+	old := releaseKey
+	t.Cleanup(func() { releaseKey = old })
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	releaseKey = &key.PublicKey
+	sign := func(version string) []byte {
+		meta := []byte(`{"id":"office_suite","format":2,"version":"` + version + `"}`)
+		data := append([]byte("MZ program"), meta...)
+		data = binary.LittleEndian.AppendUint32(data, uint32(len(meta)))
+		data = append(data, programMagic...)
+		digest := sha256.Sum256(data)
+		r, s, err := ecdsa.Sign(rand.Reader, key, digest[:])
+		if err != nil {
+			t.Fatal(err)
+		}
+		return append(append(data, r.FillBytes(make([]byte, 32))...), s.FillBytes(make([]byte, 32))...)
+	}
+	mux := http.NewServeMux()
+	RegisterAppStoreRoutes(mux, func(string) bool { return true })
+	post := func(action, id string, data []byte, ok bool) {
+		t.Helper()
+		w := httptest.NewRecorder()
+		req := httptest.NewRequest("POST", "/api/kernel/store/"+action+"?format=exe&id="+id, bytes.NewReader(data))
+		req.Header.Set("Content-Type", "application/octet-stream")
+		mux.ServeHTTP(w, req)
+		if (w.Code == 200) != ok {
+			t.Fatalf("%s %s: %d %s", action, id, w.Code, w.Body)
+		}
+	}
+	const id = "office_suite"
+	current := sign("9.1.0")
+	post("install", "calculator", current, false)
+	post("install", id, sign("1.0.0"), false)
+	post("install", id, current, true)
+	post("install", id, sign("9.0.0"), false)
+	current[5] ^= 1
+	post("install", id, current, false)
+	if v, e := programStatus(id, false); e != nil || v != "9.1.0" {
+		t.Fatal(v, e)
+	}
+	path, _ := programPath(id)
+	if err = os.WriteFile(path, current, 0600); err != nil {
+		t.Fatal(err)
+	}
+	post("launch", id, nil, false)
+	post("install", id, sign("9.2.0"), true)
+	post("uninstall", id, nil, true)
+	if _, err = os.Stat(path); !os.IsNotExist(err) {
+		t.Fatal("file retained")
 	}
 }

@@ -13,7 +13,7 @@ namespace LumaClient;
 // Connects standalone Luma Store to the active Luma OS shell on ANY fallback port
 // (49216..49240 via shell_port.json + probing), attaches X-Luma-Token explicitly,
 // and falls back to direct ECDSA P-256 verified .luma package management when Luma OS is closed.
-internal sealed class ShellPackages : IDisposable
+internal sealed partial class ShellPackages : IDisposable
 {
     const int PackageLimit = 2 * 1024 * 1024;
     static readonly Regex SafeId = new(@"^[a-z0-9_]{0,64}$", RegexOptions.Compiled);
@@ -155,9 +155,23 @@ internal sealed class ShellPackages : IDisposable
     {
         var installed = new Dictionary<string, string>(StringComparer.Ordinal);
         var missing = new List<string>();
+        var programs = new List<string>();
+        var portable = new Dictionary<string,string>();
         var damaged = new List<string>();
         foreach (var id in minAddonVersions.Keys)
         {
+            try {if(ProgramVersion(id,true) is string bundle)portable[id]=bundle;}
+            catch(Exception e){System.Diagnostics.Debug.WriteLine(e.Message);}
+            try
+            {
+                if(ProgramVersion(id,false) is string v)
+                {
+                    installed[id]=v;
+                    programs.Add(id);
+                    continue;
+                }
+            }
+            catch {damaged.Add(id);}
             var path = AddonPath(id);
             if (!File.Exists(path))
             {
@@ -192,6 +206,7 @@ internal sealed class ShellPackages : IDisposable
         {
             format = 1,
             installed,
+            programs, portable,
             uninstalled_ids = missing,
             damaged,
             standaloneFallback = true
@@ -325,8 +340,15 @@ internal sealed class ShellPackages : IDisposable
             var op = message.GetProperty("operation").GetString() ?? "";
             var id = message.TryGetProperty("id", out var idEl) ? idEl.GetString() ?? "" : "";
             if (!SafeId.IsMatch(id)) throw new InvalidDataException("Неверный идентификатор");
-            if (op is not ("apps" or "install" or "launch" or "uninstall"))
+            if (op is not ("apps" or "install" or "install-local" or "launch" or "uninstall"))
                 throw new InvalidDataException("Неизвестная операция");
+
+            if(op=="apps" && id=="")return new {ticket,result=LocalInventory()};
+            if(op=="install-local" && !Programs.ContainsKey(id))throw new InvalidDataException("Неизвестное приложение");
+            if(Programs.ContainsKey(id) && (op=="install-local" ||
+                (op=="install" && message.TryGetProperty("program",out var kind) && kind.ValueKind==JsonValueKind.True) ||
+                ((op=="launch"||op=="uninstall") && File.Exists(ProgramPath(id)))))
+                return new {ticket,result=ProgramAction(op,id,message)};
 
             bool browser = id == "browser";
             string relPath = browser ? "api/kernel/browser/standalone" : $"api/kernel/store/{op}?id={id}";
@@ -390,6 +412,7 @@ internal sealed class ShellPackages : IDisposable
                 _ => new { ticket, error = "Неизвестная операция" }
             };
         }
+        catch (IOException) {return new {ticket,error="Проверьте файл и закройте запущенное приложение перед обновлением или удалением."};}
         catch (Exception ex) when (ex is InvalidOperationException or InvalidDataException)
         {
             return new { ticket, error = ex.Message };

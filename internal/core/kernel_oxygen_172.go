@@ -23,9 +23,10 @@ import (
 // ==================== SYSTEM-WIDE FILE HANDLERS, MARKET RATES & SUPERDEVICE ECOSYSTEM ====================
 
 // KernelEdition / KernelChannel / KernelBetaVersion are injected at build time via -ldflags:
-//   Stable Pro:  -X main.KernelEdition=pro
-//   Stable Base: -X main.KernelEdition=base
-//   Beta Pro:    -X main.KernelEdition=pro -X github.com/Tveexty/L_H-3.0/internal/core.KernelChannel=beta -X github.com/Tveexty/L_H-3.0/internal/core.KernelBetaVersion=H26.12.1
+//
+//	Stable Pro:  -X main.KernelEdition=pro
+//	Stable Base: -X main.KernelEdition=base
+//	Beta Pro:    -X main.KernelEdition=pro -X github.com/Tveexty/L_H-3.0/internal/core.KernelChannel=beta -X github.com/Tveexty/L_H-3.0/internal/core.KernelBetaVersion=H26.12.1
 var (
 	KernelEdition     = "pro"
 	KernelChannel     = "stable" // "stable" (2.x.x) | "beta" (H26.12.x)
@@ -504,15 +505,15 @@ func buildSuperDeviceSnapshot(kernel *LumaKernel) map[string]interface{} {
 		hostName = "Luma PC"
 	}
 	return map[string]interface{}{
-		"ok":          true,
-		"host_name":   hostName,
-		"edition":     getEditionDisplayName(),
-		"is_pro":      isProEdition(),
-		"pair_url":    oxy["pair_url"],
-		"pin":         oxy["pin"],
-		"nodes":       nodes,
-		"connected":   len(nodes),
-		"updated_at":  time.Now().Format("15:04:05"),
+		"ok":         true,
+		"host_name":  hostName,
+		"edition":    getEditionDisplayName(),
+		"is_pro":     isProEdition(),
+		"pair_url":   oxy["pair_url"],
+		"pin":        oxy["pin"],
+		"nodes":      nodes,
+		"connected":  len(nodes),
+		"updated_at": time.Now().Format("15:04:05"),
 	}
 }
 
@@ -535,134 +536,7 @@ func registerOxygen172Routes(mux *http.ServeMux, kernel *LumaKernel) {
 		_ = json.NewEncoder(w).Encode(res)
 	})
 
-	// 2. Serve Local Raw Files (Photos / Images / Media / Text) Directly Inside Luma OS Apps!
-	mux.HandleFunc("/api/kernel/fs/raw-file", func(w http.ResponseWriter, r *http.Request) {
-		rawPath := strings.TrimSpace(r.URL.Query().Get("path"))
-		if rawPath == "" {
-			http.Error(w, "missing path", http.StatusBadRequest)
-			return
-		}
-		if strings.HasPrefix(rawPath, "~") {
-			if home, err := os.UserHomeDir(); err == nil {
-				rawPath = filepath.Join(home, strings.TrimPrefix(rawPath, "~"))
-			}
-		}
-		info, err := os.Stat(rawPath)
-		if err != nil || info.IsDir() {
-			http.Error(w, "file not found", http.StatusNotFound)
-			return
-		}
-		ext := strings.ToLower(filepath.Ext(rawPath))
-		ct := mime.TypeByExtension(ext)
-		if ct == "" {
-			switch ext {
-			case ".webp":
-				ct = "image/webp"
-			case ".png":
-				ct = "image/png"
-			case ".jpg", ".jpeg":
-				ct = "image/jpeg"
-			case ".gif":
-				ct = "image/gif"
-			case ".bmp":
-				ct = "image/bmp"
-			case ".svg":
-				ct = "image/svg+xml"
-			case ".avif":
-				ct = "image/avif"
-			default:
-				ct = "application/octet-stream"
-			}
-		}
-		w.Header().Set("Content-Type", ct)
-		w.Header().Set("Cache-Control", "no-store")
-		http.ServeFile(w, r, rawPath)
-	})
-
-	// 3. Luma Photo Studio Save Endpoint (Overwrite or Save As PNG/JPG/WebP)
-	mux.HandleFunc("/api/kernel/photo/save", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		if r.Method != http.MethodPost {
-			w.WriteHeader(http.StatusMethodNotAllowed)
-			return
-		}
-		var req struct {
-			Path        string `json:"path"`
-			FileName    string `json:"file_name"`
-			ImageBase64 string `json:"image_base64"`
-			Format      string `json:"format"` // png | jpeg | webp
-			Overwrite   bool   `json:"overwrite"`
-			SendToPhone bool   `json:"send_to_phone"`
-		}
-		if err := json.NewDecoder(io.LimitReader(r.Body, 45*1024*1024)).Decode(&req); err != nil {
-			w.WriteHeader(http.StatusBadRequest)
-			_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": err.Error()})
-			return
-		}
-		rawB64 := strings.TrimSpace(req.ImageBase64)
-		if idx := strings.Index(rawB64, ","); idx >= 0 {
-			rawB64 = rawB64[idx+1:]
-		}
-		data, err := base64.StdEncoding.DecodeString(rawB64)
-		if err != nil || len(data) == 0 {
-			w.WriteHeader(http.StatusBadRequest)
-			_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": "invalid image base64"})
-			return
-		}
-
-		ext := ".png"
-		switch strings.ToLower(strings.TrimSpace(req.Format)) {
-		case "jpg", "jpeg":
-			ext = ".jpg"
-		case "webp":
-			ext = ".webp"
-		}
-
-		targetPath := strings.TrimSpace(req.Path)
-		if targetPath == "" || !req.Overwrite {
-			home, _ := os.UserHomeDir()
-			saveDir := filepath.Join(home, "Pictures", "Luma Photo Studio")
-			if targetPath != "" {
-				if d := filepath.Dir(targetPath); d != "" && d != "." {
-					saveDir = d
-				}
-			}
-			_ = os.MkdirAll(saveDir, 0o755)
-			baseName := strings.TrimSpace(req.FileName)
-			if baseName == "" && targetPath != "" {
-				orig := filepath.Base(targetPath)
-				baseName = strings.TrimSuffix(orig, filepath.Ext(orig)) + "_luma_edit" + ext
-			}
-			if baseName == "" {
-				baseName = fmt.Sprintf("LumaPhoto_%s%s", time.Now().Format("20060102_150405"), ext)
-			}
-			if filepath.Ext(baseName) == "" {
-				baseName += ext
-			}
-			targetPath = filepath.Join(saveDir, filepath.Base(baseName))
-		} else {
-			_ = os.MkdirAll(filepath.Dir(targetPath), 0o755)
-		}
-
-		if err := os.WriteFile(targetPath, data, 0o644); err != nil {
-			w.WriteHeader(http.StatusInternalServerError)
-			_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": err.Error()})
-			return
-		}
-
-		// Optionally push straight to Luma Connect Phone with Luma OSWave!
-		if req.SendToPhone {
-			addFileToOxygenOutbox(targetPath)
-		}
-
-		_ = json.NewEncoder(w).Encode(map[string]interface{}{
-			"ok":          true,
-			"path":        targetPath,
-			"name":        filepath.Base(targetPath),
-			"size":        len(data),
-			"preview_url": "/api/kernel/fs/raw-file?path=" + urlQueryEscapeSimple(targetPath) + fmt.Sprintf("&t=%d", time.Now().UnixMilli()),
-		})
-	})
+	registerAppPhoto(mux)
 
 	// 4. System-Wide Default File & Explorer Handler Associations (Photos / Explorer / Code -> Luma OS!)
 	mux.HandleFunc("/api/kernel/system-handlers", func(w http.ResponseWriter, r *http.Request) {
@@ -1016,4 +890,135 @@ func notifyStoreChange(id string) bool {
 		}
 	}
 	return sent
+}
+
+func registerAppPhoto(mux *http.ServeMux) {
+	// 2. Serve Local Raw Files (Photos / Images / Media / Text) Directly Inside Luma OS Apps!
+	mux.HandleFunc("/api/kernel/fs/raw-file", func(w http.ResponseWriter, r *http.Request) {
+		rawPath := strings.TrimSpace(r.URL.Query().Get("path"))
+		if rawPath == "" {
+			http.Error(w, "missing path", http.StatusBadRequest)
+			return
+		}
+		if strings.HasPrefix(rawPath, "~") {
+			if home, err := os.UserHomeDir(); err == nil {
+				rawPath = filepath.Join(home, strings.TrimPrefix(rawPath, "~"))
+			}
+		}
+		info, err := os.Stat(rawPath)
+		if err != nil || info.IsDir() {
+			http.Error(w, "file not found", http.StatusNotFound)
+			return
+		}
+		ext := strings.ToLower(filepath.Ext(rawPath))
+		ct := mime.TypeByExtension(ext)
+		if ct == "" {
+			switch ext {
+			case ".webp":
+				ct = "image/webp"
+			case ".png":
+				ct = "image/png"
+			case ".jpg", ".jpeg":
+				ct = "image/jpeg"
+			case ".gif":
+				ct = "image/gif"
+			case ".bmp":
+				ct = "image/bmp"
+			case ".svg":
+				ct = "image/svg+xml"
+			case ".avif":
+				ct = "image/avif"
+			default:
+				ct = "application/octet-stream"
+			}
+		}
+		w.Header().Set("Content-Type", ct)
+		w.Header().Set("Cache-Control", "no-store")
+		http.ServeFile(w, r, rawPath)
+	})
+
+	// 3. Luma Photo Studio Save Endpoint (Overwrite or Save As PNG/JPG/WebP)
+	mux.HandleFunc("/api/kernel/photo/save", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		if r.Method != http.MethodPost {
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
+		var req struct {
+			Path        string `json:"path"`
+			FileName    string `json:"file_name"`
+			ImageBase64 string `json:"image_base64"`
+			Format      string `json:"format"` // png | jpeg | webp
+			Overwrite   bool   `json:"overwrite"`
+			SendToPhone bool   `json:"send_to_phone"`
+		}
+		if err := json.NewDecoder(io.LimitReader(r.Body, 45*1024*1024)).Decode(&req); err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": err.Error()})
+			return
+		}
+		rawB64 := strings.TrimSpace(req.ImageBase64)
+		if idx := strings.Index(rawB64, ","); idx >= 0 {
+			rawB64 = rawB64[idx+1:]
+		}
+		data, err := base64.StdEncoding.DecodeString(rawB64)
+		if err != nil || len(data) == 0 {
+			w.WriteHeader(http.StatusBadRequest)
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": "invalid image base64"})
+			return
+		}
+
+		ext := ".png"
+		switch strings.ToLower(strings.TrimSpace(req.Format)) {
+		case "jpg", "jpeg":
+			ext = ".jpg"
+		case "webp":
+			ext = ".webp"
+		}
+
+		targetPath := strings.TrimSpace(req.Path)
+		if targetPath == "" || !req.Overwrite {
+			home, _ := os.UserHomeDir()
+			saveDir := filepath.Join(home, "Pictures", "Luma Photo Studio")
+			if targetPath != "" {
+				if d := filepath.Dir(targetPath); d != "" && d != "." {
+					saveDir = d
+				}
+			}
+			_ = os.MkdirAll(saveDir, 0o755)
+			baseName := strings.TrimSpace(req.FileName)
+			if baseName == "" && targetPath != "" {
+				orig := filepath.Base(targetPath)
+				baseName = strings.TrimSuffix(orig, filepath.Ext(orig)) + "_luma_edit" + ext
+			}
+			if baseName == "" {
+				baseName = fmt.Sprintf("LumaPhoto_%s%s", time.Now().Format("20060102_150405"), ext)
+			}
+			if filepath.Ext(baseName) == "" {
+				baseName += ext
+			}
+			targetPath = filepath.Join(saveDir, filepath.Base(baseName))
+		} else {
+			_ = os.MkdirAll(filepath.Dir(targetPath), 0o755)
+		}
+
+		if err := os.WriteFile(targetPath, data, 0o644); err != nil {
+			w.WriteHeader(http.StatusInternalServerError)
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": err.Error()})
+			return
+		}
+
+		// Optionally push straight to Luma Connect Phone with Luma OSWave!
+		if req.SendToPhone {
+			addFileToOxygenOutbox(targetPath)
+		}
+
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{
+			"ok":          true,
+			"path":        targetPath,
+			"name":        filepath.Base(targetPath),
+			"size":        len(data),
+			"preview_url": "/api/kernel/fs/raw-file?path=" + urlQueryEscapeSimple(targetPath) + fmt.Sprintf("&t=%d", time.Now().UnixMilli()),
+		})
+	})
 }

@@ -16,7 +16,7 @@ var manifest []byte
 //go:embed web/trust.txt
 var trust string
 
-type Addon struct{ ID, Alias, Version string }
+type Addon struct{ ID, Alias, Version, Name, Exe, DesktopVersion string }
 
 func Addons() map[string]Addon {
 	var list []Addon

@@ -52,8 +52,8 @@ var (
 )
 
 const (
-	KernelVersion       = "2.3.0"
-	KernelBuildTag      = "2.3.0-r1"
+	KernelVersion       = "2.3.1"
+	KernelBuildTag      = "2.3.1-r1"
 	KernelCodename      = "Atmosphere"
 	KernelEngineVersion = "4.0.0"
 	SecurityCoreVersion = "3.5"
@@ -1143,11 +1143,7 @@ func Run(edition string, distFS fs.FS, srcFS fs.FS) {
 		_ = json.NewEncoder(w).Encode(kernel.SystemSnapshot())
 	})
 
-	// Kernel Status API
-	mux.HandleFunc("/api/kernel/status", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		_ = json.NewEncoder(w).Encode(kernel.TelemetrySnapshot())
-	})
+	registerAppStatus(mux, kernel)
 
 	// Region & Geolocation Auto-Detection API (Audit 2.2: mutex-protected Detected read)
 	mux.HandleFunc("/api/kernel/location", func(w http.ResponseWriter, r *http.Request) {
@@ -1223,49 +1219,7 @@ func Run(edition string, distFS fs.FS, srcFS fs.FS) {
 		})
 	})
 
-	// Real OS Audio Volume & Mute Control API (supports absolute volume and relative delta)
-	var lastAudioVol atomic.Int32
-	lastAudioVol.Store(50)
-	mux.HandleFunc("/api/kernel/audio", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		var payload struct {
-			Volume *int `json:"volume"`
-			Delta  int  `json:"delta"`
-			Mute   bool `json:"mute"`
-		}
-		_ = json.NewDecoder(io.LimitReader(r.Body, 16*1024)).Decode(&payload)
-		targetVol := int(lastAudioVol.Load())
-		if payload.Volume != nil {
-			targetVol = *payload.Volume
-		} else if payload.Delta != 0 {
-			targetVol += payload.Delta
-		}
-		if targetVol < 0 {
-			targetVol = 0
-		}
-		if targetVol > 100 {
-			targetVol = 100
-		}
-		lastAudioVol.Store(int32(targetVol))
-		_ = kernel.probe.SetAudioVolume(targetVol, payload.Mute)
-		_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "volume": targetVol, "mute": payload.Mute})
-	})
-
-	// Real OS Power & System Action API (lock | sleep | recycle_bin)
-	mux.HandleFunc("/api/kernel/power", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		var payload struct {
-			Action string `json:"action"`
-		}
-		_ = json.NewDecoder(io.LimitReader(r.Body, 16*1024)).Decode(&payload)
-		err := kernel.probe.ExecutePowerAction(payload.Action)
-		if err != nil {
-			w.WriteHeader(http.StatusBadRequest)
-			_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": err.Error()})
-			return
-		}
-		_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "action": payload.Action})
-	})
+	registerAppScenarios(mux, kernel)
 
 	// Kernel JSON-RPC 2.0 over HTTP Bridge (Audit 2.7: bounded body)
 	mux.HandleFunc("/api/kernel/rpc", func(w http.ResponseWriter, r *http.Request) {
@@ -1331,49 +1285,6 @@ func Run(edition string, distFS fs.FS, srcFS fs.FS) {
 		_ = json.NewEncoder(w).Encode(res)
 	})
 
-	// Alias for desktop widgets & scenarios (/api/kernel/apps/launch -> kernel.LaunchTarget)
-	mux.HandleFunc("/api/kernel/apps/launch", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		var payload struct {
-			ID       string `json:"id"`
-			Name     string `json:"name"`
-			ExecPath string `json:"exec_path"`
-			Path     string `json:"path"`
-			URL      string `json:"url"`
-			Target   string `json:"target"`
-			Command  string `json:"command"`
-			Type     string `json:"type"`
-			Args     string `json:"args"`
-		}
-		_ = json.NewDecoder(io.LimitReader(r.Body, 64*1024)).Decode(&payload)
-		target := payload.ExecPath
-		if target == "" {
-			target = payload.Path
-		}
-		if target == "" {
-			target = payload.Target
-		}
-		if target == "" {
-			target = payload.URL
-		}
-		if target == "" {
-			target = payload.Command
-		}
-		if target == "" {
-			target = payload.Name
-		}
-		if payload.ID == "" {
-			payload.ID = strings.ToLower(strings.ReplaceAll(target, " ", "_"))
-		}
-		res, err := kernel.LaunchTarget(payload.ID, payload.Name, target, payload.Type, payload.Args)
-		if err != nil {
-			w.WriteHeader(http.StatusBadRequest)
-			_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": err.Error()})
-			return
-		}
-		_ = json.NewEncoder(w).Encode(res)
-	})
-
 	// Compatibility aliases so widget/terminal/gesture fetches always return clean JSON instead of HTML fallback
 	mux.HandleFunc("/api/kernel/audio/volume", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
@@ -1398,16 +1309,6 @@ func Run(edition string, distFS fs.FS, srcFS fs.FS) {
 		}
 		err := kernel.probe.SetPowerPlan(plan)
 		_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": err == nil, "plan": plan})
-	})
-
-	mux.HandleFunc("/api/kernel/optimize", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		res := system.RunSystemOptimization(system.SystemOptimizeRequest184{
-			FlushDNS:  true,
-			CleanTemp: true,
-			Mode:      "balanced",
-		}, makeHostSnapshotFn(kernel))
-		_ = json.NewEncoder(w).Encode(res)
 	})
 
 	mux.HandleFunc("/api/kernel/windows/close", func(w http.ResponseWriter, r *http.Request) {
@@ -1506,40 +1407,11 @@ func Run(edition string, distFS fs.FS, srcFS fs.FS) {
 		_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "path": payload.Path})
 	})
 
-	// Native OS File / Folder Picker Dialog (Add real PC files/folders to desktop & LumaShield 3.1)
-	mux.HandleFunc("/api/kernel/pick-file", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		var payload struct {
-			Mode string `json:"mode"`
-		}
-		if r.Body != nil {
-			_ = json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&payload)
-		}
-		if payload.Mode == "" {
-			payload.Mode = strings.TrimSpace(r.URL.Query().Get("mode"))
-		}
-		if payload.Mode == "" {
-			payload.Mode = "file"
-		}
-		picked := kernel.probe.PickFile(payload.Mode)
-		_ = json.NewEncoder(w).Encode(picked)
-	})
+	registerAppPicker(mux, kernel)
 
 	startForegroundMRUTracker()
 
-	// Real Host Open Windows (MRU-sorted for Alt+Tab & displayed live on Luma OS Taskbar!)
-	mux.HandleFunc("/api/kernel/windows", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		wins := kernel.probe.ListOpenWindows()
-		if wins == nil {
-			wins = []HostWindowItem{}
-		}
-		mru := getWindowMRUSnapshot()
-		sort.SliceStable(wins, func(i, j int) bool {
-			return mru[wins[i].PID] > mru[wins[j].PID]
-		})
-		_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "windows": wins, "mru": mru})
-	})
+	registerAppWindows(mux, kernel)
 
 	// Live Window Thumbnail Previews for Alt+Tab (PrintWindow PW_RENDERFULLCONTENT — Chrome, Telegram, Games!)
 	mux.HandleFunc("/api/kernel/windows/previews", func(w http.ResponseWriter, r *http.Request) {
@@ -1643,296 +1515,9 @@ func Run(edition string, distFS fs.FS, srcFS fs.FS) {
 		})
 	})
 
-	// Close / Terminate a host process from Task Manager or Taskbar
-	mux.HandleFunc("/api/kernel/processes/kill", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		var payload struct {
-			PID   int  `json:"pid"`
-			Force bool `json:"force"`
-		}
-		_ = json.NewDecoder(r.Body).Decode(&payload)
-		err := kernel.probe.KillProcess(payload.PID, payload.Force)
-		if err != nil {
-			w.WriteHeader(http.StatusBadRequest)
-			_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": err.Error()})
-			return
-		}
-		if kernel.security != nil {
-			kernel.security.LogAudit("warn", "process", "Завершение процесса ОС", fmt.Sprintf("PID %d (force=%v)", payload.PID, payload.Force))
-		}
-		_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "pid": payload.PID})
-	})
+	registerAppTracker(mux, kernel)
 
-	// Full Windows-Grade Host Filesystem API (Luma Explorer + Storage & Files + Terminal — shows ALL files including hidden!)
-	mux.HandleFunc("/api/kernel/fs", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		var payload struct {
-			Action     string `json:"action"`
-			Path       string `json:"path"`
-			TargetPath string `json:"target_path"`
-			Name       string `json:"name"`
-			Query      string `json:"query"`
-			Content    string `json:"content"`
-			ShowHidden *bool  `json:"show_hidden"`
-			Permanent  bool   `json:"permanent"`
-			NoReplace  bool   `json:"no_replace"`
-		}
-		_ = json.NewDecoder(r.Body).Decode(&payload)
-		action := strings.ToLower(strings.TrimSpace(payload.Action))
-		if action == "" {
-			action = "ls"
-		}
-
-		// Quick Folders & All Mounted Drives
-		if action == "drives" {
-			home, _ := os.UserHomeDir()
-			_ = json.NewEncoder(w).Encode(map[string]interface{}{
-				"ok":            true,
-				"home":          home,
-				"quick_folders": kernel.probe.ListQuickFolders(),
-				"disks":         kernel.probe.Collect(LocationInfo{}).Disks,
-			})
-			return
-		}
-
-		target := resolvePath(payload.Path)
-		if payload.NoReplace && (action == "copy" || action == "move") {
-			dst := filepath.Join(resolvePath(payload.TargetPath), filepath.Base(target))
-			if _, err := os.Lstat(dst); !os.IsNotExist(err) {
-				_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error": "Путь занят или недоступен: " + dst})
-				return
-			}
-		}
-
-		switch action {
-		case "cat", "read":
-			data, err := os.ReadFile(target)
-			if err != nil {
-				_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": err.Error()})
-				return
-			}
-			if len(data) > 65536 {
-				data = data[:65536]
-			}
-			_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "path": target, "content": string(data)})
-			return
-
-		case "mkdir":
-			dirPath := target
-			if strings.TrimSpace(payload.Name) != "" {
-				dirPath = filepath.Join(target, strings.TrimSpace(payload.Name))
-			}
-			if err := os.MkdirAll(dirPath, 0o755); err != nil {
-				_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": err.Error()})
-				return
-			}
-			_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "path": dirPath})
-			return
-
-		case "newfile", "touch":
-			filePath := target
-			if strings.TrimSpace(payload.Name) != "" {
-				filePath = filepath.Join(target, strings.TrimSpace(payload.Name))
-			}
-			if err := os.WriteFile(filePath, []byte(payload.Content), 0o644); err != nil {
-				_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": err.Error()})
-				return
-			}
-			_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "path": filePath})
-			return
-
-		case "rename":
-			newName := strings.TrimSpace(payload.Name)
-			dst := resolvePath(payload.TargetPath)
-			if newName != "" {
-				dst = filepath.Join(filepath.Dir(target), newName)
-			}
-			if err := os.Rename(target, dst); err != nil {
-				_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": err.Error()})
-				return
-			}
-			_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "path": dst})
-			return
-
-		case "move":
-			dstDir := resolvePath(payload.TargetPath)
-			dst := filepath.Join(dstDir, filepath.Base(target))
-			if err := os.Rename(target, dst); err != nil {
-				// Fallback cross-device copy + delete
-				if err2 := copyPathRecursive(target, dst); err2 != nil {
-					_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": err2.Error()})
-					return
-				}
-				if err := os.RemoveAll(target); err != nil {
-					_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error": "Копия создана, исходный файл не удалён: " + err.Error()})
-					return
-				}
-			}
-			_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "path": dst})
-			return
-
-		case "copy":
-			dstDir := resolvePath(payload.TargetPath)
-			base := filepath.Base(target)
-			dst := filepath.Join(dstDir, base)
-			if dst == target {
-				ext := filepath.Ext(base)
-				stem := strings.TrimSuffix(base, ext)
-				dst = filepath.Join(dstDir, stem+"_copy"+ext)
-			}
-			if err := copyPathRecursive(target, dst); err != nil {
-				_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": err.Error()})
-				return
-			}
-			_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "path": dst})
-			return
-
-		case "delete", "rm":
-			if target == "/" || (len(target) <= 3 && strings.Contains(target, ":")) {
-				_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": "Защита от удаления корня диска"})
-				return
-			}
-			if !payload.Permanent && kernel.trash != nil {
-				item, err := kernel.trash.MoveToTrash(target)
-				if err != nil {
-					_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": err.Error()})
-					return
-				}
-				_ = json.NewEncoder(w).Encode(map[string]interface{}{
-					"ok":         true,
-					"trashed":    true,
-					"path":       target,
-					"trash_item": item,
-				})
-				return
-			}
-			if err := os.RemoveAll(target); err != nil {
-				_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": err.Error()})
-				return
-			}
-			_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "trashed": false, "path": target})
-			return
-
-		case "search":
-			q := strings.ToLower(strings.TrimSpace(payload.Query))
-			if q == "" {
-				_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "path": target, "entries": []FsEntry{}})
-				return
-			}
-			showHidden := true
-			if payload.ShowHidden != nil {
-				showHidden = *payload.ShowHidden
-			}
-			var found []FsEntry
-			visited := 0
-			_ = filepath.WalkDir(target, func(p string, d fs.DirEntry, err error) error {
-				if err != nil {
-					return nil
-				}
-				if p == target {
-					return nil
-				}
-				visited++
-				if visited > 4500 || len(found) >= 180 {
-					return filepath.SkipAll
-				}
-				name := d.Name()
-				hidden := kernel.probe.IsPathHidden(p, name)
-				if !showHidden && hidden {
-					if d.IsDir() {
-						return filepath.SkipDir
-					}
-					return nil
-				}
-				if strings.Contains(strings.ToLower(name), q) {
-					info, _ := d.Info()
-					var sz int64
-					mod := ""
-					if info != nil {
-						sz = info.Size()
-						mod = info.ModTime().Format("02.01.2006 15:04")
-					}
-					found = append(found, FsEntry{
-						Name:     name,
-						Path:     p,
-						IsDir:    d.IsDir(),
-						Size:     sz,
-						ModTime:  mod,
-						Ext:      strings.ToLower(filepath.Ext(name)),
-						IsHidden: hidden,
-					})
-				}
-				return nil
-			})
-			_ = json.NewEncoder(w).Encode(map[string]interface{}{
-				"ok":      true,
-				"path":    target,
-				"entries": found,
-			})
-			return
-		}
-
-		// Default: ls — lists ALL entries including hidden files by default!
-		showHidden := true
-		if payload.ShowHidden != nil {
-			showHidden = *payload.ShowHidden
-		}
-		entries, err := os.ReadDir(target)
-		if err != nil {
-			_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": err.Error()})
-			return
-		}
-		out := make([]FsEntry, 0, len(entries))
-		hiddenCount := 0
-		for _, e := range entries {
-			name := e.Name()
-			full := filepath.Join(target, name)
-			hidden := kernel.probe.IsPathHidden(full, name)
-			if hidden {
-				hiddenCount++
-			}
-			if !showHidden && hidden {
-				continue
-			}
-			info, _ := e.Info()
-			var sz int64
-			mod := ""
-			if info != nil {
-				sz = info.Size()
-				mod = info.ModTime().Format("02.01.2006 15:04")
-			}
-			out = append(out, FsEntry{
-				Name:     name,
-				Path:     full,
-				IsDir:    e.IsDir(),
-				Size:     sz,
-				ModTime:  mod,
-				Ext:      strings.ToLower(filepath.Ext(name)),
-				IsHidden: hidden,
-			})
-			if len(out) >= 2000 {
-				break
-			}
-		}
-		sort.Slice(out, func(i, j int) bool {
-			if out[i].IsDir != out[j].IsDir {
-				return out[i].IsDir
-			}
-			return strings.ToLower(out[i].Name) < strings.ToLower(out[j].Name)
-		})
-		parent := filepath.Dir(target)
-		if parent == target {
-			parent = ""
-		}
-		_ = json.NewEncoder(w).Encode(map[string]interface{}{
-			"ok":           true,
-			"path":         target,
-			"parent":       parent,
-			"hidden_count": hiddenCount,
-			"total_count":  len(out),
-			"entries":      out,
-		})
-	})
+	registerAppCode(mux, kernel)
 
 	// Real File / Path Properties Inspector (Size, Modified/Download Date, Exists)
 	mux.HandleFunc("/api/kernel/stat", func(w http.ResponseWriter, r *http.Request) {
@@ -1994,77 +1579,6 @@ func Run(edition string, distFS fs.FS, srcFS fs.FS) {
 			}
 		}
 		_ = json.NewEncoder(w).Encode(kernel.probe.GetBluetoothStatus())
-	})
-
-	// Real Power Plan / Battery Saver API (performance | balanced | saver)
-	mux.HandleFunc("/api/kernel/power-plan", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		var payload struct {
-			Plan string `json:"plan"`
-		}
-		_ = json.NewDecoder(r.Body).Decode(&payload)
-		if payload.Plan == "" {
-			payload.Plan = "balanced"
-		}
-		err := kernel.probe.SetPowerPlan(payload.Plan)
-		_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": err == nil, "plan": payload.Plan})
-	})
-
-	// Host Execution (for Pro Luma Terminal & Code Studio — supports structured {program, args} without shell injection!)
-	mux.HandleFunc("/api/kernel/exec", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		var payload struct {
-			Command string   `json:"command"`
-			Program string   `json:"program"`
-			Args    []string `json:"args"`
-		}
-		if err := json.NewDecoder(io.LimitReader(r.Body, 64*1024)).Decode(&payload); err != nil {
-			w.WriteHeader(http.StatusBadRequest)
-			_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "stderr": "invalid JSON", "exit_code": 1})
-			return
-		}
-		if prog := strings.TrimSpace(payload.Program); prog != "" {
-			// Audit 5.10: Direct argv execution without invoking a shell (prevents shell metacharacter injection)
-			allowedProgs := map[string]bool{
-				"python": true, "python3": true, "py": true, "node": true, "go": true,
-				"rustc": true, "cargo": true, "gcc": true, "g++": true, "java": true, "javac": true,
-			}
-			if !allowedProgs[strings.ToLower(prog)] {
-				w.WriteHeader(http.StatusForbidden)
-				_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "stderr": "program not in direct-exec allowlist", "exit_code": 1})
-				return
-			}
-			cmd := exec.Command(prog, payload.Args...)
-			var outBuf, errBuf strings.Builder
-			cmd.Stdout = &outBuf
-			cmd.Stderr = &errBuf
-			err := cmd.Run()
-			code := 0
-			if err != nil {
-				code = 1
-				if exitErr, ok := err.(*exec.ExitError); ok {
-					code = exitErr.ExitCode()
-				}
-			}
-			_ = json.NewEncoder(w).Encode(map[string]interface{}{
-				"ok":        code == 0,
-				"stdout":    outBuf.String(),
-				"stderr":    errBuf.String(),
-				"exit_code": code,
-			})
-			return
-		}
-		if strings.TrimSpace(payload.Command) == "" {
-			_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "stderr": "empty command", "exit_code": 1})
-			return
-		}
-		stdout, stderr, code := kernel.probe.ExecShell(payload.Command)
-		_ = json.NewEncoder(w).Encode(map[string]interface{}{
-			"ok":        code == 0,
-			"stdout":    stdout,
-			"stderr":    stderr,
-			"exit_code": code,
-		})
 	})
 
 	// Native Win32 Fullscreen Toggle API
@@ -2755,181 +2269,9 @@ func Run(edition string, distFS fs.FS, srcFS fs.FS) {
 		http.ServeContent(w, r, st.Name(), st.ModTime(), f)
 	})
 
-	// 15. Luma Plugin SDK v2.0 Runtime Execution Bus (real system actions for installed extensions)
-	mux.HandleFunc("/api/kernel/plugins/api", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		if r.Method == http.MethodGet {
-			_ = json.NewEncoder(w).Encode(map[string]interface{}{
-				"ok":          true,
-				"sdk_version": "2.0",
-				"runtime":     "LumaCore 1.2 Sandbox",
-				"actions": []string{
-					"sys.snapshot", "ram.optimize", "temp.clean", "net.ping",
-					"battery.health", "shield.audit", "clipboard.stats",
-					"gpu.boost", "focus.enable", "update.check",
-				},
-			})
-			return
-		}
-		var payload struct {
-			PluginID string                 `json:"plugin_id"`
-			Action   string                 `json:"action"`
-			Params   map[string]interface{} `json:"params"`
-		}
-		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
-			w.WriteHeader(http.StatusBadRequest)
-			_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": err.Error()})
-			return
-		}
-		act := strings.ToLower(strings.TrimSpace(payload.Action))
-		t0 := time.Now()
-		var result map[string]interface{}
-		switch act {
-		case "sys.snapshot":
-			s := kernel.SystemSnapshot()
-			result = map[string]interface{}{
-				"summary": fmt.Sprintf("CPU %d%% · RAM %.1f/%.1f ГБ (%d%%) · GPU %d%% (%d°C)", s.CPUPercent, s.RAMUsedGB, s.RAMTotalGB, s.RAMPercent, s.GPUPercent, s.GPUTempC),
-				"data":    s,
-			}
-		case "ram.optimize":
-			var before runtime.MemStats
-			runtime.ReadMemStats(&before)
-			runtime.GC()
-			var after runtime.MemStats
-			runtime.ReadMemStats(&after)
-			s := kernel.SystemSnapshot()
-			freedKB := int64(0)
-			if before.Alloc > after.Alloc {
-				freedKB = int64((before.Alloc - after.Alloc) / 1024)
-			}
-			result = map[string]interface{}{
-				"summary":  fmt.Sprintf("ОЗУ ядра оптимизировано (GC освободил %d КБ · Занято в системе: %.1f/%.1f ГБ)", freedKB, s.RAMUsedGB, s.RAMTotalGB),
-				"freed_kb": freedKB,
-				"ram_pct":  s.RAMPercent,
-			}
-		case "temp.clean":
-			tmpDir := os.TempDir()
-			cutoff := time.Now().Add(-12 * time.Hour)
-			var freed int64
-			removed := 0
-			entries, _ := os.ReadDir(tmpDir)
-			for _, e := range entries {
-				if strings.Contains(strings.ToLower(e.Name()), "luma") {
-					continue
-				}
-				info, err := e.Info()
-				if err != nil || info.ModTime().After(cutoff) {
-					continue
-				}
-				if err := os.RemoveAll(filepath.Join(tmpDir, e.Name())); err == nil {
-					removed++
-					freed += info.Size()
-				}
-			}
-			result = map[string]interface{}{
-				"summary": fmt.Sprintf("Проверена папка Temp: удалено %d устаревших объектов (%.2f МБ)", removed, float64(freed)/(1024*1024)),
-				"removed": removed,
-			}
-		case "net.ping":
-			host := "1.1.1.1"
-			if h, ok := payload.Params["host"].(string); ok && strings.TrimSpace(h) != "" {
-				host = strings.TrimSpace(h)
-			}
-			pt := time.Now()
-			conn, err := net.DialTimeout("tcp", net.JoinHostPort(host, "443"), 1500*time.Millisecond)
-			if err == nil {
-				_ = conn.Close()
-				ms := math.Round(float64(time.Since(pt).Microseconds())/100.0) / 10.0
-				result = map[string]interface{}{
-					"summary": fmt.Sprintf("Пинг %s: %.1f мс (канал стабилен)", host, ms),
-					"ms":      ms,
-					"host":    host,
-				}
-			} else {
-				result = map[string]interface{}{
-					"summary": fmt.Sprintf("TCP-пинг %s недоступен (офлайн или прокси)", host),
-					"host":    host,
-				}
-			}
-		case "battery.health":
-			b := kernel.probe.GetBatteryDetails()
-			if !b.Present {
-				result = map[string]interface{}{
-					"summary": "Стационарный ПК (питание от сети, АКБ отсутствует)",
-					"battery": b,
-				}
-			} else {
-				cyc := "—"
-				if b.CycleSupported {
-					cyc = strconv.Itoa(b.CycleCount)
-				}
-				result = map[string]interface{}{
-					"summary": fmt.Sprintf("АКБ %d%% (%s) · Здоровье %d%% · Циклы: %s · %s", b.Percent, b.StatusText, b.HealthPercent, cyc, b.DataSource),
-					"battery": b,
-				}
-			}
-		case "shield.audit":
-			st := kernel.security.StatusSnapshot(kernel.probe)
-			auditCount := 0
-			if logs, ok := st["audit_log"].([]SecurityAuditEvent); ok {
-				auditCount = len(logs)
-			}
-			quarCount := 0
-			if qs, ok := st["quarantine"].([]QuarantineItem); ok {
-				quarCount = len(qs)
-			}
-			score := st["score"]
-			result = map[string]interface{}{
-				"summary": fmt.Sprintf("LumaShield %s активен · Событий аудита: %d · Карантин: %d · Защита: %v/100", SecurityCoreVersion, auditCount, quarCount, score),
-				"score":   score,
-			}
-		case "clipboard.stats":
-			clip, _ := kernel.probe.GetClipboard()
-			result = map[string]interface{}{
-				"summary": fmt.Sprintf("Буфер обмена ОС синхронизирован · Текущая длина: %d симв.", len([]rune(clip))),
-				"length":  len([]rune(clip)),
-			}
-		case "gpu.boost":
-			_ = kernel.probe.SetPowerPlan("performance")
-			result = map[string]interface{}{
-				"summary": "Графический профиль и план питания оптимизированы для низкой задержки кадров",
-			}
-		case "focus.enable":
-			result = map[string]interface{}{
-				"summary": "Режим «Фокус и тишина» активирован · Уведомления приглушены для работы",
-			}
-		case "update.check":
-			upd := CheckGitHubUpdate("https://github.com/Tveexty/L_H-3.0")
-			result = map[string]interface{}{
-				"summary": fmt.Sprintf("Текущая: %s · GitHub: %s (%s)", upd.CurrentVersion, upd.LatestVersion, upd.UpdateLevelLabel),
-				"update":  upd,
-			}
-		default:
-			w.WriteHeader(http.StatusBadRequest)
-			_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": "Неизвестное действие Plugin API v2.0: " + act})
-			return
-		}
-		if kernel.security != nil {
-			kernel.security.LogAudit("info", "plugin-v2", "Вызов Plugin API v2.0", fmt.Sprintf("%s -> %s", payload.PluginID, act))
-		}
-		_ = json.NewEncoder(w).Encode(map[string]interface{}{
-			"ok":          true,
-			"sdk_version": "2.0",
-			"plugin_id":   payload.PluginID,
-			"action":      act,
-			"latency_ms":  math.Round(float64(time.Since(t0).Microseconds())/100.0) / 10.0,
-			"result":      result,
-		})
-	})
-
 	// ==================== LUMA OS 1.2.2 NATIVE ENDPOINTS ====================
 
-	// Real Audio Output & Input Devices Enumeration (60s cached; ?refresh=1 forces re-scan)
-	mux.HandleFunc("/api/kernel/audio/devices", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		force := r.URL.Query().Get("refresh") == "1"
-		_ = json.NewEncoder(w).Encode(kernel.probe.ListAudioDevices(force))
-	})
+	registerAppAudio(mux, kernel)
 
 	// Real Audio Default Output/Input Switcher
 	mux.HandleFunc("/api/kernel/audio/default", func(w http.ResponseWriter, r *http.Request) {
@@ -3149,36 +2491,6 @@ func Run(edition string, distFS fs.FS, srcFS fs.FS) {
 		_ = json.NewEncoder(w).Encode(kernel.security.AuditHostsFile())
 	})
 
-	// LumaCore 1.5 Native Mouse Speed & Effective DPI Service (Win32 SPI_SETMOUSESPEED / Raw Input / Wheel)
-	mux.HandleFunc("/api/kernel/mouse/dpi", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		if r.Method == http.MethodPost {
-			var payload struct {
-				SensorDPI        int   `json:"sensor_dpi"`
-				EffectiveDPI     int   `json:"effective_dpi"`
-				WindowsSpeed     int   `json:"windows_speed"`
-				EnhancePrecision *bool `json:"enhance_precision"`
-				ScrollLines      int   `json:"scroll_lines"`
-			}
-			_ = json.NewDecoder(r.Body).Decode(&payload)
-			cfg, err := kernel.probe.SetMouseDPIConfig(
-				payload.SensorDPI,
-				payload.EffectiveDPI,
-				payload.WindowsSpeed,
-				payload.EnhancePrecision,
-				payload.ScrollLines,
-			)
-			if err != nil {
-				w.WriteHeader(http.StatusBadRequest)
-				_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": err.Error()})
-				return
-			}
-			_ = json.NewEncoder(w).Encode(cfg)
-			return
-		}
-		_ = json.NewEncoder(w).Encode(kernel.probe.GetMouseDPIConfig())
-	})
-
 	// LumaCore 1.5 Kernel Health, Memory & Goroutine Diagnostics (with optional ?gc=1 memory trim)
 	mux.HandleFunc("/api/kernel/diagnostics", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
@@ -3206,77 +2518,9 @@ func Run(edition string, distFS fs.FS, srcFS fs.FS) {
 		})
 	})
 
-	// Developer SDK v3.0 Persistent Theme & Plugin Registry (Any developer can add themes or plugins!)
-	sdkStore := NewDeveloperSDKStore()
-	mux.HandleFunc("/api/v3/sdk", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		_ = json.NewEncoder(w).Encode(sdkStore.SDKManifest())
-	})
-	mux.HandleFunc("/api/v3/themes", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		switch r.Method {
-		case http.MethodPost:
-			var item DeveloperThemeItem
-			if err := json.NewDecoder(r.Body).Decode(&item); err != nil {
-				w.WriteHeader(http.StatusBadRequest)
-				_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": "Некорректный JSON темы: " + err.Error()})
-				return
-			}
-			saved, err := sdkStore.UpsertTheme(item)
-			if err != nil {
-				w.WriteHeader(http.StatusBadRequest)
-				_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": err.Error()})
-				return
-			}
-			if kernel.security != nil {
-				kernel.security.LogAudit("ok", "sdk-v3", "Зарегистрирована пользовательская тема SDK v3.0", fmt.Sprintf("%s (%s)", saved.Name, saved.ID))
-			}
-			_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "theme": saved, "themes": sdkStore.ListThemes()})
-		case http.MethodDelete:
-			id := strings.TrimSpace(r.URL.Query().Get("id"))
-			ok := sdkStore.DeleteTheme(id)
-			_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": ok, "id": id, "themes": sdkStore.ListThemes()})
-		default:
-			list := sdkStore.ListThemes()
-			_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "sdk_version": "3.0", "count": len(list), "themes": list})
-		}
-	})
-	mux.HandleFunc("/api/v3/plugins", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		switch r.Method {
-		case http.MethodPost:
-			var item DeveloperPluginItem
-			if err := json.NewDecoder(r.Body).Decode(&item); err != nil {
-				w.WriteHeader(http.StatusBadRequest)
-				_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": "Некорректный JSON плагина: " + err.Error()})
-				return
-			}
-			saved, err := sdkStore.UpsertPlugin(item)
-			if err != nil {
-				w.WriteHeader(http.StatusBadRequest)
-				_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": err.Error()})
-				return
-			}
-			if kernel.security != nil {
-				kernel.security.LogAudit("ok", "sdk-v3", "Установлен разработческий плагин SDK v3.0", fmt.Sprintf("%s v%s", saved.Name, saved.Version))
-			}
-			_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "plugin": saved, "plugins": sdkStore.ListPlugins()})
-		case http.MethodDelete:
-			id := strings.TrimSpace(r.URL.Query().Get("id"))
-			ok := sdkStore.DeletePlugin(id)
-			_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": ok, "id": id, "plugins": sdkStore.ListPlugins()})
-		default:
-			list := sdkStore.ListPlugins()
-			_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "sdk_version": "3.0", "count": len(list), "plugins": list})
-		}
-	})
+	registerAppSDK(mux, kernel)
 
 	// ==================== LUMA OS 1.5 / 1.5.1 CARBON: TRASH PRO, PRIVATE VAULT, OFFICE STUDIO, NOTIFICATIONS & LUMASHIELD 2.0 ====================
-	trashStore := kernel.trash
-	if trashStore == nil {
-		trashStore = newLumaTrashStore()
-		kernel.trash = trashStore
-	}
 	privateVault := newLumaPrivateVault()
 	osNotifBridge := NewOSNotificationBridge(kernel.probe)
 
@@ -3451,77 +2695,7 @@ func Run(edition string, distFS fs.FS, srcFS fs.FS) {
 		_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "settings": status == "denied", "diagnostics": osNotifBridge.Diagnostics()})
 	})
 
-	// 2. Native Office Studio Import & Export API (.pptx / .docx / .xlsx / .odp / .odt / .ods / .csv / .md / .html / .rtf / .txt / .json)
-	mux.HandleFunc("/api/kernel/office/import", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		if r.Method != http.MethodPost {
-			w.WriteHeader(http.StatusMethodNotAllowed)
-			return
-		}
-		var req struct {
-			FileName   string `json:"file_name"`
-			Base64Data string `json:"base64_data"`
-			DiskPath   string `json:"disk_path"`
-		}
-		if err := json.NewDecoder(io.LimitReader(r.Body, 48*1024*1024)).Decode(&req); err != nil {
-			w.WriteHeader(http.StatusBadRequest)
-			_ = json.NewEncoder(w).Encode(OfficeImportResponse{OK: false, Error: "Ошибка чтения запроса: " + err.Error()})
-			return
-		}
-		var raw []byte
-		var err error
-		name := req.FileName
-		if strings.TrimSpace(req.DiskPath) != "" {
-			realPath := expandUserPath(req.DiskPath)
-			raw, err = os.ReadFile(realPath)
-			if err != nil {
-				_ = json.NewEncoder(w).Encode(OfficeImportResponse{OK: false, Error: "Не удалось открыть файл: " + err.Error()})
-				return
-			}
-			if name == "" {
-				name = filepath.Base(realPath)
-			}
-		} else {
-			b64 := req.Base64Data
-			if idx := strings.Index(b64, ","); idx > 0 {
-				b64 = b64[idx+1:]
-			}
-			raw, err = base64.StdEncoding.DecodeString(b64)
-			if err != nil {
-				_ = json.NewEncoder(w).Encode(OfficeImportResponse{OK: false, Error: "Некорректные данные файла"})
-				return
-			}
-		}
-		_ = json.NewEncoder(w).Encode(ImportOfficeDocument(name, raw))
-	})
-
-	mux.HandleFunc("/api/kernel/office/export", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		if r.Method != http.MethodPost {
-			w.WriteHeader(http.StatusMethodNotAllowed)
-			return
-		}
-		var req OfficeExportRequest
-		if err := json.NewDecoder(io.LimitReader(r.Body, 48*1024*1024)).Decode(&req); err != nil {
-			w.WriteHeader(http.StatusBadRequest)
-			_ = json.NewEncoder(w).Encode(OfficeExportResponse{OK: false, Error: err.Error()})
-			return
-		}
-		resp := ExportOfficeDocument(req)
-		if resp.OK && strings.TrimSpace(req.SaveToDisk) != "" {
-			target := expandUserPath(req.SaveToDisk)
-			if st, err := os.Stat(target); err == nil && st.IsDir() {
-				target = filepath.Join(target, resp.FileName)
-			}
-			if raw, err := base64.StdEncoding.DecodeString(resp.Base64Data); err == nil {
-				_ = os.MkdirAll(filepath.Dir(target), 0755)
-				if err := os.WriteFile(target, raw, 0644); err == nil {
-					resp.SavedPath = target
-				}
-			}
-		}
-		_ = json.NewEncoder(w).Encode(resp)
-	})
+	registerAppOffice(mux)
 
 	// 3. LumaShield 3.1 Zero-Freeze Single-File Inspector & Unified Audit Report
 	mux.HandleFunc("/api/kernel/security/scan-file", func(w http.ResponseWriter, r *http.Request) {
@@ -3593,103 +2767,6 @@ func Run(edition string, distFS fs.FS, srcFS fs.FS) {
 	mux.HandleFunc("/api/kernel/security/report", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		_ = json.NewEncoder(w).Encode(kernel.security.GenerateAuditReport(kernel.probe))
-	})
-
-	mux.HandleFunc("/api/kernel/trash", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		if r.Method == http.MethodPost {
-			var req struct {
-				Action        string   `json:"action"` // move | restore | delete | empty | demo | preview | bulk_restore | bulk_delete | auto_clean | upload
-				Path          string   `json:"path"`
-				ID            string   `json:"id"`
-				IDs           []string `json:"ids"`
-				Name          string   `json:"name"`
-				Content       string   `json:"content"`
-				Base64Data    string   `json:"base64_data"`
-				AutoCleanDays int      `json:"auto_clean_days"`
-			}
-			if err := json.NewDecoder(io.LimitReader(r.Body, 32*1024*1024)).Decode(&req); err != nil {
-				w.WriteHeader(http.StatusBadRequest)
-				_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": err.Error()})
-				return
-			}
-			switch req.Action {
-			case "move":
-				item, err := trashStore.MoveToTrash(req.Path)
-				if err != nil {
-					_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": err.Error()})
-					return
-				}
-				items, total := trashStore.List()
-				_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "item": item, "items": items, "total_bytes": total, "auto_clean_days": trashStore.GetAutoCleanDays()})
-			case "upload":
-				item, err := trashStore.UploadToTrash(req.Name, req.Base64Data)
-				if err != nil {
-					_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": err.Error()})
-					return
-				}
-				items, total := trashStore.List()
-				_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "item": item, "items": items, "total_bytes": total, "auto_clean_days": trashStore.GetAutoCleanDays()})
-			case "demo":
-				item, err := trashStore.CreateDemoItem(req.Name, req.Content)
-				if err != nil {
-					_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": err.Error()})
-					return
-				}
-				items, total := trashStore.List()
-				_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "item": item, "items": items, "total_bytes": total, "auto_clean_days": trashStore.GetAutoCleanDays()})
-			case "preview":
-				prev, err := trashStore.PreviewItem(req.ID)
-				if err != nil {
-					_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": err.Error()})
-					return
-				}
-				_ = json.NewEncoder(w).Encode(prev)
-			case "restore":
-				restoredTo, err := trashStore.Restore(req.ID)
-				if err != nil {
-					_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": err.Error()})
-					return
-				}
-				items, total := trashStore.List()
-				_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "restored_path": restoredTo, "items": items, "total_bytes": total, "auto_clean_days": trashStore.GetAutoCleanDays()})
-			case "bulk_restore":
-				cnt, paths := trashStore.BulkRestore(req.IDs)
-				items, total := trashStore.List()
-				_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "restored_count": cnt, "restored_paths": paths, "items": items, "total_bytes": total, "auto_clean_days": trashStore.GetAutoCleanDays()})
-			case "delete":
-				if err := trashStore.DeletePermanent(req.ID); err != nil {
-					_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": err.Error()})
-					return
-				}
-				items, total := trashStore.List()
-				_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "items": items, "total_bytes": total, "auto_clean_days": trashStore.GetAutoCleanDays()})
-			case "bulk_delete":
-				cnt := trashStore.BulkDelete(req.IDs)
-				items, total := trashStore.List()
-				_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "deleted_count": cnt, "items": items, "total_bytes": total, "auto_clean_days": trashStore.GetAutoCleanDays()})
-			case "auto_clean":
-				days := trashStore.SetAutoCleanDays(req.AutoCleanDays)
-				items, total := trashStore.List()
-				_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "auto_clean_days": days, "items": items, "total_bytes": total})
-			case "empty":
-				removed := trashStore.Empty()
-				_ = kernel.probe.EmptyOSRecycleBinNative()
-				_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "removed": removed, "items": []TrashItemMeta{}, "total_bytes": 0, "auto_clean_days": trashStore.GetAutoCleanDays()})
-			default:
-				_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": "неизвестное действие корзины"})
-			}
-			return
-		}
-		items, total := trashStore.List()
-		_ = json.NewEncoder(w).Encode(map[string]interface{}{
-			"ok":              true,
-			"count":           len(items),
-			"total_bytes":     total,
-			"auto_clean_days": trashStore.GetAutoCleanDays(),
-			"trash_dir":       trashStore.baseDir,
-			"items":           items,
-		})
 	})
 
 	mux.HandleFunc("/api/kernel/vault/status", func(w http.ResponseWriter, r *http.Request) {
@@ -3785,37 +2862,6 @@ func Run(edition string, distFS fs.FS, srcFS fs.FS) {
 		_ = json.NewEncoder(w).Encode(privateVault.Status())
 	})
 
-	mux.HandleFunc("/api/kernel/capture/screenshot", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		if r.Method == http.MethodPost {
-			var req struct {
-				Base64Data string `json:"base64_data"`
-				Ext        string `json:"ext"`
-			}
-			_ = json.NewDecoder(r.Body).Decode(&req)
-			if req.Base64Data != "" {
-				saved, err := saveBase64Capture("screenshot", req.Ext, req.Base64Data)
-				if err != nil {
-					_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": err.Error()})
-					return
-				}
-				_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "file": saved, "captures": listLumaCaptures()})
-				return
-			}
-		}
-		file, err := kernel.probe.CaptureScreenNative()
-		if err != nil {
-			_ = json.NewEncoder(w).Encode(map[string]interface{}{
-				"ok":           false,
-				"use_fallback": true,
-				"error":        err.Error(),
-				"dir":          getLumaCapturesDir("screenshot"),
-			})
-			return
-		}
-		_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "file": file, "captures": listLumaCaptures()})
-	})
-
 	mux.HandleFunc("/api/kernel/capture/save-recording", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		if r.Method != http.MethodPost {
@@ -3851,43 +2897,7 @@ func Run(edition string, distFS fs.FS, srcFS fs.FS) {
 		_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "suspended": req.SuspendTopmost})
 	})
 
-	mux.HandleFunc("/api/kernel/capture/native-record/status", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		_ = json.NewEncoder(w).Encode(nativeRecorder.Status())
-	})
-
-	mux.HandleFunc("/api/kernel/capture/native-record/start", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		if r.Method != http.MethodPost {
-			w.WriteHeader(http.StatusMethodNotAllowed)
-			return
-		}
-		var req struct {
-			FPS      int `json:"fps"`
-			Quality  int `json:"quality"`
-			MaxWidth int `json:"max_width"`
-		}
-		_ = json.NewDecoder(r.Body).Decode(&req)
-		if err := nativeRecorder.Start(req.FPS, req.Quality, req.MaxWidth); err != nil {
-			_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": err.Error(), "use_browser": true})
-			return
-		}
-		_ = json.NewEncoder(w).Encode(nativeRecorder.Status())
-	})
-
-	mux.HandleFunc("/api/kernel/capture/native-record/stop", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		if r.Method != http.MethodPost {
-			w.WriteHeader(http.StatusMethodNotAllowed)
-			return
-		}
-		file, err := nativeRecorder.Stop()
-		if err != nil {
-			_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": err.Error()})
-			return
-		}
-		_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "file": file, "captures": listLumaCaptures()})
-	})
+	registerAppRecorder(mux, nativeRecorder)
 
 	idleSleepMgr := NewIdleSleepManager(kernel.vfsDir)
 	registerDesktopLock(mux, kernel.vfsDir, *headless, func() error { return kernel.probe.ExecutePowerAction("lock") })
@@ -3991,7 +3001,7 @@ func Run(edition string, distFS fs.FS, srcFS fs.FS) {
 	// Luma OS 1.7.1 (Oxygen): LumaShield 3.2 + Luma Window Engine Window Rules + Drop Shelf + Per-App Audio + Luma Connect HarmonyWave + Luma Screen Search Vision
 	registerHardcoreShieldRoutes(mux, kernel.security)
 	registerOxygen17Routes(mux, kernel, nativeRecorder)
-	registerOxygenConnectRoutes(mux, kernel)
+	registerSharedConnect(mux, kernel)
 	registerCircleSearch171Routes(mux, kernel)
 	registerOxygen172Routes(mux, kernel)
 	snapFn := makeHostSnapshotFn(kernel)
@@ -4201,7 +3211,6 @@ func Run(edition string, distFS fs.FS, srcFS fs.FS) {
 	system.RegisterExplorerOpenWithRoutes(mux)
 	system.RegisterNotesRoutes(mux)
 	system.RegisterCustomHotkeysRoutes(mux)
-	system.RegisterConnect20Routes(mux)
 	system.RegisterDesktopSyncRoutes(mux)
 	system.RegisterAppStoreRoutes(mux, notifyStoreChange)
 	system.RegisterLumaIDRoutes(mux)
@@ -4254,6 +3263,7 @@ func Run(edition string, distFS fs.FS, srcFS fs.FS) {
 		for _, p := range []string{
 			name,
 			filepath.Join("beta", name),
+			filepath.Join("builds", KernelVersion, name),
 			filepath.Join("builds", "2.3.0", name),
 			filepath.Join("builds", "2.2.3", name),
 			filepath.Join("builds", "2.2.2", name),
@@ -4276,7 +3286,7 @@ func Run(edition string, distFS fs.FS, srcFS fs.FS) {
 
 	// Serve standalone executable download for LumaOS_2.3.0 (plus archived 2.2.x, 2.1.x, 2.0.x & beta H26.12.x)
 	serveExe := func(w http.ResponseWriter, r *http.Request) {
-		for _, candidate := range []string{"LumaOS_2.3.0_Pro.exe", "LumaOS_2.3.0_Base.exe", "LumaOS_2.2.3_Pro.exe", "LumaOS_2.2.3_Base.exe", "LumaOS_2.2.2_Pro.exe", "LumaOS_2.2.2_Base.exe", "LumaOS_2.2.1_Pro.exe", "LumaOS_2.2.1_Base.exe", "LumaOS_2.2.0_Pro.exe", "LumaOS_2.2.0_Base.exe", "LumaOS_2.1.2_Pro.exe", "LumaOS_2.1.2_Base.exe", "LumaOS_2.1.1_Pro.exe", "LumaOS_2.1.1_Base.exe", "LumaOS_2.1.0_Pro.exe", "LumaOS_2.1.0_Base.exe", "LumaOS_2.0.5_Pro.exe", "LumaOS_2.0.5_Base.exe", "LumaOS_H26.12.8_Pro.exe", "LumaOS_H26.12.8_Base.exe", "LumaOS_H26.12.7_Pro.exe", "LumaOS_H26.12.7_Base.exe", "LumaOS_H26.12.6_Pro.exe", "LumaOS_H26.12.6_Base.exe", "LumaOS_H26.12.5_Pro.exe", "LumaOS_H26.12.5_Base.exe", "LumaOS_H26.12.4_Pro.exe", "LumaOS_H26.12.4_Base.exe", "LumaOS_H26.12.3_Pro.exe", "LumaOS_H26.12.3_Base.exe", "LumaOS_H26.12.2_Pro.exe", "LumaOS_H26.12.2_Base.exe", "LumaOS_H26.12.1_Pro.exe", "LumaOS_H26.12.1_Base.exe", "LumaOS_2.0.4b_Pro.exe", "LumaOS_2.0.4b_Base.exe", "LumaOS_2.0.4_Pro.exe", "LumaOS_2.0.4_Base.exe", "LumaOS_2.0.3_Pro.exe", "LumaOS_2.0.3_Base.exe", "LumaOS_2.0.2_Pro.exe", "LumaOS_2.0.2_Base.exe", "LumaOS_2.0.1_Pro.exe", "LumaOS_2.0.1_Base.exe", "LumaOS_2.0.0_Pro.exe", "LumaOS_2.0.0_Base.exe", "LumaOS_1.9_Pro.exe", "LumaOS_1.9_Base.exe"} {
+		for _, candidate := range []string{"LumaOS_2.3.1_Pro.exe", "LumaOS_2.3.1_Base.exe", "LumaOS_2.3.0_Pro.exe", "LumaOS_2.3.0_Base.exe", "LumaOS_2.2.3_Pro.exe", "LumaOS_2.2.3_Base.exe", "LumaOS_2.2.2_Pro.exe", "LumaOS_2.2.2_Base.exe", "LumaOS_2.2.1_Pro.exe", "LumaOS_2.2.1_Base.exe", "LumaOS_2.2.0_Pro.exe", "LumaOS_2.2.0_Base.exe", "LumaOS_2.1.2_Pro.exe", "LumaOS_2.1.2_Base.exe", "LumaOS_2.1.1_Pro.exe", "LumaOS_2.1.1_Base.exe", "LumaOS_2.1.0_Pro.exe", "LumaOS_2.1.0_Base.exe", "LumaOS_2.0.5_Pro.exe", "LumaOS_2.0.5_Base.exe", "LumaOS_H26.12.8_Pro.exe", "LumaOS_H26.12.8_Base.exe", "LumaOS_H26.12.7_Pro.exe", "LumaOS_H26.12.7_Base.exe", "LumaOS_H26.12.6_Pro.exe", "LumaOS_H26.12.6_Base.exe", "LumaOS_H26.12.5_Pro.exe", "LumaOS_H26.12.5_Base.exe", "LumaOS_H26.12.4_Pro.exe", "LumaOS_H26.12.4_Base.exe", "LumaOS_H26.12.3_Pro.exe", "LumaOS_H26.12.3_Base.exe", "LumaOS_H26.12.2_Pro.exe", "LumaOS_H26.12.2_Base.exe", "LumaOS_H26.12.1_Pro.exe", "LumaOS_H26.12.1_Base.exe", "LumaOS_2.0.4b_Pro.exe", "LumaOS_2.0.4b_Base.exe", "LumaOS_2.0.4_Pro.exe", "LumaOS_2.0.4_Base.exe", "LumaOS_2.0.3_Pro.exe", "LumaOS_2.0.3_Base.exe", "LumaOS_2.0.2_Pro.exe", "LumaOS_2.0.2_Base.exe", "LumaOS_2.0.1_Pro.exe", "LumaOS_2.0.1_Base.exe", "LumaOS_2.0.0_Pro.exe", "LumaOS_2.0.0_Base.exe", "LumaOS_1.9_Pro.exe", "LumaOS_1.9_Base.exe"} {
 			if found := resolveExeOnDisk(candidate); found != "" {
 				w.Header().Set("Content-Type", "application/vnd.microsoft.portable-executable")
 				w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, filepath.Base(found)))
@@ -4336,6 +3346,8 @@ func Run(edition string, distFS fs.FS, srcFS fs.FS) {
 		}
 		http.NotFound(w, r)
 	})
+	mux.HandleFunc("/LumaOS_2.3.1_Pro.exe", serveNamedExe("LumaOS_2.3.1_Pro.exe"))
+	mux.HandleFunc("/LumaOS_2.3.1_Base.exe", serveNamedExe("LumaOS_2.3.1_Base.exe"))
 	mux.HandleFunc("/LumaOS_2.3.0_Pro.exe", serveNamedExe("LumaOS_2.3.0_Pro.exe"))
 	mux.HandleFunc("/LumaOS_2.2.3_Pro.exe", serveNamedExe("LumaOS_2.2.3_Pro.exe"))
 	mux.HandleFunc("/LumaOS_2.2.2_Pro.exe", serveNamedExe("LumaOS_2.2.2_Pro.exe"))
@@ -4656,4 +3668,1043 @@ func serveLumaConnectAPK(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	http.Redirect(w, r, "https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/LumaConnect_Android/LumaConnect_2.0.apk", http.StatusFound)
+}
+
+func registerAppStatus(mux *http.ServeMux, kernel *LumaKernel) {
+	// Kernel Status API
+	mux.HandleFunc("/api/kernel/status", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		_ = json.NewEncoder(w).Encode(kernel.TelemetrySnapshot())
+	})
+}
+
+func registerAppWindows(mux *http.ServeMux, kernel *LumaKernel) {
+	// Real Host Open Windows (MRU-sorted for Alt+Tab & displayed live on Luma OS Taskbar!)
+	mux.HandleFunc("/api/kernel/windows", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		wins := kernel.probe.ListOpenWindows()
+		if wins == nil {
+			wins = []HostWindowItem{}
+		}
+		mru := getWindowMRUSnapshot()
+		sort.SliceStable(wins, func(i, j int) bool {
+			return mru[wins[i].PID] > mru[wins[j].PID]
+		})
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "windows": wins, "mru": mru, "foreground_pid": foregroundProcessID()})
+	})
+}
+
+func registerAppPicker(mux *http.ServeMux, kernel *LumaKernel) {
+	// Native OS File / Folder Picker Dialog (Add real PC files/folders to desktop & LumaShield 3.1)
+	mux.HandleFunc("/api/kernel/pick-file", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		var payload struct {
+			Mode string `json:"mode"`
+		}
+		if r.Body != nil {
+			_ = json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&payload)
+		}
+		if payload.Mode == "" {
+			payload.Mode = strings.TrimSpace(r.URL.Query().Get("mode"))
+		}
+		if payload.Mode == "" {
+			payload.Mode = "file"
+		}
+		picked := kernel.probe.PickFile(payload.Mode)
+		_ = json.NewEncoder(w).Encode(picked)
+	})
+}
+
+func registerAppAudio(mux *http.ServeMux, kernel *LumaKernel) {
+	// Real Audio Output & Input Devices Enumeration (60s cached; ?refresh=1 forces re-scan)
+	mux.HandleFunc("/api/kernel/audio/devices", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		force := r.URL.Query().Get("refresh") == "1"
+		_ = json.NewEncoder(w).Encode(kernel.probe.ListAudioDevices(force))
+	})
+}
+
+func registerAppOffice(mux *http.ServeMux) {
+	// 2. Native Office Studio Import & Export API (.pptx / .docx / .xlsx / .odp / .odt / .ods / .csv / .md / .html / .rtf / .txt / .json)
+	mux.HandleFunc("/api/kernel/office/import", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		if r.Method != http.MethodPost {
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
+		var req struct {
+			FileName   string `json:"file_name"`
+			Base64Data string `json:"base64_data"`
+			DiskPath   string `json:"disk_path"`
+		}
+		if err := json.NewDecoder(io.LimitReader(r.Body, 48*1024*1024)).Decode(&req); err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			_ = json.NewEncoder(w).Encode(OfficeImportResponse{OK: false, Error: "Ошибка чтения запроса: " + err.Error()})
+			return
+		}
+		var raw []byte
+		var err error
+		name := req.FileName
+		if strings.TrimSpace(req.DiskPath) != "" {
+			realPath := expandUserPath(req.DiskPath)
+			raw, err = os.ReadFile(realPath)
+			if err != nil {
+				_ = json.NewEncoder(w).Encode(OfficeImportResponse{OK: false, Error: "Не удалось открыть файл: " + err.Error()})
+				return
+			}
+			if name == "" {
+				name = filepath.Base(realPath)
+			}
+		} else {
+			b64 := req.Base64Data
+			if idx := strings.Index(b64, ","); idx > 0 {
+				b64 = b64[idx+1:]
+			}
+			raw, err = base64.StdEncoding.DecodeString(b64)
+			if err != nil {
+				_ = json.NewEncoder(w).Encode(OfficeImportResponse{OK: false, Error: "Некорректные данные файла"})
+				return
+			}
+		}
+		_ = json.NewEncoder(w).Encode(ImportOfficeDocument(name, raw))
+	})
+
+	mux.HandleFunc("/api/kernel/office/export", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		if r.Method != http.MethodPost {
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
+		var req OfficeExportRequest
+		if err := json.NewDecoder(io.LimitReader(r.Body, 48*1024*1024)).Decode(&req); err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			_ = json.NewEncoder(w).Encode(OfficeExportResponse{OK: false, Error: err.Error()})
+			return
+		}
+		resp := ExportOfficeDocument(req)
+		if resp.OK && strings.TrimSpace(req.SaveToDisk) != "" {
+			target := expandUserPath(req.SaveToDisk)
+			if st, err := os.Stat(target); err == nil && st.IsDir() {
+				target = filepath.Join(target, resp.FileName)
+			}
+			if raw, err := base64.StdEncoding.DecodeString(resp.Base64Data); err == nil {
+				_ = os.MkdirAll(filepath.Dir(target), 0755)
+				if err := os.WriteFile(target, raw, 0644); err == nil {
+					resp.SavedPath = target
+				}
+			}
+		}
+		_ = json.NewEncoder(w).Encode(resp)
+	})
+}
+
+func registerAppCode(mux *http.ServeMux, kernel *LumaKernel) {
+	// Full Windows-Grade Host Filesystem API (Luma Explorer + Storage & Files + Terminal — shows ALL files including hidden!)
+	mux.HandleFunc("/api/kernel/fs", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		var payload struct {
+			Action     string `json:"action"`
+			Path       string `json:"path"`
+			TargetPath string `json:"target_path"`
+			Name       string `json:"name"`
+			Query      string `json:"query"`
+			Content    string `json:"content"`
+			ShowHidden *bool  `json:"show_hidden"`
+			Permanent  bool   `json:"permanent"`
+			NoReplace  bool   `json:"no_replace"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&payload)
+		action := strings.ToLower(strings.TrimSpace(payload.Action))
+		if action == "" {
+			action = "ls"
+		}
+
+		// Quick Folders & All Mounted Drives
+		if action == "drives" {
+			home, _ := os.UserHomeDir()
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{
+				"ok":            true,
+				"home":          home,
+				"quick_folders": kernel.probe.ListQuickFolders(),
+				"disks":         kernel.probe.Collect(LocationInfo{}).Disks,
+			})
+			return
+		}
+
+		target := resolvePath(payload.Path)
+		if payload.NoReplace && (action == "copy" || action == "move") {
+			dst := filepath.Join(resolvePath(payload.TargetPath), filepath.Base(target))
+			if _, err := os.Lstat(dst); !os.IsNotExist(err) {
+				_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error": "Путь занят или недоступен: " + dst})
+				return
+			}
+		}
+
+		switch action {
+		case "cat", "read":
+			data, err := os.ReadFile(target)
+			if err != nil {
+				_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": err.Error()})
+				return
+			}
+			if len(data) > 65536 {
+				data = data[:65536]
+			}
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "path": target, "content": string(data)})
+			return
+
+		case "mkdir":
+			dirPath := target
+			if strings.TrimSpace(payload.Name) != "" {
+				dirPath = filepath.Join(target, strings.TrimSpace(payload.Name))
+			}
+			if err := os.MkdirAll(dirPath, 0o755); err != nil {
+				_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": err.Error()})
+				return
+			}
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "path": dirPath})
+			return
+
+		case "newfile", "touch":
+			filePath := target
+			if strings.TrimSpace(payload.Name) != "" {
+				filePath = filepath.Join(target, strings.TrimSpace(payload.Name))
+			}
+			if err := os.WriteFile(filePath, []byte(payload.Content), 0o644); err != nil {
+				_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": err.Error()})
+				return
+			}
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "path": filePath})
+			return
+
+		case "rename":
+			newName := strings.TrimSpace(payload.Name)
+			dst := resolvePath(payload.TargetPath)
+			if newName != "" {
+				dst = filepath.Join(filepath.Dir(target), newName)
+			}
+			if err := os.Rename(target, dst); err != nil {
+				_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": err.Error()})
+				return
+			}
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "path": dst})
+			return
+
+		case "move":
+			dstDir := resolvePath(payload.TargetPath)
+			dst := filepath.Join(dstDir, filepath.Base(target))
+			if err := os.Rename(target, dst); err != nil {
+				// Fallback cross-device copy + delete
+				if err2 := copyPathRecursive(target, dst); err2 != nil {
+					_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": err2.Error()})
+					return
+				}
+				if err := os.RemoveAll(target); err != nil {
+					_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error": "Копия создана, исходный файл не удалён: " + err.Error()})
+					return
+				}
+			}
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "path": dst})
+			return
+
+		case "copy":
+			dstDir := resolvePath(payload.TargetPath)
+			base := filepath.Base(target)
+			dst := filepath.Join(dstDir, base)
+			if dst == target {
+				ext := filepath.Ext(base)
+				stem := strings.TrimSuffix(base, ext)
+				dst = filepath.Join(dstDir, stem+"_copy"+ext)
+			}
+			if err := copyPathRecursive(target, dst); err != nil {
+				_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": err.Error()})
+				return
+			}
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "path": dst})
+			return
+
+		case "delete", "rm":
+			if target == "/" || (len(target) <= 3 && strings.Contains(target, ":")) {
+				_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": "Защита от удаления корня диска"})
+				return
+			}
+			if !payload.Permanent && kernel.trash != nil {
+				item, err := kernel.trash.MoveToTrash(target)
+				if err != nil {
+					_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": err.Error()})
+					return
+				}
+				_ = json.NewEncoder(w).Encode(map[string]interface{}{
+					"ok":         true,
+					"trashed":    true,
+					"path":       target,
+					"trash_item": item,
+				})
+				return
+			}
+			if err := os.RemoveAll(target); err != nil {
+				_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": err.Error()})
+				return
+			}
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "trashed": false, "path": target})
+			return
+
+		case "search":
+			q := strings.ToLower(strings.TrimSpace(payload.Query))
+			if q == "" {
+				_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "path": target, "entries": []FsEntry{}})
+				return
+			}
+			showHidden := true
+			if payload.ShowHidden != nil {
+				showHidden = *payload.ShowHidden
+			}
+			var found []FsEntry
+			visited := 0
+			_ = filepath.WalkDir(target, func(p string, d fs.DirEntry, err error) error {
+				if err != nil {
+					return nil
+				}
+				if p == target {
+					return nil
+				}
+				visited++
+				if visited > 4500 || len(found) >= 180 {
+					return filepath.SkipAll
+				}
+				name := d.Name()
+				hidden := kernel.probe.IsPathHidden(p, name)
+				if !showHidden && hidden {
+					if d.IsDir() {
+						return filepath.SkipDir
+					}
+					return nil
+				}
+				if strings.Contains(strings.ToLower(name), q) {
+					info, _ := d.Info()
+					var sz int64
+					mod := ""
+					if info != nil {
+						sz = info.Size()
+						mod = info.ModTime().Format("02.01.2006 15:04")
+					}
+					found = append(found, FsEntry{
+						Name:     name,
+						Path:     p,
+						IsDir:    d.IsDir(),
+						Size:     sz,
+						ModTime:  mod,
+						Ext:      strings.ToLower(filepath.Ext(name)),
+						IsHidden: hidden,
+					})
+				}
+				return nil
+			})
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{
+				"ok":      true,
+				"path":    target,
+				"entries": found,
+			})
+			return
+		}
+
+		// Default: ls — lists ALL entries including hidden files by default!
+		showHidden := true
+		if payload.ShowHidden != nil {
+			showHidden = *payload.ShowHidden
+		}
+		entries, err := os.ReadDir(target)
+		if err != nil {
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": err.Error()})
+			return
+		}
+		out := make([]FsEntry, 0, len(entries))
+		hiddenCount := 0
+		for _, e := range entries {
+			name := e.Name()
+			full := filepath.Join(target, name)
+			hidden := kernel.probe.IsPathHidden(full, name)
+			if hidden {
+				hiddenCount++
+			}
+			if !showHidden && hidden {
+				continue
+			}
+			info, _ := e.Info()
+			var sz int64
+			mod := ""
+			if info != nil {
+				sz = info.Size()
+				mod = info.ModTime().Format("02.01.2006 15:04")
+			}
+			out = append(out, FsEntry{
+				Name:     name,
+				Path:     full,
+				IsDir:    e.IsDir(),
+				Size:     sz,
+				ModTime:  mod,
+				Ext:      strings.ToLower(filepath.Ext(name)),
+				IsHidden: hidden,
+			})
+			if len(out) >= 2000 {
+				break
+			}
+		}
+		sort.Slice(out, func(i, j int) bool {
+			if out[i].IsDir != out[j].IsDir {
+				return out[i].IsDir
+			}
+			return strings.ToLower(out[i].Name) < strings.ToLower(out[j].Name)
+		})
+		parent := filepath.Dir(target)
+		if parent == target {
+			parent = ""
+		}
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{
+			"ok":           true,
+			"path":         target,
+			"parent":       parent,
+			"hidden_count": hiddenCount,
+			"total_count":  len(out),
+			"entries":      out,
+		})
+	})
+
+	// Host Execution (for Pro Luma Terminal & Code Studio — supports structured {program, args} without shell injection!)
+	mux.HandleFunc("/api/kernel/exec", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		var payload struct {
+			Command string   `json:"command"`
+			Program string   `json:"program"`
+			Args    []string `json:"args"`
+		}
+		if err := json.NewDecoder(io.LimitReader(r.Body, 64*1024)).Decode(&payload); err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "stderr": "invalid JSON", "exit_code": 1})
+			return
+		}
+		if prog := strings.TrimSpace(payload.Program); prog != "" {
+			// Audit 5.10: Direct argv execution without invoking a shell (prevents shell metacharacter injection)
+			allowedProgs := map[string]bool{
+				"python": true, "python3": true, "py": true, "node": true, "go": true,
+				"rustc": true, "cargo": true, "gcc": true, "g++": true, "java": true, "javac": true,
+			}
+			if !allowedProgs[strings.ToLower(prog)] {
+				w.WriteHeader(http.StatusForbidden)
+				_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "stderr": "program not in direct-exec allowlist", "exit_code": 1})
+				return
+			}
+			cmd := exec.Command(prog, payload.Args...)
+			var outBuf, errBuf strings.Builder
+			cmd.Stdout = &outBuf
+			cmd.Stderr = &errBuf
+			err := cmd.Run()
+			code := 0
+			if err != nil {
+				code = 1
+				if exitErr, ok := err.(*exec.ExitError); ok {
+					code = exitErr.ExitCode()
+				}
+			}
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{
+				"ok":        code == 0,
+				"stdout":    outBuf.String(),
+				"stderr":    errBuf.String(),
+				"exit_code": code,
+			})
+			return
+		}
+		if strings.TrimSpace(payload.Command) == "" {
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "stderr": "empty command", "exit_code": 1})
+			return
+		}
+		stdout, stderr, code := kernel.probe.ExecShell(payload.Command)
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{
+			"ok":        code == 0,
+			"stdout":    stdout,
+			"stderr":    stderr,
+			"exit_code": code,
+		})
+	})
+}
+
+func registerAppSDK(mux *http.ServeMux, kernel *LumaKernel) {
+	// Developer SDK v3.0 Persistent Theme & Plugin Registry (Any developer can add themes or plugins!)
+	sdkStore := NewDeveloperSDKStore()
+	mux.HandleFunc("/api/v3/sdk", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		_ = json.NewEncoder(w).Encode(sdkStore.SDKManifest())
+	})
+
+	mux.HandleFunc("/api/v3/themes", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		switch r.Method {
+		case http.MethodPost:
+			var item DeveloperThemeItem
+			if err := json.NewDecoder(r.Body).Decode(&item); err != nil {
+				w.WriteHeader(http.StatusBadRequest)
+				_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": "Некорректный JSON темы: " + err.Error()})
+				return
+			}
+			saved, err := sdkStore.UpsertTheme(item)
+			if err != nil {
+				w.WriteHeader(http.StatusBadRequest)
+				_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": err.Error()})
+				return
+			}
+			if kernel.security != nil {
+				kernel.security.LogAudit("ok", "sdk-v3", "Зарегистрирована пользовательская тема SDK v3.0", fmt.Sprintf("%s (%s)", saved.Name, saved.ID))
+			}
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "theme": saved, "themes": sdkStore.ListThemes()})
+		case http.MethodDelete:
+			id := strings.TrimSpace(r.URL.Query().Get("id"))
+			ok := sdkStore.DeleteTheme(id)
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": ok, "id": id, "themes": sdkStore.ListThemes()})
+		default:
+			list := sdkStore.ListThemes()
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "sdk_version": "3.0", "count": len(list), "themes": list})
+		}
+	})
+
+	mux.HandleFunc("/api/v3/plugins", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		switch r.Method {
+		case http.MethodPost:
+			var item DeveloperPluginItem
+			if err := json.NewDecoder(r.Body).Decode(&item); err != nil {
+				w.WriteHeader(http.StatusBadRequest)
+				_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": "Некорректный JSON плагина: " + err.Error()})
+				return
+			}
+			saved, err := sdkStore.UpsertPlugin(item)
+			if err != nil {
+				w.WriteHeader(http.StatusBadRequest)
+				_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": err.Error()})
+				return
+			}
+			if kernel.security != nil {
+				kernel.security.LogAudit("ok", "sdk-v3", "Установлен разработческий плагин SDK v3.0", fmt.Sprintf("%s v%s", saved.Name, saved.Version))
+			}
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "plugin": saved, "plugins": sdkStore.ListPlugins()})
+		case http.MethodDelete:
+			id := strings.TrimSpace(r.URL.Query().Get("id"))
+			ok := sdkStore.DeletePlugin(id)
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": ok, "id": id, "plugins": sdkStore.ListPlugins()})
+		default:
+			list := sdkStore.ListPlugins()
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "sdk_version": "3.0", "count": len(list), "plugins": list})
+		}
+	})
+
+	// 15. Luma Plugin SDK v2.0 Runtime Execution Bus (real system actions for installed extensions)
+	mux.HandleFunc("/api/kernel/plugins/api", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		if r.Method == http.MethodGet {
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{
+				"ok":          true,
+				"sdk_version": "2.0",
+				"runtime":     "LumaCore 1.2 Sandbox",
+				"actions": []string{
+					"sys.snapshot", "ram.optimize", "temp.clean", "net.ping",
+					"battery.health", "shield.audit", "clipboard.stats",
+					"gpu.boost", "focus.enable", "update.check",
+				},
+			})
+			return
+		}
+		var payload struct {
+			PluginID string                 `json:"plugin_id"`
+			Action   string                 `json:"action"`
+			Params   map[string]interface{} `json:"params"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": err.Error()})
+			return
+		}
+		act := strings.ToLower(strings.TrimSpace(payload.Action))
+		t0 := time.Now()
+		var result map[string]interface{}
+		switch act {
+		case "sys.snapshot":
+			s := kernel.SystemSnapshot()
+			result = map[string]interface{}{
+				"summary": fmt.Sprintf("CPU %d%% · RAM %.1f/%.1f ГБ (%d%%) · GPU %d%% (%d°C)", s.CPUPercent, s.RAMUsedGB, s.RAMTotalGB, s.RAMPercent, s.GPUPercent, s.GPUTempC),
+				"data":    s,
+			}
+		case "ram.optimize":
+			var before runtime.MemStats
+			runtime.ReadMemStats(&before)
+			runtime.GC()
+			var after runtime.MemStats
+			runtime.ReadMemStats(&after)
+			s := kernel.SystemSnapshot()
+			freedKB := int64(0)
+			if before.Alloc > after.Alloc {
+				freedKB = int64((before.Alloc - after.Alloc) / 1024)
+			}
+			result = map[string]interface{}{
+				"summary":  fmt.Sprintf("ОЗУ ядра оптимизировано (GC освободил %d КБ · Занято в системе: %.1f/%.1f ГБ)", freedKB, s.RAMUsedGB, s.RAMTotalGB),
+				"freed_kb": freedKB,
+				"ram_pct":  s.RAMPercent,
+			}
+		case "temp.clean":
+			tmpDir := os.TempDir()
+			cutoff := time.Now().Add(-12 * time.Hour)
+			var freed int64
+			removed := 0
+			entries, _ := os.ReadDir(tmpDir)
+			for _, e := range entries {
+				if strings.Contains(strings.ToLower(e.Name()), "luma") {
+					continue
+				}
+				info, err := e.Info()
+				if err != nil || info.ModTime().After(cutoff) {
+					continue
+				}
+				if err := os.RemoveAll(filepath.Join(tmpDir, e.Name())); err == nil {
+					removed++
+					freed += info.Size()
+				}
+			}
+			result = map[string]interface{}{
+				"summary": fmt.Sprintf("Проверена папка Temp: удалено %d устаревших объектов (%.2f МБ)", removed, float64(freed)/(1024*1024)),
+				"removed": removed,
+			}
+		case "net.ping":
+			host := "1.1.1.1"
+			if h, ok := payload.Params["host"].(string); ok && strings.TrimSpace(h) != "" {
+				host = strings.TrimSpace(h)
+			}
+			pt := time.Now()
+			conn, err := net.DialTimeout("tcp", net.JoinHostPort(host, "443"), 1500*time.Millisecond)
+			if err == nil {
+				_ = conn.Close()
+				ms := math.Round(float64(time.Since(pt).Microseconds())/100.0) / 10.0
+				result = map[string]interface{}{
+					"summary": fmt.Sprintf("Пинг %s: %.1f мс (канал стабилен)", host, ms),
+					"ms":      ms,
+					"host":    host,
+				}
+			} else {
+				result = map[string]interface{}{
+					"summary": fmt.Sprintf("TCP-пинг %s недоступен (офлайн или прокси)", host),
+					"host":    host,
+				}
+			}
+		case "battery.health":
+			b := kernel.probe.GetBatteryDetails()
+			if !b.Present {
+				result = map[string]interface{}{
+					"summary": "Стационарный ПК (питание от сети, АКБ отсутствует)",
+					"battery": b,
+				}
+			} else {
+				cyc := "—"
+				if b.CycleSupported {
+					cyc = strconv.Itoa(b.CycleCount)
+				}
+				result = map[string]interface{}{
+					"summary": fmt.Sprintf("АКБ %d%% (%s) · Здоровье %d%% · Циклы: %s · %s", b.Percent, b.StatusText, b.HealthPercent, cyc, b.DataSource),
+					"battery": b,
+				}
+			}
+		case "shield.audit":
+			if kernel.security == nil {
+				http.Error(w, "Luma Shield доступен в оболочке", http.StatusServiceUnavailable)
+				return
+			}
+			st := kernel.security.StatusSnapshot(kernel.probe)
+			auditCount := 0
+			if logs, ok := st["audit_log"].([]SecurityAuditEvent); ok {
+				auditCount = len(logs)
+			}
+			quarCount := 0
+			if qs, ok := st["quarantine"].([]QuarantineItem); ok {
+				quarCount = len(qs)
+			}
+			score := st["score"]
+			result = map[string]interface{}{
+				"summary": fmt.Sprintf("LumaShield %s активен · Событий аудита: %d · Карантин: %d · Защита: %v/100", SecurityCoreVersion, auditCount, quarCount, score),
+				"score":   score,
+			}
+		case "clipboard.stats":
+			clip, _ := kernel.probe.GetClipboard()
+			result = map[string]interface{}{
+				"summary": fmt.Sprintf("Буфер обмена ОС синхронизирован · Текущая длина: %d симв.", len([]rune(clip))),
+				"length":  len([]rune(clip)),
+			}
+		case "gpu.boost":
+			_ = kernel.probe.SetPowerPlan("performance")
+			result = map[string]interface{}{
+				"summary": "Графический профиль и план питания оптимизированы для низкой задержки кадров",
+			}
+		case "focus.enable":
+			result = map[string]interface{}{
+				"summary": "Режим «Фокус и тишина» активирован · Уведомления приглушены для работы",
+			}
+		case "update.check":
+			upd := CheckGitHubUpdate("https://github.com/Tveexty/L_H-3.0")
+			result = map[string]interface{}{
+				"summary": fmt.Sprintf("Текущая: %s · GitHub: %s (%s)", upd.CurrentVersion, upd.LatestVersion, upd.UpdateLevelLabel),
+				"update":  upd,
+			}
+		default:
+			w.WriteHeader(http.StatusBadRequest)
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": "Неизвестное действие Plugin API v2.0: " + act})
+			return
+		}
+		if kernel.security != nil {
+			kernel.security.LogAudit("info", "plugin-v2", "Вызов Plugin API v2.0", fmt.Sprintf("%s -> %s", payload.PluginID, act))
+		}
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{
+			"ok":          true,
+			"sdk_version": "2.0",
+			"plugin_id":   payload.PluginID,
+			"action":      act,
+			"latency_ms":  math.Round(float64(time.Since(t0).Microseconds())/100.0) / 10.0,
+			"result":      result,
+		})
+	})
+}
+
+func registerAppTracker(mux *http.ServeMux, kernel *LumaKernel) {
+	// Close / Terminate a host process from Task Manager or Taskbar
+	mux.HandleFunc("/api/kernel/processes/kill", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		var payload struct {
+			PID   int  `json:"pid"`
+			Force bool `json:"force"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&payload)
+		err := kernel.probe.KillProcess(payload.PID, payload.Force)
+		if err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": err.Error()})
+			return
+		}
+		if kernel.security != nil {
+			kernel.security.LogAudit("warn", "process", "Завершение процесса ОС", fmt.Sprintf("PID %d (force=%v)", payload.PID, payload.Force))
+		}
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "pid": payload.PID})
+	})
+}
+
+func registerAppScenarios(mux *http.ServeMux, kernel *LumaKernel) {
+	trashStore := kernel.trash
+	if trashStore == nil {
+		trashStore = newLumaTrashStore()
+		kernel.trash = trashStore
+	}
+	// Real OS Audio Volume & Mute Control API (supports absolute volume and relative delta)
+	var lastAudioVol atomic.Int32
+	lastAudioVol.Store(50)
+	mux.HandleFunc("/api/kernel/audio", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		var payload struct {
+			Volume *int `json:"volume"`
+			Delta  int  `json:"delta"`
+			Mute   bool `json:"mute"`
+		}
+		_ = json.NewDecoder(io.LimitReader(r.Body, 16*1024)).Decode(&payload)
+		targetVol := int(lastAudioVol.Load())
+		if payload.Volume != nil {
+			targetVol = *payload.Volume
+		} else if payload.Delta != 0 {
+			targetVol += payload.Delta
+		}
+		if targetVol < 0 {
+			targetVol = 0
+		}
+		if targetVol > 100 {
+			targetVol = 100
+		}
+		lastAudioVol.Store(int32(targetVol))
+		if err := kernel.probe.SetAudioVolume(targetVol, payload.Mute); err != nil {
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": err.Error()})
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "volume": targetVol, "mute": payload.Mute})
+	})
+
+	// Alias for desktop widgets & scenarios (/api/kernel/apps/launch -> kernel.LaunchTarget)
+	mux.HandleFunc("/api/kernel/apps/launch", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		var payload struct {
+			ID       string `json:"id"`
+			Name     string `json:"name"`
+			ExecPath string `json:"exec_path"`
+			Path     string `json:"path"`
+			URL      string `json:"url"`
+			Target   string `json:"target"`
+			Command  string `json:"command"`
+			Type     string `json:"type"`
+			Args     string `json:"args"`
+		}
+		_ = json.NewDecoder(io.LimitReader(r.Body, 64*1024)).Decode(&payload)
+		target := payload.ExecPath
+		if target == "" {
+			target = payload.Path
+		}
+		if target == "" {
+			target = payload.Target
+		}
+		if target == "" {
+			target = payload.URL
+		}
+		if target == "" {
+			target = payload.Command
+		}
+		if target == "" {
+			target = payload.Name
+		}
+		if payload.ID == "" {
+			payload.ID = strings.ToLower(strings.ReplaceAll(target, " ", "_"))
+		}
+		res, err := kernel.LaunchTarget(payload.ID, payload.Name, target, payload.Type, payload.Args)
+		if err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": err.Error()})
+			return
+		}
+		_ = json.NewEncoder(w).Encode(res)
+	})
+
+	mux.HandleFunc("/api/kernel/optimize", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		res := system.RunSystemOptimization(system.SystemOptimizeRequest184{
+			FlushDNS:  true,
+			CleanTemp: true,
+			Mode:      "balanced",
+		}, makeHostSnapshotFn(kernel))
+		_ = json.NewEncoder(w).Encode(res)
+	})
+
+	// Real Power Plan / Battery Saver API (performance | balanced | saver)
+	mux.HandleFunc("/api/kernel/power-plan", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		var payload struct {
+			Plan string `json:"plan"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&payload)
+		if payload.Plan == "" {
+			payload.Plan = "balanced"
+		}
+		err := kernel.probe.SetPowerPlan(payload.Plan)
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": err == nil, "plan": payload.Plan})
+	})
+
+	// LumaCore 1.5 Native Mouse Speed & Effective DPI Service (Win32 SPI_SETMOUSESPEED / Raw Input / Wheel)
+	mux.HandleFunc("/api/kernel/mouse/dpi", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		if r.Method == http.MethodPost {
+			var payload struct {
+				SensorDPI        int   `json:"sensor_dpi"`
+				EffectiveDPI     int   `json:"effective_dpi"`
+				WindowsSpeed     int   `json:"windows_speed"`
+				EnhancePrecision *bool `json:"enhance_precision"`
+				ScrollLines      int   `json:"scroll_lines"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&payload)
+			cfg, err := kernel.probe.SetMouseDPIConfig(
+				payload.SensorDPI,
+				payload.EffectiveDPI,
+				payload.WindowsSpeed,
+				payload.EnhancePrecision,
+				payload.ScrollLines,
+			)
+			if err != nil {
+				w.WriteHeader(http.StatusBadRequest)
+				_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": err.Error()})
+				return
+			}
+			_ = json.NewEncoder(w).Encode(cfg)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(kernel.probe.GetMouseDPIConfig())
+	})
+
+	mux.HandleFunc("/api/kernel/capture/screenshot", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		if r.Method == http.MethodPost {
+			var req struct {
+				Base64Data string `json:"base64_data"`
+				Ext        string `json:"ext"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&req)
+			if req.Base64Data != "" {
+				saved, err := saveBase64Capture("screenshot", req.Ext, req.Base64Data)
+				if err != nil {
+					_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": err.Error()})
+					return
+				}
+				_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "file": saved, "captures": listLumaCaptures()})
+				return
+			}
+		}
+		file, err := kernel.probe.CaptureScreenNative()
+		if err != nil {
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{
+				"ok":           false,
+				"use_fallback": true,
+				"error":        err.Error(),
+				"dir":          getLumaCapturesDir("screenshot"),
+			})
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "file": file, "captures": listLumaCaptures()})
+	})
+
+	// Real OS Power & System Action API (lock | sleep | recycle_bin)
+	mux.HandleFunc("/api/kernel/power", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		var payload struct {
+			Action string `json:"action"`
+		}
+		_ = json.NewDecoder(io.LimitReader(r.Body, 16*1024)).Decode(&payload)
+		err := kernel.probe.ExecutePowerAction(payload.Action)
+		if err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": err.Error()})
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "action": payload.Action})
+	})
+
+	mux.HandleFunc("/api/kernel/trash", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		if r.Method == http.MethodPost {
+			var req struct {
+				Action        string   `json:"action"` // move | restore | delete | empty | demo | preview | bulk_restore | bulk_delete | auto_clean | upload
+				Path          string   `json:"path"`
+				ID            string   `json:"id"`
+				IDs           []string `json:"ids"`
+				Name          string   `json:"name"`
+				Content       string   `json:"content"`
+				Base64Data    string   `json:"base64_data"`
+				AutoCleanDays int      `json:"auto_clean_days"`
+			}
+			if err := json.NewDecoder(io.LimitReader(r.Body, 32*1024*1024)).Decode(&req); err != nil {
+				w.WriteHeader(http.StatusBadRequest)
+				_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": err.Error()})
+				return
+			}
+			switch req.Action {
+			case "move":
+				item, err := trashStore.MoveToTrash(req.Path)
+				if err != nil {
+					_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": err.Error()})
+					return
+				}
+				items, total := trashStore.List()
+				_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "item": item, "items": items, "total_bytes": total, "auto_clean_days": trashStore.GetAutoCleanDays()})
+			case "upload":
+				item, err := trashStore.UploadToTrash(req.Name, req.Base64Data)
+				if err != nil {
+					_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": err.Error()})
+					return
+				}
+				items, total := trashStore.List()
+				_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "item": item, "items": items, "total_bytes": total, "auto_clean_days": trashStore.GetAutoCleanDays()})
+			case "demo":
+				item, err := trashStore.CreateDemoItem(req.Name, req.Content)
+				if err != nil {
+					_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": err.Error()})
+					return
+				}
+				items, total := trashStore.List()
+				_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "item": item, "items": items, "total_bytes": total, "auto_clean_days": trashStore.GetAutoCleanDays()})
+			case "preview":
+				prev, err := trashStore.PreviewItem(req.ID)
+				if err != nil {
+					_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": err.Error()})
+					return
+				}
+				_ = json.NewEncoder(w).Encode(prev)
+			case "restore":
+				restoredTo, err := trashStore.Restore(req.ID)
+				if err != nil {
+					_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": err.Error()})
+					return
+				}
+				items, total := trashStore.List()
+				_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "restored_path": restoredTo, "items": items, "total_bytes": total, "auto_clean_days": trashStore.GetAutoCleanDays()})
+			case "bulk_restore":
+				cnt, paths := trashStore.BulkRestore(req.IDs)
+				items, total := trashStore.List()
+				_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "restored_count": cnt, "restored_paths": paths, "items": items, "total_bytes": total, "auto_clean_days": trashStore.GetAutoCleanDays()})
+			case "delete":
+				if err := trashStore.DeletePermanent(req.ID); err != nil {
+					_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": err.Error()})
+					return
+				}
+				items, total := trashStore.List()
+				_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "items": items, "total_bytes": total, "auto_clean_days": trashStore.GetAutoCleanDays()})
+			case "bulk_delete":
+				cnt := trashStore.BulkDelete(req.IDs)
+				items, total := trashStore.List()
+				_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "deleted_count": cnt, "items": items, "total_bytes": total, "auto_clean_days": trashStore.GetAutoCleanDays()})
+			case "auto_clean":
+				days := trashStore.SetAutoCleanDays(req.AutoCleanDays)
+				items, total := trashStore.List()
+				_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "auto_clean_days": days, "items": items, "total_bytes": total})
+			case "empty":
+				removed := trashStore.Empty()
+				_ = kernel.probe.EmptyOSRecycleBinNative()
+				_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "removed": removed, "items": []TrashItemMeta{}, "total_bytes": 0, "auto_clean_days": trashStore.GetAutoCleanDays()})
+			default:
+				_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": "неизвестное действие корзины"})
+			}
+			return
+		}
+		items, total := trashStore.List()
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{
+			"ok":              true,
+			"count":           len(items),
+			"total_bytes":     total,
+			"auto_clean_days": trashStore.GetAutoCleanDays(),
+			"trash_dir":       trashStore.baseDir,
+			"items":           items,
+		})
+	})
+}
+
+func registerAppRecorder(mux *http.ServeMux, nativeRecorder *NativeScreenRecorder) {
+	mux.HandleFunc("/api/kernel/capture/native-record/start", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		if r.Method != http.MethodPost {
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
+		var req struct {
+			FPS      int `json:"fps"`
+			Quality  int `json:"quality"`
+			MaxWidth int `json:"max_width"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		if err := nativeRecorder.Start(req.FPS, req.Quality, req.MaxWidth); err != nil {
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": err.Error(), "use_browser": true})
+			return
+		}
+		_ = json.NewEncoder(w).Encode(nativeRecorder.Status())
+	})
+
+	mux.HandleFunc("/api/kernel/capture/native-record/stop", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		if r.Method != http.MethodPost {
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
+		file, err := nativeRecorder.Stop()
+		if err != nil {
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": err.Error()})
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "file": file, "captures": listLumaCaptures()})
+	})
+
+	mux.HandleFunc("/api/kernel/capture/native-record/status", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		_ = json.NewEncoder(w).Encode(nativeRecorder.Status())
+	})
 }
