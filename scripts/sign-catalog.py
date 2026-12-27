@@ -30,7 +30,26 @@ def package(file, **attrs):
                 size=file.stat().st_size, hash=hashlib.sha256(file.read_bytes()).hexdigest())
 
 
+sys.path.insert(0, str(root/'products/android'))
+
+if '--android-updates' in sys.argv:
+    from preview_catalog import entries
+    from apkmeta import check_upgrade
+    out = Path(os.environ['LUMA_OUT_DIR']).resolve()
+    if not out.is_relative_to(root/'builds'):
+        raise ValueError('Use a versioned directory under builds/')
+    updates = [item for device in ('Android', 'TV') for _, item in entries(out, device, include_store=True)]
+    feed = root/'products/android-updates.json'
+    if feed.exists():
+        old = json.loads(base64.b64decode(json.loads(feed.read_text())['payload']))['packages']
+        by_id = {(p['platform'], p['id']): p for p in updates}
+        for prior in old:
+            check_upgrade(prior, by_id[prior['platform'], prior['id']])
+    sign(feed.name, updates)
+    sys.exit(0)
+
 if '--editors' in sys.argv:
+    from apkmeta import verify_preview
     allowed = {'office_suite': 'os.luma.office', 'cut_studio': 'os.luma.cut', 'code_studio': 'os.luma.code'}
     editors = []
     for p in json.loads((root/'products/store_catalog.json').read_text())['packages']:
@@ -41,6 +60,9 @@ if '--editors' in sys.argv:
                 not file.name.endswith('.apk') or allowed[p['id']] != p['packageName'] or
                 file.stat().st_size != p['size'] or hashlib.sha256(file.read_bytes()).hexdigest() != p['hash']):
             raise ValueError('Invalid editor artifact '+p['id'])
+        info = verify_preview(file, p['id'], 'android')
+        if info['version'] != p['version']:
+            raise ValueError('Wrong editor version '+p['id'])
         editors.append(p)
     if len(editors) != len(allowed) or {p['id'] for p in editors} != set(allowed):
         raise ValueError('Incomplete mobile catalog')

@@ -31,9 +31,16 @@ for product in $products; do
   devices="Android TV"
   if [[ $product == store ]]; then version=1.5.0; code=10500; color='#0f9c92'; fi
   if [[ $prefix == os.luma.preview && $product == store && $products == store ]]; then devices=Android; fi
-  if [[ $prefix == os.luma.preview && $product == store ]]; then version=1.5.2; code=10502; fi
+  if [[ $prefix == os.luma.preview && $product == store ]]; then version=1.5.3; code=10503; fi
   if [[ $product == id ]]; then name="Luma ID"; version=1.5.0; code=10500; color='#5b4ef0'; devices="Android"; fi
-  if [[ $prefix == os.luma.preview ]]; then name+=" Preview"; fi
+  if [[ $prefix == os.luma.preview ]]; then
+    name+=" Preview"
+    if [[ $product == browser ]]; then version=3.5.1; code=30501; fi
+    if [[ $product == id ]]; then version=1.5.1; code=10501; fi
+  fi
+  if [[ $product == browser ]]; then
+    sed -i "s/__BROWSER_VERSION__/$version/" "$tmp/assets/ui/browser.js"
+  fi
   if [[ $product == id ]]; then
     cat > "$tmp/res/drawable/icon.xml" <<XML
 <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="96dp" android:height="96dp" android:viewportWidth="96" android:viewportHeight="96">
@@ -123,5 +130,8 @@ XML
     apk="$apk_out/Luma${label}_$device.apk"
     "$tools/apksigner" sign --ks "${LUMA_KEYSTORE_PATH:?}" --ks-key-alias "${LUMA_KEY_ALIAS:?}" --ks-pass "file:${LUMA_KEY_PASSWORD_FILE:?}" --v4-signing-enabled false --out "$apk" "$tmp/aligned.apk"
     "$tools/apksigner" verify --verbose "$apk"
+    if [[ $prefix == os.luma.preview ]]; then
+      python3 products/android/apkmeta.py "$apk" "${product/#id/luma_id}" "${device,,}"
+    fi
   done
 done

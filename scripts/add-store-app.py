@@ -13,6 +13,8 @@ Usage:
     --description "Описание приложения" --icon game --accent "#ff6b6b"
 """
 import argparse
+import base64
+import sys
 import hashlib
 import json
 from pathlib import Path
@@ -41,22 +43,6 @@ def file_meta(rel_path: str):
 def build_defaults():
     items = [
         {
-            'id': 'luma_id',
-            'name': 'Luma ID',
-            'version': '1.0.1',
-            'category': 'Безопасность',
-            'platform': 'android',
-            'channel': 'stable',
-            'packageName': 'os.luma.id',
-            'icon': 'shield',
-            'accent': '#14b89a',
-            'headline': 'Ваш единый вход и 2FA',
-            'description': 'Центр безопасности Luma ID 1.0.1 для Android: обновлённый экран входа и регистрации с выбором фото-аватара, живой 2FA-аутентификатор (TOTP), сканер QR-кодов для входа на ПК/ТВ и единый SSO со всеми приложениями.',
-            'image': 'products/views/luma-id-android.png',
-            'requirements': 'Android 9+ · Камера для QR',
-            **file_meta('builds/id-1.0.1/LumaID_Android.apk'),
-        },
-        {
             'id': 'browser',
             'name': 'Luma Browser',
             'version': '3.5.0',
@@ -72,38 +58,6 @@ def build_defaults():
             **file_meta('builds/browser-3.5.0/LumaBrowser.exe'),
         },
         {
-            'id': 'browser',
-            'name': 'Luma Browser',
-            'version': '3.4.0',
-            'category': 'Интернет',
-            'platform': 'android',
-            'channel': 'stable',
-            'packageName': 'os.luma.browser',
-            'icon': 'globe',
-            'accent': '#5b8dff',
-            'headline': 'Интернет на ваших устройствах',
-            'description': 'Luma Browser 3.4.0 для Android: «Сделать браузером по умолчанию» (RoleManager), стиль Chrome Mobile, 8 тем, Luma Shield, автоматический вход Luma ID SSO и фото-аватар.',
-            'image': 'products/views/browser-android.png',
-            'requirements': 'Android 9+ · WebView',
-            **file_meta('builds/browser-3.4.0/LumaBrowser_Android.apk'),
-        },
-        {
-            'id': 'browser',
-            'name': 'Luma Browser',
-            'version': '3.4.0',
-            'category': 'Интернет',
-            'platform': 'tv',
-            'channel': 'stable',
-            'packageName': 'os.luma.browser.tv',
-            'icon': 'globe',
-            'accent': '#5b8dff',
-            'headline': 'Интернет на вашем телевизоре',
-            'description': 'Luma Browser 3.4.0 для Android TV / Google TV: 8 тем, навигация пультом, виртуальный курсор, вход по QR-коду с телефона, SSO и фото-аватар Luma ID.',
-            'image': 'products/views/browser-tv.png',
-            'requirements': 'Android TV 9+ · WebView',
-            **file_meta('builds/browser-3.4.0/LumaBrowser_TV.apk'),
-        },
-        {
             'id': 'store',
             'name': 'Luma Store',
             'version': '1.5.1',
@@ -117,38 +71,6 @@ def build_defaults():
             'image': 'products/views/store-windows.png',
             'requirements': 'Windows 10/11 x64 · WebView2',
             **file_meta('builds/store-1.5.1/LumaStore.exe'),
-        },
-        {
-            'id': 'store',
-            'name': 'Luma Store',
-            'version': '1.4.0',
-            'category': 'Инструменты',
-            'platform': 'android',
-            'channel': 'stable',
-            'packageName': 'os.luma.store',
-            'icon': 'store',
-            'accent': '#14b89a',
-            'headline': 'Все приложения Luma',
-            'description': 'Luma Store 1.4.0 для Android: новая иконка-эмблема, состояния «Установить / Открыть / Обновить / Удалить», анимированное кольцо прогресса, динамический каталог без обновления магазина и обновлённый Luma ID.',
-            'image': 'products/views/store-android.png',
-            'requirements': 'Android 9+ · WebView',
-            **file_meta('builds/store-1.4.0/LumaStore_Android.apk'),
-        },
-        {
-            'id': 'store',
-            'name': 'Luma Store',
-            'version': '1.4.0',
-            'category': 'Инструменты',
-            'platform': 'tv',
-            'channel': 'stable',
-            'packageName': 'os.luma.store.tv',
-            'icon': 'store',
-            'accent': '#14b89a',
-            'headline': 'Все приложения Luma',
-            'description': 'Luma Store 1.4.0 для Android TV / Google TV: новая иконка, обновлённый вход по QR-коду с телефона, SSO, динамический каталог и состояния «Установить / Открыть / Обновить».',
-            'image': 'products/views/store-tv.png',
-            'requirements': 'Android TV 9+ · WebView',
-            **file_meta('builds/store-1.4.0/LumaStore_TV.apk'),
         },
         {
             'id': 'connect',
@@ -229,7 +151,46 @@ def build_defaults():
                           packageName='os.luma.'+package, icon=icon, accent=color,
                           description=description, requirements='Android 9+ · актуальный Android System WebView',
                           **file_meta('builds/mobile-1.1.0/Luma'+name+'_Android.apk')))
-    return {'schema': 2, 'baseUrl': BASE_URL, 'packages': items}
+    # Older stores cannot change their package mapping via a client update.
+    # Publish side-by-side installations with distinct library and Android IDs.
+    # Do not offer 3.4 / 1.4 to installations signed by earlier publishers.
+    # The legacy 2.2 signed feed remains independent of these Preview entries.
+    feed = json.loads((ROOT/'products/android-updates.json').read_text())
+    preview = []
+    for item in json.loads(base64.b64decode(feed['payload']))['packages']:
+        if item['id'] not in ('browser', 'luma_id', 'store'):
+            continue
+        data = file_meta(item['path'])
+        if item['hash'] != data['hash']:
+            raise ValueError('Stale mobile feed: '+item['path'])
+        item.update(data)
+        item['id'] += '_preview'
+        item['headline'] = 'Установка рядом с прежней версией'
+        item['description'] = ('Отдельная установка. Прежняя версия и её локальные данные останутся '
+                               'на устройстве. Войдите в Luma ID заново. ' + item['description'])
+        preview.append(item)
+    return {'schema': 2, 'baseUrl': BASE_URL, 'packages': preview + items}
+
+
+def validate_android_changes(before, after):
+    sys.path.insert(0, str(ROOT/'products/android'))
+    from apkmeta import metadata, check_upgrade
+    existing = {(p['id'], p['platform'], p['channel']): p for p in before}
+    for item in after:
+        if item['platform'] not in ('android', 'tv'):
+            continue
+        prior = existing.get((item['id'], item['platform'], item['channel']))
+        fields = ('packageName', 'file', 'hash', 'version', 'path', 'size')
+        if prior and all(item.get(k) == prior.get(k) for k in fields):
+            continue
+        data = metadata(ROOT/item['path'])
+        if any(item.get(k) != data[k] for k in fields if k != 'path'):
+            raise ValueError('Wrong Android artifact: '+item['path'])
+        if prior:
+            old = metadata(ROOT/prior['path'])
+            if old['hash'] != prior['hash']:
+                raise ValueError('Previous APK overwritten: '+prior['path'])
+            check_upgrade(old, data)
 
 
 def main():
@@ -282,6 +243,8 @@ def main():
         pkgs.append(entry)
         doc['packages'] = pkgs
 
+    before = json.loads(CATALOG.read_text())['packages'] if CATALOG.exists() else []
+    validate_android_changes(before, doc['packages'])
     CATALOG.write_text(json.dumps(doc, ensure_ascii=False, indent=2) + '\n')
     print(f'Wrote {len(doc["packages"])} packages to {CATALOG.relative_to(ROOT)}')
 

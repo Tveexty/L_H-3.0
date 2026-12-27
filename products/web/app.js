@@ -1712,6 +1712,12 @@ function syncDynamicAndroidVersions() {
       if (parsed && typeof parsed === 'object') {
         const prev = host.installed ? { ...host.installed } : {};
         host.installed = parsed;
+        if (window.Luma.installedSigner) {
+          for (const p of packages) {
+            p.signerConflict = Boolean(p.signerSha256 && parsed[p.id] &&
+              window.Luma.installedSigner(p.packageName) !== p.signerSha256);
+          }
+        }
         syncInstalledToLibrary(host.installed, prev);
       }
     }
@@ -1810,6 +1816,8 @@ function validateLivePackage(raw, baseUrl) {
     channel: ch,
     kind,
     packageName: String(raw.packageName || ''),
+    signerSha256: /^[a-f0-9]{64}$/.test(raw.signerSha256) ? raw.signerSha256 : '',
+    versionCode: Number.isSafeInteger(raw.versionCode) && raw.versionCode > 0 ? raw.versionCode : 0,
     icon: String(raw.icon || ''),
     iconUrl,
     accent: /^#[0-9a-fA-F]{3,8}$/.test(String(raw.accent || ''))
@@ -2085,41 +2093,64 @@ async function desktopFeed() {
   return [...byId.values()];
 }
 
+// Preview has separate application IDs and SSO permissions. Only the signed
+// mobile feed can supersede the APKs shipped inside this Store.
+async function previewUpdates() {
+  const doc = await (await fetch('preview.json')).json();
+  const bundled = doc.packages.map(p => validateLivePackage(p, mainRoot));
+  for (const p of bundled) p.downloadUrl = new URL(p.file, location.href).href;
+  packages = bundled;
+  catalogStatus = 'Preview · доступны приложения из комплекта';
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 5500);
+  try {
+    const response = await fetch(mainRoot + 'products/android-updates.json', {
+      credentials: 'omit', cache: 'no-store', signal: controller.signal,
+    });
+    if (!response.ok) return false;
+    const signed = await checked(await response.json());
+    const next = new Map(bundled.map(p => [p.id, p]));
+    const storeName = 'os.luma.preview.store' + (host.platform === 'tv' ? '.tv' : '');
+    const storeSigner = next.get('browser').signerSha256;
+    const seen = new Set();
+    for (const raw of signed) {
+      if (raw.platform !== host.platform || raw.channel !== 'stable') continue;
+      const p = validateLivePackage(raw, mainRoot);
+      const original = p && next.get(p.id);
+      if (!p || seen.has(p.id) || !p.versionCode || !p.signerSha256 || raw.downloadUrl ||
+          !/^(builds|LumaConnect_Android)\/[\w./-]+\.apk$/.test(p.path) ||
+          p.path.split('/').pop() !== p.file ||
+          p.packageName !== (p.id === 'store' ? storeName : original?.packageName) ||
+          p.signerSha256 !== (p.id === 'store' ? storeSigner : original?.signerSha256))
+        throw Error('Несовместимый пакет в каталоге');
+      seen.add(p.id);
+      if (!original || (p.versionCode > original.versionCode && cmpVersion(p.version, original.version) > 0))
+        next.set(p.id, p);
+    }
+    if (seen.size !== bundled.length + 1) throw Error('Неполный каталог');
+    packages = [...next.values()];
+    catalogStatus = 'Preview · подпись каталога проверена';
+    return true;
+  } catch {
+    catalogStatus = 'Preview · не удалось проверить каталог, доступны приложения из комплекта';
+    return false;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
 async function update() {
   const windows = desktop(),
     key = windows ? 'desktopCatalog' : 'catalog';
   const feed = windows ? 'windows.json' : 'catalog.json';
   const synced = inventory();
   const programs = windows && (embedded || host.nativeStore) ? desktopFeed() : Promise.resolve([]);
-  // Keep Preview SSO packages isolated. Only signed, matching editor updates
-  // can replace the offline copies, never the account, browser or TV apps.
   if (host.preview && window.Luma) {
-    const doc = await (await fetch('preview.json')).json();
-    packages = doc.packages.map(p => validateLivePackage(p,mainRoot)).filter(Boolean);
-    for(const item of packages) item.downloadUrl=new URL(item.file,location.href).href;
-    catalogStatus='Preview · пакеты из комплекта';
-    if (host.platform === 'android') {
-      try {
-        const r = await fetch(mainRoot + 'products/editors.json', {
-          credentials: 'omit', cache: 'no-store', signal: AbortSignal.timeout(3000),
-        });
-        if (r.ok) {
-          const signed = await checked(await r.json());
-          packages = packages.map(bundled => {
-            if (!['office_suite', 'code_studio', 'cut_studio'].includes(bundled.id)) return bundled;
-            const item = signed.find(p => p.platform === 'android' && p.channel === 'stable' &&
-              p.id === bundled.id && p.packageName === bundled.packageName);
-            if (!item || cmpVersion(item.version, bundled.version) <= 0) return bundled;
-            return validateLivePackage(item, mainRoot) || bundled;
-          });
-          catalogStatus = 'Preview · обновления редакторов проверены';
-        }
-      } catch { /* The verified APK already includes all three editors. */ }
-    }
+    const online = await previewUpdates();
     await synced;
     syncDynamicAndroidVersions();
     redraw();
-    return true;
+    return online;
   }
   let livePkgs = [],
     signedPkgs = [],
@@ -2416,6 +2447,7 @@ function availableUpdates() {
       p.platform === host.platform &&
       p.channel === channel() &&
       !p.rollback &&
+      !p.signerConflict &&
       !held(p) &&
       host.installed?.[p.id] &&
       cmpVersion(host.installed[p.id], p.version) < 0,
@@ -2461,6 +2493,9 @@ function packageActions(p, detail = false) {
     act = canOpen(p)
       ? button('open:' + index, 'Открыть', true)
       : '<span class="installed">' + icon('check') + 'Установлено</span>';
+  } else if (outdated && p.signerConflict) {
+    act = '<span class="installed">Другой ключ подписи. Обновите из исходного источника.</span>' +
+      (canOpen(p) ? button('open:' + index, 'Открыть') : '');
   } else if (outdated) {
     act =
       button(
@@ -2964,7 +2999,7 @@ async function storeAction(op, id) {
         const updates = availableUpdates();
         if (!ok) {
           lastCheckBanner = '';
-          toast('Не удалось подключиться · используется сохранённый каталог');
+          toast(host.preview ? catalogStatus : 'Не удалось подключиться · используется сохранённый каталог');
         } else if (updates.length > 0) {
           lastCheckBanner = '';
           toast(
@@ -2995,7 +3030,8 @@ async function storeAction(op, id) {
       else if(host.installed[p.id])local.setItem(holdKey(p),host.installed[p.id]);
       return catalog();
     case 'updateAll': {
-      const updates = availableUpdates();
+      // Installing Store restarts this process. Complete other jobs first.
+      const updates = availableUpdates().sort((a, b) => Number(a.id === 'store') - Number(b.id === 'store'));
       let queued = 0;
       for (const u of updates) {
         if(embedded&&u.id==='browser'){try{await manage('install',u);queued++;}catch(e){toast(e.message);}continue;}
@@ -3019,6 +3055,7 @@ async function storeAction(op, id) {
       else addToLibrary(p.id);
       return catalog();
     case 'download':
+      if (p.signerConflict) return toast('Обновите приложение из исходного источника');
       if (jobs.some((x) => x.p.hash === p.hash && (!x.done || x.waiting))) {
         toast('Файл уже в очереди');
         return;
@@ -3077,13 +3114,15 @@ async function save(j) {
     return;
   }
   if (window.Luma) {
-    if (window.Luma.beginPkg)
+    if (window.Luma.beginVerifiedPkg && j.p.signerSha256 && j.p.versionCode)
+      window.Luma.beginVerifiedPkg(j.p.file, j.p.hash, j.p.packageName, j.p.signerSha256, j.p.versionCode);
+    else if (window.Luma.beginPkg)
       window.Luma.beginPkg(j.p.file, j.p.hash, j.p.packageName || '');
     else window.Luma.begin(j.p.file, j.p.hash);
     for (let i = 0; i < j.data.length; i += 24576)
       window.Luma.write(toBase64(j.data.subarray(i, i + 24576)));
     if (window.Luma.install() === false)
-      throw Error('Пакет отклонён установщиком');
+      throw Error(window.Luma.lastInstallError?.() || 'Пакет отклонён установщиком');
     j.waiting = true;
     j.state = 'Пакет проверен · подтвердите установку в системе';
     redraw();

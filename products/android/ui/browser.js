@@ -391,7 +391,7 @@ function preferences() {
     button('erase:cache', 'x', 'Очистить кеш') +
     button('erase:sites', 'x', 'Удалить данные сайтов') +
     '</div>' +
-    '<p>Luma Browser 3.4 · Android WebView<br>Luma Shield использует домены EasyList и RU AdList.</p>'
+    '<p>Luma Browser __BROWSER_VERSION__ · Android WebView<br>Luma Shield использует домены EasyList и RU AdList.</p>'
   );
 }
 

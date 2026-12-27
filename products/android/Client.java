@@ -4,6 +4,8 @@ import android.Manifest;
 import android.app.*;
 import android.content.*;
 import android.content.pm.PackageManager;
+import android.content.pm.PackageInfo;
+import android.content.pm.SigningInfo;
 import android.net.Uri;
 import android.os.*;
 import android.util.Base64;
@@ -360,6 +362,48 @@ public class Client extends Activity {
     FileOutputStream out;
     String expected;
     String expectedPkg;
+    String expectedSigner = "";
+    long expectedVersion;
+    String installError = "";
+
+    private String fingerprint(SigningInfo info) throws GeneralSecurityException {
+      if (info == null || info.hasMultipleSigners()) return "";
+      byte[] hash = MessageDigest.getInstance("SHA-256").digest(info.getApkContentsSigners()[0].toByteArray());
+      StringBuilder result = new StringBuilder();
+      for (byte b : hash) result.append(String.format(Locale.ROOT, "%02x", b & 255));
+      return result.toString();
+    }
+
+    @JavascriptInterface
+    public String installedSigner(String pkg) throws GeneralSecurityException {
+      if (!store) return "";
+      try {
+        return fingerprint(getPackageManager().getPackageInfo(pkg,
+            PackageManager.GET_SIGNING_CERTIFICATES).signingInfo);
+      } catch (PackageManager.NameNotFoundException missing) {
+        return "";
+      }
+    }
+
+    @JavascriptInterface
+    public String lastInstallError() { return installError; }
+
+    private boolean reject(String reason) {
+      file.delete();
+      installError = reason;
+      error(reason);
+      return false;
+    }
+
+    private boolean compatible(SigningInfo installed, SigningInfo candidate) {
+      if (installed == null || candidate == null) return false;
+      if (installed.hasMultipleSigners() || candidate.hasMultipleSigners()) {
+        return new java.util.HashSet<>(java.util.Arrays.asList(installed.getApkContentsSigners()))
+            .equals(new java.util.HashSet<>(java.util.Arrays.asList(candidate.getApkContentsSigners())));
+      }
+      return java.util.Arrays.asList(candidate.getSigningCertificateHistory())
+          .contains(installed.getApkContentsSigners()[0]);
+    }
     OutputStream export;
     String exportName;
     @JavascriptInterface public void beginFile(String name)throws IOException{
@@ -430,10 +474,23 @@ public class Client extends Activity {
     public void beginPkg(String name, String hash, String pkg) throws Exception {
       if (!store || !name.endsWith(".apk")) throw new SecurityException();
       if (out != null) out.close();
+      installError = "";
+      expectedSigner = "";
+      expectedVersion = 0;
       expected = hash;
       expectedPkg = pkg == null ? "" : pkg;
       digest = MessageDigest.getInstance("SHA-256");
       out = new FileOutputStream(file);
+    }
+
+    @JavascriptInterface
+    public void beginVerifiedPkg(String name, String hash, String pkg, String cert, long version)
+        throws Exception {
+      if (pkg == null || pkg.isEmpty() || version <= 0 || !cert.matches("[a-f0-9]{64}"))
+        throw new SecurityException("Invalid release identity");
+      beginPkg(name, hash, pkg);
+      expectedSigner = cert;
+      expectedVersion = version;
     }
 
     @JavascriptInterface
@@ -454,50 +511,29 @@ public class Client extends Activity {
       out = null;
       StringBuilder hex = new StringBuilder();
       for (byte b : digest.digest()) hex.append(String.format(Locale.ROOT, "%02x", b & 255));
-      if (!hex.toString().equals(expected)) {
-        file.delete();
-        error("Повреждённый пакет");
-        return false;
-      }
-      android.content.pm.PackageInfo info =
-          getPackageManager().getPackageArchiveInfo(file.getPath(), 0);
-      boolean allowed = false;
-      if (info != null && info.packageName != null) {
-        if (!expectedPkg.isEmpty()) {
-          allowed = info.packageName.equals(expectedPkg);
-        } else {
-          allowed =
-              info.packageName.startsWith("os.luma.")
-                  || info.packageName.equals("com.lumaos.connect.beta");
-        }
-      }
-      if (!allowed) {
-        file.delete();
-        error("Несовместимый пакет");
-        return false;
-      }
-      // Give an actionable message before Android displays the generic package conflict.
+      if (!hex.toString().equals(expected)) return reject("Повреждённый пакет");
+      PackageInfo info = getPackageManager().getPackageArchiveInfo(
+          file.getPath(), PackageManager.GET_SIGNING_CERTIFICATES);
+      if (info == null || info.signingInfo == null || info.packageName == null)
+        return reject("Не удалось проверить подпись APK");
+      if (expectedPkg.isEmpty()
+          ? !(info.packageName.startsWith("os.luma.") || info.packageName.equals("com.lumaos.connect.beta"))
+          : !info.packageName.equals(expectedPkg))
+        return reject("Другой идентификатор приложения");
+      if (preview && expectedSigner.isEmpty())
+        return reject("В каталоге нет сертификата приложения");
+      if (!expectedSigner.isEmpty() && (!expectedSigner.equals(fingerprint(info.signingInfo))
+          || expectedVersion != info.getLongVersionCode()))
+        return reject("Версия или сертификат APK отличаются от каталога");
       try {
-        android.content.pm.PackageInfo present = getPackageManager().getPackageInfo(
-            info.packageName, android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES);
-        android.content.pm.PackageInfo candidate = getPackageManager().getPackageArchiveInfo(
-            file.getPath(), android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES);
-        if (candidate == null || candidate.signingInfo == null || present.signingInfo == null)
-          throw new SecurityException("Invalid APK signature");
-        if (present.getLongVersionCode() > candidate.getLongVersionCode()) {
-          file.delete();
-          error("На устройстве уже установлена более новая версия");
-          return false;
-        }
-        if (!candidate.signingInfo.hasMultipleSigners() && !present.signingInfo.hasMultipleSigners()
-            && !java.util.Arrays.asList(candidate.signingInfo.getSigningCertificateHistory())
-               .contains(present.signingInfo.getApkContentsSigners()[0])) {
-          file.delete();
-          error("Подписи приложений различаются. Сохраните данные и запросите совместимую сборку.");
-          return false;
-        }
-      } catch (android.content.pm.PackageManager.NameNotFoundException firstInstall) {
-        // First installation, checked by the Android installer.
+        PackageInfo present = getPackageManager().getPackageInfo(
+            info.packageName, PackageManager.GET_SIGNING_CERTIFICATES);
+        if (present.getLongVersionCode() > info.getLongVersionCode())
+          return reject("На устройстве уже установлена более новая версия");
+        if (!compatible(present.signingInfo, info.signingInfo))
+          return reject("Другой ключ подписи. Сохраните приложение и обновите его из исходного источника.");
+      } catch (PackageManager.NameNotFoundException firstInstall) {
+        // The candidate was verified against the catalog above.
       }
       if(!getPackageManager().canRequestPackageInstalls()){
         runOnUiThread(()->{

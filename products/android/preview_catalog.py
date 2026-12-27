@@ -1,38 +1,56 @@
-"""Package the matching Preview APKs, independent of the public signing channel."""
-import hashlib
+"""Use the same verified APK identities for offline bundles and online updates."""
 import json
 import shutil
 import sys
 from pathlib import Path
 
-out, assets, device = Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3]
-platform = 'tv' if device == 'TV' else 'android'
-catalog = json.loads(Path('products/store_catalog.json').read_text())
-packages = []
-for item in catalog['packages']:
-    if item['platform'] != platform or item['channel'] != 'stable':
-        continue
-    if item['id'] in ('browser', 'luma_id'):
-        is_id = item['id'] == 'luma_id'
-        src = out / ('LumaID_Android.apk' if is_id else f'LumaBrowser_{device}.apk')
-        item.update(version='1.5.0' if is_id else '3.5.0',
-                    name=item['name']+' Preview',
-                    description='Облачный профиль и общее фото Luma ID.' if is_id else
-                    'История, группы вкладок, продолжение работы и чтение без сети.',
-                    packageName=item['packageName'].replace('os.luma.', 'os.luma.preview.', 1))
-    elif item['id'] in ('office_suite','cut_studio','code_studio'):
-        src = Path(item['path'])
-        if hashlib.sha256(src.read_bytes()).hexdigest() != item['hash']:
-            raise ValueError('Mismatched editor APK '+src.name)
-    elif item['id'] == 'connect':
-        src = Path(item['path'])
-        item['name'] += ' (бета)'
-    else:
-        continue
-    shutil.copyfile(src, assets/src.name)
-    data = src.read_bytes()
-    item.pop('blocks', None)
-    item.update(path=src.name, file=src.name, size=len(data), hash=hashlib.sha256(data).hexdigest())
-    packages.append(item)
-assert len(packages) == (1 if device=='TV' else 6)
-(assets/'preview.json').write_text(json.dumps({'packages': packages},ensure_ascii=False))
+from apkmeta import IDENTITIES, verify_preview
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def entries(out, device, include_store=False):
+    platform = 'tv' if device == 'TV' else 'android'
+    catalog = json.loads((ROOT/'products/store_catalog.json').read_text())
+    expected = {'browser', 'store'} if platform == 'tv' else set(IDENTITIES)
+    if not include_store:
+        expected.remove('store')
+    for item in catalog['packages']:
+        app = item['id'].removesuffix('_preview')
+        if item['platform'] != platform or item['channel'] != 'stable' or app not in expected:
+            continue
+        expected.remove(app)
+        item['id'] = app
+        item.pop('blocks', None)
+        if app in ('browser', 'luma_id', 'store'):
+            src = out / item['file']
+            item['name'] = item['name'].removesuffix(' Preview') + ' Preview'
+            item['headline'] = {'browser': 'Интернет на ваших устройствах', 'luma_id': 'Ваш единый вход и 2FA',
+                                'store': 'Все приложения Luma'}[app]
+            item['description'] = {
+                'browser': 'История, группы вкладок, продолжение работы и чтение без сети.',
+                'luma_id': 'Облачный профиль и общее фото Luma ID.',
+                'store': 'Подписанные обновления приложений Luma для этого устройства.',
+            }[app]
+        else:
+            src = ROOT / item['path']
+            if app == 'connect':
+                item['name'] += ' (бета)'
+        data = verify_preview(src, app, platform)
+        if app in ('connect', 'office_suite', 'cut_studio', 'code_studio'):
+            if any(item[k] != data[k] for k in ('packageName', 'file', 'version', 'hash', 'size')):
+                raise ValueError(f'Catalog mismatch for {src}')
+        item.update(data)
+        item['path'] = src.resolve().relative_to(ROOT).as_posix() if include_store else src.name
+        yield src, item
+    if expected:
+        raise ValueError(f'Missing {platform} packages: {expected}')
+
+
+if __name__ == '__main__':
+    out, assets, device = Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3]
+    packages = []
+    for src, item in entries(out, device):
+        shutil.copyfile(src, assets/src.name)
+        packages.append(item)
+    (assets/'preview.json').write_text(json.dumps({'packages': packages}, ensure_ascii=False))

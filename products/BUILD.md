@@ -27,6 +27,32 @@ LUMA_OUT_DIR=build/android-preview python3 scripts/test-mobile-browser.py
 python3 scripts/package-account.py build/account-1.5.zip
 ```
 
+### Android Preview
+
 Android Preview устанавливается рядом с обычными версиями. Все пять APK должны быть подписаны одним ключом. Preview использует свои идентификаторы, разрешение SSO и поставщики данных. Store Preview содержит соответствующие APK Browser и ID для телефона, Browser для ТВ. Входите в прежний серверный аккаунт. Локальные профили обычных приложений остаются в них.
 
 Чтобы обновить обычный Android-клиент поверх выпущенной версии, используйте исходный ключ подписи в защищённой среде сборки. Сверяйте идентификатор, растущий versionCode и сертификат через `apksigner verify --print-certs`. Не подставляйте APK Preview и ключи CI в стабильный мобильный канал. Публикуйте только проверенные файлы по новым путям. После этого добавляйте их через `scripts/add-store-app.py --id …`. Параметр `--rebuild-defaults` использует новые Windows-сборки и прежние стабильные APK. Карты блоков для частичных обновлений создаются из реальных файлов.
+
+
+#### Публикация обновлений Android
+
+У Browser 3.2–3.4 и Store 1.2–1.4 менялись сертификаты подписи. Android запрещает установку поверх такой версии без исходного ключа или действительной цепочки ротации. В старом Store карточки с отдельными идентификаторами `browser_preview`, `store_preview` и `luma_id_preview` позволяют установить новые приложения рядом. Старый подписанный каталог ветки `release/2.2` остаётся отдельным.
+
+Для новой версии измените versionCode и versionName в `products/android/build.sh`, задайте новую папку выпуска и используйте прежние закрытые ключи APK и каталога. В примере показаны пути версии 1.5.3. Не перезаписывайте опубликованные файлы.
+
+```bash
+export LUMA_ANDROID_VARIANT=preview
+export LUMA_OUT_DIR="$PWD/builds/android-preview-1.5.3"
+bash products/android/build.sh
+(cd "$LUMA_OUT_DIR" && sha256sum *.apk > SHA256SUMS)
+python3 scripts/sign-catalog.py --android-updates
+python3 scripts/add-store-app.py --rebuild-defaults
+python3 scripts/test-store-preview.py
+python3 scripts/test-mobile-browser.py
+python3 scripts/test-android-updates.py
+python3 scripts/test-products.py
+```
+
+При выпуске только редакторов сначала обновите их пути через `scripts/add-store-app.py`, подпишите `--editors` для 1.5.2 и `--android-updates` для новых клиентов с текущей папкой APK Preview. Пересборка Store для онлайн-обновлений редакторов не требуется. Команда `--rebuild-defaults` пересоздаёт весь каталог по значениям из скрипта, включая версии редакторов. Используйте её только после переноса в скрипт всех актуальных карточек.
+
+Публикуйте APK и каталоги вместе. Проверки используют Android SDK Build Tools 35.0.0, читают идентификаторы и версии из манифеста и сверяют сертификаты APK с отпечатками в `products/android/apkmeta.py`. У Connect Beta свой ключ. Для проверки интерфейса тесты запускают содержимое APK в Chromium и имитируют системный установщик.
