@@ -35,7 +35,7 @@ with sync_playwright() as pl:
                 raw=z.read('assets/'+p['file'])
                 assert len(raw)==p['size'] and hashlib.sha256(raw).hexdigest()==p['hash']
                 if p['id'] in ('office_suite','cut_studio','code_studio'):
-                    assert raw==(Path('builds/mobile-1.0.0')/p['file']).read_bytes()
+                    assert raw==(Path('builds')/('mobile-'+p['version'])/p['file']).read_bytes()
                 elif p['id'] != 'connect':
                     assert p['packageName'] in names
                     assert raw==(out/p['file']).read_bytes()

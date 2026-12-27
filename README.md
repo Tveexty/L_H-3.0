@@ -21,19 +21,25 @@
 | **Windows 10/11 x64** · запуск с правами администратора | [Luma OS 2.3.1 Pro](https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/builds/2.3.1/LumaOS_2.3.1_Pro.exe) | 56,62 МиБ |
 | Windows · отдельный магазин | [Luma Store 1.5.1](https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/builds/store-1.5.1/LumaStore.exe) | 50,19 МиБ |
 | Windows · отдельный браузер | [Luma Browser 3.5.0](https://raw.githubusercontent.com/Tveexty/L_H-3.0/v2.3.0/builds/browser-3.5.0/LumaBrowser.exe) | 53,80 МиБ |
-| Android 9+ · **Preview** | [Store 1.5.1](https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/builds/android-preview-1.5.1/LumaStore_Android.apk) · [Browser](https://raw.githubusercontent.com/Tveexty/L_H-3.0/v2.3.0/builds/android-preview-1.5.0/LumaBrowser_Android.apk) · [Luma ID](https://raw.githubusercontent.com/Tveexty/L_H-3.0/v2.3.0/builds/android-preview-1.5.0/LumaID_Android.apk) | 2,68 · 1,64 · 0,24 МиБ |
+| Android 9+ · **Preview** | [Store 1.5.2](https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/builds/android-preview-1.5.2/LumaStore_Android.apk) · [Browser](https://raw.githubusercontent.com/Tveexty/L_H-3.0/v2.3.0/builds/android-preview-1.5.0/LumaBrowser_Android.apk) · [Luma ID](https://raw.githubusercontent.com/Tveexty/L_H-3.0/v2.3.0/builds/android-preview-1.5.0/LumaID_Android.apk) | 2,93 · 1,64 · 0,24 МиБ |
 | Android TV / Google TV 9+ · **Preview** | [Store TV](https://raw.githubusercontent.com/Tveexty/L_H-3.0/v2.3.0/builds/android-preview-1.5.0/LumaStore_TV.apk) · [Browser TV](https://raw.githubusercontent.com/Tveexty/L_H-3.0/v2.3.0/builds/android-preview-1.5.0/LumaBrowser_TV.apk) | 1,88 · 1,64 МиБ |
 | Сервер для администратора · Python и SQLite | [Luma Account 1.5 для Bot-Hosting](https://raw.githubusercontent.com/Tveexty/L_H-3.0/v2.3.0/builds/2.3.0/Luma-Account-1.5-Bot-Hosting.zip) | 80 КиБ |
 
 **Приложения в Luma Store**
 
+| Редактор | Windows 2.3.2 | Android 1.1.0 |
+|---|---|---|
+| Office Suite | [EXE](builds/desktop/2.3.2/LumaOffice.exe) · вставка диапазонов и клавиши быстрого доступа | [APK](builds/mobile-1.1.0/LumaOfficeSuite_Android.apk) · форматирование фрагментов, листы, слайды и заметки |
+| Cut Studio | [EXE](builds/desktop/2.3.2/LumaCutStudio.exe) · покадровая навигация, Ctrl+B для разреза | [APK](builds/mobile-1.1.0/LumaCutStudio_Android.apk) · звуковая дорожка, наложения, 720p и 1080p |
+| Code Studio | [EXE](builds/desktop/2.3.2/LumaCodeStudio.exe) · отступы и комментарии для выделенных строк | [APK](builds/mobile-1.1.0/LumaCodeStudio_Android.apk) · проводник, поиск по проекту, ZIP и веб-консоль |
+
 На ПК откройте **Luma Store 1.5.1** или встроенный магазин Luma OS 2.3.1. Выберите программу и нажмите «Установить». Все 14 программ запускаются отдельно. Папка Apps нужна только для установки без сети. Для записи и экспорта видео на ПК нужен FFmpeg в PATH.
 
-На телефоне обновите **Store Preview до 1.5.1**. В нём есть [Office Suite, Cut Studio и Code Studio](products/mobile/README.md). Откройте карточку и подтвердите установку в Android. Для обычного Store 1.4 обновите каталог и запускайте установленные программы через меню телефона. Сохраните старый магазин, если в нём есть нужные данные. Версии Store и Store Preview устанавливаются отдельно.
+На телефоне обновите **Store Preview до 1.5.2**. В нём есть [Office Suite, Cut Studio и Code Studio](products/mobile/README.md). Откройте карточку и подтвердите установку в Android. Для обычного Store 1.4 обновите каталог и запускайте установленные программы через меню телефона. Сохраните старый магазин, если в нём есть нужные данные. Версии Store и Store Preview устанавливаются отдельно.
 
 <p align="center"><img src="products/views/office-phone.png" width="29%" alt="Luma Office Suite на Android" />　<img src="products/views/cut-phone.png" width="29%" alt="Luma Cut Studio на Android" />　<img src="products/views/code-phone.png" width="29%" alt="Luma Code Studio на Android" /></p>
 
-Контрольные суммы SHA-256　·　[Base и Pro](https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/builds/2.3.1/SHA256SUMS)　·　[Store для ПК](https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/builds/store-1.5.1/SHA256SUMS)　·　[14 EXE](https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/builds/desktop/2.3.1/SHA256SUMS)　·　[Store Preview](https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/builds/android-preview-1.5.1/SHA256SUMS)　·　[Три редактора](https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/builds/mobile-1.0.0/SHA256SUMS)
+Контрольные суммы SHA-256　·　[Base и Pro](https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/builds/2.3.1/SHA256SUMS)　·　[Store для ПК](https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/builds/store-1.5.1/SHA256SUMS)　·　[EXE 2.3.2](https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/builds/desktop/2.3.2/SHA256SUMS)　·　[EXE 2.3.1](https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/builds/desktop/2.3.1/SHA256SUMS)　·　[Store Preview](https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/builds/android-preview-1.5.2/SHA256SUMS)　·　[Три редактора](https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/builds/mobile-1.1.0/SHA256SUMS)
 
 Архив SHA-256 версии 2.3.0　·　[Base, Pro и сервер](https://raw.githubusercontent.com/Tveexty/L_H-3.0/v2.3.0/builds/2.3.0/SHA256SUMS)　·　[Browser](https://raw.githubusercontent.com/Tveexty/L_H-3.0/v2.3.0/builds/browser-3.5.0/SHA256SUMS)　·　[Store](https://raw.githubusercontent.com/Tveexty/L_H-3.0/v2.3.0/builds/store-1.5.0/SHA256SUMS)　·　[Все APK](https://raw.githubusercontent.com/Tveexty/L_H-3.0/v2.3.0/builds/android-preview-1.5.0/SHA256SUMS)
 

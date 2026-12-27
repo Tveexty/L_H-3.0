@@ -917,6 +917,41 @@ export const LumaExcelEditor: React.FC<LumaExcelEditorProps> = ({
       <div className="flex-1 min-h-0 flex overflow-hidden">
         <div
           ref={gridWrapRef}
+          onCopy={(e) => {
+            if (editingCell) return;
+            const rows: string[] = [];
+            for (let r = selBounds.r1; r <= selBounds.r2; r++) {
+              const values: string[] = [];
+              for (let c = selBounds.c1; c <= selBounds.c2; c++) {
+                values.push(sheet.cells[makeCellKey(c, r)] || '');
+              }
+              rows.push(values.join('\t'));
+            }
+            e.clipboardData.setData('text/plain', rows.join('\n'));
+            e.preventDefault();
+          }}
+          onPaste={(e) => {
+            if (editingCell) return;
+            const text = e.clipboardData.getData('text/plain');
+            if (!text) return;
+            e.preventDefault();
+            const rows = text.replace(/\r\n?/g, '\n').replace(/\n$/, '').split('\n').map(row => row.split('\t'));
+            const width = rows.reduce((max, row) => Math.max(max, row.length), 0);
+            if (selStart.row + rows.length > sheet.rows || selStart.col + width > sheet.cols) {
+              onNotify?.('Excel', 'Для вставки добавьте строки или столбцы. Лист не изменён.', 'info');
+              return;
+            }
+            updateSheet(s => {
+              const cells = { ...s.cells };
+              rows.forEach((row, dr) => row.forEach((value, dc) => {
+                const key = makeCellKey(selStart.col + dc, selStart.row + dr);
+                if (value) cells[key] = value;
+                else delete cells[key];
+              }));
+              return { ...s, cells };
+            });
+            setSelEnd({ col: selStart.col + width - 1, row: selStart.row + rows.length - 1 });
+          }}
           tabIndex={0}
           onKeyDown={(e) => {
             if (editingCell) return;

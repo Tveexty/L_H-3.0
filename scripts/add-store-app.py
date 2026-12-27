@@ -218,17 +218,17 @@ def build_defaults():
 
     for app_id, package, name, title, icon, color, category, description in [
         ('office_suite','office','OfficeSuite','Office Suite','document','#475de9','Работа',
-         'Документы, таблицы с формулами и слайды. Сохраняйте копии в DOCX, XLSX и PPTX. Импорт текста и первого листа без исходного оформления.'),
+         'Форматирование текста, фото и таблицы, книги с несколькими листами, формулы, диаграммы и слайды с заметками. DOCX, XLSX и PPTX.'),
         ('cut_studio','cut','CutStudio','Cut Studio','film','#8653ef','Творчество',
-         'Обрезайте и соединяйте видео, добавляйте титры, эффекты и звук клипов. Экспорт 720p в MP4 или WebM зависит от кодеков WebView.'),
+         'Монтаж клипов, фото поверх видео, титры, скорость и отдельная звуковая дорожка. Экспорт до 1080p в MP4 или WebM с учётом кодеков WebView.'),
         ('code_studio','code','CodeStudio','Code Studio','code','#037c97','Разработка',
-         'Редактор с вкладками, подсветкой кода, поиском и экспортом ZIP. Локальный предпросмотр HTML, CSS и JavaScript.'),
+         'Проводник, палитра команд, поиск по проекту, диагностика, импорт и экспорт ZIP. Предпросмотр HTML, CSS и JS с консолью.'),
     ]:
-        items.append(dict(id=app_id, name='Luma '+title, version='1.0.0',
+        items.append(dict(id=app_id, name='Luma '+title, version='1.1.0',
                           platform='android', channel='stable', category=category,
                           packageName='os.luma.'+package, icon=icon, accent=color,
                           description=description, requirements='Android 9+ · актуальный Android System WebView',
-                          **file_meta('builds/mobile-1.0.0/Luma'+name+'_Android.apk')))
+                          **file_meta('builds/mobile-1.1.0/Luma'+name+'_Android.apk')))
     return {'schema': 2, 'baseUrl': BASE_URL, 'packages': items}
 
 

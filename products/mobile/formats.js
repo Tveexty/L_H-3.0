@@ -1,3 +1,6 @@
+import { photo } from "./common";
+import { readWord, wordBlob } from "./word";
+import { calculator, cell, normalize } from "./formulas";
 import { zipSync, unzipSync, strToU8, strFromU8 } from "fflate";
 import PptxGenJS from "pptxgenjs";
 const xml = (s) =>
@@ -14,11 +17,9 @@ const types = {
 };
 const mime = (ext) =>
   "application/vnd.openxmlformats-officedocument." + types[ext];
-function pack(ext, files) {
+function pack(files, count) {
   const data = {},
-    sheet = ext === "xlsx",
-    dir = sheet ? "xl" : "word",
-    root = sheet ? "workbook" : "document";
+    main = "xl/workbook.xml";
   const rels = (items) =>
     '<Relationships xmlns="' +
     prefix +
@@ -38,142 +39,135 @@ function pack(ext, files) {
       )
       .join("") +
     "</Relationships>";
-  const main = dir + "/" + root + ".xml";
   files["_rels/.rels"] = rels([["officeDocument", main]]);
-  if (sheet)
-    files["xl/_rels/workbook.xml.rels"] = rels([
-      ["worksheet", "worksheets/sheet1.xml"],
-    ]);
+  const sheets = Array.from({ length: count }, (_, i) => [
+    "worksheet",
+    "worksheets/sheet" + (i + 1) + ".xml",
+  ]);
+  files["xl/_rels/workbook.xml.rels"] = rels([
+    ...sheets,
+    ["styles", "styles.xml"],
+  ]);
   files["[Content_Types].xml"] =
     '<Types xmlns="' +
     prefix +
     'package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/' +
     main +
     '" ContentType="' +
-    mime(ext) +
+    mime("xlsx") +
     '.main+xml"/>' +
-    (sheet
-      ? '<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'
-      : "") +
+    [...sheets, ["styles", "styles.xml"]]
+      .map(
+        ([kind, target]) =>
+          '<Override PartName="/xl/' +
+          target +
+          '" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.' +
+          kind +
+          '+xml"/>',
+      )
+      .join("") +
     "</Types>";
   for (const [path, s] of Object.entries(files))
     data[path] = strToU8(
       '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' + s,
     );
-  return new Blob([zipSync(data)], { type: mime(ext) });
-}
-export const cell = (r, c) => String.fromCharCode(65 + c) + (r + 1);
-export function value(cells, key, seen = new Set(), cache = new Map()) {
-  if (cache.has(key)) return cache.get(key);
-  if (seen.size >= 80) return "#ГЛУБИНА";
-  const result = compute(cells, key, seen, cache);
-  cache.set(key, result);
-  return result;
-}
-function compute(cells, key, seen, cache) {
-  let v = cells[key] ?? "";
-  if (!String(v).startsWith("=")) return v;
-  if (seen.has(key)) return "#ЦИКЛ";
-  const m = v
-    .toUpperCase()
-    .match(/^=(SUM|AVERAGE|MIN|MAX)\(([A-Z])(\d+):([A-Z])(\d+)\)$/);
-  if (!m || +m[3] < 1 || +m[5] > 500 || +m[3] > +m[5] || m[2] > m[4])
-    return "#ФОРМУЛА";
-  const list = [];
-  seen.add(key);
-  for (let r = +m[3] - 1; r < +m[5]; r++)
-    for (let c = m[2].charCodeAt(0) - 65; c <= m[4].charCodeAt(0) - 65; c++) {
-      const id = cell(r, c);
-      if (!cells[id]) continue;
-      const n = value(cells, id, seen, cache);
-      if (String(n).startsWith("#")) {
-        seen.delete(key);
-        return n;
-      }
-      if (Number.isFinite(+n)) list.push(+n);
-    }
-  seen.delete(key);
-  const sum = list.reduce((a, b) => a + b, 0);
-  return !list.length
-    ? 0
-    : m[1] === "SUM"
-      ? sum
-      : m[1] === "AVERAGE"
-        ? sum / list.length
-        : m[1] === "MIN"
-          ? Math.min(...list)
-          : Math.max(...list);
+  return new Blob([zipSync(data)], { type: mime("xlsx") });
 }
 export async function officeBlob(d) {
-  if (d.type === "doc")
-    return pack("docx", {
-      "word/document.xml":
-        '<w:document xmlns:w="' +
-        prefix +
-        'wordprocessingml/2006/main"><w:body>' +
-        d.text
-          .split("\n")
-          .map(
-            (p) =>
-              '<w:p><w:pPr><w:jc w:val="' +
-              d.align +
-              '"/></w:pPr><w:r><w:rPr><w:sz w:val="' +
-              d.size * 2 +
-              '"/>' +
-              (d.bold ? "<w:b/>" : "") +
-              (d.italic ? "<w:i/>" : "") +
-              '</w:rPr><w:t xml:space="preserve">' +
-              xml(p) +
-              "</w:t></w:r></w:p>",
-          )
-          .join("") +
-        "</w:body></w:document>",
-    });
+  if (d.type === "doc") return wordBlob(d);
   if (d.type === "sheet") {
-    const ns = prefix + "spreadsheetml/2006/main";
-    let rows = "";
-    for (let r = 0; r < d.rows; r++) {
-      let row = "";
-      for (let c = 0; c < d.cols; c++) {
-        const id = cell(r, c),
-          v = d.cells[id];
-        if (!v) continue;
-        const n = value(d.cells, id);
-        row +=
-          '<c r="' +
-          id +
-          '" ' +
-          (typeof n === "number"
-            ? 't="n"><f>' + xml(v.slice(1)) + "</f><v>" + n + "</v>"
-            : /^-?(0|[1-9]\d*)(\.\d+)?$/.test(v)
-              ? 't="n"><v>' + v + "</v>"
-              : 't="inlineStr"><is><t xml:space="preserve">' +
-                xml(v) +
-                "</t></is>") +
-          "</c>";
+    const ns = prefix + "spreadsheetml/2006/main",
+      files = {};
+    files["xl/styles.xml"] = `<styleSheet xmlns="${ns}">
+     <fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts>
+     <fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFC5F4DF"/></patternFill></fill></fills>
+     <borders count="1"><border/></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
+     <cellXfs count="4">${[0, 1, 2, 3].map((i) => '<xf numFmtId="0" fontId="' + (i % 2) + '" fillId="' + (i > 1 ? 2 : 0) + '" borderId="0" xfId="0" applyFont="1" applyFill="1"/>').join("")}</cellXfs>
+     <cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>
+   </styleSheet>`;
+    files["xl/workbook.xml"] =
+      '<workbook xmlns="' +
+      ns +
+      '" xmlns:r="' +
+      prefix +
+      'officeDocument/2006/relationships"><sheets>' +
+      d.sheets
+        .map(
+          (sh, i) =>
+            '<sheet name="' +
+            xml(sh.name).replaceAll('"', "&quot;") +
+            '" sheetId="' +
+            (i + 1) +
+            '" r:id="rId' +
+            (i + 1) +
+            '"/>',
+        )
+        .join("") +
+      "</sheets></workbook>";
+    d.sheets.forEach((sh, i) => {
+      const calc = calculator(sh.cells);
+      let rows = "";
+      for (let r = 0; r < sh.rows; r++) {
+        let row = "";
+        for (let c = 0; c < sh.cols; c++) {
+          const id = cell(r, c),
+            v = sh.cells[id] || "",
+            st = sh.styles?.[id];
+          if (!v && !st) continue;
+          const n = calc(id),
+            style = (st?.bold ? 1 : 0) + (st?.shade ? 2 : 0);
+          row +=
+            '<c r="' +
+            id +
+            '" s="' +
+            style +
+            '" ' +
+            (typeof n === "number"
+              ? 't="n"><f>' +
+                xml(normalize(v.slice(1))) +
+                "</f><v>" +
+                n +
+                "</v>"
+              : /^-?(0|[1-9]\d*)(\.\d+)?$/.test(v)
+                ? 't="n"><v>' + v + "</v>"
+                : 't="inlineStr"><is><t xml:space="preserve">' +
+                  xml(v) +
+                  "</t></is>") +
+            "</c>";
+        }
+        if (row) rows += '<row r="' + (r + 1) + '">' + row + "</row>";
       }
-      if (row) rows += '<row r="' + (r + 1) + '">' + row + "</row>";
-    }
-    return pack("xlsx", {
-      "xl/workbook.xml":
-        '<workbook xmlns="' +
-        ns +
-        '" xmlns:r="' +
-        prefix +
-        'officeDocument/2006/relationships"><sheets><sheet name="Лист 1" sheetId="1" r:id="rId1"/></sheets></workbook>',
-      "xl/worksheets/sheet1.xml":
+      files["xl/worksheets/sheet" + (i + 1) + ".xml"] =
         '<worksheet xmlns="' +
         ns +
         '"><sheetData>' +
         rows +
-        "</sheetData></worksheet>",
+        "</sheetData></worksheet>";
     });
+    return pack(files, d.sheets.length);
   }
   const deck = new PptxGenJS();
   deck.layout = "LAYOUT_WIDE";
   for (const s of d.slides) {
     const page = deck.addSlide();
     page.background = { color: s.color.slice(1) };
+    if (s.notes) page.addNotes(s.notes);
+    if (s.image) {
+      const scale = Math.min(5.6 / s.image.width, 4.5 / s.image.height);
+      const w = s.image.width * scale,
+        h = s.image.height * scale;
+      page.addImage({
+        data: s.image.src,
+        x: 9.8 - w / 2,
+        y: 4.5 - h / 2,
+        w,
+        h,
+      });
+    }
+    const text = {
+      color: (s.ink || "#ffffff").slice(1),
+      align: s.center ? "center" : "left",
+    };
     page.addText(s.title, {
       x: 0.8,
       y: 0.65,
@@ -181,16 +175,16 @@ export async function officeBlob(d) {
       h: 1.45,
       fontSize: 34,
       bold: true,
-      color: "FFFFFF",
+      ...text,
       fit: "shrink",
     });
     page.addText(s.body, {
       x: 0.8,
       y: 2.35,
-      w: 11.7,
+      w: s.image ? 5.85 : 11.7,
       h: 4.45,
       fontSize: 23,
-      color: "FFFFFF",
+      ...text,
       valign: "top",
       fit: "shrink",
     });
@@ -262,6 +256,7 @@ export async function importOffice(file) {
         ? blank.sheet()
         : blank.doc();
   d.title = file.name.replace(/\.[^.]+$/, "");
+  let sheet = d;
   function set(r, c, v) {
     if (
       !Number.isInteger(r) ||
@@ -272,9 +267,9 @@ export async function importOffice(file) {
       c >= 26
     )
       throw Error("Лимит листа — 500 строк и 26 столбцов");
-    d.rows = Math.max(d.rows, r + 1);
-    d.cols = Math.max(d.cols, c + 1);
-    if (v) d.cells[cell(r, c)] = v;
+    sheet.rows = Math.max(sheet.rows, r + 1);
+    sheet.cols = Math.max(sheet.cols, c + 1);
+    if (v) sheet.cells[cell(r, c)] = v;
   }
   if (ext === "csv") {
     csvRows(await file.text()).forEach((row, r) =>
@@ -292,7 +287,8 @@ export async function importOffice(file) {
   const files = unzipSync(new Uint8Array(await file.arrayBuffer()), {
     filter: (entry) => {
       if (
-        !/^(word\/document|xl\/(sharedStrings|worksheets\/sheet1)|ppt\/slides\/slide\d+)\.xml$/.test(
+        !/^(?:word|ppt)\/media\/[\w.-]+\.(?:png|jpe?g)$/i.test(entry.name) &&
+        !/^(word\/(?:_rels\/)?document|xl\/(sharedStrings|styles|workbook|_rels\/workbook|worksheets\/sheet\d+)|ppt\/(?:slides\/(?:_rels\/)?slide\d+|notesSlides\/notesSlide\d+|(?:_rels\/)?presentation))\.xml(?:\.rels)?$/.test(
           entry.name,
         )
       )
@@ -315,39 +311,137 @@ export async function importOffice(file) {
     all(n, "t")
       .map((t) => t.textContent)
       .join("");
-  if (ext === "docx")
-    d.text = all(read("word/document.xml"), "p").map(text).join("\n");
+  const relNamespace = prefix + "officeDocument/2006/relationships";
+  function relationships(path) {
+    const split = path.lastIndexOf("/") + 1,
+      rel = path.slice(0, split) + "_rels/" + path.slice(split) + ".rels";
+    const map = new Map();
+    if (files[rel])
+      for (const r of all(read(rel), "Relationship")) {
+        const dest = r.getAttribute("Target") || "";
+        if (!dest || r.getAttribute("TargetMode") === "External") continue;
+        const url = new URL(dest, "https://package.invalid/" + path);
+        if (url.origin === "https://package.invalid")
+          map.set(r.getAttribute("Id"), url.pathname.slice(1));
+      }
+    return map;
+  }
+  const photos = new Map();
+  async function pictures(doc, rels) {
+    const result = new Map();
+    for (const node of all(doc, "blip")) {
+      const key = rels.get(node.getAttributeNS(relNamespace, "embed"));
+      if (!key || !files[key] || !key.includes("/media/")) continue;
+      if (!photos.has(key)) {
+        if (photos.size >= 40) throw Error("До 40 изображений при импорте");
+        photos.set(key, await photo(new Blob([files[key]])));
+      }
+      result.set(node, photos.get(key));
+    }
+    return result;
+  }
+  if (ext === "docx") {
+    const path = "word/document.xml",
+      doc = read(path);
+    d.rich = readWord(doc, all, await pictures(doc, relationships(path)));
+  }
   if (ext === "xlsx") {
     const shared = files["xl/sharedStrings.xml"]
       ? all(read("xl/sharedStrings.xml"), "si").map(text)
       : [];
-    for (const c of all(read("xl/worksheets/sheet1.xml"), "c")) {
-      const id = c.getAttribute("r")?.match(/^([A-Z])(\d+)$/);
-      if (!id) throw Error("Поддерживаются столбцы A–Z");
-      const t = c.getAttribute("t"),
-        v = all(c, "v")[0]?.textContent || "",
-        formula = all(c, "f")[0]?.textContent;
-      set(
-        +id[2] - 1,
-        id[1].charCodeAt(0) - 65,
-        formula
-          ? "=" + formula
-          : t === "s"
-            ? shared[+v]
-            : t === "inlineStr"
-              ? text(c)
-              : v,
+    d.sheets = [];
+    const fonts = files["xl/styles.xml"] ? read("xl/styles.xml") : null;
+    const formats = fonts ? all(fonts, "cellXfs")[0]?.children : [];
+    const rels = all(read("xl/_rels/workbook.xml.rels"), "Relationship");
+    for (const node of all(read("xl/workbook.xml"), "sheet")) {
+      if (d.sheets.length >= 20) throw Error("Лимит книги — 20 листов");
+      const rel = node.getAttributeNS(
+        prefix + "officeDocument/2006/relationships",
+        "id",
       );
+      const target =
+        rels
+          .find((r) => r.getAttribute("Id") === rel)
+          ?.getAttribute("Target") || "";
+      const path = target.startsWith("/") ? target.slice(1) : "xl/" + target;
+      sheet = {
+        name: node.getAttribute("name"),
+        rows: 30,
+        cols: 8,
+        cells: {},
+        styles: {},
+      };
+      d.sheets.push(sheet);
+      for (const c of all(read(path), "c")) {
+        const style = formats?.[c.getAttribute("s")];
+        if (style) {
+          const font = all(fonts, "font")[+style.getAttribute("fontId")];
+          sheet.styles[c.getAttribute("r")] = {
+            bold: !!font && !!all(font, "b").length,
+            shade: +style.getAttribute("fillId") > 1,
+          };
+        }
+        const id = c.getAttribute("r")?.match(/^([A-Z])(\d+)$/);
+        if (!id) throw Error("Поддерживаются столбцы A–Z");
+        const t = c.getAttribute("t"),
+          v = all(c, "v")[0]?.textContent || "",
+          formula = all(c, "f")[0]?.textContent;
+        set(
+          +id[2] - 1,
+          id[1].charCodeAt(0) - 65,
+          formula
+            ? "=" + formula
+            : t === "s"
+              ? shared[+v]
+              : t === "inlineStr"
+                ? text(c)
+                : v,
+        );
+      }
     }
+    if (!d.sheets.length) throw Error("Нет листов");
   }
   if (ext === "pptx") {
-    d.slides = Object.keys(files)
-      .filter((k) => k.startsWith("ppt/"))
-      .sort((a, b) => a.localeCompare(b, "en", { numeric: true }))
-      .map((k) => {
-        const [title, ...body] = all(read(k), "p").map(text);
-        return { title: title || "", body: body.join("\n"), color: "#4656ba" };
+    const root = "ppt/presentation.xml",
+      links = relationships(root);
+    const paths = all(read(root), "sldId").map((node) =>
+      links.get(node.getAttributeNS(relNamespace, "id")),
+    );
+    d.slides = [];
+    for (const path of paths) {
+      const slide = read(path),
+        rels = relationships(path);
+      const shapes = all(slide, "sp").map((shape) =>
+        all(shape, "p").map(text).join("\n"),
+      );
+      const [title, ...body] = shapes;
+      const bg = all(slide, "bg")[0],
+        rgb = bg && all(bg, "srgbClr")[0]?.getAttribute("val");
+      const extras = [...rels.values()].find((x) =>
+        x.startsWith("ppt/notesSlides/"),
+      );
+      let notes = "";
+      if (extras && files[extras]) {
+        const shape = all(read(extras), "sp").find(
+          (node) => all(node, "ph")[0]?.getAttribute("type") === "body",
+        );
+        if (shape) notes = all(shape, "p").map(text).join("\n");
+      }
+      const image = (await pictures(slide, rels)).values().next().value;
+      const titleShape = all(slide, "sp")[0],
+        ink = titleShape && all(titleShape, "srgbClr")[0]?.getAttribute("val");
+      const center =
+        titleShape && all(titleShape, "pPr")[0]?.getAttribute("algn") === "ctr";
+      d.slides.push({
+        title: title || "",
+        body: body.join("\n"),
+        notes,
+        image,
+        center,
+        ink: /^[a-f0-9]{6}$/i.test(ink) ? "#" + ink : "#ffffff",
+        color: /^[a-f0-9]{6}$/i.test(rgb) ? "#" + rgb : "#4656ba",
       });
+    }
     if (!d.slides.length) throw Error("Не найдено слайдов");
   }
   return d;

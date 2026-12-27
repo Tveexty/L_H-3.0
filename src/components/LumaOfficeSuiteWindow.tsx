@@ -419,7 +419,17 @@ export const LumaOfficeSuiteWindow: React.FC<LumaOfficeSuiteWindowProps> = ({
   };
 
   return (
-    <div className="flex flex-col h-full w-full overflow-hidden">
+    <div className="flex flex-col h-full w-full overflow-hidden" tabIndex={-1}
+      onKeyDown={(e) => {
+        if (e.defaultPrevented || !(e.metaKey || e.ctrlKey) || e.altKey) return;
+        if (e.code === 'KeyS' || e.code === 'KeyO') {
+          e.preventDefault();
+          if (busy) return;
+          if (e.code === 'KeyO') fileInputRef.current?.click();
+          else if (e.shiftKey) { setBackstageTab('save'); setBackstageOpen(true); }
+          else void handleExport(brand.defaultExt);
+        }
+      }}>
       <input
         ref={fileInputRef}
         type="file"

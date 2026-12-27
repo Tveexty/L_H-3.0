@@ -4028,66 +4028,70 @@
     {
       "id": "office_suite",
       "name": "Luma Office Suite",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "platform": "android",
       "channel": "stable",
       "category": "Работа",
       "packageName": "os.luma.office",
       "icon": "document",
       "accent": "#475de9",
-      "description": "Документы, таблицы с формулами и слайды. Сохраняйте копии в DOCX, XLSX и PPTX. Импорт текста и первого листа без исходного оформления.",
+      "description": "Форматирование текста, фото и таблицы, книги с несколькими листами, формулы, диаграммы и слайды с заметками. DOCX, XLSX и PPTX.",
       "requirements": "Android 9+ · актуальный Android System WebView",
-      "path": "builds/mobile-1.0.0/LumaOfficeSuite_Android.apk",
+      "path": "builds/mobile-1.1.0/LumaOfficeSuite_Android.apk",
       "file": "LumaOfficeSuite_Android.apk",
-      "size": 160425,
-      "hash": "f29e9ec94e5e9686585e244dfb693b9b33ae4b0b3f9e7fb25697de3212f0a0b6",
+      "size": 402089,
+      "hash": "d4594f45808df37f703d764a10bc4beff9294c03ef49ebfa2c174d406ab5afd5",
       "blocks": [
-        "d291b7a315fb9b93cddc7ba601ff0c1d9b1a9fd5cf284f2111370aceb32f3280",
-        "f430aeb3ca83ccefb6d04f48e4f8be7197bfe60de7c2462364ddcc2dfe5669ea",
-        "6d29725bfebe8f035729c89cc343569a35259990b84bd036c9eefdfa38a88cda"
+        "f46976b654b03c7d8c6e3898c3729582b720d07d558dd6818f3fcf33f51073af",
+        "e6d0047b9cd0080000c4c0f4161df20bbfae15df50dbc2d39b5550edab5718c7",
+        "0ea6ad15a8c44d65f1a99d0dcf6109d4dc1da3d363af25dbacf871a47f117462",
+        "11e6b4329740e1da5f2c9e13d8190ed6853f277f714e0e840636f580e5b05563",
+        "6527b86976fe9b0bb91b691a43930e2ae86e1133f5700dc02b27699c3fe463c1",
+        "38615b0065d39a6d333a1b90589d88c903b33e0d4ce8917d6c529b7b8fe8ef31",
+        "377cfac32b715c6bc39459f7153ea573053f1d4e1ee965e410bc20a08711a9d1"
       ]
     },
     {
       "id": "cut_studio",
       "name": "Luma Cut Studio",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "platform": "android",
       "channel": "stable",
       "category": "Творчество",
       "packageName": "os.luma.cut",
       "icon": "film",
       "accent": "#8653ef",
-      "description": "Обрезайте и соединяйте видео, добавляйте титры, эффекты и звук клипов. Экспорт 720p в MP4 или WebM зависит от кодеков WebView.",
+      "description": "Монтаж клипов, фото поверх видео, титры, скорость и отдельная звуковая дорожка. Экспорт до 1080p в MP4 или WebM с учётом кодеков WebView.",
       "requirements": "Android 9+ · актуальный Android System WebView",
-      "path": "builds/mobile-1.0.0/LumaCutStudio_Android.apk",
+      "path": "builds/mobile-1.1.0/LumaCutStudio_Android.apk",
       "file": "LumaCutStudio_Android.apk",
-      "size": 29353,
-      "hash": "4f906f74759d39c4f7ef6b4151aefe61218fbc8a205d6c39156046842e6fea9d",
+      "size": 37545,
+      "hash": "8f20976e87d2820756eb5abcac95aba53225e0f2d426e1e3e2ea66b01ddc93a5",
       "blocks": [
-        "4f906f74759d39c4f7ef6b4151aefe61218fbc8a205d6c39156046842e6fea9d"
+        "8f20976e87d2820756eb5abcac95aba53225e0f2d426e1e3e2ea66b01ddc93a5"
       ]
     },
     {
       "id": "code_studio",
       "name": "Luma Code Studio",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "platform": "android",
       "channel": "stable",
       "category": "Разработка",
       "packageName": "os.luma.code",
       "icon": "code",
       "accent": "#037c97",
-      "description": "Редактор с вкладками, подсветкой кода, поиском и экспортом ZIP. Локальный предпросмотр HTML, CSS и JavaScript.",
+      "description": "Проводник, палитра команд, поиск по проекту, диагностика, импорт и экспорт ZIP. Предпросмотр HTML, CSS и JS с консолью.",
       "requirements": "Android 9+ · актуальный Android System WebView",
-      "path": "builds/mobile-1.0.0/LumaCodeStudio_Android.apk",
+      "path": "builds/mobile-1.1.0/LumaCodeStudio_Android.apk",
       "file": "LumaCodeStudio_Android.apk",
-      "size": 246441,
-      "hash": "3e22b15b8380be4180088dadcd25dee6472c40667b8e63db4d805f69f98da25e",
+      "size": 258729,
+      "hash": "a2ac3ee51d046db865437cb824eece73a75c0e996627b2ef17fa8b7ee930027a",
       "blocks": [
-        "84aa692b09650c12010e2410561df98f4d3c231c0b7fe6400d3cf75e35ea1b29",
-        "627222ebb22d1e4d2ae7483711f6cf26e93073601d4bc4e273e92e37bb2ac583",
-        "be7f693540696d083d2fef32a7ec9ae6135068ce6c344b1272bc4b979cae36f6",
-        "da3723cd8141402d2ffecb459be19f0bb2f078fbb29046e2dc84a3a6f6cdd6be"
+        "430632cf1d88a976f4facf56a9f89dfc62ec0a13003d7546b0d693e1b9622d81",
+        "cfef1ae0438d08bbd67e3925cd26d2f57a5d2314bbd7898b887153c9954ba2b0",
+        "1b609947481678303a5310f524440ffc9f0e79f542be9346c6d3ea5cccc0cb4c",
+        "7564fe5bbc683f865f4bc0ecdb26602c98f8aab9d06c9fa1b3a6dfe911ffe0ca"
       ]
     }
   ]

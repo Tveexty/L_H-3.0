@@ -1,5 +1,30 @@
 import {
   createIcons,
+  Bold,
+  Italic,
+  Underline,
+  Strikethrough,
+  AlignCenter,
+  AlignLeft,
+  AlignRight,
+  List,
+  ListOrdered,
+  ImagePlus,
+  Highlighter,
+  Table,
+  ChartColumn,
+  PanelLeft,
+  Terminal,
+  Command,
+  FilePlus,
+  ChevronRight,
+  Music,
+  SlidersHorizontal,
+  Layers,
+  RotateCw,
+  Type,
+  ZoomIn,
+  ZoomOut,
   FileText,
   Table2,
   GalleryHorizontalEnd,
@@ -55,6 +80,31 @@ export const button = (id, i, title, show = false) =>
 export function icons() {
   createIcons({
     icons: {
+      Bold,
+      Italic,
+      Underline,
+      Strikethrough,
+      AlignCenter,
+      AlignLeft,
+      AlignRight,
+      List,
+      ListOrdered,
+      ImagePlus,
+      Highlighter,
+      Table,
+      ChartColumn,
+      PanelLeft,
+      Terminal,
+      Command,
+      FilePlus,
+      ChevronRight,
+      Music,
+      SlidersHorizontal,
+      Layers,
+      RotateCw,
+      Type,
+      ZoomIn,
+      ZoomOut,
       FileText,
       Table2,
       GalleryHorizontalEnd,
@@ -206,6 +256,7 @@ export function library({
   open,
   leave = () => {},
 }) {
+  document.body.dataset.app = title.split(" ")[0].toLowerCase();
   document.documentElement.style.setProperty("--accent", accent);
   let current = null,
     back,
@@ -242,6 +293,7 @@ export function library({
       change();
     };
     click("home", home);
+    $("#saved").textContent = "Сохранено";
     edit(doc, change, (fn) => (back = fn));
     icons();
   }
@@ -262,7 +314,7 @@ export function library({
     main.innerHTML =
       '<div class="home"><div class="row"><div class="logo">' +
       icon(types[0][1]) +
-      '</div><strong>Luma</strong><span class="chip">На устройстве</span></div><h1>' +
+      '</div><strong>Luma</strong><span class="chip">На устройстве</span></div><section class="create"><h1>' +
       title +
       '</h1><div class="new">' +
       types
@@ -273,7 +325,7 @@ export function library({
         .join("") +
       "</div>" +
       button("open", "folder-open", "Открыть файл", true) +
-      '<h2>Мои проекты</h2><div id="list"></div></div>';
+      '</section><section class="projects"><h2>Мои проекты</h2><input type="search" placeholder="Найти проект" aria-label="Найти проект" id="findProject"><div id="list"></div></section></div>';
     types.forEach((t, n) =>
       click("new" + n, async () => {
         const d = await t[2]();
@@ -317,6 +369,16 @@ export function library({
         });
       });
       icons();
+      $("#findProject").oninput = () => {
+        const query = $("#findProject").value.toLowerCase().trim();
+        list.forEach(
+          (d, n) =>
+            ($("#p" + n).parentElement.hidden = !d.title
+              .toLowerCase()
+              .includes(query)),
+        );
+      };
+      $("#findProject").oninput();
     };
     draw();
   }
@@ -330,4 +392,46 @@ export function library({
     return true;
   };
   home().catch(problem);
+}
+
+// Keep large media blobs shared when recording an edit, not a second copy of the footage.
+export function historyFor(read, restore, limit = 40) {
+  const past = [],
+    future = [];
+  function move(from, to) {
+    if (!from.length) return;
+    to.push(read());
+    return restore(from.pop());
+  }
+  return {
+    checkpoint() {
+      if (past.length >= limit) past.shift();
+      past.push(read());
+      future.length = 0;
+    },
+    undo: () => move(past, future),
+    redo: () => move(future, past),
+  };
+}
+
+export async function photo(file) {
+  if (file.size > 16000000) throw Error("Максимальный размер фото 16 МБ");
+  const img = await createImageBitmap(file);
+  try {
+    const scale = Math.min(1, 1500 / Math.max(img.width, img.height));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(img.width * scale));
+    canvas.height = Math.max(1, Math.round(img.height * scale));
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle = "#fff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    return {
+      src: canvas.toDataURL("image/jpeg", 0.87),
+      width: canvas.width,
+      height: canvas.height,
+    };
+  } finally {
+    img.close();
+  }
 }

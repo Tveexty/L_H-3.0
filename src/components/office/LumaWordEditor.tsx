@@ -1607,7 +1607,7 @@ export const LumaWordEditor: React.FC<LumaWordEditorProps> = ({
                         setFindOpen(true);
                         return;
                       }
-                      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+                      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.code === 'KeyS') {
                         e.preventDefault();
                         if (onExport) {
                           onExport('docx');

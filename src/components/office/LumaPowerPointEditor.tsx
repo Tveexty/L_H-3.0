@@ -252,6 +252,7 @@ export const LumaPowerPointEditor: React.FC<LumaPowerPointEditorProps> = ({
   const [screenMask, setScreenMask] = useState<'none' | 'black' | 'white'>('none');
   const [presentSec, setPresentSec] = useState(0);
 
+  const editorRoot = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLDivElement | null>(null);
   const imgInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -303,6 +304,7 @@ export const LumaPowerPointEditor: React.FC<LumaPowerPointEditorProps> = ({
     if (presenting) return;
     const onEditorKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
+      if (!target || !editorRoot.current?.contains(target)) return;
       const inField = target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable);
       if (e.key === 'F5') {
         e.preventDefault();
@@ -310,7 +312,13 @@ export const LumaPowerPointEditor: React.FC<LumaPowerPointEditorProps> = ({
         return;
       }
       if (inField) return;
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+      if ((e.ctrlKey || e.metaKey) && ['KeyD', 'KeyM'].includes(e.code)) {
+        e.preventDefault();
+        if (e.code === 'KeyD') duplicateSlide(activeSlideIdx);
+        else addSlideWithLayout(SLIDE_LAYOUTS[1].id);
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.code === 'KeyZ') {
         e.preventDefault();
         handleUndo();
         return;
@@ -830,7 +838,7 @@ export const LumaPowerPointEditor: React.FC<LumaPowerPointEditorProps> = ({
   };
 
   return (
-    <div className="flex flex-col flex-1 min-h-0 select-none">
+    <div ref={editorRoot} tabIndex={-1} className="flex flex-col flex-1 min-h-0 select-none">
       <style>{PPT_KEYFRAMES_CSS}</style>
       <input ref={imgInputRef} type="file" accept="image/*" className="hidden" onChange={handleImageUpload} />
 

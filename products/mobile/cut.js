@@ -1,3 +1,4 @@
+import { duration, dimensions, compose, controls } from "./compositor";
 import {
   $,
   library,
@@ -11,6 +12,8 @@ import {
   toast,
   native,
   problem,
+  historyFor,
+  photo,
 } from "./common";
 function time(t) {
   return Math.floor(t / 60) + ":" + (t % 60).toFixed(1).padStart(4, "0");
@@ -103,12 +106,44 @@ library({
       frame,
       active,
       loading = false;
+    const track = new Audio();
+    track.preload = "auto";
+    let overlay = null,
+      trackGain,
+      trackBlob;
+    const history = historyFor(
+      () => ({ ...d, clips: d.clips.map((c) => ({ ...c })), index }),
+      (snap) => {
+        const { index: i, ...project } = snap;
+        const title = d.title;
+        Object.assign(
+          d,
+          {
+            music: null,
+            ratio: "auto",
+            quality: 720,
+            musicVolume: 0.4,
+            musicOffset: 0,
+          },
+          project,
+          { title },
+        );
+        index = i;
+        change();
+        return render();
+      },
+      15,
+    );
     work.innerHTML =
-      '<div class="cut"><video playsinline preload="auto"></video><canvas width="1280" height="720"></canvas><div class="row">' +
+      '<div class="cut"><section class="player"><nav>' +
+      button("undo", "undo-2", "Отменить") +
+      button("redo", "redo-2", "Повторить") +
+      '<select id="ratio" aria-label="Пропорции"><option value="auto">Авто</option><option>16:9</option><option>9:16</option><option>1:1</option></select><select id="quality" aria-label="Качество"><option value="720">720p</option><option value="1080">1080p</option></select></nav><video playsinline preload="auto"></video><canvas width="1280" height="720"></canvas><div class="row">' +
       button("play", "play", "Воспроизвести") +
-      '<input type="range" aria-label="Позиция" id="seek" min="0" step="0.01" value="0"><small id="time"></small></div><div class="row">' +
+      '<input type="range" aria-label="Позиция" id="seek" min="0" step="0.01" value="0"><small id="time"></small></div></section><section class="tracks"><div class="row">' +
       button("add", "plus", "Добавить видео", true) +
-      '<small id="total"></small></div><div class="scrollx timeline"></div><div id="controls"></div></div>';
+      button("sound", "music", "Звук", true) +
+      '<small id="total"></small></div><div class="scrollx timeline"></div><div id="audioTrack"></div></section><div id="controls"></div></div>';
     const v = $("video"),
       canvas = $("canvas"),
       g = canvas.getContext("2d", { alpha: false }),
@@ -116,34 +151,94 @@ library({
     function paint() {
       const c = active;
       if (!c || v.readyState < 2) return;
-      const w = canvas.width,
-        h = canvas.height,
-        k = Math.min(w / v.videoWidth, h / v.videoHeight),
-        a = v.videoWidth * k,
-        b = v.videoHeight * k;
-      g.fillStyle = "black";
-      g.fillRect(0, 0, w, h);
-      g.save();
-      if (c.filter === "mirror") {
-        g.translate(w, 0);
-        g.scale(-1, 1);
+      compose(g, v, c, overlay);
+      seek.value = position();
+      $("#time").textContent = time(position()) + " / " + time(total());
+      if (gain) gain.gain.value = c.muted ? 0 : (c.volume ?? 1);
+    }
+    function position() {
+      return (
+        d.clips.slice(0, index).reduce((a, x) => a + duration(x), 0) +
+        (v.currentTime - active.start) / (active.speed || 1)
+      );
+    }
+    function resize() {
+      [canvas.width, canvas.height] = dimensions(d);
+      canvas.style.aspectRatio = canvas.width + "/" + canvas.height;
+      paint();
+    }
+    for (const key of ["quality", "ratio"]) {
+      $("#" + key).onchange = (e) => {
+        history.checkpoint();
+        d[key] = key === "quality" ? +e.target.value : e.target.value;
+        resize();
+        change();
+      };
+    }
+    click("undo", history.undo);
+    click("redo", history.redo);
+    click("sound", () =>
+      choose("audio/*", false, async ([file]) => {
+        if (file.size > 48000000) throw Error("Лимит звука — 48 МБ");
+        const blob = new Blob([await file.arrayBuffer()], { type: file.type });
+        const test = new Audio();
+        try {
+          await load(test, blob);
+        } finally {
+          release(test);
+        }
+        if (!alive) return;
+        history.checkpoint();
+        d.music = { name: file.name, blob };
+        d.musicOffset = 0;
+        change();
+        await render();
+      }),
+    );
+    function audioTrack() {
+      if (d.music?.blob !== trackBlob) {
+        release(track);
+        trackBlob = null;
       }
-      g.drawImage(v, (w - a) / 2, (h - b) / 2, a, b);
-      g.restore();
-      if (c.filter === "warm" || c.filter === "cool") {
-        g.fillStyle = c.filter === "warm" ? "#ff8d2328" : "#0796fe29";
-        g.fillRect(0, 0, w, h);
+      $("#audioTrack").innerHTML = d.music
+        ? '<div class="row music"><span class="grow">' +
+          esc(d.music.name) +
+          "</span>" +
+          button("noMusic", "trash-2", "Убрать звук") +
+          "</div>" +
+          '<div class="options"><label>Громкость дорожки<input type="range" id="musicVolume" min="0" max="1" step=".01"></label><label>Смещение, с<input type="number" id="musicOffset" min="0" step=".1"></label></div>'
+        : "";
+      if (!d.music) return;
+      click("noMusic", () => {
+        history.checkpoint();
+        d.music = null;
+        change();
+        audioTrack();
+      });
+      for (const [key, val] of [
+        ["musicOffset", 0],
+        ["musicVolume", 0.4],
+      ]) {
+        const el = $("#" + key);
+        el.value = d[key] ?? val;
+        el.onchange = () => {
+          history.checkpoint();
+          d[key] = Math.max(0, +el.value);
+          el.value = d[key];
+          change();
+        };
       }
-      if (c.caption) {
-        g.textAlign = "center";
-        g.font = "bold " + Math.round(Math.min(w, h) * 0.061) + "px sans-serif";
-        g.fillStyle = "#000a";
-        g.fillRect(0, h * 0.78, w, h * 0.13);
-        g.fillStyle = "white";
-        g.fillText(c.caption, w / 2, h * 0.86, w * 0.94);
+    }
+    async function startMusic() {
+      if (!d.music) return;
+      if (trackBlob !== d.music.blob) {
+        await load(track, d.music.blob);
+        trackBlob = d.music.blob;
       }
-      seek.value = v.currentTime;
-      $("#time").textContent = time(v.currentTime);
+      trackGain.gain.value = d.musicVolume ?? 0.4;
+      const at = position() - (d.musicOffset || 0);
+      track.currentTime = Math.max(0, Math.min(track.duration, at));
+      if (at >= 0 && at < track.duration) await track.play();
     }
     async function seekTo(t) {
       if (Math.abs(v.currentTime - t) < 0.002 && !v.seeking) return;
@@ -152,33 +247,51 @@ library({
       await done;
       paint();
     }
-    async function select(i) {
+    async function select(i, at) {
       const c = d.clips[i];
       index = i;
       if (c !== active) {
         release(v);
         active = null;
         await load(v, c.blob);
+        overlay = null;
+        if (c.overlay) {
+          overlay = new Image();
+          overlay.src = c.overlay.src;
+          await overlay.decode();
+        }
         active = c;
       }
-      if (gain) gain.gain.value = c.muted ? 0 : 1;
+      v.playbackRate = c.speed || 1;
+      if (gain) gain.gain.value = c.muted ? 0 : (c.volume ?? 1);
       else v.muted = c.muted;
-      seek.min = c.start;
-      seek.max = c.end;
-      await seekTo(c.start);
+      seek.min = 0;
+      seek.max = total();
+      await seekTo(at ?? c.start);
+      document
+        .querySelectorAll(".timeline button")
+        .forEach((b, i) => b.classList.toggle("active", index === i));
+      $("#clip" + index).scrollIntoView({
+        inline: "nearest",
+        block: "nearest",
+      });
       paint();
     }
-    const total = () => d.clips.reduce((sum, c) => sum + c.end - c.start, 0);
+    const total = () => d.clips.reduce((sum, c) => sum + duration(c), 0);
     function refresh() {
       $("#total").textContent = "Итого " + time(total());
       if (!active) return;
       $("#limits").textContent = time(active.start) + " — " + time(active.end);
-      seek.min = active.start;
-      seek.max = active.end;
+      seek.min = 0;
+      seek.max = total();
+      $("#clip" + index + " small").textContent = time(duration(active));
+      $("#clip" + index).style.width =
+        Math.min(260, 100 + duration(active) * 10) + "px";
     }
     function lock() {
       for (const el of document.querySelectorAll("button,select,input"))
         el.disabled = loading || !!mode;
+      seek.disabled = loading || !!mode || !d.clips.length;
       $("#play").disabled = loading || !d.clips.length;
       $("#export").disabled = loading || !!mode || !d.clips.length;
       $("#play").innerHTML = icon(mode ? "pause" : "play");
@@ -188,13 +301,18 @@ library({
       );
       icons();
     }
-    async function render() {
+    async function render(at) {
       if (!alive) return;
+      $("#ratio").value = d.ratio || "auto";
+      $("#quality").value = d.quality || 720;
+      audioTrack();
       const c = d.clips[index];
       $(".timeline").innerHTML = d.clips
         .map(
           (x, n) =>
-            '<button class="' +
+            '<button style="width:' +
+            Math.min(260, 100 + duration(x) * 10) +
+            'px" class="' +
             (n === index ? "active" : "") +
             '" id="clip' +
             n +
@@ -203,7 +321,7 @@ library({
             " · " +
             esc(x.name) +
             "<small>" +
-            time(x.end - x.start) +
+            time(duration(x)) +
             "</small></button>",
         )
         .join("");
@@ -214,6 +332,9 @@ library({
         }),
       );
       if (!c) {
+        $("#time").textContent = "";
+        seek.value = 0;
+        seek.disabled = true;
         release(v);
         active = null;
         g.clearRect(0, 0, canvas.width, canvas.height);
@@ -223,16 +344,14 @@ library({
         lock();
         return;
       }
-      const first = d.clips[0],
-        portrait = first.height > first.width;
-      canvas.width = portrait ? 720 : 1280;
-      canvas.height = portrait ? 1280 : 720;
+      resize();
       $("#controls").innerHTML =
         '<div class="row"><small class="grow" id="limits"></small>' +
         button("split", "scissors", "Разрезать") +
         button("up", "arrow-up", "Раньше") +
         button("down", "arrow-down", "Позже") +
         button("mute", c.muted ? "volume-x" : "volume-2", "Звук") +
+        button("copy", "copy", "Дублировать") +
         button("del", "trash-2", "Удалить клип") +
         '</div><label>Начало<input type="range" id="begin" step="0.01" min="0" max="' +
         c.duration +
@@ -244,16 +363,97 @@ library({
         c.end +
         '"></label><input aria-label="Титр" id="caption" maxlength="100" placeholder="Титр на клипе" value="' +
         esc(c.caption) +
-        '"><div class="row"><select id="filter" aria-label="Эффект"><option value="none">Без эффекта</option><option value="warm">Теплее</option><option value="cool">Холоднее</option><option value="mirror">Отразить</option></select></div>';
+        '"><label>Громкость клипа<input type="range" id="volume" min="0" max="2" step=".01"></label>' +
+        controls(c);
       loading = true;
       lock();
       try {
-        await select(index);
+        await select(index, at);
       } finally {
         loading = false;
         lock();
       }
       refresh();
+      click("copy", () => {
+        history.checkpoint();
+        d.clips.splice(++index, 0, { ...c });
+        change();
+        return render();
+      });
+      click("rotate", () => {
+        history.checkpoint();
+        c.rotation = ((c.rotation || 0) + 90) % 360;
+        paint();
+        change();
+      });
+      click("fill", () => {
+        history.checkpoint();
+        c.fill = !c.fill;
+        $("#fill").textContent = c.fill ? "Вписать" : "Заполнить";
+        paint();
+        change();
+      });
+      click("overlay", () =>
+        choose("image/*", false, async ([file]) => {
+          const img = await photo(file);
+          if (!alive || c !== active) return;
+          history.checkpoint();
+          c.overlay = img;
+          active = null;
+          change();
+          await render();
+        }),
+      );
+      if (c.overlay)
+        click("dropOverlay", () => {
+          history.checkpoint();
+          delete c.overlay;
+          overlay = null;
+          change();
+          return render();
+        });
+      const defaults = {
+        volume: 1,
+        zoom: 1,
+        speed: 1,
+        fade: false,
+        push: false,
+        textColor: "#ffffff",
+        textY: 0.83,
+        textSize: 0.061,
+        inText: 0,
+        outText: 1,
+        overlayX: 0.95,
+        overlayY: 0.05,
+        overlaySize: 0.3,
+      };
+      for (const [key, initial] of Object.entries(defaults)) {
+        const el = $("#" + key);
+        if (!el) continue;
+        const bool = typeof initial === "boolean";
+        if (bool) el.checked = c[key] ?? initial;
+        else el.value = c[key] ?? initial;
+        let changed = false;
+        el.oninput = () => {
+          if (!changed) history.checkpoint();
+          changed = true;
+          c[key] = bool
+            ? el.checked
+            : typeof initial === "number"
+              ? +el.value
+              : el.value;
+          if (key === "inText")
+            el.value = c[key] = Math.min(c[key], (c.outText ?? 1) - 0.01);
+          if (key === "outText")
+            el.value = c[key] = Math.max(c[key], (c.inText ?? 0) + 0.01);
+          refresh();
+          paint();
+        };
+        el.onchange = () => {
+          changed = false;
+          change();
+        };
+      }
       for (const [id, offset] of [
         ["up", -1],
         ["down", 1],
@@ -261,6 +461,7 @@ library({
         click(id, () => {
           const n = index + offset;
           if (!d.clips[n]) return;
+          history.checkpoint();
           d.clips.splice(index, 1);
           d.clips.splice(n, 0, c);
           index = n;
@@ -271,28 +472,33 @@ library({
         const pos = v.currentTime;
         if (pos < c.start + 0.15 || pos > c.end - 0.15)
           return toast("Выберите позицию внутри клипа");
+        history.checkpoint();
         d.clips.splice(++index, 0, { ...c, start: pos });
         c.end = pos;
         change();
         return render();
       });
       click("del", () => {
+        history.checkpoint();
         d.clips.splice(index, 1);
         index = Math.max(0, index - 1);
         change();
         return render();
       });
       click("mute", () => {
+        history.checkpoint();
         c.muted = !c.muted;
         change();
         return render();
       });
       $("#filter").value = c.filter;
       $("#filter").onchange = (e) => {
+        history.checkpoint();
         c.filter = e.target.value;
         paint();
         change();
       };
+      $("#caption").onfocus = () => history.checkpoint();
       $("#caption").oninput = (e) => {
         c.caption = e.target.value;
         paint();
@@ -302,6 +508,7 @@ library({
         ["begin", "start"],
         ["end", "end"],
       ]) {
+        $("#" + id).onpointerdown = () => history.checkpoint();
         $("#" + id).oninput = (e) => {
           c[k] =
             k === "start"
@@ -313,16 +520,45 @@ library({
         };
         $("#" + id).onchange = () => {
           change();
-          $("#clip" + index + " small").textContent = time(c.end - c.start);
+          $("#clip" + index + " small").textContent = time(duration(c));
         };
       }
     }
     v.onseeked = paint;
-    seek.oninput = () => (v.currentTime = +seek.value);
+    let requested = null,
+      scrubbing = false;
+    seek.oninput = async () => {
+      requested = +seek.value;
+      if (scrubbing || mode || !active) return;
+      scrubbing = true;
+      try {
+        while (requested !== null && alive) {
+          let t = requested,
+            n = 0;
+          requested = null;
+          while (n < d.clips.length - 1 && t >= duration(d.clips[n])) {
+            t -= duration(d.clips[n]);
+            n++;
+          }
+          const c = d.clips[n],
+            at = Math.min(c.end - 0.01, c.start + t * (c.speed || 1));
+          if (n === index) v.currentTime = at;
+          else {
+            index = n;
+            await render(at);
+          }
+        }
+      } catch (e) {
+        problem(e);
+      } finally {
+        scrubbing = false;
+      }
+    };
     click("add", () =>
       choose("video/*", true, async (files) => {
         const items = await importClips(files);
         if (!alive) return;
+        history.checkpoint();
         index = d.clips.length;
         d.clips.push(...items);
         await change();
@@ -332,6 +568,7 @@ library({
     function stop() {
       token++;
       v.pause();
+      track.pause();
     }
     async function run(record) {
       if (mode) {
@@ -355,6 +592,10 @@ library({
           ctx.createMediaElementSource(v).connect(gain);
           gain.connect(ctx.destination);
           gain.connect(mix);
+          trackGain = ctx.createGain();
+          ctx.createMediaElementSource(track).connect(trackGain);
+          trackGain.connect(mix);
+          trackGain.connect(ctx.destination);
         }
         await ctx.resume();
         v.muted = false;
@@ -364,7 +605,7 @@ library({
               "Этот WebView не поддерживает запись. Обновите Android System WebView.",
             );
           const mimeType = [
-            "video/mp4;codecs=avc1.42E01E,mp4a.40.2",
+            "video/mp4;codecs=avc1.42E028,mp4a.40.2",
             "video/webm;codecs=vp8,opus",
             "video/webm",
           ].find((t) => MediaRecorder.isTypeSupported(t));
@@ -373,7 +614,7 @@ library({
           stream.addTrack(mix.stream.getAudioTracks()[0].clone());
           recorder = new MediaRecorder(stream, {
             mimeType,
-            videoBitsPerSecond: 4500000,
+            videoBitsPerSecond: d.quality === 1080 ? 8500000 : 4500000,
           });
           recorder.ondataavailable = (e) => {
             if (e.data.size) parts.push(e.data);
@@ -391,7 +632,12 @@ library({
           n++
         ) {
           if (recorder?.state === "recording") recorder.pause();
-          await select(n);
+          const from =
+            !record && n === index && v.currentTime < active.end - 0.04
+              ? v.currentTime
+              : undefined;
+          await select(n, from);
+          await startMusic();
           if (token !== id) break;
           if (recorder) {
             if (recorder.state === "inactive") recorder.start(500);
@@ -405,6 +651,15 @@ library({
                 return;
               }
               paint();
+              if (
+                d.music &&
+                track.paused &&
+                !track.ended &&
+                position() >= (d.musicOffset || 0) &&
+                token === id
+              ) {
+                track.play().catch(no);
+              }
               $("#total").textContent =
                 (record ? "Экспорт " : "Просмотр ") +
                 (n + 1) +
@@ -412,6 +667,7 @@ library({
                 d.clips.length;
               if (token !== id || v.ended || v.currentTime >= active.end) {
                 v.pause();
+                track.pause();
                 ok();
                 return;
               }
@@ -436,11 +692,13 @@ library({
       } finally {
         if (recorder && recorder.state !== "inactive") recorder.stop();
         stream?.getTracks().forEach((t) => t.stop());
+        v.pause();
+        track.pause();
         native("sleep");
         mode = "";
         if (alive) {
           lock();
-          await render();
+          await render(!record && token !== id ? v.currentTime : undefined);
         }
       }
     }
@@ -465,6 +723,7 @@ library({
       stop();
       cancelAnimationFrame(frame);
       release(v);
+      release(track);
       ctx?.close();
       document.removeEventListener("visibilitychange", pause);
     };

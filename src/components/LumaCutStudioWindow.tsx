@@ -1338,8 +1338,23 @@ export const LumaCutStudioWindow: React.FC<LumaCutStudioWindowProps> = ({ isDark
     ? 'px-2 py-1 rounded-lg text-[11px] bg-white/[0.06] hover:bg-white/14 border border-white/10 text-white/85 flex items-center gap-1 cursor-pointer transition'
     : 'px-2 py-1 rounded-lg text-[11px] bg-slate-100 hover:bg-slate-200 border border-slate-200 text-slate-800 flex items-center gap-1 cursor-pointer transition';
 
+  const stepFrame = (frames: number) => {
+    if (exporting || operation) return;
+    setPlaying(false);
+    setPlayhead(t => Math.min(totalDuration, Math.max(0, (Math.round(t * exportFps) + frames) / exportFps)));
+  };
   return (
-    <div className={`h-full flex flex-col overflow-auto select-none ${isDark ? 'bg-[#090b11] text-white' : 'bg-slate-50 text-slate-900'}`}>
+    <div tabIndex={-1} onKeyDown={e => {
+      if (e.defaultPrevented || exporting || operation || (e.target as HTMLElement).closest('input,textarea,select,[contenteditable=true]')) return;
+      const mod = e.ctrlKey || e.metaKey;
+      if (mod && e.code === 'KeyB') { setPlaying(false); handleSplitAtPlayhead(); }
+      else if (mod && e.code === 'KeyZ') e.shiftKey ? handleRedo() : handleUndo();
+      else if (mod && e.code === 'KeyY') handleRedo();
+      else if (!mod && e.code === 'Space' && !(e.target as HTMLElement).closest('button')) setPlaying(p => !p);
+      else if (!mod && (e.code === 'ArrowLeft' || e.code === 'ArrowRight')) stepFrame((e.code === 'ArrowLeft' ? -1 : 1) * (e.shiftKey ? exportFps : 1));
+      else return;
+      e.preventDefault();
+    }} className={`h-full flex flex-col overflow-auto select-none ${isDark ? 'bg-[#090b11] text-white' : 'bg-slate-50 text-slate-900'}`}>
       <div className="flex shrink-0 items-center gap-3 px-4 py-2 bg-gradient-to-r from-[#201d42] to-[#102a41] text-white text-xs">
           <button className="shrink-0 rounded-md bg-white/10 px-2 py-1" disabled={!!operation} onClick={()=>{
             if(!window.confirm('Начать пустой проект? Текущий монтаж будет закрыт.'))return;
@@ -1569,8 +1584,10 @@ export const LumaCutStudioWindow: React.FC<LumaCutStudioWindowProps> = ({ isDark
                     {playing ? 'Пауза' : 'Плей'}
                   </button>
                   <button onClick={() => { setPlaying(false); setPlayhead(0); }} className={btnCls}><RotateCcw size={12} /></button>
+                  <button title="Предыдущий кадр (←)" onClick={() => stepFrame(-1)} className={btnCls}>−1</button>
+                  <button title="Следующий кадр (→)" onClick={() => stepFrame(1)} className={btnCls}>+1</button>
                   <span className="font-mono text-xs text-cyan-300 ml-1">
-                    {playhead.toFixed(1)}s / {totalDuration.toFixed(1)}s
+                    {playhead.toFixed(3)}s / {totalDuration.toFixed(1)}s
                   </span>
                 </div>
                 <div className="flex items-center gap-1.5">

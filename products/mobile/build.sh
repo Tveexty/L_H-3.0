@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-out=${LUMA_OUT_DIR:-$PWD/builds/mobile-1.0.0}
+out=${LUMA_OUT_DIR:-$PWD/builds/mobile-1.1.0}
 src=products/mobile
 tools=$ANDROID_HOME/build-tools/35.0.0
 platform=$ANDROID_HOME/platforms/android-34/android.jar
@@ -26,10 +26,10 @@ for app in office cut code; do
 </vector>
 XML
  cat > "$tmp/AndroidManifest.xml" <<XML
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="os.luma.$app" android:versionCode="10000" android:versionName="1.0.0">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="os.luma.$app" android:versionCode="10100" android:versionName="1.1.0">
  <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="34"/>
  <application android:label="Luma $label" android:icon="@drawable/icon" android:allowBackup="false" android:theme="@android:style/Theme.Material.NoActionBar" android:usesCleartextTraffic="false">
- <activity android:name="os.luma.editors.Editor" android:exported="true" android:configChanges="screenSize|orientation|keyboardHidden" android:windowSoftInputMode="adjustResize">
+ <activity android:name="os.luma.editors.Editor" android:exported="true" android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation|keyboardHidden" android:windowSoftInputMode="adjustResize">
  <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter></activity>
  </application></manifest>
 XML

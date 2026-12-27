@@ -535,19 +535,6 @@ export const LumaCodeStudioWindow: React.FC<LumaCodeStudioWindowProps> = ({ isDa
     return map;
   }, [diagnostics]);
 
-  // Global shortcuts inside Code Studio (Ctrl+Shift+P palette, Ctrl+` terminal)
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'p') {
-        e.preventDefault();
-        setShowPalette((v) => !v);
-        setPaletteQuery('');
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, []);
-
   const flashToast = (msg: string) => {
     setStatusToast(msg);
     setTimeout(() => setStatusToast((cur) => (cur === msg ? '' : cur)), 2400);
@@ -967,7 +954,7 @@ export const LumaCodeStudioWindow: React.FC<LumaCodeStudioWindowProps> = ({ isDa
     const el = textareaRef.current;
     if (!el || !activeTab) return;
 
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+    if ((e.ctrlKey || e.metaKey) && e.code === 'KeyS') {
       e.preventDefault();
       void handleSave();
       return;
@@ -977,33 +964,39 @@ export const LumaCodeStudioWindow: React.FC<LumaCodeStudioWindowProps> = ({ isDa
       void handleRunCode();
       return;
     }
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
+    if ((e.ctrlKey || e.metaKey) && e.code === 'KeyF') {
       e.preventDefault();
       setShowFind((v) => !v);
       return;
     }
-    // Ctrl+/ Toggle Line Comment
-    if ((e.ctrlKey || e.metaKey) && e.key === '/') {
-      e.preventDefault();
-      const start = el.selectionStart;
-      const arr = activeTab.content.split('\n');
-      const lineIdx = activeTab.content.slice(0, start).split('\n').length - 1;
-      const prefix = activeTab.language === 'python' || activeTab.language === 'bash' ? '# ' : '// ';
-      const cur = arr[lineIdx] || '';
-      arr[lineIdx] = cur.trimStart().startsWith(prefix.trim())
-        ? cur.replace(prefix.trim() + ' ', '').replace(prefix.trim(), '')
-        : prefix + cur;
-      updateActiveContent(arr.join('\n'));
-      return;
-    }
-    if (e.key === 'Tab') {
+    const comment = (e.ctrlKey || e.metaKey) && e.code === 'Slash';
+    if (comment || e.key === 'Tab') {
       e.preventDefault();
       e.stopPropagation();
+      const text = el.value;
       const start = el.selectionStart;
       const end = el.selectionEnd;
-      updateActiveContent(activeTab.content.slice(0, start) + '  ' + activeTab.content.slice(end));
+      const inline = !comment && !e.shiftKey && start === end;
+      const from = inline ? start : text.lastIndexOf('\n', start - 1) + 1;
+      const lineEnd = text.indexOf('\n', Math.max(start, end - 1));
+      const to = inline ? end : lineEnd < 0 ? text.length : lineEnd;
+      const lines = text.slice(from, to).split('\n');
+      const prefix = ['python', 'bash'].includes(activeTab.language) ? '#' : '//';
+      const uncomment = lines.every(line => !line.trim() || line.trimStart().startsWith(prefix));
+      const replacement = lines.map(line => {
+        if (!comment) return e.shiftKey ? line.replace(/^(\t| {1,2})/, '') : '  ' + line;
+        if (!line.trim()) return line;
+        const indent = line.length - line.trimStart().length;
+        const body = uncomment ? line.slice(indent + prefix.length).replace(/^ /, '') : prefix + ' ' + line.slice(indent);
+        return line.slice(0, indent) + body;
+      }).join('\n');
+      updateActiveContent(text.slice(0, from) + replacement + text.slice(to));
       requestAnimationFrame(() => {
-        el.selectionStart = el.selectionEnd = start + 2;
+        if (start !== end) el.setSelectionRange(from, from + replacement.length);
+        else {
+          const pos = Math.max(from, start + replacement.length - (to - from));
+          el.setSelectionRange(pos, pos);
+        }
         updateCursorFromEl(el);
       });
       return;
@@ -1110,6 +1103,14 @@ export const LumaCodeStudioWindow: React.FC<LumaCodeStudioWindowProps> = ({ isDa
 
   return (
     <div
+      onKeyDown={(e) => {
+        if (e.defaultPrevented || !(e.ctrlKey || e.metaKey)) return;
+        if (e.code === 'KeyP' && e.shiftKey) {
+          e.preventDefault();
+          setShowPalette(v => !v);
+          setPaletteQuery('');
+        }
+      }}
       onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
       onDragLeave={() => setDragOver(false)}
       onDrop={(e) => {

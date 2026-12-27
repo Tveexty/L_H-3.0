@@ -31,7 +31,7 @@ for product in $products; do
   devices="Android TV"
   if [[ $product == store ]]; then version=1.5.0; code=10500; color='#0f9c92'; fi
   if [[ $prefix == os.luma.preview && $product == store && $products == store ]]; then devices=Android; fi
-  if [[ $prefix == os.luma.preview && $product == store ]]; then version=1.5.1; code=10501; fi
+  if [[ $prefix == os.luma.preview && $product == store ]]; then version=1.5.2; code=10502; fi
   if [[ $product == id ]]; then name="Luma ID"; version=1.5.0; code=10500; color='#5b4ef0'; devices="Android"; fi
   if [[ $prefix == os.luma.preview ]]; then name+=" Preview"; fi
   if [[ $product == id ]]; then

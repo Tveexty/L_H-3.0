@@ -94,6 +94,7 @@ with tempfile.TemporaryDirectory() as temp, kernel(Path(temp)) as base, sync_pla
         product.get_by_role('button',name='Установить',exact=True).click()
         expect(product.get_by_role('button',name='Открыть',exact=True)).to_be_visible(timeout=25000)
         for app in apps:
+            if remote == "editors" and app["id"] not in ("office_suite","cut_studio","code_studio"):continue
             name=app['id']
             if name!='office_suite':
                 product.locator('body').evaluate("""async (_,id)=>{

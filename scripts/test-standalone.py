@@ -44,6 +44,23 @@ func main(){if e:=core.RunStandalone(os.Args[1],os.DirFS(os.Args[2]));e!=nil{pan
             page.wait_for_timeout(400)
             assert page.locator('#workspace [role=alert]').count()==0
             assert page.request.get(url.split('?')[0]+'api/kernel/status').status==403
+            if name=='code_studio':
+                area=page.locator('#workspace textarea').first
+                area.fill('alpha\nbeta')
+                area.press('Control+a')
+                area.press('Tab')
+                expect(area).to_have_value('  alpha\n  beta')
+                area.press('Shift+Tab')
+                expect(area).to_have_value('alpha\nbeta')
+                area.press('Control+Slash')
+                expect(area).to_have_value('// alpha\n// beta')
+                area.press('Control+Slash')
+                expect(area).to_have_value('alpha\nbeta')
+            if name=='cut_studio':
+                page.get_by_title('Следующий кадр (→)',exact=True).click()
+                expect(page.locator('#workspace')).to_contain_text('0.017s')
+                page.keyboard.press('ArrowLeft')
+                expect(page.locator('#workspace')).to_contain_text('0.000s')
             if name=='calculator':
                 for char in ['2','+','3','=']:
                     page.get_by_role('button',name=char,exact=True).first.click()

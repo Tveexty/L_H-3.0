@@ -11,9 +11,14 @@ import {
   save,
   toast,
   native,
+  photo,
+  historyFor,
 } from "./common";
-import { blank, importOffice, cell, value, officeBlob } from "./formats";
+import { blank, importOffice, officeBlob } from "./formats";
+import { write } from "./word";
+import { workbook } from "./sheets";
 const extensions = { doc: "docx", sheet: "xlsx", slides: "pptx" };
+let dispose;
 library({
   title: "Office Suite",
   accent: "#a8beff",
@@ -24,19 +29,18 @@ library({
   ],
   open: (create) =>
     choose("*/*", false, async ([file]) => {
-      const doc = await importOffice(file);
-      await create(doc);
+      await create(await importOffice(file));
       if (/\.\w+x$/i.test(file.name))
         toast(
-          "Импортирована копия текста или первого листа. Исходное оформление может отличаться.",
+          "Открыта копия. Часть оформления, изображений и формул может не перенестись.",
         );
     }),
+  leave: () => dispose?.(),
   edit(d, change, back) {
-    const work = $("#work");
     const ext = extensions[d.type];
     click("export", () => {
       dialog(
-        '<button class="primary" id="file">Сохранить ' +
+        '<button id="file" class="primary">Сохранить ' +
           ext.toUpperCase() +
           "</button>" +
           (d.type === "doc"
@@ -61,201 +65,173 @@ library({
         });
       }
     });
-    if (d.type === "doc") {
-      work.innerHTML =
-        '<div id="print" style="display:none"></div><nav><button id="bold"><b>Ж</b></button><button id="italic"><i>К</i></button><select id="size" aria-label="Кегль">' +
-        [10, 11, 12, 13, 14, 16, 18, 22, 28]
-          .map((n) => "<option>" + n + "</option>")
-          .join("") +
-        '</select><select id="align" aria-label="Выравнивание"><option value="left">Слева</option><option value="center">По центру</option><option value="right">Справа</option></select></nav><textarea class="paper" aria-label="Текст" placeholder="Начните писать…"></textarea><small class="pad" id="stats"></small>';
-      const area = $("textarea");
-      area.value = d.text;
-      function update() {
-        for (const target of [area, $("#print")])
-          Object.assign(target.style, {
-            fontSize: d.size + "pt",
-            fontWeight: d.bold ? "bold" : "normal",
-            fontStyle: d.italic ? "italic" : "normal",
-            textAlign: d.align,
-          });
-        for (const k of ["bold", "italic"])
-          $("#" + k).classList.toggle("primary", d[k]);
-        $("#stats").textContent =
-          (d.text.match(/\S+/g) || []).length +
-          " слов · " +
-          d.text.length +
-          " знаков";
-        $("#print").textContent = d.text;
-      }
-      for (const k of ["bold", "italic"])
-        click(k, () => {
-          d[k] = !d[k];
-          update();
-          change();
-        });
-      for (const k of ["size", "align"]) {
-        $("#" + k).value = d[k];
-        $("#" + k).onchange = (e) => {
-          d[k] = k === "size" ? +e.target.value : e.target.value;
-          update();
-          change();
-        };
-      }
-      area.oninput = () => {
-        d.text = area.value;
-        update();
-        change();
-      };
-      update();
-    } else if (d.type === "sheet") {
-      function grid() {
-        const prev = $(".sheet");
-        work.innerHTML =
-          '<nav><button id="row">+ Строка</button><button id="col">+ Столбец</button><button id="sum">Формулы</button></nav><div class="sheet"><table><thead><tr><th></th>' +
-          Array.from(
-            { length: d.cols },
-            (_, c) => "<th>" + cell(0, c)[0] + "</th>",
-          ).join("") +
-          "</tr></thead><tbody></tbody></table></div>";
-        const tbl = $("tbody");
-        for (let r = 0; r < d.rows; r++) {
-          const row = tbl.insertRow();
-          row.innerHTML = "<th>" + (r + 1) + "</th>";
-          for (let c = 0; c < d.cols; c++) {
-            const k = cell(r, c),
-              i = document.createElement("input");
-            i.setAttribute("aria-label", k);
-            i.id = k;
-            i.value = value(d.cells, k);
-            i.onfocus = () => (i.value = d.cells[k] || "");
-            i.oninput = () => {
-              d.cells[k] = i.value;
-              change();
-            };
-            i.onblur = () => {
-              i.value = value(d.cells, k);
-              for (const id in d.cells)
-                if (d.cells[id].startsWith("="))
-                  $("#" + id).value = value(d.cells, id);
-            };
-            row.insertCell().append(i);
-          }
-        }
-        if (prev) $(".sheet").scrollTo(prev.scrollLeft, prev.scrollTop);
-        click("row", () => {
-          if (d.rows >= 500) return toast("До 500 строк");
-          d.rows++;
-          grid();
-          change();
-          $("#A" + d.rows).focus();
-        });
-        click("col", () => {
-          if (d.cols >= 26) return toast("До 26 столбцов");
-          d.cols++;
-          grid();
-          change();
-          $("#" + cell(0, d.cols - 1)).focus();
-        });
-        click("sum", () =>
-          dialog(
-            "<p>Введите в ячейку формулу для нужного диапазона.</p><p>=SUM(A1:A5)<br>=AVERAGE(A1:A5)<br>=MIN(A1:B8)<br>=MAX(A1:B8)</p>",
-          ),
-        );
-      }
-      grid();
-    } else {
-      let index = 0,
-        playing = false;
-      function slide() {
-        const s = d.slides[index];
-        work.innerHTML =
-          "<nav>" +
-          button("add", "plus", "Добавить слайд") +
-          button("show", "play", "Показ") +
-          button("delete", "trash-2", "Удалить слайд") +
-          '<input type="color" style="height:44px;width:58px;padding:6px" aria-label="Цвет фона" id="color" value="' +
-          s.color +
-          '"><small>' +
-          (index + 1) +
-          " / " +
-          d.slides.length +
-          '</small></nav><div class="pad page"><div class="slide"><strong></strong><span></span></div><p><input aria-label="Заголовок" id="caption" placeholder="Заголовок"></p><textarea rows="5" aria-label="Содержание" placeholder="Текст слайда"></textarea></div><nav class="tabs">' +
-          d.slides
-            .map(
-              (_, n) =>
-                '<button class="' +
-                (n === index ? "active" : "") +
-                '" id="s' +
-                n +
-                '">' +
-                (n + 1) +
-                "</button>",
-            )
-            .join("") +
-          "</nav>";
-        const preview = $(".slide");
-        function draw() {
-          preview.style.background = s.color;
-          $(".slide strong").textContent = s.title;
-          $(".slide span").textContent = s.body;
-        }
-        for (const [id, k] of [
-          ["#caption", "title"],
-          ["textarea", "body"],
-          ["#color", "color"],
-        ]) {
-          $(id).value = s[k];
-          $(id).oninput = (e) => {
-            s[k] = e.target.value;
-            draw();
-            change();
-          };
-        }
-        draw();
-        icons();
-        d.slides.forEach((_, n) =>
-          click("s" + n, () => {
-            index = n;
-            slide();
-          }),
-        );
-        $("#s" + index).scrollIntoView({ inline: "nearest" });
-        click("add", () => {
-          d.slides.splice(++index, 0, { title: "", body: "", color: s.color });
-          slide();
-          change();
-        });
-        click("delete", () => {
-          if (d.slides.length === 1) return;
-          d.slides.splice(index, 1);
-          index = Math.min(index, d.slides.length - 1);
-          slide();
-          change();
-        });
-        click("show", () => {
-          playing = true;
-          index = 0;
-          slide();
-        });
-        if (playing) {
-          preview.classList.add("big");
-          preview.onclick = () => {
-            if (++index === d.slides.length) {
-              index = 0;
-              playing = false;
-            }
-            slide();
-          };
-        }
-      }
-      back(() => {
-        if (playing) {
-          playing = false;
-          slide();
-          return true;
-        }
-      });
-      slide();
-    }
+    dispose = null;
+    if (d.type === "doc") dispose = write(d, change);
+    if (d.type === "sheet") workbook(d, change);
+    if (d.type === "slides") slides(d, change, back);
   },
 });
+function slides(d, change, back) {
+  let index = 0,
+    playing = false;
+  const history = historyFor(
+    () => ({ slides: structuredClone(d.slides), index }),
+    (prev) => {
+      d.slides = prev.slides;
+      index = prev.index;
+      render();
+      change();
+    },
+    10,
+  );
+  function render() {
+    const s = d.slides[index];
+    $("#work").innerHTML =
+      '<nav class="ribbon">' +
+      button("add", "plus", "Добавить слайд") +
+      button("show", "play", "Показ", true) +
+      button("duplicate", "copy", "Дублировать") +
+      button("attach", "image-plus", "Фото") +
+      button("prev", "arrow-up", "Раньше") +
+      button("next", "arrow-down", "Позже") +
+      button("delete", "trash-2", "Удалить слайд") +
+      button("undo", "undo-2", "Отменить") +
+      button("redo", "redo-2", "Повторить") +
+      "</nav>" +
+      '<div class="deck"><nav class="thumbs">' +
+      d.slides
+        .map(
+          (x, i) =>
+            '<button id="s' +
+            i +
+            '" class="' +
+            (i === index ? "selected" : "") +
+            '" style="background:' +
+            x.color +
+            ";color:" +
+            (x.ink || "white") +
+            '"><small>' +
+            (i + 1) +
+            "</small><span>" +
+            esc(x.title || "Слайд") +
+            "</span></button>",
+        )
+        .join("") +
+      "</nav>" +
+      '<div class="pad page"><div class="slide"><strong></strong><div class="row"><span></span><img hidden alt=""></div></div>' +
+      '<div class="slideTools"><div class="row"><label>Фон<input type="color" id="color"></label><label>Текст<input type="color" id="ink"></label>' +
+      button("center", "align-center", "По центру") +
+      (s.image ? '<button id="removeImage">Убрать фото</button>' : "") +
+      "</div>" +
+      '<input id="caption" aria-label="Заголовок" placeholder="Заголовок"><textarea id="body" rows="4" aria-label="Содержание" placeholder="Текст слайда"></textarea><textarea id="notes" aria-label="Заметки докладчика" placeholder="Заметки докладчика"></textarea></div></div></div>';
+    const preview = $(".slide");
+    function draw() {
+      preview.style.background = s.color;
+      preview.style.color = s.ink || "#fff";
+      preview.style.textAlign = s.center ? "center" : "left";
+      $(".slide strong").textContent = s.title;
+      $(".slide span").textContent = s.body;
+      if (s.image) {
+        $(".slide img").hidden = false;
+        $(".slide img").src = s.image.src;
+      }
+      const thumb = $("#s" + index);
+      thumb.style.background = s.color;
+      thumb.style.color = s.ink || "#fff";
+      $("span", thumb).textContent = s.title || "Слайд";
+    }
+    for (const key of ["title", "body", "notes", "color", "ink"]) {
+      const el = $("#" + (key === "title" ? "caption" : key));
+      el.value = s[key] || (key === "ink" ? "#ffffff" : "");
+      el.onfocus = () => history.checkpoint();
+      el.oninput = () => {
+        s[key] = el.value;
+        draw();
+        change();
+      };
+    }
+    draw();
+    icons();
+    const modify = (fn) => {
+      history.checkpoint();
+      fn();
+      render();
+      change();
+    };
+    d.slides.forEach((_, n) =>
+      click("s" + n, () => {
+        index = n;
+        render();
+      }),
+    );
+    $("#s" + index).scrollIntoView({ inline: "nearest", block: "nearest" });
+    click("undo", history.undo);
+    click("redo", history.redo);
+    click("center", () => modify(() => (s.center = !s.center)));
+    click("duplicate", () =>
+      modify(() => d.slides.splice(++index, 0, { ...s })),
+    );
+    click("add", () =>
+      modify(() =>
+        d.slides.splice(++index, 0, {
+          title: "",
+          body: "",
+          color: s.color,
+          ink: s.ink,
+        }),
+      ),
+    );
+    $("#delete").disabled = d.slides.length === 1;
+    click("delete", () =>
+      modify(() => {
+        d.slides.splice(index, 1);
+        index = Math.min(index, d.slides.length - 1);
+      }),
+    );
+    for (const [id, n] of [
+      ["prev", -1],
+      ["next", 1],
+    ]) {
+      $("#" + id).disabled = !d.slides[index + n];
+      click(id, () =>
+        modify(() => {
+          d.slides.splice(index, 1);
+          index += n;
+          d.slides.splice(index, 0, s);
+        }),
+      );
+    }
+    click("attach", () =>
+      choose("image/*", false, async ([file]) => {
+        const img = await photo(file);
+        if (preview.isConnected) modify(() => (s.image = img));
+      }),
+    );
+    if (s.image) click("removeImage", () => modify(() => delete s.image));
+    click("show", () => {
+      playing = true;
+      index = 0;
+      render();
+    });
+    if (playing) {
+      preview.classList.add("big");
+      preview.onclick = (e) => {
+        const step = e.clientX < innerWidth / 4 ? -1 : 1;
+        index = Math.max(0, index + step);
+        if (index === d.slides.length) {
+          index--;
+          playing = false;
+        }
+        render();
+      };
+    }
+  }
+  back(() => {
+    if (playing) {
+      playing = false;
+      render();
+      return true;
+    }
+  });
+  render();
+}

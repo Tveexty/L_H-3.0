@@ -96,7 +96,8 @@ public final class Editor extends Activity {
             picker = cb;
             Intent i =
                 new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE);
-            i.setType(getPackageName().equals("os.luma.cut") ? "video/*" : "*/*");
+            String[] types = params.getAcceptTypes();
+            i.setType(types.length == 1 && !types[0].isEmpty() ? types[0] : "*/*");
             i.putExtra(
                 Intent.EXTRA_ALLOW_MULTIPLE,
                 params.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE);
