@@ -1,3 +1,5 @@
+import { raster, textOutput } from "./office-extra";
+import { showPDF } from "./pdf";
 import { drawInk } from "./ink";
 import {
   $,
@@ -18,7 +20,7 @@ import {
 import { blank, importOffice, officeBlob } from "./formats";
 import { write } from "./word";
 import { workbook } from "./sheets";
-const extensions = { doc: "docx", sheet: "xlsx", slides: "pptx" };
+const extensions = { pdf: "pdf", doc: "docx", sheet: "xlsx", slides: "pptx" };
 let dispose;
 library({
   title: "Office Suite",
@@ -28,6 +30,11 @@ library({
     ["Таблица", "table-2", blank.sheet],
     ["Слайды", "gallery-horizontal-end", blank.slides],
   ],
+  parse: ([file]) => importOffice(file),
+  output: async (d) => ({
+    name: d.title + "." + extensions[d.type],
+    blob: await officeBlob(d),
+  }),
   open: (create) =>
     choose("*/*", false, async ([file]) => {
       await create(await importOffice(file));
@@ -37,7 +44,22 @@ library({
         );
     }),
   leave: () => dispose?.(),
-  edit(d, change, back) {
+  edit(d, persist, back) {
+    const change = () => {
+      d.edited = true;
+      return persist();
+    };
+    if (d.type === "pdf") {
+      $("#work").innerHTML = '<div class="pdfReader"></div>';
+      showPDF(d.source, $(".pdfReader"))
+        .then((fn) => (dispose = fn))
+        .catch((e) => toast(e.message));
+      click("export", () => save(d.title + ".pdf", d.source));
+      return;
+    }
+    if (d.source && /\.(doc|ppt|xls|odt|rtf)$/i.test(d.source.name))
+      toast("Импорт содержимого. Исходное оформление может измениться.");
+    let slideController;
     const ext = extensions[d.type];
     click("export", () => {
       dialog(
@@ -48,6 +70,34 @@ library({
             ? '<button id="txt">Сохранить TXT</button><button id="printPDF">Печать или PDF</button>'
             : ""),
       );
+      const choices =
+        d.type === "slides"
+          ? ["png", "jpg", "pdf"]
+          : d.type === "doc"
+            ? ["pdf", "md", "rtf", "odt"]
+            : [];
+      if (d.source) choices.push("original");
+      for (const choice of choices) {
+        const btn = document.createElement("button");
+        btn.id = "export" + choice;
+        btn.textContent =
+          choice === "original"
+            ? "Исходный файл без изменений"
+            : (d.type === "slides"
+                ? choice === "pdf"
+                  ? "Все слайды · "
+                  : "Текущий слайд · "
+                : "") + choice.toUpperCase();
+        modal.append(btn);
+        click(btn.id, async () => {
+          modal.close();
+          if (choice === "original") return save(d.source.name, d.source);
+          const blob = ["png", "jpg", "pdf"].includes(choice)
+            ? await raster(d, choice, slideController)
+            : textOutput(d, choice);
+          return save(d.title + "." + choice, blob);
+        });
+      }
       click("file", async () => {
         modal.close();
         await save(d.title + "." + ext, await officeBlob(d));
@@ -69,12 +119,13 @@ library({
     dispose = null;
     if (d.type === "doc") dispose = write(d, change);
     if (d.type === "sheet") workbook(d, change);
-    if (d.type === "slides") slides(d, change, back);
+    if (d.type === "slides") slideController = slides(d, change, back);
   },
 });
 function slides(d, change, back) {
   let index = 0,
-    playing = false;
+    playing = false,
+    started = 0;
   const history = historyFor(
     () => ({ slides: structuredClone(d.slides), index }),
     (prev) => {
@@ -183,6 +234,8 @@ function slides(d, change, back) {
         <select id="shapeType"><option value="rect">Прямоугольник</option><option value="ellipse">Овал</option><option value="label">Текст</option></select>
         <input id="shapeText" maxlength="120" value="${esc(item.text)}" placeholder="Подпись">
         <label>Цвет<input id="shapeColor" type="color" value="${item.color}"></label>
+        <label>Поворот<input type="range" id="turn" min="-180" max="180" value="${item.rotation || 0}"></label>
+        <label>Непрозрачность<input type="range" id="alpha" min=".05" max="1" step=".05" value="${item.alpha ?? 1}"></label>
         <label>Ширина<input id="shapeW" type="range" step=".01" min=".1" max="1" value="${item.w}"></label>
         <label>Высота<input id="shapeH" type="range" step=".01" min=".08" max="1" value="${item.h}"></label>
         <button class="primary" id="place">Готово</button>${index != null ? '<button id="raise">На передний план</button><button id="removeShape">Удалить объект</button>' : ""}
@@ -196,6 +249,8 @@ function slides(d, change, back) {
           y: Math.min(item.y, 1 - h),
           w,
           h,
+          rotation: +$("#turn").value,
+          alpha: +$("#alpha").value,
           color: $("#shapeColor").value,
           text: $("#shapeText").value,
           type: $("#shapeType").value,
@@ -225,6 +280,8 @@ function slides(d, change, back) {
       el.textContent = o.text;
       const position = () =>
         Object.assign(el.style, {
+          transform: "rotate(" + (o.rotation || 0) + "deg)",
+          opacity: o.alpha ?? 1,
           top: o.y * 100 + "%",
           left: o.x * 100 + "%",
           width: o.w * 100 + "%",
@@ -261,6 +318,13 @@ function slides(d, change, back) {
             1 - o.h,
             Math.max(0, y + (p.clientY - e.clientY) / box.height),
           );
+          for (const [key, length] of [
+            ["x", o.w],
+            ["y", o.h],
+          ]) {
+            for (const mark of [0, (1 - length) / 2, 1 - length])
+              if (Math.abs(o[key] - mark) < 0.012) o[key] = mark;
+          }
           position();
         };
         el.onlostpointercapture = () => {
@@ -360,17 +424,53 @@ function slides(d, change, back) {
     if (s.image) click("removeImage", () => modify(() => delete s.image));
     click("show", () => {
       playing = true;
+      started = Date.now();
       index = 0;
       render();
     });
     if (playing) {
       preview.classList.add("big");
+      preview.tabIndex = 0;
+      preview.focus();
+      const info = document.createElement("details");
+      info.className = "presenter";
+      info.innerHTML =
+        "<summary></summary><p>" +
+        esc(s.notes) +
+        "</p><small>Далее · " +
+        esc(d.slides[index + 1]?.title || "Конец") +
+        "</small>";
+      $(".deck").append(info);
+      const tick = () => {
+        if (!info.isConnected) return;
+        const elapsed = Math.floor((Date.now() - started) / 1000);
+        info.querySelector("summary").textContent =
+          index +
+          1 +
+          "/" +
+          d.slides.length +
+          " · " +
+          Math.floor(elapsed / 60) +
+          ":" +
+          String(elapsed % 60).padStart(2, "0") +
+          " · Заметки";
+        setTimeout(tick, 1000);
+      };
+      tick();
+      preview.onkeydown = (e) => {
+        if (e.key === "Escape") {
+          playing = false;
+          render();
+        }
+        if (["ArrowRight", " ", "ArrowLeft"].includes(e.key))
+          preview.onclick({ clientX: e.key === "ArrowLeft" ? 0 : innerWidth });
+      };
       preview.onclick = (e) => {
         const step = e.clientX < innerWidth / 4 ? -1 : 1;
         index = Math.max(0, index + step);
         if (index === d.slides.length) {
           index--;
-          playing = false;
+          ((playing = false), (started = 0));
         }
         render();
       };
@@ -378,10 +478,19 @@ function slides(d, change, back) {
   }
   back(() => {
     if (playing) {
-      playing = false;
+      ((playing = false), (started = 0));
       render();
       return true;
     }
   });
   render();
+  return {
+    get current() {
+      return index;
+    },
+    select(i) {
+      index = i;
+      render();
+    },
+  };
 }

@@ -5,9 +5,9 @@ import android.content.*;
 import android.net.Uri;
 import android.os.*;
 import android.print.PrintManager;
-import android.util.Base64;
 import android.view.WindowManager;
 import android.webkit.*;
+import androidx.webkit.*;
 import java.io.*;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -16,11 +16,18 @@ import org.json.JSONObject;
 public final class Editor extends Activity {
   static final String ORIGIN = "https://editor.luma.invalid/";
   WebView page;
-  WebMessagePort port;
+  WebMessagePortCompat port;
+  Documents docs;
+  final java.util.Map<Integer, Shell> shells = new java.util.HashMap<>();
+  File stage;
+  volatile JSONObject job;
+  String writeKey;
+  boolean first;
+  boolean binary;
   ValueCallback<Uri[]> picker;
   final ExecutorService io = Executors.newSingleThreadExecutor();
-  OutputStream destination;
-  volatile Uri target;
+  FileOutputStream destination;
+
   long remaining;
   boolean selecting;
 
@@ -29,6 +36,8 @@ public final class Editor extends Activity {
     super.onCreate(state);
     getWindow().setStatusBarColor(0xff111421);
     getWindow().setNavigationBarColor(0xff111421);
+    docs = new Documents(this);
+    binary = WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_ARRAY_BUFFER);
     page = new WebView(this);
     setContentView(page);
     WebSettings s = page.getSettings();
@@ -48,12 +57,38 @@ public final class Editor extends Activity {
           @Override
           public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
             String url = r.getUrl().toString();
+            if (url.startsWith(ORIGIN + "read/") || url.startsWith(ORIGIN + "backup/")) {
+              String key = r.getUrl().getLastPathSegment();
+              try {
+                InputStream in =
+                    url.startsWith(ORIGIN + "backup/") ? docs.previous(key) : docs.open(key);
+                return new WebResourceResponse(
+                    "application/octet-stream",
+                    null,
+                    200,
+                    "OK",
+                    java.util.Collections.singletonMap("Cache-Control", "no-store"),
+                    in);
+              } catch (Exception ex) {
+                return new WebResourceResponse(
+                    "text/plain",
+                    "UTF-8",
+                    404,
+                    "Missing",
+                    null,
+                    new ByteArrayInputStream(new byte[0]));
+              }
+            }
             String name =
-                url.equals(ORIGIN)
-                    ? "index.html"
-                    : url.equals(ORIGIN + "editor.js")
-                        ? "editor.js"
-                        : url.equals(ORIGIN + "style.css") ? "style.css" : "";
+                url.equals(ORIGIN + "pdf-runtime.js")
+                    ? "pdf-runtime.js"
+                    : url.equals(ORIGIN + "pdf-worker.js")
+                        ? "pdf-worker.js"
+                        : url.equals(ORIGIN)
+                            ? "index.html"
+                            : url.equals(ORIGIN + "editor.js")
+                                ? "editor.js"
+                                : url.equals(ORIGIN + "style.css") ? "style.css" : "";
             if (!name.isEmpty())
               try {
                 return new WebResourceResponse(
@@ -72,19 +107,33 @@ public final class Editor extends Activity {
           public void onPageFinished(WebView v, String url) {
             if (!ORIGIN.equals(url) || !url.equals(v.getUrl())) return;
             if (port != null) port.close();
-            WebMessagePort[] ports = v.createWebMessageChannel();
+            WebMessagePortCompat[] ports = WebViewCompat.createWebMessageChannel(v);
             port = ports[0];
             port.setWebMessageCallback(
-                new WebMessagePort.WebMessageCallback() {
+                new WebMessagePortCompat.WebMessageCallbackCompat() {
                   @Override
-                  public void onMessage(WebMessagePort p, WebMessage msg) {
-                    if (p == port) handle(msg.getData());
+                  public void onMessage(WebMessagePortCompat p, WebMessageCompat msg) {
+                    if (port != ports[0]) return;
+                    if (msg.getType() == WebMessageCompat.TYPE_ARRAY_BUFFER) {
+                      byte[] data = msg.getArrayBuffer();
+                      io.execute(() -> append(data));
+                    } else handle(msg.getData());
                   }
                 });
             // Only the first-party top frame receives the capability. Never inject a
             // JavascriptInterface into the HTML preview of a user document.
-            v.postWebMessage(
-                new WebMessage("editor", new WebMessagePort[] {ports[1]}), Uri.parse(ORIGIN));
+            WebViewCompat.postWebMessage(
+                v,
+                new WebMessageCompat("editor", new WebMessagePortCompat[] {ports[1]}),
+                Uri.parse(ORIGIN));
+            if (!binary) reply("unsupported");
+            if (binary && getPackageName().equals("os.luma.cut")) {
+              RenderService.editor = new java.lang.ref.WeakReference<>(Editor.this);
+              reply("renderer");
+              String status = RenderService.latest;
+              if (status != null) reply(status);
+            }
+            openIncoming(getIntent());
           }
         });
     page.setWebChromeClient(
@@ -92,7 +141,7 @@ public final class Editor extends Activity {
           @Override
           public boolean onShowFileChooser(
               WebView v, ValueCallback<Uri[]> cb, FileChooserParams params) {
-            if (picker != null || selecting) return false;
+            if (picker != null || selecting || job != null) return false;
             picker = cb;
             Intent i =
                 new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE);
@@ -116,7 +165,7 @@ public final class Editor extends Activity {
   void reply(String result) {
     runOnUiThread(
         () -> {
-          if (port != null) port.postMessage(new WebMessage(result));
+          if (port != null) port.postMessage(new WebMessageCompat(result));
         });
   }
 
@@ -132,51 +181,192 @@ public final class Editor extends Activity {
       else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
       return;
     }
-    if (msg.startsWith("{")) {
-      if (selecting || picker != null || target != null) {
+    if ("end".equals(msg)) {
+      io.execute(this::finishWrite);
+      return;
+    }
+
+    try {
+      JSONObject info = new JSONObject(msg);
+      String op = info.optString("op");
+      if ("cancelRender".equals(op)) {
+        RenderService svc = RenderService.active;
+        if (svc != null) svc.cancel();
+        return;
+      }
+      if ("notify".equals(op)) {
+        if (Build.VERSION.SDK_INT >= 33
+            && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != 0)
+          requestPermissions(new String[] {"android.permission.POST_NOTIFICATIONS"}, 42);
+        return;
+      }
+      if ("clean".equals(op)) {
+        if (RenderService.latest == null)
+          RenderService.clean(RenderService.directory(this, info.getString("run")));
+        return;
+      }
+      if ("input".equals(op) || "closeShell".equals(op)) {
+        int id = info.getInt("id");
+        io.execute(
+            () -> {
+              Shell shell = shells.get(id);
+              if (shell == null) return;
+              if ("closeShell".equals(op)) {
+                shell.close();
+                shells.remove(id);
+              } else
+                try {
+                  shell.write(info.optString("text"));
+                } catch (IOException ignored) {
+                }
+            });
+        return;
+      }
+      if (selecting || picker != null || job != null) {
         reply("error");
         return;
       }
-      try {
-        JSONObject info = new JSONObject(msg);
-        String name = info.getString("name").replaceAll("[/\\\\\\p{Cntrl}]", "_");
-        remaining = info.getLong("size");
-        if (remaining < 0 || remaining > 2147483647L) throw new IOException();
-        Intent create =
-            new Intent(Intent.ACTION_CREATE_DOCUMENT)
-                .addCategory(Intent.CATEGORY_OPENABLE)
-                .setType(info.getString("type"))
-                .putExtra(Intent.EXTRA_TITLE, name);
+      if ("tree".equals(op)) {
+        if (info.optBoolean("recent")) {
+          loadTree(null);
+          return;
+        }
         selecting = true;
-        startActivityForResult(create, 2);
-      } catch (Exception e) {
-        selecting = false;
-        reply("error");
+        startActivityForResult(
+            new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
+                .addFlags(
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+                        | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                        | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
+                        | Intent.FLAG_GRANT_PREFIX_URI_PERMISSION),
+            3);
+        return;
       }
-      return;
+      if (!binary) {
+        reply("unsupported");
+        return;
+      }
+      remaining = info.getLong("size");
+      if (remaining < 0 || remaining > getCacheDir().getUsableSpace()) throw new IOException();
+      job = info;
+      if (info.has("key") || "share".equals(op) || "shell".equals(op) || "asset".equals(op)) {
+        writeKey = info.optString("key", null);
+        first = false;
+        io.execute(this::beginWrite);
+        return;
+      }
+      Intent create =
+          new Intent(Intent.ACTION_CREATE_DOCUMENT)
+              .addCategory(Intent.CATEGORY_OPENABLE)
+              .setType(info.getString("type"))
+              .putExtra(Intent.EXTRA_TITLE, Documents.filename(info.getString("name")));
+      selecting = true;
+      startActivityForResult(create, 2);
+    } catch (Exception ex) {
+      selecting = false;
+      job = null;
+      reply("error");
     }
+  }
+
+  void loadTree(Uri uri) {
     io.execute(
         () -> {
           try {
-            if (destination == null) throw new IOException();
-            if (msg.equals("end") && remaining == 0) {
-              destination.close();
-              destination = null;
-              target = null;
-              reply("saved");
-              return;
-            }
-            if (!msg.startsWith("data:") || msg.length() > 200000) throw new IOException();
-            byte[] bytes = Base64.decode(msg.substring(5), Base64.NO_WRAP);
-            if (bytes.length > remaining) throw new IOException();
-            destination.write(bytes);
-            remaining -= bytes.length;
-            reply("ready");
-          } catch (Exception e) {
-            stopWrite();
+            reply(docs.tree(uri));
+          } catch (Exception ex) {
             reply("error");
           }
         });
+  }
+
+  void openIncoming(Intent intent) {
+    if (!Intent.ACTION_VIEW.equals(intent.getAction())) return;
+    Uri uri = intent.getData();
+    if (uri == null || !"content".equals(uri.getScheme())) return;
+    intent.setAction(Intent.ACTION_MAIN);
+    docs.persist(uri, intent.getFlags() & Intent.FLAG_GRANT_READ_URI_PERMISSION);
+    io.execute(
+        () -> {
+          try {
+            reply(docs.view(uri));
+          } catch (Exception ex) {
+            reply("open:error");
+          }
+        });
+  }
+
+  @Override
+  protected void onNewIntent(Intent i) {
+    super.onNewIntent(i);
+    setIntent(i);
+    if (port != null) openIncoming(i);
+  }
+
+  void beginWrite() {
+    try {
+      stage = File.createTempFile("stage", ".tmp", getCacheDir());
+      destination = new FileOutputStream(stage);
+      reply("ready");
+    } catch (Exception ex) {
+      stopWrite();
+      reply("error");
+    }
+  }
+
+  void append(byte[] data) {
+    try {
+      if (data.length > remaining || data.length > 262144 || destination == null)
+        throw new IOException();
+      destination.write(data);
+      remaining -= data.length;
+      reply("ready");
+    } catch (Exception ex) {
+      stopWrite();
+      reply("error");
+    }
+  }
+
+  void finishWrite() {
+    String result = "error";
+    try {
+      if (remaining != 0 || destination == null) throw new IOException();
+      destination.getFD().sync();
+      destination.close();
+      destination = null;
+      String op = job.optString("op");
+      if (("render".equals(op) || "asset".equals(op)) && getPackageName().equals("os.luma.cut")) {
+        String run = job.getString("run");
+        String file = job.getString("name");
+        if ("render".equals(op)) file = "plan.json";
+        else if (!file.matches("[0-9]+[.](bin|png)")) throw new IOException();
+        if (!stage.renameTo(new File(RenderService.directory(this, run), file)))
+          throw new IOException();
+        if ("render".equals(op)) RenderService.launch(this, run, writeKey);
+        result = "saved";
+      } else if ("shell".equals(job.optString("op")) && getPackageName().equals("os.luma.code")) {
+        int id = job.getInt("id");
+        shells.put(id, new Shell(this, stage, id, job.getInt("cols"), job.getInt("rows")));
+        result = "saved";
+      } else if ("share".equals(job.optString("op"))) {
+        Intent share = docs.share(stage, job.getString("name"), job.getString("type"));
+        runOnUiThread(
+            () -> {
+              try {
+                startActivity(share);
+              } catch (ActivityNotFoundException ignored) {
+              }
+            });
+        result = "shared";
+      } else {
+        docs.commit(writeKey, stage, first);
+        result = "saved:" + writeKey;
+      }
+    } catch (Exception | LinkageError ignored) {
+    } finally {
+      stopWrite();
+      reply(result);
+    }
   }
 
   void stopWrite() {
@@ -186,7 +376,10 @@ public final class Editor extends Activity {
       } catch (IOException ignored) {
       }
     destination = null;
-    target = null;
+    job = null;
+    writeKey = null;
+    if (stage != null) stage.delete();
+    stage = null;
   }
 
   @Override
@@ -202,25 +395,26 @@ public final class Editor extends Activity {
       files.removeIf(u -> u == null || !"content".equals(u.getScheme()));
       picker.onReceiveValue(files.isEmpty() ? null : files.toArray(new Uri[0]));
       picker = null;
-    } else if (request == 2) {
+    } else if (request == 2 || request == 3) {
       selecting = false;
       if (uri == null || !"content".equals(uri.getScheme())) {
+        job = null;
         reply("cancel");
         return;
       }
-      target = uri;
-      io.execute(
-          () -> {
-            try {
-              OutputStream stream = getContentResolver().openOutputStream(uri, "wt");
-              if (stream == null) throw new IOException();
-              destination = new BufferedOutputStream(stream);
-              reply("ready");
-            } catch (Exception e) {
-              stopWrite();
-              reply("error");
-            }
-          });
+      docs.persist(uri, data.getFlags());
+      if (request == 3) {
+        loadTree(uri);
+        return;
+      }
+      try {
+        writeKey = docs.grant(uri, true);
+        first = true;
+        io.execute(this::beginWrite);
+      } catch (Exception e) {
+        job = null;
+        reply("error");
+      }
     }
   }
 
@@ -241,7 +435,11 @@ public final class Editor extends Activity {
       port = null;
     }
     if (picker != null) picker.onReceiveValue(null);
-    io.execute(this::stopWrite);
+    io.execute(
+        () -> {
+          stopWrite();
+          for (Shell shell : shells.values()) shell.close();
+        });
     io.shutdown();
     page.destroy();
     super.onDestroy();

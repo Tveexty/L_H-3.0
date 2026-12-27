@@ -1,3 +1,8 @@
+import { renderer } from "./transfer";
+import { exportDialog } from "./native-export";
+import { audioLayers } from "./audio-layers";
+import { pack, unpack, subtitles, exportSubs } from "./cut-project";
+import { dialog, modal } from "./common";
 import { withDuration } from "./webm";
 import { tools, wireTools } from "./clip-tools";
 import { envelope } from "./motion";
@@ -52,15 +57,13 @@ function release(v) {
 async function importClips(files) {
   const out = [];
   for (const file of files) {
-    if (file.size > 160 * 1024 * 1024)
-      throw Error("Лимит одного клипа — 160 МБ");
+    if (file.size > 2048 * 1024 * 1024)
+      throw Error("Лимит одного клипа — 2 ГиБ");
     const v = document.createElement("video");
     v.preload = "auto";
     v.muted = true;
     try {
-      const blob = new Blob([await file.arrayBuffer()], {
-        type: file.type || "video/mp4",
-      });
+      const blob = file.slice(0, file.size, file.type || "video/mp4");
       await load(v, blob);
       if (!Number.isFinite(v.duration) || v.duration < 0.2)
         throw Error("Нужен клип длительностью от 0,2 с");
@@ -150,12 +153,28 @@ library({
   types: [
     ["Новый монтаж", "clapperboard", () => ({ title: "Мой фильм", clips: [] })],
   ],
+  output: pack,
+  parse: async (files) => {
+    if (/\.lumacut$/i.test(files[0].name)) return unpack(files[0]);
+    const title = files[0].name.replace(/\.[^.]+$/, "");
+    if (files[0].type.startsWith("audio/"))
+      return {
+        title,
+        music: { name: files[0].name, blob: files[0] },
+        clips: [],
+      };
+    return { title, clips: await importClips(files) };
+  },
   open: (create) =>
-    choose("video/*", true, async (files) =>
-      create({
-        title: files[0].name.replace(/\.[^.]+$/, ""),
-        clips: await importClips(files),
-      }),
+    choose("*/*", true, async (files) =>
+      create(
+        /\.lumacut$/i.test(files[0].name)
+          ? await unpack(files[0])
+          : {
+              title: files[0].name.replace(/\.[^.]+$/, ""),
+              clips: await importClips(files),
+            },
+      ),
     ),
   leave: () => dispose(),
   edit(d, change, back) {
@@ -186,9 +205,11 @@ library({
       trackGain,
       trackBlob;
     const history = historyFor(
-      () => ({ ...d, clips: d.clips.map((c) => ({ ...c })), index }),
+      () => structuredClone({ ...d, index }),
       (snap) => {
-        const { index: i, ...project } = snap;
+        const { index: i, link, ...project } = snap;
+        for (const key of Object.keys(d))
+          if (!["title", "id", "link"].includes(key)) delete d[key];
         const title = d.title;
         Object.assign(
           d,
@@ -209,12 +230,13 @@ library({
       },
       15,
     );
+    const multi = audioLayers(d, history, change, render);
     work.innerHTML =
       '<div class="cut"><section class="player"><nav>' +
       button("undo", "undo-2", "Отменить") +
       button("redo", "redo-2", "Повторить") +
-      '<select id="fps" aria-label="Кадров в секунду"><option value="24">24 FPS</option><option value="25">25 FPS</option><option value="30">30 FPS</option><option value="60">60 FPS</option></select>' +
-      '<select id="ratio" aria-label="Пропорции"><option value="auto">Авто</option><option>16:9</option><option>9:16</option><option>1:1</option></select><select id="quality" aria-label="Качество"><option value="720">720p</option><option value="1080">1080p</option></select></nav><video playsinline preload="auto"></video><canvas width="1280" height="720"></canvas><div class="row">' +
+      '<select id="fps" aria-label="Кадров в секунду"><option value="24">24 FPS</option><option value="25">25 FPS</option><option value="30">30 FPS</option><option value="50">50 FPS</option><option value="60">60 FPS</option></select>' +
+      '<select id="ratio" aria-label="Пропорции"><option value="auto">Авто</option><option>16:9</option><option>9:16</option><option>1:1</option><option>4:5</option><option>21:9</option></select><select id="quality" aria-label="Качество"><option value="480">480p</option><option value="720">720p</option><option value="1080">1080p</option><option value="1440">1440p</option><option value="2160">4K</option></select></nav><video playsinline preload="auto"></video><canvas width="1280" height="720"></canvas><div class="row">' +
       button("play", "play", "Воспроизвести") +
       '<input type="range" aria-label="Позиция" id="seek" min="0" step="0.01" value="0"><small id="time"></small></div></section><section class="tracks"><div class="row">' +
       button("add", "plus", "Добавить видео", true) +
@@ -249,7 +271,11 @@ library({
       );
     }
     function resize() {
-      [canvas.width, canvas.height] = dimensions(d);
+      [canvas.width, canvas.height] = dimensions(
+        !mode || mode === "preview"
+          ? { ...d, quality: Math.min(1080, d.quality || 720) }
+          : d,
+      );
       canvas.style.aspectRatio = canvas.width + "/" + canvas.height;
       paint();
     }
@@ -294,6 +320,34 @@ library({
           "</div>" +
           '<div class="options"><label>Громкость дорожки<input type="range" id="musicVolume" min="0" max="1" step=".01"></label><label>Смещение, с<input type="number" id="musicOffset" min="0" step=".1"></label></div>'
         : "";
+      multi.draw($("#audioTrack"));
+      click("subtitles", () => {
+        dialog(
+          '<h3>Субтитры</h3><button id="importSubs">Добавить SRT или VTT на текущий клип</button><button id="srt">Все слои в SRT</button><button id="vtt">Все слои в VTT</button>',
+        );
+        click("importSubs", () =>
+          choose("*/*", false, async ([file]) => {
+            if (file.size > 1024 * 1024) throw Error("Файл больше 1 МиБ");
+            const clip = d.clips[index];
+            if (!clip) throw Error("Сначала добавьте клип");
+            const items = subtitles(await file.text(), clip);
+            history.checkpoint();
+            clip.titles = [...(clip.titles || []), ...items];
+            change();
+            modal.close();
+            return render();
+          }),
+        );
+        for (const ext of ["srt", "vtt"])
+          click(ext, () => {
+            const text = exportSubs(d.clips, ext === "vtt");
+            modal.close();
+            return save(
+              d.title + "." + ext,
+              new Blob([text], { type: "text/plain" }),
+            );
+          });
+      });
       if (!d.music) return;
       click("noMusic", () => {
         history.checkpoint();
@@ -472,6 +526,7 @@ library({
       resize();
       $("#controls").innerHTML =
         tools() +
+        '<button id="replaceSource">Заменить исходник</button>' +
         '<div class="row"><small class="grow" id="limits"></small>' +
         button("split", "scissors", "Разрезать") +
         button("up", "arrow-up", "Раньше") +
@@ -491,6 +546,25 @@ library({
         esc(c.caption) +
         '"><label>Громкость клипа<input type="range" id="volume" min="0" max="2" step=".01"></label>' +
         controls(c);
+      click("replaceSource", () =>
+        choose("video/*", false, async (files) => {
+          const [next] = await importClips(files);
+          if (next.duration < c.end - 0.001)
+            throw Error("Новый файл короче выбранного фрагмента");
+          history.checkpoint();
+          d.clips[index] = {
+            ...c,
+            blob: next.blob,
+            name: next.name,
+            duration: next.duration,
+            poster: next.poster,
+            width: next.width,
+            height: next.height,
+          };
+          change();
+          return render();
+        }),
+      );
       loading = true;
       lock();
       try {
@@ -795,6 +869,8 @@ library({
           trackGain.connect(ctx.destination);
         }
         await ctx.resume();
+        multi.start(ctx, mix);
+        resize();
         v.muted = false;
         if (record) {
           if (!window.MediaRecorder || !canvas.captureStream)
@@ -861,6 +937,7 @@ library({
                 }
               }
               paint();
+              multi.sync(position());
               if (
                 d.music &&
                 track.paused &&
@@ -908,6 +985,7 @@ library({
         v.pause();
         inset.pause();
         track.pause();
+        multi.close();
         native("sleep");
         mode = "";
         if (alive) {
@@ -917,7 +995,11 @@ library({
       }
     }
     click("play", () => run(false));
-    click("export", () => run(true));
+    click("export", () =>
+      renderer
+        ? exportDialog(d, change, picture, lastFrame, () => run(true))
+        : run(true),
+    );
     back(() => {
       if (mode) {
         stop();
@@ -939,6 +1021,7 @@ library({
       release(v);
       clearInset();
       release(track);
+      multi.close();
       ctx?.close();
       document.removeEventListener("visibilitychange", pause);
     };

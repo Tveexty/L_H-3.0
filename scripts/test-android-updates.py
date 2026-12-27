@@ -26,7 +26,14 @@ for p in items:
         old = root/'LumaConnect_Android/LumaConnect_H26.12.9.apk'
     elif p['id'] in ('office_suite', 'cut_studio', 'code_studio'):
         check_upgrade(metadata(root/'builds/mobile-1.0.0'/p['file']), actual)
-        old = root/'builds/mobile-1.1.0'/p['file']
+        check_upgrade(metadata(root/'builds/mobile-1.1.0'/p['file']), actual)
+        old = root/'builds/mobile-1.2.0'/p['file']
+        with ZipFile(root/p['path']) as editor:
+            names = set(editor.namelist())
+            for abi in ('arm64-v8a','armeabi-v7a','x86','x86_64'):
+                for lib in {'code_studio':['terminal'], 'cut_studio':['ffmpeg','ffprobe','avcodec','avformat','avfilter']}.get(p['id'],[]):
+                    assert f'lib/{abi}/lib{lib}.so' in names, (abi,lib)
+            assert ('assets/pdf-runtime.js' in names) == (p['id']!='cut_studio')
     else:
         version = '1.5.2' if p['packageName'] == 'os.luma.preview.store' else '1.5.0'
         old = root/('builds/android-preview-'+version)/p['file']

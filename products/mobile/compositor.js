@@ -1,11 +1,13 @@
-import { motionAt, captions } from "./motion";
+import { motionAt, captions } from "./motion.js";
 export const duration = (clip) => (clip.end - clip.start) / (clip.speed || 1);
 export function dimensions(d) {
   const vertical = d.clips[0]?.height > d.clips[0]?.width;
   const ratio =
     d.ratio === "auto" || !d.ratio ? (vertical ? "9:16" : "16:9") : d.ratio;
   const short = d.quality || 720,
-    long = short === 1080 ? 1920 : 1280;
+    long = Math.round((short * 8) / 9) * 2;
+  if (ratio === "4:5") return [short, Math.round((short * 5) / 8) * 2];
+  if (ratio === "21:9") return [Math.round((short * 7) / 6) * 2, short];
   return ratio === "1:1"
     ? [short, short]
     : ratio === "9:16"

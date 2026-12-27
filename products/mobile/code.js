@@ -1,4 +1,11 @@
-import { runPython, pythonHints } from "./python";
+import { loadEntry, transfer, serial } from "./transfer";
+import { showPDF } from "./pdf";
+import { languageQuery, tsHints, shutdown } from "./language";
+import { closeSessions, terminal } from "./terminal";
+import { gitPanel, diff } from "./git";
+import { selectNextOccurrence } from "@codemirror/search";
+import { problem } from "./common";
+import { runPython, runScript, pythonHints } from "./python";
 import { drawInk } from "./ink";
 import { Compartment, EditorState } from "@codemirror/state";
 import { indentUnit } from "@codemirror/language";
@@ -87,6 +94,15 @@ function syntaxErrors(view) {
 }
 const pick = (fn) =>
   choose("*/*", true, async (files) => fn(await read(files)));
+function archive(files) {
+  const entries = Object.create(null);
+  for (const f of files) {
+    if (!validName(f.name) || entries[f.name])
+      throw Error("Проверьте имена файлов");
+    entries[f.name] = f.data || strToU8(f.text);
+  }
+  return new Blob([zipSync(entries)], { type: "application/zip" });
+}
 let view, dispose;
 library({
   title: "Code Studio",
@@ -110,6 +126,26 @@ library({
       }),
     ],
   ],
+  removeProject: (id) => {
+    const req = indexedDB.deleteDatabase("luma-git-" + id);
+    req.onerror = () => toast("Не удалось удалить историю Git");
+  },
+  projectFolder: async (title, entries) => {
+    const files = [];
+    let total = 0;
+    for (const e of entries) {
+      if (e.name.split("/").includes(".git")) continue;
+      if ((total += e.size || 0) > 134217728)
+        throw Error("Проект больше 128 МиБ");
+      files.push(await loadEntry(e));
+    }
+    return { title, files: await read(files, true) };
+  },
+  parse: async (files) => ({ title: files[0].name, files: await read(files) }),
+  output: async (d) => ({
+    name: d.title.replace(/\.zip$/i, "") + ".zip",
+    blob: archive(d.files),
+  }),
   open: (create) => pick((files) => create({ title: files[0].name, files })),
   leave: () => dispose?.(),
   edit(d, change, back) {
@@ -198,7 +234,10 @@ library({
       $("#explorer").hidden = !sidebar;
     };
     layout.addEventListener("change", adapt);
-    let preview = false;
+    let preview = false,
+      secondary,
+      mediaURL,
+      destroyPDF;
     function select(n, start, end) {
       if (!layout.matches) sidebar = false;
       active = n;
@@ -215,6 +254,11 @@ library({
     function render() {
       stopPython?.();
       stopPython = null;
+      secondary?.destroy();
+      secondary = null;
+      if (mediaURL) URL.revokeObjectURL(mediaURL);
+      destroyPDF?.();
+      destroyPDF = null;
       view?.destroy();
       preview = false;
       const f = d.files[active],
@@ -241,6 +285,7 @@ library({
           .join("") +
         '</nav><div id="source"></div><div class="statusline" id="position"></div><nav class="bottom">' +
         button("commands", "command", "Палитра команд") +
+        '<button id="git">Git</button><button id="shell" aria-label="Терминал">›_</button>' +
         button(
           "preview",
           "play",
@@ -255,8 +300,16 @@ library({
         '<button id="indent">⇥</button><button id="outdent">⇤</button>' +
         button("more", "ellipsis", "Файл") +
         '</nav></div><section class="preview" hidden><nav><button id="return">К редактору</button><small>Предпросмотр</small></nav><iframe title="Сайт" sandbox="allow-scripts"></iframe><nav><b>Консоль</b><button id="clear">Очистить</button></nav><div id="logs"></div></section></div>';
-      if (isPython) {
-        $(".preview small").textContent = "MicroPython · офлайн";
+      const scriptMode =
+        /\.[jt]s$/i.test(f.name) &&
+        !f.data &&
+        !d.files.some((x) => ["html", "htm"].includes(ext(x)));
+      if (isPython || scriptMode) {
+        $(".preview small").textContent = isPython
+          ? "MicroPython · офлайн"
+          : "JavaScript · изолированный процесс";
+        if (scriptMode)
+          $("#preview").setAttribute("aria-label", "Выполнить JS или TS");
         $(".preview").classList.add("pyOutput");
         $("iframe").hidden = true;
         $("#logs").before(
@@ -273,7 +326,32 @@ library({
         sidebar = !sidebar;
         $("#explorer").hidden = !sidebar;
       });
-      const find = () => findInProject(d.files, select);
+      const refresh = () => {
+        states.clear();
+        active = Math.max(
+          0,
+          d.files.findIndex((x) => x.name === f.name),
+        );
+        render();
+        return change();
+      };
+      const find = () => findInProject(d.files, select, refresh);
+      const isJS = /\.[jt]sx?$/i.test(f.name) && !f.data;
+      for (const [n, item] of d.files.entries()) {
+        const tab = $("#tab" + n);
+        if (item.pinned) {
+          tab.style.order = "-1";
+          tab.textContent = "◆ " + item.name;
+        }
+        tab.oncontextmenu = (e) => {
+          e.preventDefault();
+          item.pinned = !item.pinned;
+          change();
+          render();
+        };
+      }
+      click("git", () => gitPanel(d, refresh));
+      click("shell", () => terminal(() => archive(d.files)));
       click("allSearch", find);
       const status = (state) => {
         const pos = state.selection.main.head,
@@ -311,6 +389,12 @@ library({
                     })
                   : [],
                 lang ? lang() : [],
+                isJS
+                  ? EditorState.languageData.of(() => [
+                      { autocomplete: tsHints(d.files, f.name) },
+                    ])
+                  : [],
+                f.data ? EditorState.readOnly.of(true) : [],
                 EditorView.updateListener.of((update) => {
                   states.set(f, update.state);
                   status(update.state);
@@ -323,6 +407,45 @@ library({
             }),
       });
       status(view.state);
+      if (f.data || ext(f) === "svg") {
+        const source = $("#source");
+        source.classList.add("binary");
+        const blob = new Blob([f.data || f.text], {
+          type: ext(f) === "svg" ? "image/svg+xml" : "application/octet-stream",
+        });
+        if (/^(png|jpg|jpeg|webp|gif|svg)$/.test(ext(f))) {
+          const img = document.createElement("img");
+          img.src = mediaURL = URL.createObjectURL(blob);
+          source.prepend(img);
+          if (f.data) view.dom.hidden = true;
+        } else if (ext(f) === "pdf") {
+          view.dom.hidden = true;
+          const box = document.createElement("section");
+          source.prepend(box);
+          showPDF(blob, box)
+            .then((stop) => {
+              if (box.isConnected) destroyPDF = stop;
+              else stop();
+            })
+            .catch(problem);
+        } else if (f.data) {
+          const pre = document.createElement("pre");
+          const lines = [];
+          for (let i = 0; i < Math.min(f.data.length, 65536); i += 16)
+            lines.push(
+              i.toString(16).padStart(8, "0") +
+                "  " +
+                Array.from(f.data.subarray(i, i + 16), (b) =>
+                  b.toString(16).padStart(2, "0"),
+                ).join(" "),
+            );
+          pre.textContent = lines.join("\n");
+          source.replaceChildren(pre);
+        }
+        $("#position").textContent =
+          f.name + " · " + blob.size + " байт" + (f.data ? " · чтение" : "");
+      }
+
       click("preferences", preferences);
       click("suggest", () => {
         view.focus();
@@ -420,21 +543,27 @@ library({
           modal.close();
           return save(
             f.name.split("/").pop(),
-            new Blob([f.text], { type: "text/plain" }),
+            new Blob([f.data || f.text], {
+              type: f.data ? "application/octet-stream" : "text/plain",
+            }),
           );
         });
+        if (f.handle?.write && !f.data) {
+          modal.insertAdjacentHTML(
+            "beforeend",
+            '<button id="writeBack">Перезаписать исходный файл с резервной копией</button>',
+          );
+          click("writeBack", async () => {
+            await serial(() =>
+              transfer(f.name, new Blob([f.text]), { key: f.handle.key }),
+            );
+            modal.close();
+            toast("Файл сохранён");
+          });
+        }
         click("archive", () => {
           modal.close();
-          const files = Object.create(null);
-          for (const { name, text } of d.files) {
-            if (!validName(name) || files[name])
-              throw Error("Проверьте имена файлов");
-            files[name] = strToU8(text);
-          }
-          return save(
-            d.title + ".zip",
-            new Blob([zipSync(files)], { type: "application/zip" }),
-          );
+          return save(d.title + ".zip", archive(d.files));
         });
       });
       function fileDialog(rename) {
@@ -463,6 +592,7 @@ library({
             return;
           }
           if (rename) {
+            delete f.handle;
             f.name = name;
             states.delete(f);
           } else active = d.files.push({ name, text: "" }) - 1;
@@ -505,8 +635,14 @@ library({
       }
       click("more", () => fileDialog(true));
       click("add", () => fileDialog(false));
-      click("preview", () => {
-        if (isPython) {
+      click("preview", async () => {
+        if (isPython || scriptMode) {
+          let bundle;
+          if (scriptMode) {
+            const current = view;
+            bundle = await languageQuery(d.files, f.name, 0, "bundle");
+            if (current !== view) return;
+          }
           stopPython?.();
           preview = true;
           $(".preview").hidden = false;
@@ -514,23 +650,20 @@ library({
           $("#logs").textContent = "Запуск…";
           $("#halt").disabled = false;
           let first = true;
-          stopPython = runPython(
-            $("iframe"),
-            d.files,
-            f.name,
-            d.stdin || "",
-            (text, done) => {
-              const logs = $("#logs");
-              if (first) logs.textContent = "";
-              first = false;
-              if (done) {
-                $("#halt").disabled = true;
-                stopPython = null;
-              }
-              logs.textContent += (done && logs.textContent ? "\n" : "") + text;
-              logs.scrollTop = logs.scrollHeight;
-            },
-          );
+          const report = (text, done) => {
+            const logs = $("#logs");
+            if (first) logs.textContent = "";
+            first = false;
+            if (done) {
+              $("#halt").disabled = true;
+              stopPython = null;
+            }
+            logs.textContent += (done && logs.textContent ? "\n" : "") + text;
+            logs.scrollTop = logs.scrollHeight;
+          };
+          stopPython = scriptMode
+            ? runScript($("iframe"), bundle, f.name, report)
+            : runPython($("iframe"), d.files, f.name, d.stdin || "", report);
           return;
         }
         const root = ["html", "htm"].includes(ext(f))
@@ -602,7 +735,11 @@ library({
         ["Создать файл", () => fileDialog(false)],
         ["Переименовать или удалить", () => fileDialog(true)],
         [
-          isPython ? "Выполнить Python" : "Просмотр сайта и консоль",
+          isPython
+            ? "Выполнить Python"
+            : scriptMode
+              ? "Выполнить JS или TS"
+              : "Просмотр сайта и консоль",
           () => $("#preview").click(),
         ],
         ["Сохранить или собрать ZIP", () => $("#export").click()],
@@ -637,6 +774,185 @@ library({
             }
           },
         ]);
+
+      function compare(mode) {
+        picker(
+          d.files.flatMap((other) =>
+            other === f || other.data
+              ? []
+              : [
+                  [
+                    other.name,
+                    () => {
+                      if (mode === "diff")
+                        return diff(
+                          f.text,
+                          other.text,
+                          f.name + " / " + other.name,
+                        );
+                      secondary?.destroy();
+                      $("#secondary")?.remove();
+                      const source = $("#source");
+                      if (!$("#panes")) {
+                        const panes = document.createElement("div");
+                        panes.id = "panes";
+                        source.before(panes);
+                        panes.append(source);
+                      }
+                      const panes = $("#panes");
+                      panes.style.flexDirection = mode;
+                      panes.insertAdjacentHTML(
+                        "beforeend",
+                        '<div id="secondary"><div class="row"><small class="grow">' +
+                          esc(other.name) +
+                          '</small><button id="unsplit">×</button></div></div>',
+                      );
+                      secondary = new EditorView({
+                        parent: $("#secondary"),
+                        doc: other.text,
+                        extensions: [
+                          basicSetup,
+                          oneDark,
+                          language[ext(other)]?.() || [],
+                          EditorView.updateListener.of((u) => {
+                            if (u.docChanged) {
+                              other.text = u.state.doc.toString();
+                              states.delete(other);
+                              change();
+                            }
+                          }),
+                        ],
+                      });
+                      click("unsplit", () => {
+                        secondary.destroy();
+                        secondary = null;
+                        $("#secondary").remove();
+                      });
+                    },
+                  ],
+                ],
+          ),
+          "Второй файл",
+        );
+      }
+      commands.unshift(
+        ["Git · изменения и история", () => $("#git").click()],
+        ["Терминал Android", () => $("#shell").click()],
+        [
+          f.pinned ? "Открепить вкладку" : "Закрепить вкладку",
+          () => {
+            f.pinned = !f.pinned;
+            render();
+            change();
+          },
+        ],
+      );
+      if (!f.data) {
+        commands.push([
+          "Ещё один курсор · следующее совпадение",
+          () => {
+            selectNextOccurrence(view);
+            view.focus();
+          },
+        ]);
+        if (d.files.some((x) => x !== f && !x.data))
+          commands.push(
+            ["Разделить справа", () => compare("row")],
+            ["Разделить снизу", () => compare("column")],
+            ["Сравнить файлы · diff", () => compare("diff")],
+          );
+      }
+      if (isJS) {
+        const query = async (op) => {
+          const old = view,
+            rev = d.files.map((x) => x.text);
+          const result = await languageQuery(
+            d.files,
+            f.name,
+            view.state.selection.main.head,
+            op,
+          );
+          if (old !== view || d.files.some((x, n) => rev[n] !== x.text))
+            throw Error("Файлы изменились. Повторите команду.");
+          if (op === "info")
+            return dialog(
+              "<pre>" +
+                esc(result || "Нет информации в этой позиции") +
+                "</pre>",
+            );
+          if (op === "compile")
+            return save(
+              f.name.replace(/\.[jt]sx?$/i, ".js"),
+              new Blob([result], { type: "text/javascript" }),
+            );
+          if (op === "format")
+            return view.dispatch({
+              changes: result.map((x) => ({
+                from: x.span.start,
+                to: x.span.start + x.span.length,
+                insert: x.newText,
+              })),
+            });
+          if (!result.length)
+            return toast(
+              op === "diagnostics" ? "Ошибок не найдено" : "Совпадений нет",
+            );
+          const locations = result
+            .map((o) => ({
+              ...o,
+              n: d.files.findIndex((x) => x.name === o.file),
+            }))
+            .filter((x) => x.n !== -1);
+          if (!locations.length) return toast("Символ находится в библиотеке");
+          if (op === "rename") {
+            dialog(
+              "<p>Изменить вхождений: " +
+                locations.length +
+                '</p><input id="newSymbol" placeholder="Новое имя"><button id="renameAll">Применить</button>',
+            );
+            click("renameAll", () => {
+              const name = $("#newSymbol").value;
+              if (
+                !/^[$_\p{ID_Start}][$\u200C\u200D\p{ID_Continue}]*$/u.test(name)
+              )
+                throw Error("Проверьте имя");
+              for (const o of locations.sort((a, b) => b.start - a.start)) {
+                const x = d.files[o.n];
+                x.text =
+                  x.text.slice(0, o.start) +
+                  name +
+                  x.text.slice(o.start + o.length);
+              }
+              modal.close();
+              return refresh();
+            });
+            return;
+          }
+          picker(
+            locations.map((o) => [
+              o.file +
+                " · " +
+                (1 +
+                  d.files[o.n].text.slice(0, o.start).split("\n").length -
+                  1) +
+                " " +
+                (o.message || ""),
+              () => select(o.n, o.start, o.start + o.length),
+            ]),
+            "TypeScript",
+          );
+        };
+        for (const [op, label] of Object.entries({
+          info: "Тип, документация и сигнатура",
+          diagnostics: "Проблемы",
+          definition: "Перейти к определению",
+          references: "Все ссылки",
+          rename: "Переименовать символ",
+          format: "Форматировать",
+          compile: "Экспорт JavaScript",
+        }))
+          commands.push(["TS · " + label, () => query(op)]);
+      }
       click("commands", () => picker(commands));
       $("#work").onkeydown = (e) => {
         if (e.key === "Escape" && preview) {
@@ -675,8 +991,15 @@ library({
     };
     window.addEventListener("message", log);
     dispose = () => {
+      shutdown();
+      closeSessions();
       stopPython?.();
       stopPython = null;
+      secondary?.destroy();
+      secondary = null;
+      if (mediaURL) URL.revokeObjectURL(mediaURL);
+      destroyPDF?.();
+      destroyPDF = null;
       view?.destroy();
       view = null;
       $("#work").onkeydown = null;

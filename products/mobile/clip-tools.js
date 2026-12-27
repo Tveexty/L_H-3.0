@@ -199,7 +199,7 @@ export function wireTools({
     dialog(`<h3>Текстовый слой</h3><textarea id="titleText" rows="3" placeholder="Текст" maxlength="300">${esc(t.text)}</textarea>
     <div class="row"><label>От, с<input id="titleFrom" type="number" step=".01" min="0" value="${seconds(t.from)}"></label>
     <label>До, с<input id="titleTo" type="number" step=".01" value="${seconds(t.to)}"></label></div>
-    <label>Цвет<input id="titleColor" type="color" value="${t.color}"></label>
+    <label>Цвет<input id="titleColor" type="color" value="${esc(t.color)}"></label>
     <label>Подложка<input id="titleBox" type="checkbox" ${t.box ? "checked" : ""}></label>
     <label>Размер<input id="titleSize" type="range" step=".005" min=".03" max=".18" value="${t.size}"></label>
     <label>X<input id="titleX" type="range" step=".01" min=".05" max=".95" value="${t.x}"></label>

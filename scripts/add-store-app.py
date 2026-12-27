@@ -140,17 +140,17 @@ def build_defaults():
 
     for app_id, package, name, title, icon, color, category, description in [
         ('office_suite','office','OfficeSuite','Office Suite','document','#475de9','Работа',
-         'Перо и маркер, разметка страниц DOCX, формулы между листами XLSX, сортировка и фильтры. Темы и перемещаемые фигуры на слайдах PPTX.'),
+         'Документы, таблицы и слайды с пером. Большие листы XLSX, формулы на двух языках, сводки, просмотр и экспорт PDF.'),
         ('cut_studio','cut','CutStudio','Cut Studio','film','#8653ef','Творчество',
-         'Видео поверх видео, ключевые кадры, переходы, цветокоррекция и титры. Рисуйте пером на кадре и сводите звук. Экспорт до 1080p в MP4 или WebM.'),
+         'Ключевые кадры, субтитры SRT и VTT, микшер, переносимые проекты. Фоновый экспорт MP4 до 4K на совместимых устройствах.'),
         ('code_studio','code','CodeStudio','Code Studio','code','#037c97','Разработка',
-         'Запуск MicroPython без сети, подсказки Python, выделение кода пером, рукописные заметки, темы и настройка отступов. Веб-консоль и проекты ZIP.'),
+         'Папки Android, локальный Git, терминал и разделение редактора. Подсказки TypeScript и запуск JS, TS и MicroPython без сети.'),
     ]:
-        items.append(dict(id=app_id, name='Luma '+title, version='1.2.0',
+        items.append(dict(id=app_id, name='Luma '+title, version='1.3.0',
                           platform='android', channel='stable', category=category,
                           packageName='os.luma.'+package, icon=icon, accent=color,
                           description=description, requirements='Android 9+ · актуальный Android System WebView',
-                          **file_meta('builds/mobile-1.2.0/Luma'+name+'_Android.apk')))
+                          **file_meta('builds/mobile-1.3.0/Luma'+name+'_Android.apk')))
     # Older stores cannot change their package mapping via a client update.
     # Publish side-by-side installations with distinct library and Android IDs.
     # Do not offer 3.4 / 1.4 to installations signed by earlier publishers.

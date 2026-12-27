@@ -1,6 +1,7 @@
+import { legacyOffice } from "./office-extra";
 import { photo } from "./common";
 import { readWord, wordBlob } from "./word";
-import { calculator, cell, normalize } from "./formulas";
+import { calculator, cell, normalize, rc, maxCols, maxRows } from "./formulas";
 import { zipSync, unzipSync, strToU8, strFromU8 } from "fflate";
 import PptxGenJS from "pptxgenjs";
 const xml = (s) =>
@@ -74,6 +75,16 @@ function pack(files, count) {
   return new Blob([zipSync(data)], { type: mime("xlsx") });
 }
 export async function officeBlob(d) {
+  if (
+    d.source &&
+    !d.edited &&
+    d.source.name
+      .toLowerCase()
+      .endsWith(
+        { doc: ".docx", sheet: ".xlsx", slides: ".pptx", pdf: ".pdf" }[d.type],
+      )
+  )
+    return d.source;
   if (d.type === "doc") return wordBlob(d);
   if (d.type === "sheet") {
     const ns = prefix + "spreadsheetml/2006/main",
@@ -107,9 +118,18 @@ export async function officeBlob(d) {
     d.sheets.forEach((sh, i) => {
       const calc = calculator(sh.cells, d.sheets);
       let rows = "";
-      for (let r = 0; r < sh.rows; r++) {
+      const used = new Map();
+      for (const id of new Set([
+        ...Object.keys(sh.cells),
+        ...Object.keys(sh.styles || {}),
+      ])) {
+        const [r, c] = rc(id);
+        if (!used.has(r)) used.set(r, []);
+        used.get(r).push(c);
+      }
+      for (const r of [...used.keys()].sort((a, b) => a - b)) {
         let row = "";
-        for (let c = 0; c < sh.cols; c++) {
+        for (const c of used.get(r).sort((a, b) => a - b)) {
           const id = cell(r, c),
             v = sh.cells[id] || "",
             st = sh.styles?.[id];
@@ -125,11 +145,23 @@ export async function officeBlob(d) {
             '" s="' +
             style +
             '" ' +
-            (typeof n === "number"
-              ? 't="n"><f>' +
+            (v.startsWith("=")
+              ? 't="' +
+                (typeof n === "number"
+                  ? "n"
+                  : typeof n === "boolean"
+                    ? "b"
+                    : String(n).startsWith("#")
+                      ? "e"
+                      : "str") +
+                '"><f>' +
                 xml(normalize(v.slice(1))) +
                 "</f><v>" +
-                n +
+                (typeof n === "boolean"
+                  ? +n
+                  : typeof n === "number"
+                    ? n
+                    : xml(n.startsWith("#") ? "#VALUE!" : n)) +
                 "</v>"
               : /^-?(0|[1-9]\d*)(\.\d+)?$/.test(v)
                 ? 't="n"><v>' + v + "</v>"
@@ -140,12 +172,45 @@ export async function officeBlob(d) {
         }
         if (row) rows += '<row r="' + (r + 1) + '">' + row + "</row>";
       }
+      const scales = new Map();
+      for (const [k, v] of Object.entries(sh.styles || {}))
+        if (v.scale) {
+          const key = JSON.stringify(v.scale);
+          if (!scales.has(key)) scales.set(key, []);
+          scales.get(key).push(k);
+        }
+      let conditional = "",
+        priority = 1;
+      for (const [range, ids] of scales) {
+        const { min, max } = JSON.parse(range);
+        conditional +=
+          '<conditionalFormatting sqref="' +
+          ids.join(" ") +
+          '"><cfRule type="colorScale" priority="' +
+          priority++ +
+          '"><colorScale><cfvo type="num" val="' +
+          min +
+          '"/><cfvo type="num" val="' +
+          max +
+          '"/><color rgb="FFFFAFAF"/><color rgb="FFAEF4D1"/></colorScale></cfRule></conditionalFormatting>';
+      }
       files["xl/worksheets/sheet" + (i + 1) + ".xml"] =
         '<worksheet xmlns="' +
         ns +
-        '"><sheetData>' +
+        '">' +
+        (sh.freeze
+          ? '<sheetViews><sheetView workbookViewId="0"><pane xSplit="1" ySplit="1" topLeftCell="B2" activePane="bottomRight" state="frozen"/></sheetView></sheetViews>'
+          : "") +
+        (sh.cellWidth
+          ? '<sheetFormatPr defaultRowHeight="15" defaultColWidth="' +
+            ((sh.cellWidth - 5) / 7).toFixed(2) +
+            '"/>'
+          : "") +
+        "<sheetData>" +
         rows +
-        "</sheetData></worksheet>";
+        "</sheetData>" +
+        conditional +
+        "</worksheet>";
     });
     return pack(files, d.sheets.length);
   }
@@ -197,6 +262,8 @@ export async function officeBlob(d) {
         y: o.y * 7.5,
         w: (o.w * 40) / 3,
         h: o.h * 7.5,
+        rotate: o.rotation || 0,
+        transparency: 100 - (o.alpha ?? 1) * 100,
         objectName: "Luma-" + o.type,
       };
       page.addText(o.text, {
@@ -283,14 +350,20 @@ function csvRows(text) {
 }
 export async function importOffice(file) {
   const ext = file.name.split(".").pop().toLowerCase();
-  if (file.size > 12 * 1024 * 1024) throw Error("Лимит импорта — 12 МБ");
-  const d =
-    ext === "pptx"
-      ? blank.slides()
-      : ["csv", "xlsx"].includes(ext)
-        ? blank.sheet()
-        : blank.doc();
+  if (file.size > 64 * 1024 * 1024) throw Error("Лимит импорта — 64 МиБ");
+  const d = ["ppt", "pptx"].includes(ext)
+    ? blank.slides()
+    : ["csv", "xls", "xlsx"].includes(ext)
+      ? blank.sheet()
+      : blank.doc();
   d.title = file.name.replace(/\.[^.]+$/, "");
+  d.source = new File([await file.arrayBuffer()], file.name, {
+    type: file.type,
+  });
+  file = d.source;
+  if (ext === "pdf") return { ...d, type: "pdf" };
+  if (["doc", "rtf", "odt", "xls", "ppt"].includes(ext))
+    return legacyOffice(ext, new Uint8Array(await file.arrayBuffer()), d);
   let sheet = d;
   function set(r, c, v) {
     if (
@@ -298,10 +371,10 @@ export async function importOffice(file) {
       !Number.isInteger(c) ||
       r < 0 ||
       c < 0 ||
-      r >= 500 ||
-      c >= 26
+      r >= maxRows ||
+      c >= maxCols
     )
-      throw Error("Лимит листа — 500 строк и 26 столбцов");
+      throw Error("Адрес вне диапазона A1–XFD1048576");
     sheet.rows = Math.max(sheet.rows, r + 1);
     sheet.cols = Math.max(sheet.cols, c + 1);
     if (v) sheet.cells[cell(r, c)] = v;
@@ -329,7 +402,7 @@ export async function importOffice(file) {
       )
         return false;
       total += entry.originalSize;
-      if (total > 20000000) throw Error("Слишком большой документ");
+      if (total > 192 * 1024 * 1024) throw Error("Слишком большой документ");
       return true;
     },
   });
@@ -421,7 +494,6 @@ export async function importOffice(file) {
     const formats = fonts ? all(fonts, "cellXfs")[0]?.children : [];
     const rels = all(read("xl/_rels/workbook.xml.rels"), "Relationship");
     for (const node of all(read("xl/workbook.xml"), "sheet")) {
-      if (d.sheets.length >= 20) throw Error("Лимит книги — 20 листов");
       const rel = node.getAttributeNS(
         prefix + "officeDocument/2006/relationships",
         "id",
@@ -439,7 +511,30 @@ export async function importOffice(file) {
         styles: {},
       };
       d.sheets.push(sheet);
-      for (const c of all(read(path), "c")) {
+      const source = read(path);
+      const width = +all(source, "sheetFormatPr")[0]?.getAttribute(
+        "defaultColWidth",
+      );
+      if (width > 0)
+        sheet.cellWidth = Math.max(
+          78,
+          Math.min(300, Math.round(width * 7 + 5)),
+        );
+      const scales = new Map();
+      for (const rule of all(source, "conditionalFormatting")) {
+        const scale = all(rule, "colorScale")[0];
+        if (!scale) continue;
+        const points = all(scale, "cfvo")
+          .filter((n) => n.getAttribute("type") === "num")
+          .map((n) => +n.getAttribute("val"));
+        if (points.length === 2 && points.every(Number.isFinite))
+          for (const key of rule.getAttribute("sqref").split(/\s+/))
+            scales.set(key, { min: points[0], max: points[1] });
+      }
+      sheet.freeze = all(source, "pane").some(
+        (x) => x.getAttribute("state") === "frozen",
+      );
+      for (const c of all(source, "c")) {
         const style = formats?.[c.getAttribute("s")];
         if (style) {
           const font = all(fonts, "font")[+style.getAttribute("fontId")];
@@ -449,16 +544,16 @@ export async function importOffice(file) {
               ? +style.getAttribute("numFmtId")
               : 0,
             shade: +style.getAttribute("fillId") > 1,
+            scale: scales.get(c.getAttribute("r")),
           };
         }
-        const id = c.getAttribute("r")?.match(/^([A-Z])(\d+)$/);
-        if (!id) throw Error("Поддерживаются столбцы A–Z");
+        const [r, col] = rc(c.getAttribute("r"));
         const t = c.getAttribute("t"),
           v = all(c, "v")[0]?.textContent || "",
           formula = all(c, "f")[0]?.textContent;
         set(
-          +id[2] - 1,
-          id[1].charCodeAt(0) - 65,
+          r,
+          col,
           formula
             ? "=" + formula
             : t === "s"

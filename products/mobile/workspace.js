@@ -1,5 +1,5 @@
 import { unzipSync } from "fflate";
-import { $, dialog, modal, button, esc, click } from "./common";
+import { $, dialog, modal, button, esc, problem, click } from "./common";
 
 export function validName(name) {
   return (
@@ -9,43 +9,57 @@ export function validName(name) {
       .split("/")
       .every(
         (p) =>
-          p && p.trim() === p && p !== "." && p !== ".." && p !== "__proto__",
+          p &&
+          p.trim() === p &&
+          p !== "." &&
+          p !== ".." &&
+          p !== "__proto__" &&
+          p.toLowerCase() !== ".git",
       )
   );
 }
-export async function read(files) {
+export async function read(files, folder = false) {
   const out = [];
   let bytes = 0;
-  const add = (name, data) => {
+  const add = (name, data, handle) => {
     if (!validName(name)) throw Error("Недопустимый путь файла");
-    if (data.length > 1500000) throw Error("Лимит редактора — 1,5 МБ на файл");
+    if (data.length > 33554432) throw Error("Лимит редактора — 32 МиБ на файл");
     bytes += data.length;
-    if (bytes > 12000000 || out.length >= 200)
-      throw Error("Лимит проекта — 200 файлов и 12 МБ");
-    if (data.includes(0))
-      throw Error("В проекте поддерживаются только текстовые файлы");
+    if (bytes > 134217728 || out.length >= 10000)
+      throw Error("Лимит проекта — 10000 файлов и 128 МиБ");
     if (out.some((f) => f.name === name))
       throw Error("Повторяющееся имя файла");
+    let text;
+    if (!data.includes(0))
+      try {
+        text = new TextDecoder("utf-8", {
+          fatal: true,
+          ignoreBOM: true,
+        }).decode(data);
+      } catch {}
     out.push({
       name,
-      text: new TextDecoder("utf-8", { fatal: true }).decode(data),
+      handle,
+      text: text ?? "",
+      ...(text == null ? { data } : {}),
     });
   };
   for (const file of files) {
-    if (file.size > 12000000) throw Error("Максимальный размер архива 12 МБ");
+    if (file.size > 134217728)
+      throw Error("Максимальный размер архива 128 МиБ");
     const data = new Uint8Array(await file.arrayBuffer());
-    if (!/\.zip$/i.test(file.name)) {
-      add(file.name, data);
+    if (folder || !/\.zip$/i.test(file.name)) {
+      add(file.name, data, file.handle);
       continue;
     }
-    let budget = 12000000 - bytes,
-      remaining = 200 - out.length;
+    let budget = 134217728 - bytes,
+      remaining = 10000 - out.length;
     const entries = unzipSync(data, {
       filter: (entry) => {
         if (entry.name.endsWith("/")) return false;
         if (
           !validName(entry.name) ||
-          entry.originalSize > 1500000 ||
+          entry.originalSize > 33554432 ||
           --remaining < 0 ||
           (budget -= entry.originalSize) < 0
         )
@@ -108,7 +122,7 @@ export function picker(actions, caption = "Команда") {
       b.textContent = name;
       b.onclick = () => {
         modal.close();
-        action();
+        Promise.resolve().then(action).catch(problem);
       };
       results.append(b);
     }
@@ -121,50 +135,105 @@ export function picker(actions, caption = "Команда") {
   query.focus();
 }
 
-export function findInProject(files, open) {
-  dialog(
-    '<input id="query" type="search" placeholder="Поиск во всём проекте"><div class="matches"></div>',
-  );
-  const q = $("#query"),
-    results = $(".matches");
-  q.oninput = () => {
-    const needle = q.value.toLowerCase();
-    results.replaceChildren();
-    if (!needle) return;
-    for (const [n, file] of files.entries()) {
-      const text = file.text.replace(/\r\n?/g, "\n"),
-        lower = text.toLowerCase();
-      let line = 1,
-        prev = 0;
-      for (
-        let at = lower.indexOf(needle);
-        at >= 0;
-        at = lower.indexOf(needle, at + needle.length)
-      ) {
-        line += text.slice(prev, at).split("\n").length - 1;
-        prev = at;
-        const b = document.createElement("button");
-        b.innerHTML =
-          "<small>" +
-          esc(file.name) +
-          " · " +
-          line +
-          "</small>" +
-          esc(text.slice(Math.max(0, at - 20), at + needle.length + 32));
-        b.onclick = () => {
-          modal.close();
-          open(n, at, at + needle.length);
-        };
-        results.append(b);
-        if (results.children.length >= 100) return;
-      }
-    }
-    if (!results.children.length) results.textContent = "Совпадений нет";
-  };
-  q.focus();
+const literal = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+function glob(list, name) {
+  return list.split(",").some((pattern) => {
+    const body = pattern
+      .trim()
+      .split(/(\*\*\/|\*\*|\*|\?)/)
+      .map(
+        (x) =>
+          ({ "**/": "(?:.*/)?", "**": ".*", "*": "[^/]*", "?": "[^/]" })[x] ??
+          literal(x),
+      )
+      .join("");
+    return new RegExp("^" + body + "$", "i").test(name);
+  });
 }
-
-// Runs only in a sandboxed iframe with an opaque origin and no native bridge.
+export function findInProject(files, open, refresh) {
+  dialog(`<input id="query" type="search" placeholder="Поиск во всём проекте">
+ <div class="row"><label><input type="checkbox" id="regex"> .*</label><label><input type="checkbox" id="case"> Aa</label><label><input type="checkbox" id="word"> Слово</label></div>
+ <input id="include" placeholder="Включить **/*.ts, **/*.js"><input id="exclude" placeholder="Исключить dist/**">
+ <input id="replacement" placeholder="Заменить на…"><small id="count"></small><button id="substitute">Заменить всё</button><div class="matches"></div>`);
+  const results = $(".matches");
+  let changes;
+  function preview() {
+    changes = [];
+    results.replaceChildren();
+    const q = $("#query").value;
+    $("#count").textContent = "";
+    if (!q) return;
+    try {
+      const w = $("#word").checked,
+        re = new RegExp(
+          (w ? "(?<![\\p{L}\\p{N}_])" : "") +
+            "(?:" +
+            ($("#regex").checked ? q : literal(q)) +
+            ")" +
+            (w ? "(?![\\p{L}\\p{N}_])" : ""),
+          $("#case").checked ? "gu" : "giu",
+        );
+      let total = 0;
+      for (const [n, file] of files.entries()) {
+        if (
+          file.data ||
+          ($("#include").value && !glob($("#include").value, file.name)) ||
+          glob($("#exclude").value, file.name)
+        )
+          continue;
+        const text = file.text.replace(/\r\n?/g, "\n");
+        let found = false;
+        for (const m of text.matchAll(re)) {
+          found = true;
+          if (++total > 100000) throw Error("Уточните запрос");
+          if (total > 250) continue;
+          const b = document.createElement("button");
+          const sub = $("#replacement").value;
+          b.textContent =
+            file.name +
+            " · " +
+            text.slice(Math.max(0, m.index - 18), m.index + m[0].length + 25) +
+            (sub ? " → " + sub : "");
+          b.onclick = () => {
+            modal.close();
+            open(n, m.index, m.index + m[0].length);
+          };
+          results.append(b);
+        }
+        if (found) {
+          const value = $("#replacement").value;
+          changes.push([
+            file,
+            text.replace(re, $("#regex").checked ? value : () => value),
+          ]);
+        }
+      }
+      $("#count").textContent =
+        total +
+        " совпадений · файлов " +
+        changes.length +
+        (total > 250 ? " · первые 250" : "");
+    } catch (e) {
+      changes = [];
+      $("#count").textContent = e.message;
+    }
+  }
+  for (const el of modal.querySelectorAll("input")) el.oninput = preview;
+  click("substitute", () => {
+    if (!changes?.length) return;
+    dialog(
+      "<p>Заменить совпадения в файлах (" +
+        changes.length +
+        ')?</p><button id="replaceYes">Применить</button>',
+    );
+    click("replaceYes", () => {
+      for (const [file, text] of changes) file.text = text;
+      modal.close();
+      refresh();
+    });
+  });
+  $("#query").focus();
+}
 function consoleRelay() {
   const post = (kind, args) =>
     parent.postMessage(

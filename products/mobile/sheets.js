@@ -11,6 +11,10 @@ import {
 } from "./common";
 import {
   calculator,
+  column,
+  rc,
+  maxRows,
+  maxCols,
   cell,
   shiftFormula,
   renameReferences,
@@ -46,16 +50,12 @@ export function workbook(d, change) {
       button("range", "pen-tool", "Выделять диапазон") +
       '<button id="dataTools">Данные</button><select aria-label="Формат чисел" id="numberFormat"><option value="0">Общий</option><option value="2">0,00</option><option value="10">Проценты</option><option value="3">Тысячи</option></select>' +
       '<button id="sum">ƒx Формулы</button>' +
+      button("freeze", "layers", "Закрепить первую строку и столбец") +
       button("chart", "chart-column", "Диаграмма по столбцу") +
       button("bold", "bold", "Полужирный") +
       '<button id="shade">Заливка</button><button id="row">+ Строка</button><button id="col">+ Столбец</button><button id="rename">Управление листом</button></nav>' +
       '<div class="row formula"><b id="address"></b><em>ƒx</em><input id="formula" aria-label="Строка формул" autocomplete="off"></div>' +
-      '<div class="sheet"><table><thead><tr><th></th>' +
-      Array.from(
-        { length: cols },
-        (_, c) => "<th>" + cell(0, c)[0] + "</th>",
-      ).join("") +
-      '</tr></thead><tbody></tbody></table></div><nav class="tabs">' +
+      '<div class="sheet"><div class="gridSurface"><table><thead><tr></tr></thead><tbody></tbody></table></div></div><nav class="tabs">' +
       button("addSheet", "plus", "Новый лист") +
       d.sheets
         .map(
@@ -85,24 +85,128 @@ export function workbook(d, change) {
         maximumFractionDigits: fmt === 3 ? 0 : 2,
       });
     }
-    for (let r = 0; r < rows; r++) {
-      const tr = table.insertRow();
-      tr.innerHTML = "<th>" + (r + 1) + "</th>";
-      for (let c = 0; c < cols; c++) {
-        const key = cell(r, c),
-          i = document.createElement("input");
-        i.id = key;
-        i.setAttribute("aria-label", key);
-        i.value = display(key);
-        i.autocomplete = "off";
-        tr.insertCell().append(i);
-        style(key);
+    const viewport = $(".sheet"),
+      stage = $(".gridSurface"),
+      pane = $(".gridSurface table");
+    let last = "",
+      filter = "",
+      visibleRows = null;
+    function paint(force = false) {
+      const freeze = sheet.freeze ? 1 : 0;
+      const width = sheet.cellWidth || 108,
+        height = 42;
+      const y = Math.max(0, Math.floor(viewport.scrollTop / height) - 5),
+        x = Math.max(0, Math.floor(viewport.scrollLeft / width) - 5);
+      const count = Math.ceil(viewport.clientHeight / height) + 12,
+        colsShown = Math.ceil(viewport.clientWidth / width) + 12;
+      const signature = [x, y, count, colsShown, freeze].join("/");
+      stage.style.width = maxCols * width + 64 + "px";
+      // Chromium limits an element's height. Page the workbook in 100k row windows.
+      const pageStart = Math.floor(rc(selected)[0] / 100000) * 100000;
+      const max = visibleRows?.length ?? Math.min(100000, maxRows - pageStart);
+      stage.style.height = max * height + 44 + "px";
+      pane.style.left = x * width + "px";
+      pane.style.top = y * height + "px";
+      if (signature === last && !force) return;
+      last = signature;
+      if (table.contains(document.activeElement)) document.activeElement.blur();
+      const columns = Array.from(
+        { length: Math.min(colsShown, maxCols - x) },
+        (_, i) => x + i,
+      );
+      if (freeze && x > 0) columns.unshift(0);
+      pane.classList.toggle("frozen", !!freeze);
+      const tr = $(".sheet thead tr");
+      tr.innerHTML =
+        "<th>№</th>" +
+        columns.map((c) => "<th>" + column(c) + "</th>").join("");
+      pane.style.width = 64 + columns.length * width + "px";
+      const ids = [];
+      if (freeze && y > 0 && !visibleRows) ids.push(pageStart);
+      for (let i = y; i < Math.min(max, y + count); i++)
+        ids.push(visibleRows ? visibleRows[i] : pageStart + i);
+      const selectedIds = new Set(range);
+      table.innerHTML = ids
+        .map(
+          (r) =>
+            "<tr><th>" +
+            (r + 1) +
+            "</th>" +
+            columns
+              .map((c) => {
+                const key = cell(r, c);
+                return (
+                  '<td><input autocomplete="off" class="' +
+                  (key === selected
+                    ? "current"
+                    : selectedIds.has(key)
+                      ? "inRange"
+                      : "") +
+                  '" id="' +
+                  key +
+                  '" aria-label="' +
+                  key +
+                  '"></td>'
+                );
+              })
+              .join("") +
+            "</tr>",
+        )
+        .join("");
+      for (const input of table.querySelectorAll("input")) {
+        input.value = display(input.id);
+        style(input.id);
       }
     }
+    function go(k) {
+      const [r, c] = rc(k);
+      selected = k;
+      visibleRows = null;
+      paint(true);
+      viewport.scrollTop = Math.max(0, ((r % 100000) - 2) * 42);
+      viewport.scrollLeft = Math.max(0, (c - 1) * (sheet.cellWidth || 108));
+      paint(true);
+      select(k);
+    }
+    viewport.onscroll = () => paint();
+    const resize = new ResizeObserver(() => {
+      if (viewport.isConnected) paint();
+      else resize.disconnect();
+    });
+    resize.observe(viewport);
+    go(selected);
+    click("address", () => {
+      dialog(
+        '<h3>Перейти к ячейке</h3><input id="goToCell" placeholder="Например, AA50000"><button id="goNow" class="primary">Перейти</button>',
+      );
+      click("goNow", () => {
+        const k = $("#goToCell").value.toUpperCase().trim();
+        rc(k);
+        modal.close();
+        go(k);
+      });
+    });
+    click("freeze", () => {
+      history.checkpoint();
+      sheet.freeze = !sheet.freeze;
+      $("#freeze").classList.toggle("primary", sheet.freeze);
+      paint(true);
+      change();
+    });
+    $("#freeze").classList.toggle("primary", !!sheet.freeze);
     function style(k) {
       const el = $("#" + k);
+      if (!el) return;
       el.style.fontWeight = sheet.styles[k]?.bold ? "700" : "400";
       el.style.background = sheet.styles[k]?.shade ? "#c5f4df" : "";
+      const rule = sheet.styles[k]?.scale;
+      if (rule && cells[k] && Number.isFinite(+calc(k))) {
+        const amount = Math.min(
+          1,
+          Math.max(0, (+calc(k) - rule.min) / (rule.max - rule.min || 1)),
+        );
+        el.style.background = "hsl(" + Math.round(144 * amount) + " 70% 83%)";
+      }
     }
     function select(k) {
       for (const id of range) $("#" + id)?.classList.remove("inRange");
@@ -116,14 +220,19 @@ export function workbook(d, change) {
     }
     function recalc() {
       calc = calculator(cells, d.sheets);
-      for (const k in cells)
-        if (cells[k].startsWith("=") || k === selected)
-          $("#" + k).value = display(k);
+      for (const el of table.querySelectorAll("input"))
+        if (el !== document.activeElement) {
+          el.value = display(el.id);
+          style(el.id);
+        }
     }
     let editing = false;
     function edit(value) {
       if (!editing) history.checkpoint();
       editing = true;
+      const [r, c] = rc(selected);
+      sheet.rows = Math.max(sheet.rows, r + 1);
+      sheet.cols = Math.max(sheet.cols, c + 1);
       cells[selected] = value;
       change();
     }
@@ -141,11 +250,10 @@ export function workbook(d, change) {
         .replace(/\n$/, "")
         .split("\n")
         .map((row) => row.split("\t"));
-      const row = Number(selected.slice(1)) - 1,
-        col = selected.charCodeAt(0) - 65;
+      const [row, col] = rc(selected);
       const height = row + matrix.length,
         width = col + matrix.reduce((n, a) => Math.max(n, a.length), 0);
-      if (width > 26 || height > 500)
+      if (width > maxCols || height > maxRows)
         return toast("Диапазон выходит за границы листа");
       history.checkpoint();
       sheet.rows = Math.max(height, rows);
@@ -155,7 +263,10 @@ export function workbook(d, change) {
       );
       grid();
       change();
-      $("#" + selected).scrollIntoView({ block: "nearest", inline: "nearest" });
+      $("#" + selected)?.scrollIntoView({
+        block: "nearest",
+        inline: "nearest",
+      });
     };
     table.oninput = (e) => {
       bar.value = e.target.value;
@@ -173,12 +284,15 @@ export function workbook(d, change) {
     bar.onkeydown = table.onkeydown = (e) => {
       if (e.key === "Enter") {
         e.preventDefault();
-        const next = $("#" + selected[0] + (+selected.slice(1) + 1));
+        const [r, c] = rc(selected);
+        if (r + 1 >= maxRows) return;
+        const key = cell(r + 1, c);
+        if (!$("#" + key)) go(key);
+        const next = $("#" + key);
         if (next) next.focus();
         else e.target.blur();
       }
     };
-    select(selected);
     click("undo", history.undo);
     click("redo", history.redo);
     function format(attr, value) {
@@ -186,25 +300,25 @@ export function workbook(d, change) {
       for (const k of range) {
         (sheet.styles[k] ??= {})[attr] = value;
         style(k);
-        $("#" + k).value = display(k);
+        if ($("#" + k)) $("#" + k).value = display(k);
       }
       change();
     }
     for (const attr of ["bold", "shade"])
       click(attr, () => format(attr, !sheet.styles[selected]?.[attr]));
     $("#numberFormat").onchange = (e) => format("format", +e.target.value);
-    const rc = (k) => [+k.slice(1) - 1, k.charCodeAt(0) - 65];
+
     let drag;
     function extend(end) {
       const [a, b] = rc(selected),
         [y, x] = rc(end);
-      for (const k of range) $("#" + k).classList.remove("inRange");
+      for (const k of range) $("#" + k)?.classList.remove("inRange");
       range = [];
       for (let i = Math.min(a, y); i <= Math.max(a, y); i++)
         for (let j = Math.min(b, x); j <= Math.max(b, x); j++) {
           const k = cell(i, j);
           range.push(k);
-          $("#" + k).classList.add("inRange");
+          $("#" + k)?.classList.add("inRange");
         }
       $("#address").textContent =
         range.length > 1 ? range[0] + ":" + range.at(-1) : selected;
@@ -248,7 +362,10 @@ export function workbook(d, change) {
       modal.close();
       grid();
       change();
-      $("#" + selected).scrollIntoView({ inline: "nearest", block: "nearest" });
+      $("#" + selected)?.scrollIntoView({
+        inline: "nearest",
+        block: "nearest",
+      });
     };
     click("dataTools", () => {
       const ns = range
@@ -257,12 +374,107 @@ export function workbook(d, change) {
         .map(Number);
       dialog(`<h3>${$("#address").textContent}</h3>
         <small>Чисел — ${ns.length} · Сумма — ${ns.reduce((x, y) => x + y, 0).toLocaleString("ru-RU")}</small>
+        <button id="scaleRule">Цветовая шкала для чисел</button><button id="resetScale">Снять шкалу</button>
+        <label>Ширина ячеек, пиксели<input type="range" min="78" max="300" id="cellWidth" value="${sheet.cellWidth || 108}"></label>
+        <button id="summaryTable">Сводка по двум столбцам</button>
         <button id="fillRange" class="primary">Заполнить из первой ячейки</button>
         <button id="clearRange">Очистить значения</button>
-        <p>Сортировка диапазона по ${selected[0]}</p>
+        <p>Сортировка диапазона по ${column(rc(selected)[1])}</p>
         <button id="asc">По возрастанию</button><button id="desc">По убыванию</button>
-        <p>Фильтр столбца ${selected[0]}</p>
+        <p>Фильтр столбца ${column(rc(selected)[1])}</p>
         <input id="filterRows" placeholder="Строка содержит"><button id="showRows">Применить фильтр</button><button id="resetRows">Показать все</button>`);
+      $("#cellWidth").onchange = () => {
+        history.checkpoint();
+        sheet.cellWidth = +$("#cellWidth").value;
+        go(selected);
+        change();
+      };
+      click("scaleRule", () => {
+        if (!ns.length) return toast("Выберите числа");
+        format("scale", {
+          min: ns.reduce((a, b) => Math.min(a, b)),
+          max: ns.reduce((a, b) => Math.max(a, b)),
+        });
+        modal.close();
+      });
+      click("resetScale", () => {
+        format("scale", null);
+        modal.close();
+      });
+      click("summaryTable", () => {
+        const columns = [
+          ...new Set(Object.keys(cells).map((k) => k.replace(/\d+$/, ""))),
+        ].sort((a, b) => rc(a + "1")[1] - rc(b + "1")[1]);
+        if (columns.length < 2) throw Error("Заполните хотя бы два столбца");
+        const options = columns
+          .map(
+            (col) =>
+              '<option value="' +
+              col +
+              '">' +
+              col +
+              " · " +
+              esc(cells[col + "1"] || "") +
+              "</option>",
+          )
+          .join("");
+        dialog(
+          '<h3>Сводка на новом листе</h3><label>Группировать по<select id="groupCol">' +
+            options +
+            '</select></label><label>Значения<select id="valueCol">' +
+            options +
+            '</select></label><label><input id="skipHeading" type="checkbox" checked> Первая строка содержит заголовки</label><small>Результат сохранится как таблица значений.</small><button id="buildSummary">Рассчитать</button>',
+        );
+        $("#valueCol").selectedIndex = 1;
+        click("buildSummary", () => {
+          const key = $("#groupCol").value,
+            col = $("#valueCol").value,
+            groups = new Map();
+          for (const id of Object.keys(cells)) {
+            if (id.replace(/\d+$/, "") !== key) continue;
+            const row = id.slice(key.length);
+            if (row === "1" && $("#skipHeading").checked) continue;
+            const label = String(calc(id)),
+              val = calc(col + row);
+            if (!label || val === "" || !Number.isFinite(+val)) continue;
+            const bucket = groups.get(label) || { sum: 0, n: 0 };
+            bucket.sum += +val;
+            bucket.n++;
+            groups.set(label, bucket);
+          }
+          if (!groups.size) throw Error("Нет числовых данных для сводки");
+          const out = {
+            A1: "Группа",
+            B1: "Сумма",
+            C1: "Количество",
+            D1: "Среднее",
+          };
+          let row = 1;
+          for (const [name, { sum, n }] of groups) {
+            row++;
+            out["A" + row] = name.startsWith("=") ? "'" + name : name;
+            out["B" + row] = String(sum);
+            out["C" + row] = String(n);
+            out["D" + row] = String(sum / n);
+          }
+          let num = 1;
+          while (d.sheets.some((s) => s.name === "Сводка " + num)) num++;
+          history.checkpoint();
+          index = d.sheets.length;
+          d.sheets.push({
+            name: "Сводка " + num,
+            rows: Math.max(30, row),
+            cols: 8,
+            cells: out,
+            styles: {},
+            freeze: true,
+          });
+          selected = "A1";
+          modal.close();
+          grid();
+          change();
+        });
+      });
       for (const id of ["asc", "desc", "fillRange"])
         $("#" + id).disabled = range.length === 1;
       click("fillRange", () => {
@@ -286,7 +498,7 @@ export function workbook(d, change) {
         click(id, () => {
           const start = rc(range[0])[0],
             order = [...new Set(range.map((k) => rc(k)[0]))];
-          const value = (r) => String(calc(selected[0] + (r + 1)));
+          const value = (r) => String(calc(column(rc(selected)[1]) + (r + 1)));
           order.sort((a, b) => {
             const v = value(a),
               w = value(b);
@@ -316,23 +528,28 @@ export function workbook(d, change) {
             key === "resetRows"
               ? ""
               : $("#filterRows").value.trim().toLowerCase();
-          Array.from(table.rows).forEach(
-            (row, i) =>
-              (row.hidden =
-                !!q &&
-                !String(calc(selected[0] + (i + 1)))
-                  .toLowerCase()
-                  .includes(q)),
-          );
+          const col = column(rc(selected)[1]);
+          visibleRows = q
+            ? Object.keys(cells)
+                .filter(
+                  (k) =>
+                    k.replace(/\d+$/, "") === col &&
+                    String(calc(k)).toLowerCase().includes(q),
+                )
+                .map((k) => rc(k)[0])
+                .sort((a, b) => a - b)
+            : null;
+          viewport.scrollTop = 0;
+          paint(true);
           $("#dataTools").textContent = q
-            ? "Фильтр · " + selected[0]
+            ? "Фильтр · " + column(rc(selected)[1])
             : "Данные";
           modal.close();
         });
     });
     for (const [id, key, max] of [
-      ["row", "rows", 500],
-      ["col", "cols", 26],
+      ["row", "rows", maxRows],
+      ["col", "cols", maxCols],
     ])
       click(id, () => {
         if (sheet[key] >= max) return toast("Достигнут лимит листа");
@@ -344,7 +561,6 @@ export function workbook(d, change) {
         $("#" + selected).focus();
       });
     click("addSheet", () => {
-      if (d.sheets.length >= 20) return toast("Максимум 20 листов");
       history.checkpoint();
       let n = d.sheets.length + 1;
       while (d.sheets.some((s) => s.name.toLowerCase() === "лист " + n)) n++;
@@ -360,7 +576,7 @@ export function workbook(d, change) {
           esc(sheet.name) +
           '"><button id="apply">Переименовать</button><button id="copySheet">Создать копию</button><button id="removeSheet">Удалить лист</button><small id="error"></small>',
       );
-      $("#copySheet").disabled = d.sheets.length >= 20;
+
       $("#removeSheet").disabled = d.sheets.length < 2;
       click("copySheet", () => {
         history.checkpoint();
@@ -433,8 +649,8 @@ export function workbook(d, change) {
       names.forEach((n) =>
         click("fn" + n, () => {
           modal.close();
-          const col = selected[0],
-            end = +selected.slice(1) - 1;
+          const col = column(rc(selected)[1]),
+            end = rc(selected)[0];
           const arg =
             end > 0 &&
             ["SUM", "AVERAGE", "MIN", "MAX", "COUNT", "PRODUCT"].includes(n)
@@ -448,13 +664,18 @@ export function workbook(d, change) {
       );
     });
     click("chart", () => {
-      const col = selected[0],
+      const col = column(rc(selected)[1]),
         values = [];
-      for (let r = 1; r <= rows; r++) {
+      for (const r of Object.keys(cells)
+        .filter((k) => k.replace(/\d+$/, "") === col)
+        .map((k) => +k.slice(col.length))
+        .sort((a, b) => a - b)) {
         const v = calc(col + r);
         if (v !== "" && Number.isFinite(+v)) values.push([col + r, +v]);
       }
       if (!values.length) return toast("Выберите столбец с числами");
+      if (values.length > 1000)
+        return toast("Выберите столбец до 1000 значений для диаграммы");
       const max = Math.max(...values.map((x) => Math.abs(x[1]))) || 1;
       dialog(
         "<h3>Столбец " +

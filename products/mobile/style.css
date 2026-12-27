@@ -1384,3 +1384,156 @@ dialog > input {
   color: #d2c5ef;
   font-size: 14px;
 }
+.folderBar {
+  margin-top: 8px;
+  flex-wrap: wrap;
+}
+.folderBar button {
+  flex: 1;
+  min-height: 44px;
+}
+.gridSurface {
+  position: relative;
+  overflow: clip;
+}
+.gridSurface table {
+  position: absolute;
+  top: 0;
+  left: 0;
+  table-layout: fixed;
+  min-width: 0;
+  border-spacing: 0;
+  will-change: transform;
+}
+.gridSurface tr {
+  height: 42px;
+}
+.gridSurface th:first-child {
+  width: 64px;
+}
+.gridSurface td,
+.gridSurface th {
+  border: 1px solid #dce1ec;
+}
+.gridSurface td input {
+  min-width: 0;
+  height: 40px;
+}
+.gridSurface th {
+  padding: 2px;
+}
+#address {
+  cursor: pointer;
+  min-width: 50px;
+  white-space: nowrap;
+  font-size: 12px;
+}
+.gridSurface .frozen tbody tr:first-child > * {
+  position: sticky;
+  top: 42px;
+  z-index: 1;
+}
+.gridSurface .frozen tbody td:first-of-type {
+  position: sticky;
+  left: 64px;
+  z-index: 1;
+}
+.pdfReader {
+  overflow: auto;
+  min-height: 0;
+  flex: 1;
+  text-align: center;
+}
+.pdfReader > .row {
+  position: sticky;
+  top: 0;
+  background: #191d2d;
+  justify-content: center;
+  padding: 8px;
+}
+.pdfReader canvas {
+  max-width: 100%;
+}
+.presenter {
+  position: fixed;
+  bottom: 8px;
+  right: 8px;
+  max-width: 70vw;
+  background: #111421dd;
+  color: white;
+  padding: 10px;
+  border-radius: 12px;
+  z-index: 500;
+}
+.presenter p {
+  white-space: pre-wrap;
+}
+#panes,
+#secondary {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+#secondary {
+  flex-direction: column;
+  border: 1px solid var(--edge);
+  overflow: hidden;
+}
+#secondary .cm-editor {
+  flex: 1;
+  min-height: 0;
+}
+#source {
+  min-width: 0;
+}
+#source.binary {
+  overflow: auto;
+}
+.binary img,
+.binary canvas {
+  max-width: 100%;
+}
+.binary pre,
+dialog pre {
+  overflow: auto;
+}
+#shellWindow,
+.terminalArea {
+  height: 44dvh;
+  min-height: 160px;
+}
+#comparison {
+  overflow: auto;
+  height: 62dvh;
+}
+dialog.wideDialog {
+  width: min(96vw, 1200px);
+  max-width: 96vw;
+}
+#changes button.grow {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.mixer {
+  display: grid;
+  gap: 5px;
+  margin-block: 6px;
+}
+.mixer .wave {
+  display: block;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  height: auto;
+  text-align: left;
+  background: #282442;
+  color: #e8e0ff;
+}
+.wave canvas {
+  display: block;
+  width: 100%;
+  height: 32px;
+}
+#cancelRender {
+  background: #672937;
+}

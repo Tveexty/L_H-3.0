@@ -59,7 +59,11 @@ export function drawInk({
     ctx.strokeStyle = s.color;
     ctx.lineWidth =
       s.width *
-      (s.tool === "pen" ? 0.3 + a[2] + b[2] : s.tool === "marker" ? 4 : 7);
+      (s.tool === "pen"
+        ? 0.3 + a[2] + b[2]
+        : s.tool === "marker"
+          ? 4 + (b[3] || 0) * 2
+          : 7);
     if (s.tool === "marker") ctx.globalAlpha = 0.28;
     ctx.beginPath();
     ctx.moveTo(a[0], a[1]);
@@ -94,14 +98,30 @@ export function drawInk({
         Math.round(((p.clientX - rect.left) * pad.width) / rect.width),
         Math.round(((p.clientY - rect.top) * pad.height) / rect.height),
         p.pressure || 0.45,
+        Math.min(1, Math.hypot(p.tiltX || 0, p.tiltY || 0) / 90),
       ];
       segment(stroke, stroke.points.at(-1) || point, point);
       stroke.points.push(point);
     }
   }
+  let lastPen = -Infinity,
+    activeType = "";
   pad.onpointerdown = (e) => {
+    if (e.pointerType === "pen") {
+      lastPen = performance.now();
+      if (active !== null && activeType === "touch") {
+        active = null;
+        render();
+      }
+    }
+    if (
+      e.pointerType === "touch" &&
+      (Math.min(e.width, e.height) > 36 || performance.now() - lastPen < 600)
+    )
+      return;
     if (active !== null || (only.checked && e.pointerType !== "pen")) return;
     e.preventDefault();
+    activeType = e.pointerType;
     active = e.pointerId;
     pad.setPointerCapture(active);
     stroke = {
@@ -117,6 +137,7 @@ export function drawInk({
   };
   pad.onpointerup = (e) => {
     if (e.pointerId !== active) return;
+    if (activeType === "pen") lastPen = performance.now();
     strokes.push(stroke);
     active = null;
     redo.length = 0;

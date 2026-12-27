@@ -1,6 +1,91 @@
 // A bounded expression grammar. Cell contents are data, never JavaScript.
-export const cell = (r, c) => String.fromCharCode(65 + c) + (r + 1);
+import * as excel from "@formulajs/formulajs";
+export const maxRows = 1048576,
+  maxCols = 16384;
+export function column(c) {
+  let s = "";
+  for (c++; c > 0; c = Math.floor((c - 1) / 26))
+    s = String.fromCharCode(65 + ((c - 1) % 26)) + s;
+  return s;
+}
+export const cell = (r, c) => column(c) + (r + 1);
+export function rc(id) {
+  const m = /^([A-Z]{1,3})([1-9]\d{0,6})$/.exec(id);
+  if (!m) fail("#ССЫЛКА");
+  const c = [...m[1]].reduce((n, x) => n * 26 + x.charCodeAt(0) - 64, 0);
+  if (c > maxCols || +m[2] > maxRows) fail("#ССЫЛКА");
+  return [+m[2] - 1, c - 1];
+}
 const aliases = {
+  ЕСЛИМН: "IFS",
+  ПЕРЕКЛЮЧ: "SWITCH",
+  ЕСЛИОШИБКА: "IFERROR",
+  ЕСНД: "IFNA",
+  ИСТИНА: "TRUE",
+  ЛОЖЬ: "FALSE",
+  ВПР: "VLOOKUP",
+  ГПР: "HLOOKUP",
+  ПРОСМОТРX: "XLOOKUP",
+  ПРОСМОТРХ: "XLOOKUP",
+  ИНДЕКС: "INDEX",
+  ПОИСКПОЗ: "MATCH",
+  СМЕЩ: "OFFSET",
+  ДВССЫЛ: "INDIRECT",
+  ВЫБОР: "CHOOSE",
+  СТРОКА: "ROW",
+  СТОЛБЕЦ: "COLUMN",
+  СУММЕСЛИ: "SUMIF",
+  СУММЕСЛИМН: "SUMIFS",
+  СЧЁТЕСЛИ: "COUNTIF",
+  СЧЕТЕСЛИ: "COUNTIF",
+  СЧЁТЕСЛИМН: "COUNTIFS",
+  СЧЕТЕСЛИМН: "COUNTIFS",
+  СРЗНАЧЕСЛИ: "AVERAGEIF",
+  СРЗНАЧЕСЛИМН: "AVERAGEIFS",
+  МАКСЕСЛИ: "MAXIFS",
+  МИНЕСЛИ: "MINIFS",
+  "ПРОМЕЖУТОЧНЫЕ.ИТОГИ": "SUBTOTAL",
+  СЦЕП: "CONCAT",
+  СЦЕПИТЬ: "CONCAT",
+  ОБЪЕДИНИТЬ: "TEXTJOIN",
+  ЛЕВСИМВ: "LEFT",
+  ПРАВСИМВ: "RIGHT",
+  ПСТР: "MID",
+  ДЛСТР: "LEN",
+  СЖПРОБЕЛЫ: "TRIM",
+  ПРОПИСН: "UPPER",
+  СТРОЧН: "LOWER",
+  ПРОПНАЧ: "PROPER",
+  ПОДСТАВИТЬ: "SUBSTITUTE",
+  ЗАМЕНИТЬ: "REPLACE",
+  НАЙТИ: "FIND",
+  ПОИСК: "SEARCH",
+  ТЕКСТ: "TEXT",
+  ЗНАЧЕН: "VALUE",
+  СЕГОДНЯ: "TODAY",
+  ТДАТА: "NOW",
+  ДАТА: "DATE",
+  ГОД: "YEAR",
+  МЕСЯЦ: "MONTH",
+  ДЕНЬ: "DAY",
+  ДЕНЬНЕД: "WEEKDAY",
+  РАЗНДАТ: "DATEDIF",
+  ЧИСТРАБДНИ: "NETWORKDAYS",
+  КОНМЕСЯЦ: "EOMONTH",
+  ОКРУГЛВВЕРХ: "ROUNDUP",
+  ОКРУГЛВНИЗ: "ROUNDDOWN",
+  МОДА: "MODE",
+  СТАНДОТКЛОН: "STDEV",
+  ДИСП: "VAR",
+  ПЕРСЕНТИЛЬ: "PERCENTILE",
+  РАНГ: "RANK",
+  КОРРЕЛ: "CORREL",
+  ПЛТ: "PMT",
+  ПС: "PV",
+  БС: "FV",
+  ЧПС: "NPV",
+  ВСД: "IRR",
+  СТАВКА: "RATE",
   МЕДИАНА: "MEDIAN",
   ЦЕЛОЕ: "INT",
   ОСТАТ: "MOD",
@@ -20,7 +105,7 @@ const aliases = {
   СТЕПЕНЬ: "POWER",
 };
 // Separate sheet qualifiers before changing cell references or translating function names.
-const qualifier = /((?:'(?:[^']|'')+'|[\p{L}_][\p{L}\d_.]*)!)/gu;
+const qualifier = /("(?:[^"]|"")*"|(?:'(?:[^']|'')+'|[\p{L}_][\p{L}\d_.]*)!)/gu;
 const sheetKey = (q) =>
   (q.startsWith("'")
     ? q.slice(1, -2).replaceAll("''", "'")
@@ -49,7 +134,7 @@ export const normalize = (s) =>
       .toUpperCase()
       .replaceAll("; ", ",")
       .replaceAll(";", ",")
-      .replace(/[А-ЯЁ]+/g, (k) => aliases[k] || k),
+      .replace(/[А-ЯЁ][А-ЯЁX.]*/g, (k) => aliases[k] || k),
   );
 const fail = (msg = "#ФОРМУЛА") => {
   throw new Error(msg);
@@ -59,36 +144,21 @@ const number = (x) => {
   return x;
 };
 const ops = {
-  SUM: (...xs) => xs.reduce((a, b) => a + b, 0),
-  COUNT: (...xs) => xs.length,
-  PRODUCT: (...xs) => xs.reduce((a, b) => a * b, 1),
-  AVERAGE: (...xs) => (xs.length ? ops.SUM(...xs) / xs.length : fail("#ДЕЛ/0")),
-  MIN: (...xs) => (xs.length ? Math.min(...xs) : 0),
-  MAX: (...xs) => (xs.length ? Math.max(...xs) : 0),
-  MEDIAN: (...xs) => {
-    if (!xs.length) fail("#ЧИСЛО");
-    xs.sort((a, b) => a - b);
-    const i = Math.floor(xs.length / 2);
-    return xs.length % 2 ? xs[i] : (xs[i - 1] + xs[i]) / 2;
-  },
-  MOD: (a, b) => (b ? a - b * Math.floor(a / b) : fail("#ДЕЛ/0")),
-  INT: Math.floor,
-  SIGN: Math.sign,
-  SIN: Math.sin,
-  COS: Math.cos,
-  TAN: Math.tan,
-  LN: Math.log,
-  EXP: Math.exp,
-  AND: (...xs) => +xs.every(Boolean),
-  OR: (...xs) => +xs.some(Boolean),
-  NOT: (a) => +!a,
-  ABS: Math.abs,
-  SQRT: Math.sqrt,
-  POWER: Math.pow,
-  ROUND: (x, n = 0) =>
-    (Math.sign(x) * Math.round(Math.abs(x) * 10 ** n)) / 10 ** n,
-  IF: (cond, yes, no) => (cond ? yes : no),
+  ...excel,
+  MODE: excel.MODE.SNGL,
+  STDEV: excel.STDEV.S,
+  VAR: excel.VAR.S,
+  PERCENTILE: excel.PERCENTILE.INC,
+  RANK: excel.RANK.EQ,
 };
+export const functionNames = [
+  ...new Set([
+    ...Object.values(aliases),
+    ..."ABS SIN COS TAN LN EXP SUM COUNT COUNTA PI RAND ROUND SQRT LOG10".split(
+      " ",
+    ),
+  ]),
+];
 const precedence = {
   "=": 1,
   "<>": 1,
@@ -96,28 +166,61 @@ const precedence = {
   ">": 1,
   ">=": 1,
   "<=": 1,
-  "+": 2,
-  "-": 2,
-  "*": 3,
-  "/": 3,
-  "^": 4,
+  "&": 2,
+  "+": 3,
+  "-": 3,
+  "*": 4,
+  "/": 4,
+  "^": 5,
 };
-const binary = {
-  "+": (a, b) => a + b,
-  "-": (a, b) => a - b,
-  "*": (a, b) => a * b,
-  "/": (a, b) => (b ? a / b : fail("#ДЕЛ/0")),
-  "^": (a, b) => a ** b,
-  "=": (a, b) => +(a === b),
-  "<>": (a, b) => +(a !== b),
-  ">": (a, b) => +(a > b),
-  "<": (a, b) => +(a < b),
-  ">=": (a, b) => +(a >= b),
-  "<=": (a, b) => +(a <= b),
-};
-const ref = /^[A-Z][1-9]\d{0,2}$/;
-function evaluate(raw, get) {
-  if (raw.length > 1024) fail();
+function literal(x) {
+  if (x === "") return null;
+  if (
+    typeof x === "string" &&
+    /^[-+]?(?:\d+\.?\d*|\d*\.\d+)(?:e[+-]?\d+)?$/i.test(x)
+  )
+    return +x;
+  return x;
+}
+function scalar(x) {
+  return Array.isArray(x) ? x[0]?.[0] : x;
+}
+function binary(op, l, r) {
+  const a = scalar(l),
+    b = scalar(r);
+  switch (op) {
+    case "&":
+      return String(a ?? "") + String(b ?? "");
+    case "+":
+      return number(+a + +b);
+    case "-":
+      return number(a - b);
+    case "*":
+      return number(a * b);
+    case "/":
+      return +b ? number(a / b) : fail("#ДЕЛ/0");
+    case "^":
+      return number(a ** b);
+    case "=":
+    case "<>":
+      return (
+        +(String(a ?? 0).toUpperCase() === String(b ?? 0).toUpperCase()) ^
+        +(op === "<>")
+      );
+    case ">":
+      return +(a > b);
+    case "<":
+      return +(a < b);
+    case ">=":
+      return +(a >= b);
+    case "<=":
+      return +(a <= b);
+  }
+  fail();
+}
+// Parse first and evaluate lazy branches only when selected. No cell text is executable.
+function evaluate(raw, here, get) {
+  if (raw.length > 8192) fail("#ЛИМИТ");
   const ts = normalize(raw.slice(1))
     .split(qualifier)
     .flatMap((part, i) =>
@@ -125,74 +228,166 @@ function evaluate(raw, get) {
         ? [part]
         : part
             .replace(/\s+/g, "")
-            .replace(/\$([A-Z])|\$(?=\d)/g, "$1")
-            .match(/[A-Z]+\d*|\d*\.\d+|\d+|<>|>=|<=|./g) || [],
+            .replaceAll("$", "")
+            .match(
+              /(?:\d+\.?\d*|\.\d+)(?:E[+-]?\d+)?|[A-Z_][A-Z_.0-9]*|<>|>=|<=|./g,
+            ) || [],
     );
   let i = 0;
-  function take(token) {
-    if (ts[i++] !== token) fail();
+  function take(t) {
+    if (ts[i++] !== t) fail();
+  }
+  function range(sheet, from, to) {
+    const [y, x] = rc(from),
+      [end, b] = rc(to || from);
+    if (end < y || b < x) fail("#ССЫЛКА");
+    const read = () => {
+      if (!to) return literal(get(from, sheet));
+      if ((end - y + 1) * (b - x + 1) > 300000) fail("#ЛИМИТ");
+      return Array.from({ length: end - y + 1 }, (_, r) =>
+        Array.from({ length: b - x + 1 }, (_, c) =>
+          literal(get(cell(y + r, x + c), sheet)),
+        ),
+      );
+    };
+    return Object.assign(read, { sheet, x, y, end, b });
   }
   function atom() {
     const sheet = ts[i]?.endsWith("!") ? sheetKey(ts[i++]) : undefined;
     const t = ts[i++];
-    if (sheet !== undefined && !ref.test(t)) fail("#ССЫЛКА");
     if (!t) fail();
+    if (t.startsWith('"')) return () => t.slice(1, -1).replaceAll('""', '"');
     if (t === "(") {
-      const x = expr();
+      const r = expr();
       take(")");
-      return x;
+      return r;
     }
-    if (t === "-" || t === "+") return (t === "-" ? -1 : 1) * atom();
-    if (ref.test(t)) {
-      if (+t.slice(1) > 500) fail("#ССЫЛКА");
-      const x = get(t, sheet);
-      return x === "" ? 0 : number(+x);
+    if (t === "-" || t === "+") {
+      const arg = atom();
+      return () => number((t === "-" ? -1 : 1) * arg());
     }
-    if (!Object.hasOwn(ops, t)) return number(+t);
+    if (/^[A-Z]{1,3}\d+$/.test(t) && ts[i] !== "(") {
+      let to;
+      if (ts[i] === ":") {
+        i++;
+        to = ts[i++];
+        if (!to) fail();
+      }
+      return range(sheet, t, to);
+    }
+    if (sheet !== undefined) fail("#ССЫЛКА");
+    if (["TRUE", "FALSE"].includes(t) && ts[i] !== "(")
+      return () => t === "TRUE";
+    if (Number.isFinite(+t)) return () => +t;
     take("(");
     const args = [];
-    do {
-      const qualified = ts[i]?.endsWith("!");
-      if (ts[i + (qualified ? 2 : 1)] === ":") {
-        const sheet = qualified ? sheetKey(ts[i++]) : undefined;
-        const a = ts[i],
-          b = ts[i + 2];
-        if (
-          !ref.test(a) ||
-          !ref.test(b) ||
-          a[0] > b[0] ||
-          +a.slice(1) > +b.slice(1) ||
-          +b.slice(1) > 500
-        )
-          fail("#ССЫЛКА");
-        i += 3;
-        for (let r = +a.slice(1); r <= +b.slice(1); r++)
-          for (let col = a.charCodeAt(0); col <= b.charCodeAt(0); col++) {
-            const x = get(String.fromCharCode(col) + r, sheet);
-            if (x !== "" && Number.isFinite(+x)) args.push(+x);
-          }
-      } else args.push(expr());
-      if (ts[i] !== ",") break;
-      i++;
-    } while (true);
+    if (ts[i] !== ")")
+      for (;;) {
+        args.push(ts[i] === "," || ts[i] === ")" ? () => undefined : expr());
+        if (ts[i] !== ",") break;
+        i++;
+      }
     take(")");
-    return number(ops[t](...args));
+    return () => invoke(t.replace(/^_XLFN\./, ""), args);
+  }
+  const flat = (x) => [x].flat(3);
+  function invoke(name, args) {
+    if (name === "IF") return args[0]() ? args[1]() : (args[2]?.() ?? false);
+    if (name === "IFS") {
+      for (let n = 0; n < args.length; n += 2)
+        if (args[n]()) return args[n + 1]();
+      fail("#Н/Д");
+    }
+    if (name === "CHOOSE") return args[+args[0]()]?.() ?? fail();
+    if (name === "IFERROR" || name === "IFNA") {
+      try {
+        return args[0]();
+      } catch (e) {
+        if (name === "IFNA" && !/^#(Н\/Д|N\/A)/.test(e.message)) throw e;
+        return args[1]();
+      }
+    }
+    if (name === "ROW" || name === "COLUMN") {
+      const [r, c] = rc(here);
+      return (name === "ROW" ? (args[0]?.y ?? r) : (args[0]?.x ?? c)) + 1;
+    }
+    if (name === "INDIRECT") {
+      const m =
+        /^(?:('(?:[^']|'')+'|[\p{L}\d_.]+)!)?([A-Z]+\d+)(?::([A-Z]+\d+))?$/u.exec(
+          String(args[0]()).toUpperCase().replaceAll("$", ""),
+        );
+      if (!m) fail("#ССЫЛКА");
+      return range(m[1] ? sheetKey(m[1] + "!") : undefined, m[2], m[3])();
+    }
+    if (name === "OFFSET") {
+      const base = args[0],
+        y = base.y + +args[1](),
+        x = base.x + +args[2]();
+      const h = args[3]?.() ?? base.end - base.y + 1,
+        w = args[4]?.() ?? base.b - base.x + 1;
+      if (
+        y < 0 ||
+        x < 0 ||
+        y + h > maxRows ||
+        x + w > maxCols ||
+        h <= 0 ||
+        w <= 0 ||
+        ![x, y, h, w].every(Number.isInteger)
+      )
+        fail("#ССЫЛКА");
+      return range(
+        base.sheet,
+        cell(y, x),
+        h === 1 && w === 1 ? null : cell(y + h - 1, x + w - 1),
+      )();
+    }
+    const values = args.map((read) => read());
+    if (name === "XLOOKUP") {
+      const index = flat(values[1]).indexOf(values[0]);
+      return index < 0 ? (values[3] ?? fail("#Н/Д")) : flat(values[2])[index];
+    }
+    if (name === "INDEX")
+      return (
+        values[0]?.[values[1] - 1]?.[(values[2] || 1) - 1] ?? fail("#ССЫЛКА")
+      );
+    if (
+      !functionNames.includes(name) ||
+      !Object.hasOwn(ops, name) ||
+      typeof ops[name] !== "function"
+    )
+      fail("#ИМЯ");
+    const matrix = ["HLOOKUP", "VLOOKUP"].includes(name);
+    const args2 = values.map((v) =>
+      Array.isArray(v) && !matrix ? v.flat() : v,
+    );
+    const val = ops[name](...args2);
+    if (val instanceof Error) fail(val.message);
+    if (val instanceof Date)
+      return number(
+        (val.getTime() - val.getTimezoneOffset() * 60000) / 86400000 + 25569,
+      );
+    if (typeof val === "number") return number(val);
+    if (typeof val === "string" || typeof val === "boolean") return val;
+    fail();
   }
   function expr(min = 1) {
-    let a = atom();
+    let left = atom();
     if (ts[i] === "%") {
-      a /= 100;
       i++;
+      const prior = left;
+      left = () => prior() / 100;
     }
     while (precedence[ts[i]] >= min) {
-      const op = ts[i++];
-      a = number(binary[op](a, expr(precedence[op] + 1)));
+      const op = ts[i++],
+        right = expr(precedence[op] + 1),
+        prior = left;
+      left = () => binary(op, prior(), right());
     }
-    return a;
+    return left;
   }
-  const result = expr();
+  const read = expr();
   if (i !== ts.length) fail();
-  return result;
+  return scalar(read()) ?? 0;
 }
 export function calculator(cells, sheets = [{ name: "", cells }]) {
   const names = new Map(sheets.map((s, i) => [s.name.toUpperCase(), i]));
@@ -211,7 +406,7 @@ export function calculator(cells, sheets = [{ name: "", cells }]) {
     if (cache.has(key)) return cache.get(key);
     stack.add(key);
     try {
-      const x = evaluate(source, (ref, name) =>
+      const x = evaluate(source, id, (ref, name) =>
         get(ref, name === undefined ? index : (names.get(name) ?? -1)),
       );
       cache.set(key, x);
@@ -234,15 +429,14 @@ export function shiftFormula(value, dr, dc) {
   if (!value?.startsWith("=")) return value;
   return formulaParts(value, (part) =>
     part.replace(
-      /(^|[^a-z0-9_$])(\$?)([a-z])(\$?)([1-9]\d*)(?![a-z0-9_])/gi,
+      /(^|[^a-z0-9_$])(\$?)([a-z]{1,3})(\$?)([1-9]\d*)(?![a-z0-9_])/gi,
       (_, prefix, lockCol, col, lockRow, row) => {
-        const x = col.toUpperCase().charCodeAt(0) - 65 + (lockCol ? 0 : dc),
+        const x = rc(col.toUpperCase() + "1")[1] + (lockCol ? 0 : dc),
           y = +row + (lockRow ? 0 : dr);
-        if (x < 0 || x >= 26 || y < 1 || y > 500)
+        if (x < 0 || x >= maxCols || y < 1 || y > maxRows)
           throw Error("Ссылка за границами листа");
-        return prefix + lockCol + String.fromCharCode(x + 65) + lockRow + y;
+        return prefix + lockCol + column(x) + lockRow + y;
       },
     ),
   );
 }
-export const functionNames = Object.keys(ops);

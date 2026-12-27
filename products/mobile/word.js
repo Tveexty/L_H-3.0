@@ -68,7 +68,7 @@ export function write(d, change) {
     button("sketch", "pen-tool", "Рисунок пером") +
     button("find", "search", "Найти и заменить") +
     button("pageSetup", "settings-2", "Разметка страницы") +
-    '<select id="kind" aria-label="Стиль"><option value="0">Обычный</option><option value="1">Заголовок 1</option><option value="2">Заголовок 2</option><option value="3">Заголовок 3</option></select>' +
+    '<select id="kind" aria-label="Стиль"><option value="0">Обычный</option><option value="1">Заголовок 1</option><option value="2">Заголовок 2</option><option value="3">Заголовок 3</option><option value="4">Заголовок 4</option><option value="5">Заголовок 5</option><option value="6">Заголовок 6</option></select>' +
     '<select id="family" aria-label="Шрифт"><option>Arial</option><option>Georgia</option><option>Times New Roman</option><option>Courier New</option><option>Verdana</option><option>Calibri</option></select>' +
     '<select id="size"  aria-label="Кегль">' +
     sizes.map((n) => "<option>" + n + "</option>").join("") +
@@ -79,7 +79,7 @@ export function write(d, change) {
     '<input type="color" id="ink" aria-label="Цвет текста" value="#3156be">' +
     button("photo", "image-plus", "Вставить фото") +
     button("table", "table", "Вставить таблицу") +
-    '</nav><nav id="tableTools" hidden><button id="moreRow">+ Строка</button><button id="moreCol">+ Столбец</button><button id="lessRow">− Строка</button><button id="lessCol">− Столбец</button><button id="noTable">Удалить таблицу</button></nav>' +
+    '</nav><nav id="tableTools" hidden><button id="moreRow">+ Строка</button><button id="moreCol">+ Столбец</button><button id="lessRow">− Строка</button><button id="lessCol">− Столбец</button><button id="mergeCells">Объединить</button><button id="splitCell">Разделить</button><button id="noTable">Удалить таблицу</button></nav>' +
     '<div class="document"><div id="paper"></div><aside><h3>Структура</h3><div id="outline"></div></aside></div><small class="statusline" id="stats"></small>';
   const editor = new Editor({
     element: $("#paper"),
@@ -93,7 +93,12 @@ export function write(d, change) {
       TextAlign.configure({ types: ["heading", "paragraph"] }),
     ],
     editorProps: {
-      attributes: { class: "paper", "aria-label": "Текст", role: "textbox" },
+      attributes: {
+        spellcheck: "true",
+        class: "paper",
+        "aria-label": "Текст",
+        role: "textbox",
+      },
       handlePaste(view, event) {
         // Never load external image URLs from clipboard HTML.
         const t = event.clipboardData?.getData("text/plain");
@@ -198,7 +203,7 @@ export function write(d, change) {
   );
   click("find", () => {
     dialog(`<h3>Найти и заменить</h3><input id="needle" placeholder="Найти"><input id="replacement" placeholder="Заменить на">
-    <label><input type="checkbox" id="matchCase"> Учитывать регистр</label>
+    <label><input type="checkbox" id="pattern"> Регулярное выражение</label><label><input type="checkbox" id="matchCase"> Учитывать регистр</label>
     <small id="count"></small><button id="findNext">К следующему</button><button class="primary" id="replaceAll">Заменить все</button>`);
     const needle = $("#needle");
     needle.value = editor.state.doc
@@ -208,9 +213,33 @@ export function write(d, change) {
       const hits = [],
         adjust = (t) => ($("#matchCase").checked ? t : t.toLowerCase()),
         q = adjust(needle.value);
+      let pattern;
+      if ($("#pattern").checked && needle.value) {
+        try {
+          pattern = new RegExp(
+            needle.value,
+            $("#matchCase").checked ? "gu" : "giu",
+          );
+        } catch {
+          $("#count").textContent = "Ошибка выражения";
+          return [];
+        }
+      }
       if (q)
         editor.state.doc.descendants((node, pos) => {
           if (!node.isTextblock) return;
+          if (pattern) {
+            for (const hit of node
+              .textBetween(0, node.content.size, "", "\n")
+              .matchAll(pattern)) {
+              if (hit[0])
+                hits.push({
+                  from: pos + 1 + hit.index,
+                  to: pos + 1 + hit.index + hit[0].length,
+                });
+            }
+            return false;
+          }
           const text = adjust(node.textBetween(0, node.content.size, "", "\n"));
           for (
             let i = text.indexOf(q);
@@ -224,7 +253,10 @@ export function write(d, change) {
       $("#count").textContent = "Совпадений — " + hits.length;
       return hits;
     };
-    needle.oninput = $("#matchCase").onchange = matches;
+    needle.oninput =
+      $("#pattern").onchange =
+      $("#matchCase").onchange =
+        matches;
     matches();
     needle.focus();
     click("findNext", () => {
@@ -247,22 +279,32 @@ export function write(d, change) {
     });
   });
   function pageStyle() {
+    $(".paper").style.maxWidth = d.landscape
+      ? "1120px"
+      : d.paper === "a5"
+        ? "580px"
+        : "820px";
     $(".paper").style.lineHeight = d.spacing || 1.5;
     $(".paper").style.paddingInline =
       "min(" + (d.margin || 20) * 0.38 + "%,85px)";
   }
   pageStyle();
   click("pageSetup", () => {
-    dialog(`<h3>Разметка страницы</h3><label>Поля, мм <select id="margin"><option>10</option><option>20</option><option>25</option><option>30</option></select></label>
+    dialog(`<h3>Разметка страницы</h3><label>Бумага<select id="paperSize"><option value="a4">A4</option><option value="a5">A5</option><option value="letter">Letter</option></select></label>
+    <label><input id="landscape" type="checkbox"> Альбомная ориентация</label><label>Поля, мм <select id="margin"><option>10</option><option>20</option><option>25</option><option>30</option></select></label>
     <label>Интервал <select id="spacing"><option>1</option><option>1.15</option><option>1.5</option><option>2</option></select></label>
     <label>Верхний колонтитул DOCX<input id="headText" value="${esc(d.header)}"></label>
     <label>Нижний колонтитул DOCX<input id="footText" value="${esc(d.footer)}"></label>
     <label><input id="pages" type="checkbox" ${d.pages ? "checked" : ""}> Номера страниц DOCX</label>
     <button id="applyPage" class="primary">Готово</button>`);
+    $("#landscape").checked = !!d.landscape;
+    $("#paperSize").value = d.paper || "a4";
     $("#spacing").value = d.spacing || 1.5;
     $("#margin").value = d.margin || 20;
     click("applyPage", () => {
       Object.assign(d, {
+        landscape: $("#landscape").checked,
+        paper: $("#paperSize").value,
         spacing: +$("#spacing").value,
         margin: +$("#margin").value,
         header: $("#headText").value,
@@ -274,6 +316,8 @@ export function write(d, change) {
       modal.close();
     });
   });
+  click("mergeCells", () => run().mergeCells().run());
+  click("splitCell", () => run().splitCell().run());
   click("table", () =>
     run().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run(),
   );
@@ -328,7 +372,12 @@ export function wordBlob(d) {
             (row) =>
               new TableRow({
                 children: row.content.map(
-                  (td) => new TableCell({ children: blocks(td.content) }),
+                  (td) =>
+                    new TableCell({
+                      columnSpan: td.attrs?.colspan || 1,
+                      rowSpan: td.attrs?.rowspan || 1,
+                      children: blocks(td.content),
+                    }),
                 ),
               }),
           ),
@@ -381,7 +430,24 @@ export function wordBlob(d) {
       sections: [
         {
           properties: {
-            page: { margin: { left: mm, right: mm, top: mm, bottom: mm } },
+            page: {
+              size: {
+                width:
+                  d.paper === "letter"
+                    ? 12240
+                    : d.paper === "a5"
+                      ? 8391
+                      : 11906,
+                height:
+                  d.paper === "letter"
+                    ? 15840
+                    : d.paper === "a5"
+                      ? 11906
+                      : 16838,
+                orientation: d.landscape ? "landscape" : "portrait",
+              },
+              margin: { left: mm, right: mm, top: mm, bottom: mm },
+            },
           },
           headers: d.header
             ? { default: new Header({ children: [new Paragraph(d.header)] }) }

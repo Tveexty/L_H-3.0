@@ -1,3 +1,5 @@
+import { serial, transfer, folder, loadEntry, native } from "./transfer";
+export { native };
 import {
   createIcons,
   PenTool,
@@ -190,61 +192,10 @@ export function choose(accept, many, handler) {
   };
   input.click();
 }
-let port,
-  receive,
-  busy = false;
-window.addEventListener("message", (e) => {
-  if (
-    port ||
-    e.data !== "editor" ||
-    !e.ports[0] ||
-    (e.source !== null && e.source !== window)
-  )
-    return;
-  port = e.ports[0];
-  port.onmessage = (m) => receive?.(m.data);
-});
-export const native = (cmd) => port?.postMessage(cmd);
 export async function save(name, blob) {
-  if (!port)
-    throw Error("Сохранение пока недоступно. Откройте приложение заново.");
-  if (busy) throw Error("Дождитесь окончания сохранения");
-  busy = true;
-  const send = (msg) =>
-    new Promise((resolve, reject) => {
-      receive = (v) =>
-        v === "saved" || v === "ready"
-          ? resolve(v)
-          : reject(
-              Error(
-                v === "cancel" ? "Сохранение отменено" : "Ошибка записи файла",
-              ),
-            );
-      native(msg);
-    });
-  try {
-    await send(
-      JSON.stringify({
-        name: name.replace(/[\\/:*?"<>|]/g, "_"),
-        type: blob.type || "application/octet-stream",
-        size: blob.size,
-      }),
-    );
-    for (let i = 0; i < blob.size; i += 98304) {
-      const bytes = new Uint8Array(
-        await blob.slice(i, i + 98304).arrayBuffer(),
-      );
-      let raw = "";
-      for (let n = 0; n < bytes.length; n += 8192)
-        raw += String.fromCharCode(...bytes.subarray(n, n + 8192));
-      await send("data:" + btoa(raw));
-    }
-    if ((await send("end")) !== "saved") throw Error("Запись не подтверждена");
-    toast("Файл сохранён");
-  } finally {
-    busy = false;
-    receive = null;
-  }
+  const key = await serial(() => transfer(name, blob));
+  toast("Файл сохранён");
+  return key;
 }
 const db = new Promise((ok, no) => {
   const op = indexedDB.open("luma-projects", 1);
@@ -270,6 +221,10 @@ export function library({
   types,
   edit,
   open,
+  parse,
+  output,
+  projectFolder,
+  removeProject,
   leave = () => {},
 }) {
   document.body.dataset.app = title.split(" ")[0].toLowerCase();
@@ -277,15 +232,49 @@ export function library({
   let current = null,
     back,
     stamp = 0;
-  async function change() {
+  let pending,
+    dirty = false,
+    disk = Promise.resolve();
+  async function sync(doc) {
+    clearTimeout(pending);
+    if (!dirty || !doc?.link) return;
+    dirty = false;
+    const key = doc.link.key;
+    const write = async () => {
+      const { name, blob } = await output(doc);
+      await serial(() => transfer(name, blob, { key }));
+      if (doc === current && !dirty) $("#saved").textContent = "Файл сохранён";
+    };
+    disk = disk.then(write, write);
+    try {
+      await disk;
+    } catch (e) {
+      if (doc === current) {
+        dirty = true;
+        $("#saved").textContent = "Только локально";
+      }
+      problem(e);
+    }
+  }
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) sync(current);
+  });
+  async function change(mark = true) {
     const doc = current,
       rev = ++stamp;
     if (!doc) return;
+    if (doc.link && mark) {
+      dirty = true;
+      clearTimeout(pending);
+      pending = setTimeout(() => sync(doc), 1800);
+    }
     doc.updated = Date.now();
     if ($("#saved")) $("#saved").textContent = "Сохраняю…";
     try {
       await storage("put", doc);
-      if (stamp === rev && $("#saved")) $("#saved").textContent = "Сохранено";
+      if (stamp === rev && $("#saved"))
+        $("#saved").textContent =
+          doc.link && dirty ? "Локально · запись…" : "Сохранено";
     } catch (e) {
       if ($("#saved")) $("#saved").textContent = "Ошибка записи";
       toast("Не удалось сохранить проект. Проверьте свободное место.");
@@ -302,6 +291,7 @@ export function library({
       '<div class="grow"><input id="title" maxlength="90" aria-label="Имя проекта" value="' +
       esc(doc.title) +
       '"><small id="saved"></small></div>' +
+      (output ? button("links", "folder-open", "Файл и автосохранение") : "") +
       button("export", "download", "Экспорт") +
       '</header><section id="work"></section>';
     $("#title").oninput = (e) => {
@@ -310,6 +300,47 @@ export function library({
     };
     click("home", home);
     $("#saved").textContent = "Сохранено";
+    if (output)
+      click("links", () => {
+        dialog(
+          "<h3>Файлы Android</h3><p>" +
+            esc(doc.link?.name || "Черновик на устройстве") +
+            '</p><button id="bind" class="primary">Автосохранение в новый файл</button><button id="share">Поделиться</button>' +
+            (doc.link
+              ? '<button id="recover">Скачать предыдущую копию</button><button id="unlink">Отключить автосохранение</button>'
+              : ""),
+        );
+        click("bind", async () => {
+          modal.close();
+          const { name, blob } = await output(doc);
+          const key = await save(name, blob);
+          if (key && doc === current) {
+            doc.link = { name, key };
+            await change(false);
+          }
+        });
+        click("share", async () => {
+          modal.close();
+          const { name, blob } = await output(doc);
+          await serial(() => transfer(name, blob, { op: "share" }));
+        });
+        if (doc.link) {
+          click("unlink", () => {
+            modal.close();
+            clearTimeout(pending);
+            dirty = false;
+            delete doc.link;
+            change(false);
+          });
+          click("recover", async () => {
+            modal.close();
+            await save(
+              "backup-" + doc.link.name,
+              await loadEntry(doc.link, true),
+            );
+          });
+        }
+      });
     edit(doc, change, (fn) => (back = fn));
     icons();
   }
@@ -320,7 +351,9 @@ export function library({
   async function home() {
     if (current) {
       if (back?.()) return;
-      if (!(await change())) return;
+      if (!(await change(false))) return;
+      await sync(current);
+      dirty = false;
       leave();
       current = null;
     }
@@ -341,6 +374,9 @@ export function library({
         .join("") +
       "</div>" +
       button("open", "folder-open", "Открыть файл", true) +
+      (parse
+        ? '<div class="row folderBar"><button id="tree">Папка Android</button><button id="recentTree">Последняя папка</button></div>'
+        : "") +
       '</section><section class="projects"><h2>Мои проекты</h2><input type="search" placeholder="Найти проект" aria-label="Найти проект" id="findProject"><div id="list"></div></section></div>';
     types.forEach((t, n) =>
       click("new" + n, async () => {
@@ -349,6 +385,48 @@ export function library({
       }),
     );
     click("open", () => open(create));
+    if (parse)
+      for (const id of ["tree", "recentTree"])
+        click(id, async () => {
+          const { name, entries } = await folder(id === "recentTree");
+          const actions = entries.map((entry) => [
+            entry.name,
+            async () => {
+              modal.close();
+              await create(await parse([await loadEntry(entry)]));
+            },
+          ]);
+          if (projectFolder)
+            actions.unshift([
+              "Открыть как проект",
+              async () => {
+                modal.close();
+                await create(await projectFolder(name, entries));
+              },
+            ]);
+          dialog(
+            "<h3>" +
+              esc(name) +
+              '</h3><input type="search" id="fileFilter" placeholder="Поиск"><div class="matches"></div>',
+          );
+          const search = $("#fileFilter"),
+            box = $(".matches");
+          function find() {
+            box.replaceChildren();
+            for (const [title, action] of actions) {
+              if (!title.toLowerCase().includes(search.value.toLowerCase()))
+                continue;
+              const button = document.createElement("button");
+              button.textContent = title;
+              button.onclick = () => action().catch(problem);
+              box.append(button);
+              if (box.children.length >= 250) break;
+            }
+            if (!box.children.length) box.textContent = "Нет файлов";
+          }
+          search.oninput = find;
+          find();
+        });
     const draw = () => {
       $("#list").innerHTML =
         list
@@ -378,6 +456,7 @@ export function library({
           );
           click("confirm", async () => {
             await storage("delete", d.id);
+            if (removeProject) removeProject(d.id);
             list.splice(n, 1);
             modal.close();
             draw();
@@ -407,7 +486,33 @@ export function library({
     home().catch(problem);
     return true;
   };
-  home().catch(problem);
+  const ready = home().catch(problem);
+  window.addEventListener("luma:open", async (e) => {
+    try {
+      await ready;
+      if (current) {
+        await home();
+        if (current) throw Error("Завершите текущую операцию");
+      }
+      if (e.detail === "error") throw Error("Нет доступа к файлу");
+      if (modal.open) modal.close();
+      await create(await parse([await loadEntry(JSON.parse(e.detail))]));
+    } catch (error) {
+      problem(error);
+    }
+  });
+  main.ondragover = (e) => {
+    if (!current) e.preventDefault();
+  };
+  main.ondrop = async (e) => {
+    e.preventDefault();
+    if (!current && e.dataTransfer.files.length)
+      try {
+        await create(await parse([...e.dataTransfer.files]));
+      } catch (error) {
+        problem(error);
+      }
+  };
 }
 
 // Keep large media blobs shared when recording an edit, not a second copy of the footage.
@@ -439,11 +544,10 @@ export async function photo(file) {
     canvas.width = Math.max(1, Math.round(img.width * scale));
     canvas.height = Math.max(1, Math.round(img.height * scale));
     const ctx = canvas.getContext("2d");
-    ctx.fillStyle = "#fff";
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    const alpha = /image\/(png|webp)/.test(file.type) || !file.type;
     ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
     return {
-      src: canvas.toDataURL("image/jpeg", 0.87),
+      src: canvas.toDataURL(alpha ? "image/png" : "image/jpeg", 0.87),
       width: canvas.width,
       height: canvas.height,
     };

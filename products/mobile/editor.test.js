@@ -65,3 +65,53 @@ test("WebM duration update preserves cluster bytes and can be repeated safely", 
   const other = new Blob(["unknown"]);
   assert.equal(await withDuration(other, 3), other);
 });
+
+import { cell, rc } from "./formulas.js";
+import { pack, unpack, subtitles, exportSubs } from "./cut-project.js";
+test("Large addresses, bounded lookup and finance functions in RU/EN", () => {
+  assert.deepEqual(rc("XFD1048576"), [1048575, 16383]);
+  assert.equal(cell(49999, 16383), "XFD50000");
+  assert.throws(() => rc("XFE1"));
+  const calc = (expr) =>
+    calculator({
+      A1: "1",
+      A2: "2",
+      A3: "3",
+      B1: "10",
+      B2: "20",
+      B3: "30",
+      C1: "=" + expr,
+    })("C1");
+  assert.equal(calc('СУММЕСЛИ(A1:A3;">1";B1:B3)'), 50);
+  assert.equal(calc("ВПР(2;A1:B3;2;0)"), 20);
+  assert.equal(calc('IFNA(XLOOKUP(5,A1:A3,B1:B3),"нет")'), "нет");
+  assert.equal(calc("SUM(OFFSET(A1,1,0,2,1))"), 5);
+  assert.equal(calc('ДВССЫЛ("B2")'), 20);
+  assert.equal(calc("YEAR(DATE(2026,5,6))"), 2026);
+  assert.equal(calc('MAXIFS(B1:B3,A1:A3,">1")'), 30);
+  assert.equal(calc("PMT(0,10,500)"), -50);
+  assert.equal(calc("IFERROR(1/0,7)"), 7);
+  assert.equal(calc('REPT("a",1)'), "#ИМЯ");
+});
+test("Cut package carries original media and timed subtitles, never local grants", async () => {
+  const blob = new Blob(["movie"], { type: "video/mp4" }),
+    clip = { blob, start: 1, end: 5, duration: 6, speed: 2 };
+  clip.titles = subtitles(
+    "WEBVTT\n\n00:00:00.500 --> 00:00:01.500\nПроверка",
+    clip,
+  );
+  assert.equal(clip.titles[0].from, 2);
+  const doc = {
+    title: "Demo",
+    clips: [clip, clip],
+    id: "old",
+    link: { key: "private" },
+  };
+  const pkg = pack(doc).blob;
+  const reopened = await unpack(pkg);
+  assert.equal(reopened.link, undefined);
+  assert.equal(reopened.clips[0].blob, reopened.clips[1].blob);
+  assert.equal(await reopened.clips[0].blob.text(), "movie");
+  assert.match(exportSubs(reopened.clips), /00:00:02,500 --> 00:00:03,500/);
+  await assert.rejects(unpack(pkg.slice(0, -1)));
+});

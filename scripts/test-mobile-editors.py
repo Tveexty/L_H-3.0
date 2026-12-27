@@ -15,7 +15,7 @@ from pptx import Presentation
 from playwright.sync_api import sync_playwright, expect
 
 root = Path(__file__).resolve().parents[1]
-out = Path(os.getenv('LUMA_OUT_DIR',root/'builds/mobile-1.2.0'))
+out = Path(os.getenv('LUMA_OUT_DIR',root/'builds/mobile-1.3.0'))
 errors=[]
 
 def editor(name):
@@ -34,11 +34,15 @@ def editor(name):
     page.evaluate("""()=>{
       const c=new MessageChannel()
       window.dispatchEvent(new MessageEvent('message',{data:'editor',ports:[c.port2]}))
+      window.androidBridge=c.port1
       c.port1.onmessage=({data})=>{
         if(data==='awake'||data==='sleep')return
-        if(data.startsWith('{')){window.bytes='';window.info=JSON.parse(data)}
-        if(data.startsWith('data:'))window.bytes+=data.slice(5)
-        if(data==='end'){window.result=info.name;c.port1.postMessage('saved')}
+        if(data instanceof ArrayBuffer) {
+          if(data.byteLength>262144)throw Error('Oversize transfer')
+          const b=new Uint8Array(data)
+          for(let i=0;i<b.length;i+=8192)window.raw+=String.fromCharCode(...b.subarray(i,i+8192))
+        } else if(data.startsWith('{')){window.raw='';window.info=JSON.parse(data)}
+        if(data==='end'){window.bytes=btoa(raw);window.result=info.name;c.port1.postMessage('saved:test')}
         else c.port1.postMessage('ready')
       }
     }""")
@@ -106,12 +110,27 @@ with tempfile.TemporaryDirectory() as temp, sync_playwright() as pw:
     tap("shade")
     tap('export');tap('file')
     xls=saved()
+    frozen=xls.read_bytes()
+    tap("home");choose("open",xls);tap("export");tap("file")
+    assert saved().read_bytes()==frozen
     assert load_workbook(xls,data_only=True).active['A3'].value==11
     assert load_workbook(xls,data_only=True).worksheets[1]['D1'].value==41
     tap('home');choose('open',xls)
     expect(p.locator('#A3')).to_have_value('11')
     tap('sheet1')
     expect(p.locator("#D1")).to_have_value("41")
+    tap("dataTools");tap("scaleRule")
+    tap("address");p.locator("#goToCell").fill("XFD50000");tap("goNow")
+    p.locator("#XFD50000").fill("=SUM(40,2)")
+    tap("address")
+    expect(p.locator("#XFD50000")).to_have_value("42")
+    tap("dismiss")
+    assert p.locator("tbody input").count()<1500
+    tap("export");tap("file")
+    large_book=saved()
+    assert len(load_workbook(large_book).worksheets[1].conditional_formatting)==1
+    with ZipFile(large_book) as x:
+        assert b'XFD50000' in x.read('xl/worksheets/sheet2.xml')
     tap('home');tap('new2')
     p.locator('#caption').fill('Первый')
     tap('add')
@@ -126,6 +145,12 @@ with tempfile.TemporaryDirectory() as temp, sync_playwright() as pw:
     tap('export');tap('file')
     ppt=saved()
     assert len(Presentation(ppt).slides)==2
+    tap("export");tap("exportpdf")
+    pdf=saved()
+    assert pdf.read_bytes().count(b"/Type /Page\n")==2
+    tap("home");choose("open",pdf)
+    expect(p.locator(".pdfReader span")).to_have_text("1 / 2")
+    tap("nextPage");expect(p.locator(".pdfReader span")).to_have_text("2 / 2")
     tap('home');choose('open',ppt)
     tap('s1')
     expect(p.locator('#caption')).to_have_value('Второй')
@@ -164,6 +189,38 @@ with tempfile.TemporaryDirectory() as temp, sync_playwright() as pw:
     expect(p.locator('.cm-content')).to_contain_text('print(42)')
     check()
     print('PASS HTML preview, tabs, CSS export, Python import')
+    p=editor('CodeStudio')
+    p.set_viewport_size({"width":1100,"height":790})
+    project=tmp/'typescript.zip'
+    with ZipFile(project,'w') as z:
+        z.writestr('main.ts','const amount: number = "oops";\nconsole.log(amount)')
+        z.writestr('binary.bin',bytes([0,1,2,3]))
+    choose('open',project)
+    tap("commands");p.locator("#query").fill("TS · Проблемы");p.locator(".matches button").first.click()
+    expect(p.locator(".matches")).to_contain_text("not assignable",timeout=16000)
+    tap("dismiss")
+    tap('tab1');expect(p.locator('#source pre')).to_contain_text('00 01 02 03')
+    tap('tab0');tap('preview')
+    expect(p.locator("#logs")).to_contain_text("oops")
+    tap("return");tap('git');tap('stageAll')
+    expect(p.locator('#commit')).to_be_enabled()
+    p.locator('#message').fill('Initial');p.locator('#authorName').fill('Tester');tap('commit')
+    expect(p.locator('#modal')).to_contain_text("Initial")
+    p.locator('#branch').fill('feature');tap('createBranch')
+    expect(p.locator('#modal h3').first).to_contain_text('feature')
+    tap('dismiss');tap("allSearch");p.locator("#query").fill("oops");p.locator("#replacement").fill("fixed")
+    tap("substitute");tap("replaceYes")
+    expect(p.locator("#source")).to_contain_text("fixed")
+    tap('git');tap('diff0')
+    expect(p.locator('#comparison')).to_contain_text('fixed')
+    tap('dismiss');tap('git');tap('stageAll')
+    expect(p.locator('#commit')).to_be_enabled()
+    p.locator('#message').fill('Changed');tap('commit')
+    expect(p.locator('#modal')).to_contain_text("Changed")
+    tap('checkout1')
+    expect(p.locator('#source')).to_contain_text("oops")
+    check()
+    print("PASS TypeScript diagnostics, binary preview, project replace, Git commit, diff, checkout")
     p=editor('CutStudio')
     file=tmp/'fixture.webm'
     subprocess.run(['ffmpeg','-loglevel','error','-f','lavfi','-i','testsrc2=size=320x180:rate=24','-f','lavfi','-i','sine=frequency=440','-t','2','-c:v','libvpx','-c:a','libopus',file],check=True)
@@ -208,6 +265,22 @@ with tempfile.TemporaryDirectory() as temp, sync_playwright() as pw:
     tap('home');tap('p0')
     expect(p.locator(".music")).to_contain_text("track.wav")
     expect(p.locator('#clip1')).to_be_visible()
+    choose("addTrack",audio)
+    expect(p.locator("#track0")).to_contain_text("track.wav")
+    tap("links");tap("bind");pkg=saved()
+    assert pkg.suffix==".lumacut" and pkg.read_bytes().startswith(b"LUMACUT1")
+    tap("home");choose("open",pkg)
+    expect(p.locator("#track0")).to_contain_text("track.wav")
+    expect(p.locator("#begin")).to_be_enabled()
+    p.evaluate("window.androidBridge.postMessage('renderer')")
+    tap("export");p.select_option("#codec","mpeg4");tap("goMP4")
+    for _ in range(300):
+        if p.evaluate("window.info?.op==='render' && window.result?.endsWith('.mp4')"):break
+        p.wait_for_timeout(100)
+    else: raise AssertionError(p.locator("body").inner_text()[-300:])
+    plan=json.loads(saved().read_bytes())
+    assert plan['codec']=='mpeg4' and 'amix=inputs=3' in plan['graph'] and 'png' in plan['inputs']
+    tap("dismiss")
     tap('home');choose('open',video)
     expect(p.locator('#begin')).to_be_enabled(timeout=10000)
     assert 2.9 < p.locator('video').evaluate('v=>v.duration') < 4
@@ -269,7 +342,10 @@ with tempfile.TemporaryDirectory() as temp, sync_playwright() as pw:
     tap('addSheet')
     p.fill('#A1',"=СУММ('Лист 1'!B1:B2)")
     tap('A2');expect(p.locator('#A1')).to_have_value('10')
-    tap('sheet0');tap('rename');p.fill('#sheetName','Зима');tap('apply')
+    tap('sheet0')
+    tap("dataTools");tap("summaryTable");tap("buildSummary")
+    expect(p.locator("#B2")).to_have_value("6")
+    tap("sheet0");tap('rename');p.fill('#sheetName','Зима');tap('apply')
     tap('sheet1');expect(p.locator('#A1')).to_have_value('10')
     tap('export');tap('file')
     book=saved()
