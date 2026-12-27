@@ -140,17 +140,17 @@ def build_defaults():
 
     for app_id, package, name, title, icon, color, category, description in [
         ('office_suite','office','OfficeSuite','Office Suite','document','#475de9','Работа',
-         'Форматирование текста, фото и таблицы, книги с несколькими листами, формулы, диаграммы и слайды с заметками. DOCX, XLSX и PPTX.'),
+         'Перо и маркер, разметка страниц DOCX, формулы между листами XLSX, сортировка и фильтры. Темы и перемещаемые фигуры на слайдах PPTX.'),
         ('cut_studio','cut','CutStudio','Cut Studio','film','#8653ef','Творчество',
-         'Монтаж клипов, фото поверх видео, титры, скорость и отдельная звуковая дорожка. Экспорт до 1080p в MP4 или WebM с учётом кодеков WebView.'),
+         'Видео поверх видео, ключевые кадры, переходы, цветокоррекция и титры. Рисуйте пером на кадре и сводите звук. Экспорт до 1080p в MP4 или WebM.'),
         ('code_studio','code','CodeStudio','Code Studio','code','#037c97','Разработка',
-         'Проводник, палитра команд, поиск по проекту, диагностика, импорт и экспорт ZIP. Предпросмотр HTML, CSS и JS с консолью.'),
+         'Запуск MicroPython без сети, подсказки Python, выделение кода пером, рукописные заметки, темы и настройка отступов. Веб-консоль и проекты ZIP.'),
     ]:
-        items.append(dict(id=app_id, name='Luma '+title, version='1.1.0',
+        items.append(dict(id=app_id, name='Luma '+title, version='1.2.0',
                           platform='android', channel='stable', category=category,
                           packageName='os.luma.'+package, icon=icon, accent=color,
                           description=description, requirements='Android 9+ · актуальный Android System WebView',
-                          **file_meta('builds/mobile-1.1.0/Luma'+name+'_Android.apk')))
+                          **file_meta('builds/mobile-1.2.0/Luma'+name+'_Android.apk')))
     # Older stores cannot change their package mapping via a client update.
     # Publish side-by-side installations with distinct library and Android IDs.
     # Do not offer 3.4 / 1.4 to installations signed by earlier publishers.

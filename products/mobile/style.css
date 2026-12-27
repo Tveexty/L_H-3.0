@@ -1167,3 +1167,220 @@ input[type="color"] {
     padding-inline: 8px;
   }
 }
+
+/* The pen surface scales with its stage, including split-screen rotation. */
+dialog:has(.inkPanel) {
+  width: min(96vw, 1080px);
+  max-height: 97dvh;
+  padding: 10px;
+}
+.inkPanel nav {
+  padding: 6px 0;
+  gap: 4px;
+}
+.inkPanel input[type="color"] {
+  width: 46px;
+  flex: none;
+  height: 44px;
+  padding: 5px;
+}
+.inkPanel input[type="range"] {
+  min-width: 78px;
+  max-width: 176px;
+}
+.inkStage {
+  display: grid;
+  place-items: center;
+  height: min(59dvh, 640px);
+  container-type: size;
+  background: #0f1120;
+  border-radius: 12px;
+  overflow: hidden;
+}
+.art {
+  position: relative;
+  width: min(100cqw, calc(100cqh * var(--ratio)));
+  aspect-ratio: var(--ratio);
+  background: white;
+  container-type: inline-size;
+}
+.art .underInk,
+.art #pad {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  border-radius: 0;
+  overflow: hidden;
+}
+.art #pad {
+  pointer-events: auto;
+  touch-action: none;
+  cursor: crosshair;
+  user-select: none;
+}
+.inkPanel > .row {
+  padding-top: 8px;
+  justify-content: space-between;
+}
+.inkPanel label {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.inkPanel input[type="checkbox"],
+.settings input[type="checkbox"] {
+  width: 20px;
+  height: 20px;
+  accent-color: var(--accent);
+}
+@media (max-height: 500px) {
+  .inkStage {
+    height: calc(94dvh - 165px);
+  }
+}
+.sheet tbody.selectRange,
+.sheet .selectRange input {
+  touch-action: none;
+  user-select: none;
+  cursor: crosshair;
+}
+.sheet input.inRange {
+  box-shadow:
+    inset 0 0 0 40px #00a47d26,
+    inset 0 0 0 1px #139582;
+}
+dialog > label {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 12px 0;
+  justify-content: space-between;
+}
+dialog > label input[type="checkbox"] {
+  width: 22px;
+  height: 22px;
+  accent-color: var(--accent);
+}
+dialog > input {
+  margin: 5px auto;
+}
+.slide:not(.big) {
+  position: relative;
+}
+.slideObject {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  text-align: center;
+  overflow: hidden;
+  touch-action: none;
+  cursor: grab;
+  user-select: none;
+  font-size: clamp(11px, 2.7cqw, 35px);
+  line-height: 1.15;
+}
+.slideDrawing {
+  position: absolute;
+  inset: 0;
+  background-size: 100% 100%;
+  pointer-events: none;
+}
+.settings label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  justify-content: space-between;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--edge);
+}
+.settings input[type="range"] {
+  width: 44%;
+}
+.pyOutput #logs {
+  flex: 1;
+  white-space: pre-wrap;
+  padding: 14px;
+}
+.pyOutput #halt {
+  align-self: start;
+  margin: 8px;
+}
+.selectCode .cm-content {
+  touch-action: pan-y;
+  cursor: crosshair;
+}
+.bottom button {
+  flex: none;
+}
+.cm-tooltip-autocomplete li {
+  padding: 8px !important;
+}
+.cm-completionDetail {
+  opacity: 0.74;
+  font-size: 12px;
+}
+.clipTools {
+  border-radius: 14px;
+  justify-content: space-between;
+  padding: 4px;
+  gap: 3px;
+  background: #242036;
+}
+.clipTools button {
+  min-width: 40px;
+}
+#keyframes,
+#layers {
+  display: flex;
+  gap: 6px;
+}
+#keyframes button,
+#layers button {
+  background: #3c2e59;
+  color: #eadfff;
+  margin: 6px 0;
+  max-width: 210px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: block;
+}
+.player canvas.pan {
+  touch-action: none;
+  cursor: move;
+  outline: 2px solid var(--accent);
+}
+.cut .options {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+#controls {
+  min-width: 0;
+}
+.cut #animation > .row {
+  flex-wrap: wrap;
+}
+.cut .player nav select {
+  min-width: 76px;
+}
+@media (max-width: 739px) and (min-height: 540px) {
+  .cut .player {
+    position: sticky;
+    top: 0;
+    z-index: 3;
+    padding-bottom: 6px;
+  }
+  .cut {
+    padding-top: 0;
+  }
+  .cut .player canvas {
+    max-height: 30dvh;
+  }
+}
+
+.layerInfo {
+  overflow-wrap: anywhere;
+  color: #d2c5ef;
+  font-size: 14px;
+}

@@ -15,7 +15,7 @@ from pptx import Presentation
 from playwright.sync_api import sync_playwright, expect
 
 root = Path(__file__).resolve().parents[1]
-out = Path(os.getenv('LUMA_OUT_DIR',root/'builds/mobile-1.1.0'))
+out = Path(os.getenv('LUMA_OUT_DIR',root/'builds/mobile-1.2.0'))
 errors=[]
 
 def editor(name):
@@ -52,7 +52,8 @@ def saved():
         p.wait_for_timeout(100)
     else:raise AssertionError(p.locator('body').inner_text()[-350:])
     name,data,expected=p.evaluate('()=>{const name=window.result;window.result=null;return [name,window.bytes,window.info.size]}')
-    dest=tmp/name
+    dest=tmp/"saved"/name
+    dest.parent.mkdir(exist_ok=True)
     dest.write_bytes(base64.b64decode(data))
     assert dest.stat().st_size==expected
     return dest
@@ -207,6 +208,155 @@ with tempfile.TemporaryDirectory() as temp, sync_playwright() as pw:
     tap('home');tap('p0')
     expect(p.locator(".music")).to_contain_text("track.wav")
     expect(p.locator('#clip1')).to_be_visible()
+    tap('home');choose('open',video)
+    expect(p.locator('#begin')).to_be_enabled(timeout=10000)
+    assert 2.9 < p.locator('video').evaluate('v=>v.duration') < 4
     check()
     print('PASS trim, two clips, caption, export with video and audio, reopen timeline')
+    def pen(selector, dx=.6, dy=.3):
+        area=p.locator(selector)
+        area.scroll_into_view_if_needed()
+        rect=area.bounding_box()
+        assert rect['width']>20 and rect['height']>12,rect
+        # Chromium synthesizes actual pointer events with varying stylus pressure.
+        session=p.context.new_cdp_session(p)
+        for i in range(11):
+            session.send('Input.dispatchMouseEvent',dict(
+                type='mousePressed' if i==0 else 'mouseReleased' if i==10 else 'mouseMoved',
+                pointerType='pen',button='left',buttons=0 if i==10 else 1,
+                x=rect['x']+rect['width']*(.2+dx*i/10),y=rect['y']+rect['height']*(.3+dy*i/10),
+                force=(i+1)/12,clickCount=1))
+        session.detach()
+
+    def draw(button):
+        tap(button)
+        p.locator("#onlyPen").check()
+        pen('#pad')
+        expect(p.locator('#inkUndo')).to_be_enabled()
+        tap('inkUndo');tap('inkRedo');tap('applyInk')
+
+    def set_range(key, value):
+        p.locator('#'+key).evaluate("""(el,val)=>{
+            el.value=val; el.dispatchEvent(new Event("input")); el.dispatchEvent(new Event("change"));
+        }""",value)
+
+    p=editor('OfficeSuite')
+    tap('new0')
+    p.locator('.paper').fill("Слово слово")
+    tap('find');p.fill('#needle','слово');p.fill('#replacement','тест');tap('replaceAll')
+    expect(p.locator('.paper')).to_have_text('тест тест')
+    tap('pageSetup');p.fill('#headText','Luma');tap('pages');tap('applyPage')
+    draw('sketch')
+    expect(p.locator('.paper img')).to_be_visible()
+    tap("export");tap("file")
+    written=saved()
+    word=Document(written)
+    assert len(word.inline_shapes)==1
+    assert word.sections[0].header.paragraphs[0].text=='Luma'
+    tap('home');choose('open',written);tap('pageSetup')
+    expect(p.locator('#headText')).to_have_value("Luma")
+    expect(p.locator('#pages')).to_be_checked()
+    tap('applyPage')
+    tap('home');tap('new1')
+    for k,v in [('A1','2'),('A2','3'),('B1','=A1*$A$1'),('C1','=MEDIAN(A1:A2)')]:
+        p.fill('#'+k,v)
+    tap("A3");expect(p.locator("#C1")).to_have_value("2.5")
+    tap('range');pen('#B1',.3,1.25)
+    expect(p.locator('#address')).to_have_text('B1:B2')
+    tap('dataTools');tap('fillRange')
+    expect(p.locator("#B2")).to_have_value("6")
+    tap('B2');p.select_option('#numberFormat','10')
+    tap('addSheet')
+    p.fill('#A1',"=СУММ('Лист 1'!B1:B2)")
+    tap('A2');expect(p.locator('#A1')).to_have_value('10')
+    tap('sheet0');tap('rename');p.fill('#sheetName','Зима');tap('apply')
+    tap('sheet1');expect(p.locator('#A1')).to_have_value('10')
+    tap('export');tap('file')
+    book=saved()
+    sheet=load_workbook(book).active
+    assert load_workbook(book).worksheets[1]['A1'].value=="=SUM('Зима'!B1:B2)"
+    tap('home');choose('open',book);tap('sheet1')
+    expect(p.locator('#A1')).to_have_value('10')
+    assert sheet['B2'].value=='=A2*$A$1' and sheet['B2'].number_format=='0.00%'
+    tap('home');tap('new2')
+    p.set_viewport_size(dict(width=1024,height=768))
+    p.fill('#caption','Презентация')
+    tap('shapes');p.fill('#shapeText','Группа');tap('place')
+    before=p.locator('.slideObject').bounding_box()
+    pen('.slideObject',.35,.3)
+    assert p.locator('.slideObject').bounding_box()['x']>before['x']
+    draw('sketch')
+    tap('export');tap('file')
+    deck=saved()
+    assert len(Presentation(deck).slides[0].shapes)>=4
+    tap('home');choose('open',deck)
+    expect(p.locator('.slideObject')).to_have_text('Группа')
+    expect(p.locator('.slideDrawing')).to_have_count(1)
+    check()
+    print('PASS stylus input, DOCX ink and header, relative fills, XLSX formats, PPTX layers')
+
+    p=editor('CodeStudio')
+    project=tmp/'project.zip'
+    with ZipFile(project,'w') as z:
+        z.writestr('main.py','from helper import twice\nprint(twice(int(input())))')
+        z.writestr('helper.py','def twice(x):\n    return x * 2\n')
+    choose('open',project)
+    tap("codePen");pen(".cm-line:first-child",.38,0)
+    expect(p.locator('#position')).to_contain_text('Выделено')
+    tap("codePen")
+    tap("commands");p.fill('#query','Ввод для');p.locator('.matches button').first.click()
+    p.fill('#stdin','21');tap('setStdin');tap('preview')
+    expect(p.locator('#logs')).to_contain_text("42",timeout=10000)
+    tap('return');tap('preferences');set_range("font",19);tap("applySettings")
+    expect(p.locator('.cm-scroller')).to_have_css('font-size','19px')
+    p.locator(".cm-content").click();p.keyboard.press("Control+End")
+    p.keyboard.type("\nimport math\nmath.sq")
+    expect(p.locator('.cm-tooltip-autocomplete')).to_contain_text('sqrt')
+    p.keyboard.press('Escape')
+    tap("commands");p.fill('#query','Рукописная');p.locator('.matches button').first.click()
+    pen('#pad');tap('applyInk')
+    tap('home');tap('p0')
+    expect(p.locator('.cm-scroller')).to_have_css('font-size','19px')
+    check()
+    print('PASS local MicroPython, input, imports, suggestions, notes and persistent settings')
+
+    p=editor("CutStudio")
+    choose('open',[file,file])
+    expect(p.locator('#draw')).to_be_enabled()
+    layer=tmp/'inset.webm'
+    subprocess.run(['ffmpeg','-loglevel','error','-f','lavfi','-i','color=red:size=160x90:duration=1',
+                    '-f','lavfi','-i','color=blue:size=160x90:duration=1',
+                    '-filter_complex','[0:v][1:v]concat=n=2:v=1:a=0','-c:v','libvpx',layer],check=True)
+    p.locator("#videoLayer").evaluate("e=>e.closest('details').open=true")
+    choose('videoLayer',layer)
+    expect(p.locator('#layerName')).to_have_text('inset.webm')
+    draw("draw")
+    expect(p.locator('#inkStart')).to_be_visible()
+    tap('key')
+    set_range("seek",1.1)
+    p.wait_for_function('document.querySelector("video").currentTime>1')
+    set_range('zoom',1.7)
+    expect(p.locator('#keyframes button')).to_have_count(2)
+    tap('newTitle');p.fill('#titleText','Второй слой');tap('applyTitle')
+    expect(p.locator('#layers')).to_contain_text('Второй слой')
+    tap('clip1')
+    expect(p.locator('#draw')).to_be_enabled()
+    p.locator("#transition").evaluate("e=>e.parentNode.open=true")
+    p.select_option('#transition','wipe')
+    expect(p.locator('#draw')).to_be_enabled()
+    p.select_option('#fps','24')
+    tap('home');tap('p0')
+    expect(p.locator('#keyframes button')).to_have_count(2)
+    expect(p.locator('#layers')).to_contain_text('Второй слой')
+    tap('export')
+    result=saved()
+    streams=json.loads(subprocess.check_output(['ffprobe','-loglevel','error','-show_streams','-of','json',result]))['streams']
+    assert {s['codec_type'] for s in streams}=={'video','audio'}
+    # Sample the second layer in the saved movie, before and after its colour change.
+    for at,channel in [('0.45',0),('1.55',2)]:
+        pixel = subprocess.check_output(['ffmpeg','-loglevel','error','-i',result,'-ss',at,
+            '-vf','crop=40:40:1050:90,scale=1:1','-frames:v','1','-pix_fmt','rgb24','-f','rawvideo','-'])
+        assert len(pixel)==3 and pixel[channel]>200 and sum(pixel)-pixel[channel]<75, (at,list(pixel))
+    check()
+    print("PASS Cut ink, titles, motion, video overlay, transitions, export and persistence")
     browser.close()

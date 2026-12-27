@@ -1,5 +1,13 @@
 import {
   createIcons,
+  PenTool,
+  Eraser,
+  Settings2,
+  WandSparkles,
+  Diamond,
+  StepBack,
+  StepForward,
+  Move,
   Bold,
   Italic,
   Underline,
@@ -80,6 +88,14 @@ export const button = (id, i, title, show = false) =>
 export function icons() {
   createIcons({
     icons: {
+      PenTool,
+      Eraser,
+      Settings2,
+      WandSparkles,
+      Diamond,
+      StepBack,
+      StepForward,
+      Move,
       Bold,
       Italic,
       Underline,

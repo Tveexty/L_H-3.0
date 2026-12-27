@@ -1,3 +1,9 @@
+import { runPython, pythonHints } from "./python";
+import { drawInk } from "./ink";
+import { Compartment, EditorState } from "@codemirror/state";
+import { indentUnit } from "@codemirror/language";
+import { pythonLanguage } from "@codemirror/lang-python";
+import { autocompletion } from "@codemirror/autocomplete";
 import {
   read,
   validName,
@@ -107,7 +113,82 @@ library({
   open: (create) => pick((files) => create({ title: files[0].name, files })),
   leave: () => dispose?.(),
   edit(d, change, back) {
-    const states = new Map();
+    const states = new Map(),
+      options = new Compartment();
+    const settings = {
+      font: 14,
+      indent: 4,
+      wrap: true,
+      numbers: true,
+      dark: true,
+      suggest: true,
+      spacing: 1.6,
+    };
+    try {
+      Object.assign(settings, JSON.parse(localStorage.codeSettings || "{}"));
+    } catch {}
+    function extensions() {
+      return [
+        settings.dark
+          ? oneDark
+          : EditorView.theme({
+              "&": { backgroundColor: "#fafbff", color: "#162039" },
+            }),
+        settings.wrap ? EditorView.lineWrapping : [],
+        EditorState.tabSize.of(settings.indent),
+        indentUnit.of(" ".repeat(settings.indent)),
+        autocompletion({
+          activateOnTyping: settings.suggest,
+          maxRenderedOptions: 30,
+        }),
+        EditorView.theme({
+          ".cm-scroller": {
+            fontSize: settings.font + "px !important",
+            lineHeight: settings.spacing + " !important",
+          },
+          ".cm-lineNumbers": { display: settings.numbers ? "" : "none" },
+        }),
+      ];
+    }
+    function preferences() {
+      dialog(`<div class="settings"><h3>Редактор</h3>
+        <label>Размер текста <output id="fontValue">${settings.font}</output><input type="range" min="11" max="26" id="font" value="${settings.font}"></label>
+        <label>Межстрочный интервал <select id="spacing"><option>1.3</option><option>1.6</option><option>2</option></select></label>
+        <label>Пробелов в отступе <select id="tabSize"><option>2</option><option>4</option><option>8</option></select></label>
+        ${Object.entries({
+          dark: "Тёмный фон",
+          wrap: "Перенос строк",
+          numbers: "Номера строк",
+          suggest: "Подсказки при наборе",
+        })
+          .map(
+            ([key, title]) =>
+              `<label>${title}<input type="checkbox" id="pref${key}" ${settings[key] ? "checked" : ""}></label>`,
+          )
+          .join("")}</div>
+        <button id="applySettings" class="primary">Применить</button>`);
+      $("#spacing").value = settings.spacing;
+      $("#tabSize").value = settings.indent;
+      $("#font").oninput = () => ($("#fontValue").value = $("#font").value);
+      click("applySettings", () => {
+        for (const k of ["dark", "wrap", "numbers", "suggest"])
+          settings[k] = $("#pref" + k).checked;
+        Object.assign(settings, {
+          font: +$("#font").value,
+          indent: +$("#tabSize").value,
+          spacing: +$("#spacing").value,
+        });
+        localStorage.codeSettings = JSON.stringify(settings);
+        modal.close();
+        for (const [file, state] of states)
+          states.set(
+            file,
+            state.update({ effects: options.reconfigure(extensions()) }).state,
+          );
+        view.dispatch({ effects: options.reconfigure(extensions()) });
+      });
+    }
+    let stopPython;
     let active = d.files.findIndex((f) => f.name === d.activeFile);
     if (active < 0) active = 0;
     let sidebar = matchMedia("(min-width:740px)").matches;
@@ -132,10 +213,14 @@ library({
       }
     }
     function render() {
+      stopPython?.();
+      stopPython = null;
       view?.destroy();
       preview = false;
       const f = d.files[active],
         lang = language[ext(f)];
+      const isPython = ext(f) === "py";
+      d.activeFile = f.name;
       $("#work").innerHTML =
         '<div class="workspace"><aside id="explorer"><div class="row"><b>Проводник</b>' +
         button("allSearch", "search", "Поиск в проекте") +
@@ -156,13 +241,32 @@ library({
           .join("") +
         '</nav><div id="source"></div><div class="statusline" id="position"></div><nav class="bottom">' +
         button("commands", "command", "Палитра команд") +
-        button("preview", "play", "Просмотр сайта") +
+        button(
+          "preview",
+          "play",
+          isPython ? "Запустить Python" : "Просмотр сайта",
+        ) +
+        button("codePen", "pen-tool", "Выделять код пером") +
+        button("suggest", "wand-sparkles", "Подсказки") +
+        button("preferences", "settings-2", "Настройки редактора") +
         button("search", "search", "Поиск") +
         button("undo", "undo-2", "Отменить") +
         button("redo", "redo-2", "Повторить") +
         '<button id="indent">⇥</button><button id="outdent">⇤</button>' +
         button("more", "ellipsis", "Файл") +
         '</nav></div><section class="preview" hidden><nav><button id="return">К редактору</button><small>Предпросмотр</small></nav><iframe title="Сайт" sandbox="allow-scripts"></iframe><nav><b>Консоль</b><button id="clear">Очистить</button></nav><div id="logs"></div></section></div>';
+      if (isPython) {
+        $(".preview small").textContent = "MicroPython · офлайн";
+        $(".preview").classList.add("pyOutput");
+        $("iframe").hidden = true;
+        $("#logs").before(
+          Object.assign(document.createElement("button"), {
+            id: "halt",
+            textContent: "Остановить",
+          }),
+        );
+        click("halt", () => stopPython?.());
+      }
       $("#explorer").hidden = !sidebar;
       explorer(d.files, active, select);
       click("tree", () => {
@@ -180,7 +284,9 @@ library({
           line.number +
           ", стлб " +
           (pos - line.from + 1) +
-          "　 ·　 UTF-8";
+          (state.selection.main.empty
+            ? "　 ·　 UTF-8"
+            : "　 ·　 Выделено " + state.selection.main.length);
       };
       view = new EditorView({
         parent: $("#source"),
@@ -198,8 +304,12 @@ library({
                     ]
                   : [],
                 basicSetup,
-                oneDark,
-                EditorView.lineWrapping,
+                options.of(extensions()),
+                isPython
+                  ? pythonLanguage.data.of({
+                      autocomplete: pythonHints(d.files),
+                    })
+                  : [],
                 lang ? lang() : [],
                 EditorView.updateListener.of((update) => {
                   states.set(f, update.state);
@@ -213,6 +323,78 @@ library({
             }),
       });
       status(view.state);
+      click("preferences", preferences);
+      click("suggest", () => {
+        view.focus();
+        startCompletion(view);
+      });
+      click("codePen", () => {
+        const on = view.dom.classList.toggle("selectCode");
+        $("#codePen").classList.toggle("primary", on);
+        if (on) toast("Проведите пером по тексту. Пальцем можно прокручивать.");
+      });
+      let stroke;
+      view.contentDOM.addEventListener(
+        "pointerdown",
+        (e) => {
+          if (
+            e.pointerType !== "pen" ||
+            !view.dom.classList.contains("selectCode")
+          )
+            return;
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          stroke = {
+            id: e.pointerId,
+            anchor: view.posAtCoords({ x: e.clientX, y: e.clientY }, false),
+          };
+          view.contentDOM.setPointerCapture(e.pointerId);
+          view.dispatch({ selection: { anchor: stroke.anchor } });
+        },
+        true,
+      );
+      view.contentDOM.addEventListener("pointermove", (e) => {
+        if (stroke?.id !== e.pointerId) return;
+        const head = view.posAtCoords({ x: e.clientX, y: e.clientY }, false);
+        view.dispatch({
+          selection: { anchor: stroke.anchor, head },
+          scrollIntoView: true,
+        });
+      });
+      view.contentDOM.onlostpointercapture = () => (stroke = null);
+      function note() {
+        const line = view.state.doc.lineAt(
+          view.state.selection.main.head,
+        ).number;
+        drawInk({
+          title: "Пометка · " + f.name + " · " + line,
+          current: f.note,
+          apply: (drawing) => {
+            f.note = drawing;
+            change();
+          },
+        });
+      }
+      function symbols() {
+        const targets = [];
+        syntaxTree(view.state).iterate({
+          enter(node) {
+            if (
+              !/^(FunctionDefinition|ClassDefinition|FunctionDeclaration|ClassDeclaration)$/.test(
+                node.name,
+              )
+            )
+              return;
+            const line = view.state.doc.lineAt(node.from);
+            targets.push([
+              line.number + "　" + line.text.trim().slice(0, 75),
+              () => select(active, line.from, line.to),
+            ]);
+          },
+        });
+        if (!targets.length) return toast("Функций и классов не найдено");
+        picker(targets, "Символы файла");
+      }
       d.files.forEach((_, n) =>
         click("tab" + n, () => {
           select(n);
@@ -258,7 +440,7 @@ library({
       function fileDialog(rename) {
         dialog(
           '<small>Путь в проекте, например src/app.js</small><input id="filename"  aria-label="Имя файла" value="' +
-            esc(rename ? f.name : "script.js") +
+            esc(rename ? f.name : isPython ? "module.py" : "script.js") +
             '"><button class="primary" id="accept">' +
             (rename ? "Переименовать" : "Создать файл") +
             "</button>" +
@@ -324,13 +506,37 @@ library({
       click("more", () => fileDialog(true));
       click("add", () => fileDialog(false));
       click("preview", () => {
+        if (isPython) {
+          stopPython?.();
+          preview = true;
+          $(".preview").hidden = false;
+          $(".workspace").classList.add("showPreview");
+          $("#logs").textContent = "Запуск…";
+          $("#halt").disabled = false;
+          let first = true;
+          stopPython = runPython(
+            $("iframe"),
+            d.files,
+            f.name,
+            d.stdin || "",
+            (text, done) => {
+              const logs = $("#logs");
+              if (first) logs.textContent = "";
+              first = false;
+              if (done) {
+                $("#halt").disabled = true;
+                stopPython = null;
+              }
+              logs.textContent += (done && logs.textContent ? "\n" : "") + text;
+              logs.scrollTop = logs.scrollHeight;
+            },
+          );
+          return;
+        }
         const root = ["html", "htm"].includes(ext(f))
           ? f
           : d.files.find((x) => ["html", "htm"].includes(ext(x)));
-        if (!root)
-          return toast(
-            "Для предпросмотра добавьте HTML. Запуск Python не поддерживается.",
-          );
+        if (!root) return toast("Для предпросмотра добавьте HTML.");
         preview = true;
         $(".preview").hidden = false;
         $(".workspace").classList.add("showPreview");
@@ -339,6 +545,7 @@ library({
       });
       click("clear", () => $("#logs").replaceChildren());
       click("return", () => {
+        stopPython?.();
         preview = false;
         $(".preview").hidden = true;
         $(".workspace").classList.remove("showPreview");
@@ -352,6 +559,9 @@ library({
         );
       const commands = [
         ["Открыть файл　Ctrl P", quick],
+        ["Символы файла", symbols],
+        ["Настройки редактора", preferences],
+        ["Рукописная пометка файла", note],
         ["Найти в проекте　Ctrl Shift F", find],
         ["Найти и заменить", () => openSearchPanel(view)],
         [
@@ -391,9 +601,25 @@ library({
         ],
         ["Создать файл", () => fileDialog(false)],
         ["Переименовать или удалить", () => fileDialog(true)],
-        ["Просмотр сайта и консоль", () => $("#preview").click()],
+        [
+          isPython ? "Выполнить Python" : "Просмотр сайта и консоль",
+          () => $("#preview").click(),
+        ],
         ["Сохранить или собрать ZIP", () => $("#export").click()],
       ];
+      if (isPython)
+        commands.unshift([
+          "Ввод для input()",
+          () => {
+            dialog(`<h3>Ввод для Python</h3><p>Каждая строка передаётся следующему вызову input(). Эти данные сохраняются в проекте.</p>
+          <textarea rows="5" id="stdin">${esc(d.stdin)}</textarea><button id="setStdin" class="primary">Сохранить</button>`);
+            click("setStdin", () => {
+              d.stdin = $("#stdin").value;
+              change();
+              modal.close();
+            });
+          },
+        ]);
       if (ext(f) === "json")
         commands.unshift([
           "Форматировать JSON",
@@ -449,8 +675,11 @@ library({
     };
     window.addEventListener("message", log);
     dispose = () => {
+      stopPython?.();
+      stopPython = null;
       view?.destroy();
       view = null;
+      $("#work").onkeydown = null;
       window.removeEventListener("message", log);
       layout.removeEventListener("change", adapt);
     };

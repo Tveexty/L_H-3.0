@@ -82,7 +82,7 @@ export async function officeBlob(d) {
      <fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts>
      <fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFC5F4DF"/></patternFill></fill></fills>
      <borders count="1"><border/></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
-     <cellXfs count="4">${[0, 1, 2, 3].map((i) => '<xf numFmtId="0" fontId="' + (i % 2) + '" fillId="' + (i > 1 ? 2 : 0) + '" borderId="0" xfId="0" applyFont="1" applyFill="1"/>').join("")}</cellXfs>
+     <cellXfs count="16">${[0, 2, 10, 3].flatMap((fmt) => [0, 1, 2, 3].map((i) => '<xf applyNumberFormat="1" numFmtId="' + fmt + '" fontId="' + (i % 2) + '" fillId="' + (i > 1 ? 2 : 0) + '" borderId="0" xfId="0" applyFont="1" applyFill="1"/>')).join("")}</cellXfs>
      <cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>
    </styleSheet>`;
     files["xl/workbook.xml"] =
@@ -105,7 +105,7 @@ export async function officeBlob(d) {
         .join("") +
       "</sheets></workbook>";
     d.sheets.forEach((sh, i) => {
-      const calc = calculator(sh.cells);
+      const calc = calculator(sh.cells, d.sheets);
       let rows = "";
       for (let r = 0; r < sh.rows; r++) {
         let row = "";
@@ -115,7 +115,10 @@ export async function officeBlob(d) {
             st = sh.styles?.[id];
           if (!v && !st) continue;
           const n = calc(id),
-            style = (st?.bold ? 1 : 0) + (st?.shade ? 2 : 0);
+            style =
+              4 * Math.max(0, [0, 2, 10, 3].indexOf(st?.format)) +
+              (st?.bold ? 1 : 0) +
+              (st?.shade ? 2 : 0);
           row +=
             '<c r="' +
             id +
@@ -188,6 +191,38 @@ export async function officeBlob(d) {
       valign: "top",
       fit: "shrink",
     });
+    for (const o of s.objects || []) {
+      const options = {
+        x: (o.x * 40) / 3,
+        y: o.y * 7.5,
+        w: (o.w * 40) / 3,
+        h: o.h * 7.5,
+        objectName: "Luma-" + o.type,
+      };
+      page.addText(o.text, {
+        ...options,
+        shape: o.type === "label" ? "rect" : o.type,
+        fill:
+          o.type === "label"
+            ? { transparency: 100 }
+            : { color: o.color.slice(1) },
+        color: o.type === "label" ? o.color.slice(1) : "FFFFFF",
+        align: "center",
+        valign: "middle",
+        fontSize: 19,
+        fit: "shrink",
+        margin: 0,
+      });
+    }
+    if (s.drawing)
+      page.addImage({
+        objectName: "Luma-ink",
+        data: s.drawing.src,
+        x: 0,
+        y: 0,
+        w: 40 / 3,
+        h: 7.5,
+      });
   }
   return new Blob(
     [await deck.write({ outputType: "arraybuffer", compression: true })],
@@ -288,7 +323,7 @@ export async function importOffice(file) {
     filter: (entry) => {
       if (
         !/^(?:word|ppt)\/media\/[\w.-]+\.(?:png|jpe?g)$/i.test(entry.name) &&
-        !/^(word\/(?:_rels\/)?document|xl\/(sharedStrings|styles|workbook|_rels\/workbook|worksheets\/sheet\d+)|ppt\/(?:slides\/(?:_rels\/)?slide\d+|notesSlides\/notesSlide\d+|(?:_rels\/)?presentation))\.xml(?:\.rels)?$/.test(
+        !/^(word\/(?:(?:_rels\/)?document|(?:header|footer)\d+)|xl\/(sharedStrings|styles|workbook|_rels\/workbook|worksheets\/sheet\d+)|ppt\/(?:slides\/(?:_rels\/)?slide\d+|notesSlides\/notesSlide\d+|(?:_rels\/)?presentation))\.xml(?:\.rels)?$/.test(
           entry.name,
         )
       )
@@ -343,7 +378,39 @@ export async function importOffice(file) {
   if (ext === "docx") {
     const path = "word/document.xml",
       doc = read(path);
-    d.rich = readWord(doc, all, await pictures(doc, relationships(path)));
+    const rels = relationships(path);
+    d.rich = readWord(doc, all, await pictures(doc, rels));
+    // Luma has one page style per document. Read the default section only.
+    const section = all(doc, "sectPr").at(-1);
+    if (section) {
+      const ns = section.namespaceURI;
+      for (const kind of ["header", "footer"]) {
+        const ref = all(section, kind + "Reference").find(
+          (el) => el.getAttributeNS(ns, "type") === "default",
+        );
+        if (!ref) continue;
+        const part = rels.get(ref.getAttributeNS(relNamespace, "id"));
+        if (!part || !files[part]) continue;
+        const body = read(part);
+        d[kind] = text(body).trimEnd();
+        if (kind === "footer")
+          d.pages =
+            all(body, "instrText").some((el) =>
+              /\bPAGE\b/i.test(el.textContent),
+            ) ||
+            all(body, "fldSimple").some((el) =>
+              /\bPAGE\b/i.test(el.getAttributeNS(ns, "instr")),
+            );
+      }
+      const left = all(section, "pgMar")[0]?.getAttributeNS(ns, "left");
+      const mm = Math.round((+left * 25.4) / 1440);
+      if ([10, 20, 25, 30].includes(mm)) d.margin = mm;
+      const line = all(doc, "spacing").find((el) =>
+        el.hasAttributeNS(ns, "line"),
+      );
+      const spacing = Number(line?.getAttributeNS(ns, "line")) / 240;
+      if ([1, 1.15, 1.5, 2].includes(spacing)) d.spacing = spacing;
+    }
   }
   if (ext === "xlsx") {
     const shared = files["xl/sharedStrings.xml"]
@@ -378,6 +445,9 @@ export async function importOffice(file) {
           const font = all(fonts, "font")[+style.getAttribute("fontId")];
           sheet.styles[c.getAttribute("r")] = {
             bold: !!font && !!all(font, "b").length,
+            format: [2, 10, 3].includes(+style.getAttribute("numFmtId"))
+              ? +style.getAttribute("numFmtId")
+              : 0,
             shade: +style.getAttribute("fillId") > 1,
           };
         }
@@ -411,9 +481,43 @@ export async function importOffice(file) {
     for (const path of paths) {
       const slide = read(path),
         rels = relationships(path);
-      const shapes = all(slide, "sp").map((shape) =>
-        all(shape, "p").map(text).join("\n"),
-      );
+      const objects = [];
+      const shapes = all(slide, "sp")
+        .filter((shape) => {
+          const kind = all(shape, "cNvPr")[0]
+            ?.getAttribute("name")
+            ?.match(/^Luma-(ellipse|rect|label)$/)?.[1];
+          const off = all(shape, "off")[0],
+            ext = all(shape, "ext")[0];
+          if (!kind || !off || !ext) return true;
+          const x = +off.getAttribute("x") / 12192000,
+            y = +off.getAttribute("y") / 6858000,
+            w = +ext.getAttribute("cx") / 12192000,
+            h = +ext.getAttribute("cy") / 6858000;
+          if (!(
+            x >= 0 &&
+            y >= 0 &&
+            w > 0 &&
+            h > 0 &&
+            x + w <= 1.001 &&
+            y + h <= 1.001
+          ))
+            return true;
+          const rgb = all(shape, "srgbClr")[
+            kind === "label" ? all(shape, "srgbClr").length - 1 : 0
+          ]?.getAttribute("val");
+          objects.push({
+            type: kind,
+            x,
+            y,
+            w,
+            h,
+            color: /^[a-f0-9]{6}$/i.test(rgb) ? "#" + rgb : "#4682ba",
+            text: text(shape),
+          });
+          return false;
+        })
+        .map((shape) => all(shape, "p").map(text).join("\n"));
       const [title, ...body] = shapes;
       const bg = all(slide, "bg")[0],
         rgb = bg && all(bg, "srgbClr")[0]?.getAttribute("val");
@@ -427,7 +531,27 @@ export async function importOffice(file) {
         );
         if (shape) notes = all(shape, "p").map(text).join("\n");
       }
-      const image = (await pictures(slide, rels)).values().next().value;
+      let image, drawing;
+      for (const pic of all(slide, "pic")) {
+        if (all(pic, "cNvPr")[0]?.getAttribute("name") === "Luma-ink") {
+          const file =
+            files[
+              rels.get(
+                all(pic, "blip")[0]?.getAttributeNS(relNamespace, "embed"),
+              )
+            ];
+          if (file) {
+            const bitmap = await createImageBitmap(new Blob([file]));
+            const layer = document.createElement("canvas");
+            layer.width = 1440;
+            layer.height = 810;
+            layer.getContext("2d").drawImage(bitmap, 0, 0, 1440, 810);
+            bitmap.close();
+            drawing = { src: layer.toDataURL(), strokes: [], flat: true };
+          }
+        } else if (!image)
+          image = (await pictures(pic, rels)).values().next().value;
+      }
       const titleShape = all(slide, "sp")[0],
         ink = titleShape && all(titleShape, "srgbClr")[0]?.getAttribute("val");
       const center =
@@ -436,6 +560,8 @@ export async function importOffice(file) {
         title: title || "",
         body: body.join("\n"),
         notes,
+        objects,
+        drawing,
         image,
         center,
         ink: /^[a-f0-9]{6}$/i.test(ink) ? "#" + ink : "#ffffff",

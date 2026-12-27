@@ -9,7 +9,13 @@ import {
   historyFor,
   toast,
 } from "./common";
-import { calculator, cell } from "./formulas";
+import {
+  calculator,
+  cell,
+  shiftFormula,
+  renameReferences,
+  functionNames,
+} from "./formulas";
 export function workbook(d, change) {
   if (!d.sheets)
     d.sheets = [{ name: "Лист 1", cells: d.cells, rows: d.rows, cols: d.cols }];
@@ -37,6 +43,8 @@ export function workbook(d, change) {
       '<nav class="ribbon">' +
       button("undo", "undo-2", "Отменить") +
       button("redo", "redo-2", "Повторить") +
+      button("range", "pen-tool", "Выделять диапазон") +
+      '<button id="dataTools">Данные</button><select aria-label="Формат чисел" id="numberFormat"><option value="0">Общий</option><option value="2">0,00</option><option value="10">Проценты</option><option value="3">Тысячи</option></select>' +
       '<button id="sum">ƒx Формулы</button>' +
       button("chart", "chart-column", "Диаграмма по столбцу") +
       button("bold", "bold", "Полужирный") +
@@ -64,7 +72,19 @@ export function workbook(d, change) {
       "</nav>";
     const table = $("tbody"),
       bar = $("#formula");
-    let calc = calculator(cells);
+    let calc = calculator(cells, d.sheets),
+      range = [selected],
+      rangeMode = false;
+    function display(k) {
+      const x = calc(k),
+        fmt = sheet.styles[k]?.format;
+      if (!fmt || x === "" || !Number.isFinite(+x)) return x;
+      return (+x).toLocaleString("ru-RU", {
+        style: fmt === 10 ? "percent" : "decimal",
+        minimumFractionDigits: fmt === 3 ? 0 : 2,
+        maximumFractionDigits: fmt === 3 ? 0 : 2,
+      });
+    }
     for (let r = 0; r < rows; r++) {
       const tr = table.insertRow();
       tr.innerHTML = "<th>" + (r + 1) + "</th>";
@@ -73,7 +93,7 @@ export function workbook(d, change) {
           i = document.createElement("input");
         i.id = key;
         i.setAttribute("aria-label", key);
-        i.value = calc(key);
+        i.value = display(key);
         i.autocomplete = "off";
         tr.insertCell().append(i);
         style(key);
@@ -85,6 +105,9 @@ export function workbook(d, change) {
       el.style.background = sheet.styles[k]?.shade ? "#c5f4df" : "";
     }
     function select(k) {
+      for (const id of range) $("#" + id)?.classList.remove("inRange");
+      range = [k];
+      $("#numberFormat").value = sheet.styles[k]?.format || 0;
       $("#" + selected)?.classList.remove("current");
       selected = k;
       $("#" + k).classList.add("current");
@@ -92,10 +115,10 @@ export function workbook(d, change) {
       bar.value = cells[k] || "";
     }
     function recalc() {
-      calc = calculator(cells);
+      calc = calculator(cells, d.sheets);
       for (const k in cells)
         if (cells[k].startsWith("=") || k === selected)
-          $("#" + k).value = calc(k);
+          $("#" + k).value = display(k);
     }
     let editing = false;
     function edit(value) {
@@ -158,14 +181,155 @@ export function workbook(d, change) {
     select(selected);
     click("undo", history.undo);
     click("redo", history.redo);
+    function format(attr, value) {
+      history.checkpoint();
+      for (const k of range) {
+        (sheet.styles[k] ??= {})[attr] = value;
+        style(k);
+        $("#" + k).value = display(k);
+      }
+      change();
+    }
     for (const attr of ["bold", "shade"])
-      click(attr, () => {
-        history.checkpoint();
-        const s = (sheet.styles[selected] ??= {});
-        s[attr] = !s[attr];
-        style(selected);
-        change();
+      click(attr, () => format(attr, !sheet.styles[selected]?.[attr]));
+    $("#numberFormat").onchange = (e) => format("format", +e.target.value);
+    const rc = (k) => [+k.slice(1) - 1, k.charCodeAt(0) - 65];
+    let drag;
+    function extend(end) {
+      const [a, b] = rc(selected),
+        [y, x] = rc(end);
+      for (const k of range) $("#" + k).classList.remove("inRange");
+      range = [];
+      for (let i = Math.min(a, y); i <= Math.max(a, y); i++)
+        for (let j = Math.min(b, x); j <= Math.max(b, x); j++) {
+          const k = cell(i, j);
+          range.push(k);
+          $("#" + k).classList.add("inRange");
+        }
+      $("#address").textContent =
+        range.length > 1 ? range[0] + ":" + range.at(-1) : selected;
+    }
+    click("range", () => {
+      rangeMode = !rangeMode;
+      table.classList.toggle("selectRange", rangeMode);
+      $("#range").classList.toggle("primary", rangeMode);
+      if (rangeMode) toast("Проведите по ячейкам и откройте «Данные»");
+    });
+    table.onpointerdown = (e) => {
+      if (!rangeMode || !e.target.matches("input") || drag != null) return;
+      e.preventDefault();
+      document.activeElement.blur();
+      select(e.target.id);
+      drag = e.pointerId;
+      table.setPointerCapture(drag);
+    };
+    table.onpointermove = (e) => {
+      if (e.pointerId !== drag) return;
+      const target = document.elementFromPoint(e.clientX, e.clientY);
+      if (target?.matches("td input") && table.contains(target))
+        extend(target.id);
+    };
+    table.onlostpointercapture = () => (drag = null);
+    table.addEventListener(
+      "click",
+      (e) => {
+        if (rangeMode) e.preventDefault();
+      },
+      true,
+    );
+    const apply = (updates) => {
+      history.checkpoint();
+      for (const [id, value, style] of updates) {
+        if (value) cells[id] = value;
+        else delete cells[id];
+        if (style) sheet.styles[id] = { ...style };
+        else delete sheet.styles[id];
+      }
+      modal.close();
+      grid();
+      change();
+      $("#" + selected).scrollIntoView({ inline: "nearest", block: "nearest" });
+    };
+    click("dataTools", () => {
+      const ns = range
+        .map(calc)
+        .filter((v) => v !== "" && Number.isFinite(+v))
+        .map(Number);
+      dialog(`<h3>${$("#address").textContent}</h3>
+        <small>Чисел — ${ns.length} · Сумма — ${ns.reduce((x, y) => x + y, 0).toLocaleString("ru-RU")}</small>
+        <button id="fillRange" class="primary">Заполнить из первой ячейки</button>
+        <button id="clearRange">Очистить значения</button>
+        <p>Сортировка диапазона по ${selected[0]}</p>
+        <button id="asc">По возрастанию</button><button id="desc">По убыванию</button>
+        <p>Фильтр столбца ${selected[0]}</p>
+        <input id="filterRows" placeholder="Строка содержит"><button id="showRows">Применить фильтр</button><button id="resetRows">Показать все</button>`);
+      for (const id of ["asc", "desc", "fillRange"])
+        $("#" + id).disabled = range.length === 1;
+      click("fillRange", () => {
+        const first = range[0],
+          [y, x] = rc(first);
+        apply(
+          range.map((k) => {
+            const [r, c] = rc(k);
+            return [
+              k,
+              shiftFormula(cells[first], r - y, c - x),
+              sheet.styles[first],
+            ];
+          }),
+        );
       });
+      click("clearRange", () =>
+        apply(range.map((k) => [k, "", sheet.styles[k]])),
+      );
+      for (const id of ["asc", "desc"])
+        click(id, () => {
+          const start = rc(range[0])[0],
+            order = [...new Set(range.map((k) => rc(k)[0]))];
+          const value = (r) => String(calc(selected[0] + (r + 1)));
+          order.sort((a, b) => {
+            const v = value(a),
+              w = value(b);
+            if (!v || !w) return +!v - +!w;
+            const cmp =
+              Number.isFinite(+v) && Number.isFinite(+w)
+                ? +v - +w
+                : v.localeCompare(w, "ru", { numeric: true });
+            return id === "asc" ? cmp : -cmp;
+          });
+          apply(
+            range.map((k) => {
+              const [r, c] = rc(k),
+                src = order[r - start],
+                from = cell(src, c);
+              return [
+                k,
+                shiftFormula(cells[from], r - src, 0),
+                sheet.styles[from],
+              ];
+            }),
+          );
+        });
+      for (const key of ["showRows", "resetRows"])
+        click(key, () => {
+          const q =
+            key === "resetRows"
+              ? ""
+              : $("#filterRows").value.trim().toLowerCase();
+          Array.from(table.rows).forEach(
+            (row, i) =>
+              (row.hidden =
+                !!q &&
+                !String(calc(selected[0] + (i + 1)))
+                  .toLowerCase()
+                  .includes(q)),
+          );
+          $("#dataTools").textContent = q
+            ? "Фильтр · " + selected[0]
+            : "Данные";
+          modal.close();
+        });
+    });
     for (const [id, key, max] of [
       ["row", "rows", 500],
       ["col", "cols", 26],
@@ -220,6 +384,7 @@ export function workbook(d, change) {
         );
         click("confirm", () => {
           history.checkpoint();
+          renameReferences(d.sheets, sheet.name, null);
           d.sheets.splice(index, 1);
           index = Math.min(index, d.sheets.length - 1);
           selected = "A1";
@@ -239,6 +404,7 @@ export function workbook(d, change) {
         )
           return ($("#error").textContent = "Выберите другое имя");
         history.checkpoint();
+        renameReferences(d.sheets, sheet.name, v);
         sheet.name = v;
         modal.close();
         grid();
@@ -254,19 +420,7 @@ export function workbook(d, change) {
     );
     $("#sheet" + index).scrollIntoView({ inline: "nearest", block: "nearest" });
     click("sum", () => {
-      const names = [
-        "SUM",
-        "AVERAGE",
-        "COUNT",
-        "MIN",
-        "MAX",
-        "ROUND",
-        "IF",
-        "ABS",
-        "SQRT",
-        "PRODUCT",
-        "POWER",
-      ];
+      const names = functionNames;
       dialog(
         "<p>Формула в " +
           selected +
@@ -274,7 +428,7 @@ export function workbook(d, change) {
           names
             .map((n) => '<button id="fn' + n + '">' + n + "</button>")
             .join("") +
-          "</div><p>Примеры</p>=A1*B1+10<br>=СУММ(A1:A5)<br>=IF(B2>0,1,0)",
+          "</div><p>Примеры</p>=A1*B1+10<br>=СУММ(A1:A5)<br>=IF(B2>0,1,0)<br>=СУММ('Лист 1'!A1:A5)",
       );
       names.forEach((n) =>
         click("fn" + n, () => {

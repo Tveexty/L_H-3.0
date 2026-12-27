@@ -25,7 +25,8 @@ for p in items:
     if p['id'] == 'connect':
         old = root/'LumaConnect_Android/LumaConnect_H26.12.9.apk'
     elif p['id'] in ('office_suite', 'cut_studio', 'code_studio'):
-        old = root/'builds/mobile-1.0.0'/p['file']
+        check_upgrade(metadata(root/'builds/mobile-1.0.0'/p['file']), actual)
+        old = root/'builds/mobile-1.1.0'/p['file']
     else:
         version = '1.5.2' if p['packageName'] == 'os.luma.preview.store' else '1.5.0'
         old = root/('builds/android-preview-'+version)/p['file']
@@ -103,6 +104,16 @@ with sync_playwright() as pl:
                         page.wait_for_function('n=>calls.length===n && !busy', arg=i)
                         call = page.evaluate('calls.at(-1)')
                         assert call['pkg'] == available[app]['packageName'] and call['hash'] == available[app]['hash']
+                    if platform == 'android':
+                        for i, app in enumerate(('office_suite','cut_studio','code_studio'), 3):
+                            page.evaluate("""app=>storeAction('download',packages.findIndex(p=>
+                                p.platform===host.platform && p.id===app))""", app)
+                            page.wait_for_function('n=>calls.length===n && !busy', arg=i)
+                            call = page.evaluate('calls.at(-1)')
+                            expected = available[app]
+                            assert (call['pkg'],call['hash'],call['size']) == (
+                                expected['packageName'],expected['hash'],expected['size'])
+                        print('PASS regular Android Store 1.4 downloads all three editors')
                     print('PASS', device, 'regular Store 1.4 side-by-side browser and store')
                 else:
                     assert page.evaluate('availableUpdates().length') == len(available)

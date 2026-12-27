@@ -1,3 +1,6 @@
+import { withDuration } from "./webm";
+import { tools, wireTools } from "./clip-tools";
+import { envelope } from "./motion";
 import { duration, dimensions, compose, controls } from "./compositor";
 import {
   $,
@@ -61,7 +64,12 @@ async function importClips(files) {
       await load(v, blob);
       if (!Number.isFinite(v.duration) || v.duration < 0.2)
         throw Error("Нужен клип длительностью от 0,2 с");
+      const poster = document.createElement("canvas");
+      poster.width = 164;
+      poster.height = 92;
+      poster.getContext("2d").drawImage(v, 0, 0, poster.width, poster.height);
       out.push({
+        poster: poster.toDataURL("image/jpeg", 0.76),
         blob,
         name: file.name,
         start: 0,
@@ -78,6 +86,62 @@ async function importClips(files) {
     }
   }
   return out;
+}
+async function picture(data) {
+  if (!data) return null;
+  const image = new Image();
+  image.src = data.src;
+  await image.decode();
+  return image;
+}
+function createInset() {
+  const video = document.createElement("video");
+  video.playsInline = true;
+  video.preload = "auto";
+  video.muted = true;
+  return video;
+}
+// Anchor the second video to the source timeline across splits and trims.
+function insetTime(c, at) {
+  return at - c.inset.origin;
+}
+async function positionInset(inset, c, at) {
+  const t = Math.max(0, Math.min(insetTime(c, at), inset.duration - 0.01));
+  if (Math.abs(t - inset.currentTime) < 0.002 && !inset.seeking) return;
+  const done = ready(inset, "seeked");
+  inset.currentTime = t;
+  await done;
+}
+async function lastFrame(clip, canvas) {
+  const video = document.createElement("video");
+  video.muted = true;
+  const inset = clip.inset ? createInset() : null;
+  try {
+    await load(video, clip.blob);
+    const done = ready(video, "seeked");
+    video.currentTime = Math.max(clip.start, clip.end - 0.04);
+    await done;
+    if (inset) {
+      await load(inset, clip.inset.blob);
+      await positionInset(inset, clip, video.currentTime);
+    }
+    const still = document.createElement("canvas");
+    still.width = canvas.width;
+    still.height = canvas.height;
+    compose(
+      still.getContext("2d"),
+      video,
+      clip,
+      await picture(clip.overlay),
+      await picture(clip.drawing),
+      null,
+      inset,
+    );
+    return still;
+  } finally {
+    release(video);
+    if (inset) release(inset);
+  }
 }
 let dispose = () => {};
 library({
@@ -106,9 +170,19 @@ library({
       frame,
       active,
       loading = false;
+    const inset = createInset();
+    let insetBlob;
+    function clearInset() {
+      inset.onseeked = null;
+      if (inset.src) release(inset);
+      insetBlob = null;
+    }
     const track = new Audio();
     track.preload = "auto";
     let overlay = null,
+      drawing,
+      previous,
+      syncTools,
       trackGain,
       trackBlob;
     const history = historyFor(
@@ -122,6 +196,7 @@ library({
             music: null,
             ratio: "auto",
             quality: 720,
+            fps: 30,
             musicVolume: 0.4,
             musicOffset: 0,
           },
@@ -138,6 +213,7 @@ library({
       '<div class="cut"><section class="player"><nav>' +
       button("undo", "undo-2", "Отменить") +
       button("redo", "redo-2", "Повторить") +
+      '<select id="fps" aria-label="Кадров в секунду"><option value="24">24 FPS</option><option value="25">25 FPS</option><option value="30">30 FPS</option><option value="60">60 FPS</option></select>' +
       '<select id="ratio" aria-label="Пропорции"><option value="auto">Авто</option><option>16:9</option><option>9:16</option><option>1:1</option></select><select id="quality" aria-label="Качество"><option value="720">720p</option><option value="1080">1080p</option></select></nav><video playsinline preload="auto"></video><canvas width="1280" height="720"></canvas><div class="row">' +
       button("play", "play", "Воспроизвести") +
       '<input type="range" aria-label="Позиция" id="seek" min="0" step="0.01" value="0"><small id="time"></small></div></section><section class="tracks"><div class="row">' +
@@ -151,10 +227,20 @@ library({
     function paint() {
       const c = active;
       if (!c || v.readyState < 2) return;
-      compose(g, v, c, overlay);
+      compose(g, v, c, overlay, drawing, previous, inset);
+      if (!mode) syncTools?.();
       seek.value = position();
       $("#time").textContent = time(position()) + " / " + time(total());
-      if (gain) gain.gain.value = c.muted ? 0 : (c.volume ?? 1);
+      if (gain)
+        gain.gain.value = c.muted
+          ? 0
+          : (c.volume ?? 1) *
+            envelope(
+              (v.currentTime - c.start) / (c.speed || 1),
+              duration(c),
+              c.audioIn,
+              c.audioOut,
+            );
     }
     function position() {
       return (
@@ -167,10 +253,10 @@ library({
       canvas.style.aspectRatio = canvas.width + "/" + canvas.height;
       paint();
     }
-    for (const key of ["quality", "ratio"]) {
+    for (const key of ["quality", "ratio", "fps"]) {
       $("#" + key).onchange = (e) => {
         history.checkpoint();
-        d[key] = key === "quality" ? +e.target.value : e.target.value;
+        d[key] = key === "ratio" ? e.target.value : +e.target.value;
         resize();
         change();
       };
@@ -250,24 +336,51 @@ library({
     async function select(i, at) {
       const c = d.clips[i];
       index = i;
+      previous = null;
+      if (
+        insetBlob !== c.inset?.blob ||
+        (i && c.transition && c.transition !== "none")
+      )
+        clearInset();
       if (c !== active) {
         release(v);
         active = null;
         await load(v, c.blob);
-        overlay = null;
-        if (c.overlay) {
-          overlay = new Image();
-          overlay.src = c.overlay.src;
-          await overlay.decode();
-        }
         active = c;
       }
+      [overlay, drawing, previous] = await Promise.all([
+        picture(c.overlay),
+        picture(c.drawing),
+        i > 0 && c.transition && c.transition !== "none"
+          ? lastFrame(d.clips[i - 1], canvas)
+          : null,
+      ]);
+      if (c.inset && insetBlob !== c.inset.blob) {
+        await load(inset, c.inset.blob);
+        insetBlob = c.inset.blob;
+      }
       v.playbackRate = c.speed || 1;
-      if (gain) gain.gain.value = c.muted ? 0 : (c.volume ?? 1);
+      inset.playbackRate = v.playbackRate;
+      if (gain)
+        gain.gain.value = c.muted
+          ? 0
+          : (c.volume ?? 1) *
+            envelope(
+              (v.currentTime - c.start) / (c.speed || 1),
+              duration(c),
+              c.audioIn,
+              c.audioOut,
+            );
       else v.muted = c.muted;
       seek.min = 0;
       seek.max = total();
       await seekTo(at ?? c.start);
+      if (c.inset) {
+        await positionInset(inset, c, v.currentTime);
+        inset.onseeked = () => {
+          if (alive && !mode) paint();
+        };
+      }
       document
         .querySelectorAll(".timeline button")
         .forEach((b, i) => b.classList.toggle("active", index === i));
@@ -303,6 +416,8 @@ library({
     }
     async function render(at) {
       if (!alive) return;
+      syncTools = null;
+      $("#fps").value = d.fps || 30;
       $("#ratio").value = d.ratio || "auto";
       $("#quality").value = d.quality || 720;
       audioTrack();
@@ -325,16 +440,26 @@ library({
             "</small></button>",
         )
         .join("");
-      d.clips.forEach((x, n) =>
+      d.clips.forEach((x, n) => {
+        if (x.poster) {
+          const b = $("#clip" + n);
+          b.style.backgroundImage =
+            'linear-gradient(110deg, #121020ea, #1c11336b), url("' +
+            x.poster +
+            '")';
+          b.style.backgroundSize = "cover";
+          b.style.backgroundPosition = "center";
+        }
         click("clip" + n, () => {
           index = n;
           return render();
-        }),
-      );
+        });
+      });
       if (!c) {
         $("#time").textContent = "";
         seek.value = 0;
         seek.disabled = true;
+        clearInset();
         release(v);
         active = null;
         g.clearRect(0, 0, canvas.width, canvas.height);
@@ -346,6 +471,7 @@ library({
       }
       resize();
       $("#controls").innerHTML =
+        tools() +
         '<div class="row"><small class="grow" id="limits"></small>' +
         button("split", "scissors", "Разрезать") +
         button("up", "arrow-up", "Раньше") +
@@ -374,6 +500,28 @@ library({
         lock();
       }
       refresh();
+      syncTools = wireTools({
+        clip: c,
+        canvas,
+        v,
+        overlay,
+        inset,
+        fps: () => d.fps || 30,
+        history,
+        change,
+        paint,
+        render,
+        seekTo,
+        locked: () => !!mode || loading || !alive,
+      });
+      $("#transition").value = c.transition || "none";
+      $("#transition").closest("details").hidden = index === 0;
+      $("#transition").onchange = async (e) => {
+        history.checkpoint();
+        c.transition = e.target.value;
+        change();
+        await render(c.start);
+      };
       click("copy", () => {
         history.checkpoint();
         d.clips.splice(++index, 0, { ...c });
@@ -412,9 +560,46 @@ library({
           change();
           return render();
         });
+      click("videoLayer", () =>
+        choose("video/*", false, async (files) => {
+          const [clip] = await importClips(files);
+          if (!alive || active !== c) return;
+          history.checkpoint();
+          c.inset = { name: clip.name, blob: clip.blob, origin: c.start };
+          change();
+          await render(c.start);
+        }),
+      );
+      if (c.inset) {
+        $("#layerName").textContent = c.inset.name;
+        click("layerStart", () => {
+          history.checkpoint();
+          c.inset = { ...c.inset, origin: v.currentTime };
+          change();
+          return render(v.currentTime);
+        });
+        click("layerRemove", () => {
+          history.checkpoint();
+          delete c.inset;
+          change();
+          return render(v.currentTime);
+        });
+      }
       const defaults = {
+        insetX: 0.95,
+        insetY: 0.05,
+        insetSize: 0.35,
+        insetAlpha: 1,
         volume: 1,
-        zoom: 1,
+        light: 0,
+        contrast: 0,
+        saturation: 0,
+        smooth: false,
+        transitionLength: 0.4,
+        audioIn: 0,
+        audioOut: 0,
+        inkStart: 0,
+        inkEnd: 1,
         speed: 1,
         fade: false,
         push: false,
@@ -442,6 +627,10 @@ library({
             : typeof initial === "number"
               ? +el.value
               : el.value;
+          if (key === "inkStart")
+            el.value = c[key] = Math.min(c[key], (c.inkEnd ?? 1) - 0.01);
+          if (key === "inkEnd")
+            el.value = c[key] = Math.max(c[key], (c.inkStart ?? 0) + 0.01);
           if (key === "inText")
             el.value = c[key] = Math.min(c[key], (c.outText ?? 1) - 0.01);
           if (key === "outText")
@@ -451,6 +640,8 @@ library({
         };
         el.onchange = () => {
           changed = false;
+          if (el.type === "number")
+            el.value = c[key] = Math.max(+el.min, Math.min(+el.max, c[key]));
           change();
         };
       }
@@ -473,7 +664,7 @@ library({
         if (pos < c.start + 0.15 || pos > c.end - 0.15)
           return toast("Выберите позицию внутри клипа");
         history.checkpoint();
-        d.clips.splice(++index, 0, { ...c, start: pos });
+        d.clips.splice(++index, 0, { ...c, start: pos, transition: "none" });
         c.end = pos;
         change();
         return render();
@@ -524,7 +715,12 @@ library({
         };
       }
     }
-    v.onseeked = paint;
+    v.onseeked = () => {
+      if (!alive || !active) return;
+      if (!loading && !mode && active.inset && insetBlob === active.inset.blob)
+        positionInset(inset, active, v.currentTime).catch(problem);
+      paint();
+    };
     let requested = null,
       scrubbing = false;
     seek.oninput = async () => {
@@ -568,6 +764,7 @@ library({
     function stop() {
       token++;
       v.pause();
+      inset.pause();
       track.pause();
     }
     async function run(record) {
@@ -605,16 +802,20 @@ library({
               "Этот WebView не поддерживает запись. Обновите Android System WebView.",
             );
           const mimeType = [
-            "video/mp4;codecs=avc1.42E028,mp4a.40.2",
+            d.fps === 60
+              ? "video/mp4;codecs=avc1.42E02A,mp4a.40.2"
+              : "video/mp4;codecs=avc1.42E028,mp4a.40.2",
             "video/webm;codecs=vp8,opus",
             "video/webm",
           ].find((t) => MediaRecorder.isTypeSupported(t));
           if (!mimeType) throw Error("Нет поддерживаемого видеокодека");
-          stream = canvas.captureStream(30);
+          stream = canvas.captureStream(d.fps || 30);
           stream.addTrack(mix.stream.getAudioTracks()[0].clone());
           recorder = new MediaRecorder(stream, {
             mimeType,
-            videoBitsPerSecond: d.quality === 1080 ? 8500000 : 4500000,
+            videoBitsPerSecond:
+              (d.quality === 1080 ? 8500000 : 4500000) *
+              (d.fps === 60 ? 1.6 : 1),
           });
           recorder.ondataavailable = (e) => {
             if (e.data.size) parts.push(e.data);
@@ -650,6 +851,15 @@ library({
                 no(Error(mediaError));
                 return;
               }
+              if (active.inset && token === id) {
+                if (inset.error) return no(Error(mediaError));
+                const at = insetTime(active, v.currentTime);
+                if (at >= 0 && at < inset.duration) {
+                  if (!inset.seeking && Math.abs(inset.currentTime - at) > 0.12)
+                    inset.currentTime = at;
+                  if (inset.paused && !inset.ended) inset.play().catch(no);
+                }
+              }
               paint();
               if (
                 d.music &&
@@ -667,6 +877,7 @@ library({
                 d.clips.length;
               if (token !== id || v.ended || v.currentTime >= active.end) {
                 v.pause();
+                inset.pause();
                 track.pause();
                 ok();
                 return;
@@ -686,13 +897,16 @@ library({
               type: mp4 ? "video/mp4" : "video/webm",
             });
             if (output.size < 1024) throw Error("Видео не записано");
-            await save(d.title + (mp4 ? ".mp4" : ".webm"), output);
+            // MediaRecorder often omits WebM duration, breaking subsequent import.
+            const movie = mp4 ? output : await withDuration(output, total());
+            await save(d.title + (mp4 ? ".mp4" : ".webm"), movie);
           }
         }
       } finally {
         if (recorder && recorder.state !== "inactive") recorder.stop();
         stream?.getTracks().forEach((t) => t.stop());
         v.pause();
+        inset.pause();
         track.pause();
         native("sleep");
         mode = "";
@@ -723,6 +937,7 @@ library({
       stop();
       cancelAnimationFrame(frame);
       release(v);
+      clearInset();
       release(track);
       ctx?.close();
       document.removeEventListener("visibilitychange", pause);

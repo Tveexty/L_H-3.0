@@ -1,3 +1,4 @@
+import { drawInk } from "./ink";
 import { Editor } from "@tiptap/core";
 import StarterKit from "@tiptap/starter-kit";
 import { TableKit } from "@tiptap/extension-table";
@@ -15,8 +16,22 @@ import {
   TableCell,
   WidthType,
   ImageRun,
+  Header,
+  Footer,
+  PageNumber,
 } from "docx";
-import { $, button, click, choose, photo, icons } from "./common";
+import {
+  $,
+  button,
+  click,
+  choose,
+  photo,
+  icons,
+  dialog,
+  modal,
+  esc,
+  toast,
+} from "./common";
 
 const paragraph = (text, marks, align) => ({
   type: "paragraph",
@@ -50,8 +65,12 @@ export function write(d, change) {
     '<div id="print"></div><nav class="ribbon">' +
     button("undo", "undo-2", "Отменить") +
     button("redo", "redo-2", "Повторить") +
+    button("sketch", "pen-tool", "Рисунок пером") +
+    button("find", "search", "Найти и заменить") +
+    button("pageSetup", "settings-2", "Разметка страницы") +
     '<select id="kind" aria-label="Стиль"><option value="0">Обычный</option><option value="1">Заголовок 1</option><option value="2">Заголовок 2</option><option value="3">Заголовок 3</option></select>' +
-    '<select id="size" aria-label="Кегль">' +
+    '<select id="family" aria-label="Шрифт"><option>Arial</option><option>Georgia</option><option>Times New Roman</option><option>Courier New</option><option>Verdana</option><option>Calibri</option></select>' +
+    '<select id="size"  aria-label="Кегль">' +
     sizes.map((n) => "<option>" + n + "</option>").join("") +
     "</select>" +
     Object.entries(styles)
@@ -100,6 +119,8 @@ export function write(d, change) {
         : editor.isActive(active[k] || k);
       $("#" + k).classList.toggle("primary", on);
     }
+    $("#family").value =
+      editor.getAttributes("textStyle").fontFamily || "Arial";
     $("#kind").value = editor.getAttributes("heading").level || 0;
     $("#size").value =
       parseFloat(editor.getAttributes("textStyle").fontSize) || 13;
@@ -163,6 +184,96 @@ export function write(d, change) {
     click("align-" + align, () => run().setTextAlign(align).run());
   for (const b of document.querySelectorAll("nav button"))
     b.onmousedown = (e) => e.preventDefault();
+  $("#family").onchange = (e) => run().setFontFamily(e.target.value).run();
+  click("sketch", () =>
+    drawInk({
+      title: "Рисунок в тексте",
+      apply: (img) => {
+        if (img && !editor.isDestroyed)
+          run()
+            .setImage({ src: img.src, width: img.width, height: img.height })
+            .run();
+      },
+    }),
+  );
+  click("find", () => {
+    dialog(`<h3>Найти и заменить</h3><input id="needle" placeholder="Найти"><input id="replacement" placeholder="Заменить на">
+    <label><input type="checkbox" id="matchCase"> Учитывать регистр</label>
+    <small id="count"></small><button id="findNext">К следующему</button><button class="primary" id="replaceAll">Заменить все</button>`);
+    const needle = $("#needle");
+    needle.value = editor.state.doc
+      .textBetween(editor.state.selection.from, editor.state.selection.to, " ")
+      .slice(0, 120);
+    const matches = () => {
+      const hits = [],
+        adjust = (t) => ($("#matchCase").checked ? t : t.toLowerCase()),
+        q = adjust(needle.value);
+      if (q)
+        editor.state.doc.descendants((node, pos) => {
+          if (!node.isTextblock) return;
+          const text = adjust(node.textBetween(0, node.content.size, "", "\n"));
+          for (
+            let i = text.indexOf(q);
+            i >= 0;
+            i = text.indexOf(q, i + q.length)
+          ) {
+            hits.push({ from: pos + 1 + i, to: pos + 1 + i + q.length });
+          }
+          return false;
+        });
+      $("#count").textContent = "Совпадений — " + hits.length;
+      return hits;
+    };
+    needle.oninput = $("#matchCase").onchange = matches;
+    matches();
+    needle.focus();
+    click("findNext", () => {
+      const all = matches(),
+        next = all.find((x) => x.from >= editor.state.selection.to) || all[0];
+      if (!next) return;
+      modal.close();
+      run().setTextSelection(next).scrollIntoView().run();
+    });
+    click("replaceAll", () => {
+      const all = matches(),
+        replacement = $("#replacement").value;
+      if (!all.length) return;
+      const tr = editor.state.tr;
+      for (const { from, to } of all.reverse())
+        tr.insertText(replacement, from, to);
+      modal.close();
+      editor.view.dispatch(tr);
+      toast("Заменено — " + all.length);
+    });
+  });
+  function pageStyle() {
+    $(".paper").style.lineHeight = d.spacing || 1.5;
+    $(".paper").style.paddingInline =
+      "min(" + (d.margin || 20) * 0.38 + "%,85px)";
+  }
+  pageStyle();
+  click("pageSetup", () => {
+    dialog(`<h3>Разметка страницы</h3><label>Поля, мм <select id="margin"><option>10</option><option>20</option><option>25</option><option>30</option></select></label>
+    <label>Интервал <select id="spacing"><option>1</option><option>1.15</option><option>1.5</option><option>2</option></select></label>
+    <label>Верхний колонтитул DOCX<input id="headText" value="${esc(d.header)}"></label>
+    <label>Нижний колонтитул DOCX<input id="footText" value="${esc(d.footer)}"></label>
+    <label><input id="pages" type="checkbox" ${d.pages ? "checked" : ""}> Номера страниц DOCX</label>
+    <button id="applyPage" class="primary">Готово</button>`);
+    $("#spacing").value = d.spacing || 1.5;
+    $("#margin").value = d.margin || 20;
+    click("applyPage", () => {
+      Object.assign(d, {
+        spacing: +$("#spacing").value,
+        margin: +$("#margin").value,
+        header: $("#headText").value,
+        footer: $("#footText").value,
+        pages: $("#pages").checked,
+      });
+      pageStyle();
+      change();
+      modal.close();
+    });
+  });
   click("table", () =>
     run().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run(),
   );
@@ -199,7 +310,7 @@ export function wordBlob(d) {
         const { src, width, height } = n.attrs;
         const scale = Math.min(1, 580 / width, 820 / height);
         const image = new ImageRun({
-          type: "jpg",
+          type: src.startsWith("data:image/png") ? "png" : "jpg",
           data: Uint8Array.from(atob(src.split(",")[1]), (x) =>
             x.charCodeAt(0),
           ),
@@ -245,6 +356,7 @@ export function wordBlob(d) {
         const style = m.textStyle || {};
         return new TextRun({
           text: t.text || "",
+          font: style.fontFamily || undefined,
           bold: !!m.bold,
           italics: !!m.italic,
           underline: m.underline ? {} : undefined,
@@ -256,14 +368,49 @@ export function wordBlob(d) {
       });
       if (n.prefix) runs.unshift(new TextRun(n.prefix));
       return new Paragraph({
+        spacing: { line: Math.round(240 * (d.spacing || 1.5)) },
         alignment: n.attrs?.textAlign || "left",
         heading: n.type === "heading" ? "Heading" + n.attrs.level : undefined,
         children: runs,
       });
     });
   }
+  const mm = Math.round(((d.margin || 20) * 1440) / 25.4);
   return Packer.toBlob(
-    new Document({ sections: [{ children: blocks(d.rich.content) }] }),
+    new Document({
+      sections: [
+        {
+          properties: {
+            page: { margin: { left: mm, right: mm, top: mm, bottom: mm } },
+          },
+          headers: d.header
+            ? { default: new Header({ children: [new Paragraph(d.header)] }) }
+            : undefined,
+          footers:
+            d.footer || d.pages
+              ? {
+                  default: new Footer({
+                    children: [
+                      new Paragraph({
+                        children: [
+                          new TextRun(d.footer || ""),
+                          ...(d.pages
+                            ? [
+                                new TextRun({
+                                  children: ["   ", PageNumber.CURRENT],
+                                }),
+                              ]
+                            : []),
+                        ],
+                      }),
+                    ],
+                  }),
+                }
+              : undefined,
+          children: blocks(d.rich.content),
+        },
+      ],
+    }),
   );
 }
 
@@ -295,6 +442,11 @@ export function readWord(doc, all, pictures) {
       const size = +attr(run, "sz") / 2,
         color = attr(run, "color");
       const attrs = {};
+      const family = all(run, "rFonts")[0]?.getAttributeNS(
+        run.namespaceURI,
+        "ascii",
+      );
+      if (family && /^[\w -]{1,60}$/.test(family)) attrs.fontFamily = family;
       if (size > 0 && size <= 200) attrs.fontSize = size + "pt";
       if (/^[a-f0-9]{6}$/i.test(color)) attrs.color = "#" + color;
       if (Object.keys(attrs).length) marks.push({ type: "textStyle", attrs });
