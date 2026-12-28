@@ -18,7 +18,8 @@ s=s.replace('</activity>',filters+'''</intent-filter></activity>
  <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/share_paths"/>
  </provider>''')
 if app=="cut":
-    s=s.replace("<application ", """<uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+    s=s.replace("<application ", """<uses-permission android:name="android.permission.RECORD_AUDIO"/>
+      <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
       <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>
       <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
       <application """).replace("</application>", """<service android:name="os.luma.editors.RenderService" android:exported="false" android:foregroundServiceType="dataSync"/></application>""")

@@ -115,3 +115,121 @@ test("Cut package carries original media and timed subtitles, never local grants
   assert.match(exportSubs(reopened.clips), /00:00:02,500 --> 00:00:03,500/);
   await assert.rejects(unpack(pkg.slice(0, -1)));
 });
+
+import { valid, displayNumber, computePivot } from "./cells.js";
+import { transcriptCut, ease } from "./motion.js";
+test("Excel list, date, zero boundary and aggregate", () => {
+  assert.equal(valid("Нет", { kind: "list", items: ["Да", "Нет"] }), true);
+  assert.equal(valid("нет", { kind: "list", items: ["Да", "Нет"] }), false);
+  assert.equal(valid("2023-02-29", { kind: "date" }), false);
+  assert.equal(valid("2024-02-29", { kind: "date" }), true);
+  assert.equal(valid("2", { kind: "number", max: 0 }), false);
+  assert.ok(
+    displayNumber(1.23, { format: 4, currency: "MDL" }).includes("MDL"),
+  );
+  assert.deepEqual(
+    computePivot(
+      [
+        ["A", 1],
+        ["B", 10],
+        ["A", 5],
+      ],
+      { op: "average", filter: "a" },
+    ),
+    [["A", 3]],
+  );
+});
+test("Subtitle cuts keep original media and timestamps", () => {
+  const c = {
+    blob: new Blob(["clip"]),
+    start: 1,
+    end: 7,
+    titles: [
+      { from: 0, to: 2, text: "a" },
+      { from: 4, to: 6, text: "b" },
+    ],
+  };
+  const [a, b] = transcriptCut(c, c.titles.toReversed());
+  assert.deepEqual([a.start, a.end, b.start, b.end], [4, 6, 1, 2]);
+  assert.equal(a.blob, c.blob);
+  assert.equal(ease(0.5, "smooth"), 0.5);
+});
+
+import {
+  copyClip,
+  validPaths,
+  siblings,
+  nest,
+  dissolve,
+  moveUnit,
+} from "./sequence.js";
+test("Independent split metadata and nested timelines survive project export", async () => {
+  const clip = {
+    blob: new Blob(["v"]),
+    start: 0,
+    end: 1,
+    duration: 1,
+    layers: [],
+    titles: [],
+  };
+  const clips = Array.from("abcde", (name) => ({ ...copyClip(clip), name }));
+  clips[0].layers.push({ name: "extra" });
+  assert.deepEqual(clips[1].layers, []);
+  clips[0].layers.pop();
+  nest(clips, 0, 0, 2, "inner", "i");
+  nest(clips, 1, 0, 2, "outer", "o");
+  assert.equal(validPaths(clips), true);
+  assert.equal(siblings(clips, 1, 1).units.length, 2);
+  assert.equal(moveUnit(clips, 1, 0, 1), 2);
+  assert.equal(moveUnit(clips, 2, 1, 1), 3);
+  assert.equal(clips.map((c) => c.name).join(""), "dcabe");
+  const again = (await unpack(pack({ title: "Project", clips }).blob)).clips;
+  assert.equal(again[0].blob, again[4].blob);
+  assert.equal(again[2].groups[1].name, "inner");
+  dissolve(again, 2, 0);
+  assert.equal(again[2].groups[0].key, "i");
+  assert.equal(again[1].groups.length, 0);
+  again[4].groups = [{ name: "broken", key: "i" }];
+  await assert.rejects(unpack(pack({ title: "bad", clips: again }).blob));
+});
+
+import { revisions } from "./revisions.js";
+test("Word text changes preserve complete Unicode characters and run formatting", () => {
+  const para = (text) => ({
+    type: "paragraph",
+    content: [{ type: "text", marks: [{ type: "bold" }], text }],
+  });
+  const old = para("Тест 🌍!"),
+    now = para("Тест 🌎!");
+  const [edit] = revisions([old], [now]);
+  assert.deepEqual(
+    edit.content.map((r) => [r.text, r.revision]),
+    [
+      ["Тест ", undefined],
+      ["🌍", "delete"],
+      ["🌎", "insert"],
+      ["!", undefined],
+    ],
+  );
+  assert.equal(edit.content[2].marks[0].type, "bold");
+  assert.equal(now.content.length, 1);
+  assert.equal(revisions([old], [now, old])[0].content[0].revision, "insert");
+  assert.equal(revisions([old, now], [now])[0].content[0].revision, "delete");
+});
+
+import { rampSections } from "./sequence.js";
+test("Ramped segments cover the source exactly with one fade at either end", () => {
+  const c = { start: 1, end: 6, audioIn: 1, audioOut: 2 };
+  const parts = rampSections(c, [1, 0.5, 2], true);
+  assert.equal(parts.length, 20);
+  assert.equal(parts.at(-1).speed, 2);
+  assert.equal(parts[0].start, 1);
+  assert.equal(parts.at(-1).end, 6);
+  assert.ok(parts[1].speed < 1 && parts[1].speed > 0.5);
+  for (let i = 1; i < parts.length; i++) {
+    assert.equal(parts[i].start, parts[i - 1].end);
+    assert.equal(parts[i].audioIn, 0);
+    assert.equal(parts[i - 1].audioOut, 0);
+  }
+  assert.throws(() => rampSections(c, [0, 1]));
+});

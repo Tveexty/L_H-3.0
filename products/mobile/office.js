@@ -1,3 +1,4 @@
+import { wordPDF } from "./print";
 import { raster, textOutput } from "./office-extra";
 import { showPDF } from "./pdf";
 import { drawInk } from "./ink";
@@ -92,9 +93,12 @@ library({
         click(btn.id, async () => {
           modal.close();
           if (choice === "original") return save(d.source.name, d.source);
-          const blob = ["png", "jpg", "pdf"].includes(choice)
-            ? await raster(d, choice, slideController)
-            : textOutput(d, choice);
+          const blob =
+            d.type === "doc" && choice === "pdf"
+              ? wordPDF(d)
+              : ["png", "jpg", "pdf"].includes(choice)
+                ? await raster(d, choice, slideController)
+                : textOutput(d, choice);
           return save(d.title + "." + choice, blob);
         });
       }

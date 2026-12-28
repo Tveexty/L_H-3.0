@@ -1,3 +1,5 @@
+import { validPaths } from "./sequence.js";
+import { parseBlock } from "./markup.js";
 // A length-prefixed JSON manifest followed by raw media. Blob.slice avoids
 // decompressing videos into a second JS heap copy when a project is reopened.
 const magic = "LUMACUT1";
@@ -68,6 +70,7 @@ export async function unpack(file) {
     [480, 720, 1080, 1440, 2160].includes(project.quality ?? 720) &&
       [24, 25, 30, 50, 60].includes(project.fps ?? 30),
   );
+  check(validPaths(project.clips));
   for (const c of project.clips) {
     check(
       c.blob instanceof Blob &&
@@ -77,15 +80,33 @@ export async function unpack(file) {
         c.end <= c.duration + 0.001,
     );
     check(Number.isFinite(c.speed ?? 1) && (c.speed ?? 1) > 0);
+    check(!c.layers || Array.isArray(c.layers));
+    for (const l of c.layers || [])
+      check(
+        l.blob instanceof Blob &&
+          typeof l.name === "string" &&
+          [l.duration, l.origin, l.alpha, l.size, l.x, l.y, l.volume].every(
+            Number.isFinite,
+          ) &&
+          (!l.keyColor || /^#[0-9a-f]{6}$/i.test(l.keyColor)),
+      );
     for (const image of [c.drawing?.src, c.poster, c.overlay?.src])
       check(!image || /^data:image\/(png|webp|jpeg);base64,/.test(image));
+    for (const layer of c.titles || [])
+      if (layer.fx === "markup") parseBlock(layer.markup);
     for (const layer of c.titles || [])
       check(
         /^#[a-f\d]{6}$/i.test(layer.color) &&
           [layer.from, layer.to, layer.size, layer.x, layer.y].every(
             Number.isFinite,
           ) &&
-          typeof layer.text === "string",
+          typeof layer.text === "string" &&
+          (!layer.path ||
+            (typeof layer.path === "string" && layer.path.length <= 4096)) &&
+          (!layer.values ||
+            (Array.isArray(layer.values) &&
+              layer.values.length <= 64 &&
+              layer.values.every(Number.isFinite))),
       );
   }
   for (const t of [...(project.tracks || []), project.music].filter(Boolean))

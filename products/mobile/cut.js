@@ -1,3 +1,12 @@
+import { copyClip, moveUnit, siblings, nest, dissolve } from "./sequence";
+import css14 from "./cut14.css" with { type: "text" };
+const cutStyle = document.createElement("style");
+cutStyle.textContent = css14;
+document.head.append(cutStyle);
+import { proxyControl } from "./proxy";
+import { layerTools } from "./video-layers";
+import { scriptTools } from "./motion-tools";
+import { gradeUI } from "./grade-controls";
 import { renderer } from "./transfer";
 import { exportDialog } from "./native-export";
 import { audioLayers } from "./audio-layers";
@@ -190,6 +199,31 @@ library({
       active,
       loading = false;
     const inset = createInset();
+    const proxies = new WeakMap();
+    let playingBlob;
+    let extras = [];
+    function clearExtras() {
+      for (const { video, source, vol } of extras) {
+        video.onseeked = null;
+        source?.disconnect();
+        vol?.disconnect();
+        release(video);
+      }
+      extras = [];
+    }
+    function syncExtras(play) {
+      for (const { video, layer } of extras) {
+        const delta = v.currentTime - layer.origin;
+        if (delta < 0 || delta >= video.duration || v.paused) video.pause();
+        if (delta < 0 || delta >= video.duration) continue;
+        if (
+          !video.seeking &&
+          Math.abs(delta - video.currentTime) > (play ? 0.12 : 0.005)
+        )
+          video.currentTime = delta;
+        if (play && video.paused && !video.ended) video.play().catch(problem);
+      }
+    }
     let insetBlob;
     function clearInset() {
       inset.onseeked = null;
@@ -246,10 +280,22 @@ library({
       canvas = $("canvas"),
       g = canvas.getContext("2d", { alpha: false }),
       seek = $("#seek");
+    let bypass = false;
     function paint() {
       const c = active;
       if (!c || v.readyState < 2) return;
-      compose(g, v, c, overlay, drawing, previous, inset);
+      compose(
+        g,
+        v,
+        c,
+        overlay,
+        drawing,
+        previous,
+        inset,
+        bypass,
+        d.adjustment,
+        extras,
+      );
       if (!mode) syncTools?.();
       seek.value = position();
       $("#time").textContent = time(position()) + " / " + time(total());
@@ -273,7 +319,13 @@ library({
     function resize() {
       [canvas.width, canvas.height] = dimensions(
         !mode || mode === "preview"
-          ? { ...d, quality: Math.min(1080, d.quality || 720) }
+          ? {
+              ...d,
+              quality: Math.min(
+                proxies.has(active?.blob) ? 480 : 1080,
+                d.quality || 720,
+              ),
+            }
           : d,
       );
       canvas.style.aspectRatio = canvas.width + "/" + canvas.height;
@@ -396,10 +448,12 @@ library({
         (i && c.transition && c.transition !== "none")
       )
         clearInset();
-      if (c !== active) {
+      const media = mode === "export" ? c.blob : proxies.get(c.blob) || c.blob;
+      if (c !== active || playingBlob !== media) {
         release(v);
         active = null;
-        await load(v, c.blob);
+        await load(v, media);
+        playingBlob = media;
         active = c;
       }
       [overlay, drawing, previous] = await Promise.all([
@@ -412,6 +466,26 @@ library({
       if (c.inset && insetBlob !== c.inset.blob) {
         await load(inset, c.inset.blob);
         insetBlob = c.inset.blob;
+      }
+      clearExtras();
+      for (const layer of c.layers || []) {
+        const video = createInset(),
+          item = { video, layer };
+        extras.push(item);
+        await load(video, layer.blob);
+        video.playbackRate = c.speed || 1;
+        if (ctx && layer.volume) {
+          item.vol = ctx.createGain();
+          item.vol.gain.value = layer.volume;
+          item.source = ctx.createMediaElementSource(video);
+          item.source.connect(item.vol);
+          item.vol.connect(ctx.destination);
+          item.vol.connect(mix);
+          video.muted = false;
+        }
+        video.onseeked = () => {
+          if (!mode && alive) paint();
+        };
       }
       v.playbackRate = c.speed || 1;
       inset.playbackRate = v.playbackRate;
@@ -429,6 +503,7 @@ library({
       seek.min = 0;
       seek.max = total();
       await seekTo(at ?? c.start);
+      syncExtras(false);
       if (c.inset) {
         await positionInset(inset, c, v.currentTime);
         inset.onseeked = () => {
@@ -456,8 +531,17 @@ library({
         Math.min(260, 100 + duration(active) * 10) + "px";
     }
     function lock() {
-      for (const el of document.querySelectorAll("button,select,input"))
-        el.disabled = loading || !!mode;
+      for (const el of document.querySelectorAll("button,select,input")) {
+        if (loading || mode) {
+          if (!el.disabled) {
+            el.dataset.playbackLock = "1";
+            el.disabled = true;
+          }
+        } else if (el.dataset.playbackLock) {
+          delete el.dataset.playbackLock;
+          el.disabled = false;
+        }
+      }
       seek.disabled = loading || !!mode || !d.clips.length;
       $("#play").disabled = loading || !d.clips.length;
       $("#export").disabled = loading || !!mode || !d.clips.length;
@@ -488,7 +572,7 @@ library({
             '">' +
             (n + 1) +
             " · " +
-            esc(x.name) +
+            esc([...(x.groups || []).map((g) => g.name), x.name].join(" › ")) +
             "<small>" +
             time(duration(x)) +
             "</small></button>",
@@ -514,6 +598,7 @@ library({
         seek.value = 0;
         seek.disabled = true;
         clearInset();
+        clearExtras();
         release(v);
         active = null;
         g.clearRect(0, 0, canvas.width, canvas.height);
@@ -526,6 +611,7 @@ library({
       resize();
       $("#controls").innerHTML =
         tools() +
+        '<button id="nested">Вложенные клипы</button>' +
         '<button id="replaceSource">Заменить исходник</button>' +
         '<div class="row"><small class="grow" id="limits"></small>' +
         button("split", "scissors", "Разрезать") +
@@ -588,6 +674,42 @@ library({
         seekTo,
         locked: () => !!mode || loading || !alive,
       });
+      bypass = false;
+      const cfg = {
+        before: () => history.checkpoint(),
+        commit: () => {
+          $("#filter").value = c.filter;
+          change();
+        },
+        paint,
+        compare: (val) => {
+          bypass = val;
+          paint();
+        },
+      };
+      gradeUI($("#grading"), c, d.clips, cfg);
+      scriptTools({
+        c,
+        d,
+        index,
+        history,
+        change,
+        render,
+        at: () => v.currentTime,
+      });
+      layerTools({
+        c,
+        d,
+        history,
+        change,
+        render,
+        position,
+        importClips,
+        at: () => v.currentTime,
+      });
+      proxyControl(c, proxies, () => render(v.currentTime), load, release);
+      d.adjustment ??= {};
+      gradeUI($("#grading"), d.adjustment, [], cfg);
       $("#transition").value = c.transition || "none";
       $("#transition").closest("details").hidden = index === 0;
       $("#transition").onchange = async (e) => {
@@ -598,7 +720,7 @@ library({
       };
       click("copy", () => {
         history.checkpoint();
-        d.clips.splice(++index, 0, { ...c });
+        d.clips.splice(++index, 0, copyClip(c));
         change();
         return render();
       });
@@ -665,9 +787,6 @@ library({
         insetSize: 0.35,
         insetAlpha: 1,
         volume: 1,
-        light: 0,
-        contrast: 0,
-        saturation: 0,
         smooth: false,
         transitionLength: 0.4,
         audioIn: 0,
@@ -690,6 +809,12 @@ library({
         const el = $("#" + key);
         if (!el) continue;
         const bool = typeof initial === "boolean";
+        if (
+          key === "speed" &&
+          c.speed &&
+          ![...el.options].some((o) => +o.value === c.speed)
+        )
+          el.add(new Option(c.speed + "×", c.speed));
         if (bool) el.checked = c[key] ?? initial;
         else el.value = c[key] ?? initial;
         let changed = false;
@@ -719,26 +844,98 @@ library({
           change();
         };
       }
+      function move(depth, step) {
+        history.checkpoint();
+        index = moveUnit(d.clips, index, depth, step);
+        modal.close();
+        change();
+        return render();
+      }
+      click("nested", () => {
+        const path = c.groups || [];
+        dialog(
+          '<h3>Вложенные клипы</h3><label>Что переместить или объединить<select id="level14">' +
+            [...path.map((g) => g.name), c.name]
+              .map(
+                (name, i) =>
+                  '<option value="' +
+                  i +
+                  '">' +
+                  (i + 1) +
+                  " · " +
+                  esc(name) +
+                  "</option>",
+              )
+              .join("") +
+            '</select></label><div class="row"><button id="moveBack">Раньше</button><button id="moveForward">Позже</button><button id="dissolve">Разгруппировать</button></div><section id="createGroup"><label>Включить следующие фрагменты вплоть до<select id="groupEnd"></select></label><label>Имя группы<input id="groupName" maxlength="64" value="Сцена"></label><button id="doNest" class="primary">Объединить</button></section><p id="nestInfo"></p>',
+        );
+        const level = $("#level14");
+        level.onchange = () => {
+          const depth = +level.value,
+            { units, at } = siblings(d.clips, index, depth);
+          $("#moveBack").disabled = at === 0;
+          $("#moveForward").disabled = at + 1 === units.length;
+          $("#dissolve").hidden = !units[at].group;
+          $("#createGroup").hidden = at + 1 === units.length;
+          $("#nestInfo").textContent =
+            at + 1 === units.length
+              ? "Чтобы объединить фрагменты, начните с более раннего клипа."
+              : "Каждый клип в группе можно править отдельно.";
+          $("#groupEnd").replaceChildren(
+            ...units
+              .slice(at + 1)
+              .map(
+                ({ group, start, end }, i) =>
+                  new Option(
+                    end + " · " + (group?.name || d.clips[start].name),
+                    i + 2,
+                  ),
+              ),
+          );
+        };
+        level.onchange();
+        click("moveBack", () => move(+level.value, -1));
+        click("moveForward", () => move(+level.value, 1));
+        click("dissolve", () => {
+          history.checkpoint();
+          dissolve(d.clips, index, +level.value);
+          modal.close();
+          change();
+          return render();
+        });
+        click("doNest", () => {
+          if (!$("#groupName").value.trim()) return $("#groupName").focus();
+          history.checkpoint();
+          nest(
+            d.clips,
+            index,
+            +level.value,
+            +$("#groupEnd").value,
+            $("#groupName").value,
+          );
+          modal.close();
+          change();
+          return render();
+        });
+      });
+      const root = siblings(d.clips, index, 0);
+      $("#up").disabled = root.at === 0;
+      $("#down").disabled = root.at === root.units.length - 1;
       for (const [id, offset] of [
         ["up", -1],
         ["down", 1],
       ])
-        click(id, () => {
-          const n = index + offset;
-          if (!d.clips[n]) return;
-          history.checkpoint();
-          d.clips.splice(index, 1);
-          d.clips.splice(n, 0, c);
-          index = n;
-          change();
-          return render();
-        });
+        click(id, () => move(0, offset));
       click("split", () => {
         const pos = v.currentTime;
         if (pos < c.start + 0.15 || pos > c.end - 0.15)
           return toast("Выберите позицию внутри клипа");
         history.checkpoint();
-        d.clips.splice(++index, 0, { ...c, start: pos, transition: "none" });
+        d.clips.splice(++index, 0, {
+          ...copyClip(c),
+          start: pos,
+          transition: "none",
+        });
         c.end = pos;
         change();
         return render();
@@ -779,6 +976,22 @@ library({
             k === "start"
               ? Math.min(+e.target.value, c.end - 0.15)
               : Math.max(+e.target.value, c.start + 0.15);
+          if (d.snap) {
+            const candidates = [
+              ...(c.keys || []).map((k) => k.at),
+              ...(c.titles || []).flatMap((t) => [t.from, t.to]),
+              ...(c.beats || []),
+            ];
+            const nearest = candidates
+              .filter(
+                (x) =>
+                  x >= 0 &&
+                  x <= c.duration &&
+                  (k === "start" ? x <= c.end - 0.15 : x >= c.start + 0.15),
+              )
+              .sort((a, b) => Math.abs(a - c[k]) - Math.abs(b - c[k]))[0];
+            if (Math.abs(nearest - c[k]) < 0.1) c[k] = nearest;
+          }
           e.target.value = c[k];
           v.currentTime = k === "start" ? c.start : c.end - 0.04;
           refresh();
@@ -791,6 +1004,7 @@ library({
     }
     v.onseeked = () => {
       if (!alive || !active) return;
+      if (!loading && !mode) syncExtras(false);
       if (!loading && !mode && active.inset && insetBlob === active.inset.blob)
         positionInset(inset, active, v.currentTime).catch(problem);
       paint();
@@ -838,6 +1052,7 @@ library({
     function stop() {
       token++;
       v.pause();
+      syncExtras(false);
       inset.pause();
       track.pause();
     }
@@ -937,6 +1152,7 @@ library({
                 }
               }
               paint();
+              syncExtras(true);
               multi.sync(position());
               if (
                 d.music &&
@@ -1020,6 +1236,7 @@ library({
       cancelAnimationFrame(frame);
       release(v);
       clearInset();
+      clearExtras();
       release(track);
       multi.close();
       ctx?.close();

@@ -1,3 +1,5 @@
+import { revisions } from "./revisions";
+import { Layout, wordRibbon } from "./word-ribbon";
 import { drawInk } from "./ink";
 import { Editor } from "@tiptap/core";
 import StarterKit from "@tiptap/starter-kit";
@@ -11,6 +13,8 @@ import {
   Packer,
   Paragraph,
   TextRun,
+  InsertedTextRun,
+  DeletedTextRun,
   Table,
   TableRow,
   TableCell,
@@ -19,6 +23,10 @@ import {
   Header,
   Footer,
   PageNumber,
+  FootnoteReferenceRun,
+  CommentRangeStart,
+  CommentRangeEnd,
+  CommentReference,
 } from "docx";
 import {
   $,
@@ -87,7 +95,8 @@ export function write(d, change) {
     extensions: [
       StarterKit.configure({ link: false }),
       TextStyleKit,
-      Highlight,
+      Highlight.configure({ multicolor: true }),
+      Layout,
       Image.configure({ allowBase64: true }),
       TableKit,
       TextAlign.configure({ types: ["heading", "paragraph"] }),
@@ -125,7 +134,7 @@ export function write(d, change) {
       $("#" + k).classList.toggle("primary", on);
     }
     $("#family").value =
-      editor.getAttributes("textStyle").fontFamily || "Arial";
+      editor.getAttributes("textStyle").fontFamily || "Times New Roman";
     $("#kind").value = editor.getAttributes("heading").level || 0;
     $("#size").value =
       parseFloat(editor.getAttributes("textStyle").fontSize) || 13;
@@ -279,6 +288,11 @@ export function write(d, change) {
     });
   });
   function pageStyle() {
+    $(".paper").style.columnCount = d.columns || 1;
+    $(".paper").style.setProperty(
+      "--page-height",
+      (d.landscape ? 600 : d.paper === "a5" ? 820 : 1100) + "px",
+    );
     $(".paper").style.maxWidth = d.landscape
       ? "1120px"
       : d.paper === "a5"
@@ -338,6 +352,8 @@ export function write(d, change) {
   };
   $("#ink").onchange = (e) => run().setColor(e.target.value).run();
   icons();
+  wordRibbon(editor, d, change, pageStyle);
+  update();
   return () => editor.destroy();
 }
 
@@ -347,9 +363,26 @@ function hex(color) {
   return context.fillStyle.slice(1);
 }
 export function wordBlob(d) {
+  let revisionID = 0;
+  const date = new Date().toISOString();
+  const notes = {},
+    comments = [],
+    annotated = new Set();
+  const commentsFor = (n) =>
+    (d.comments || []).filter(
+      (c) =>
+        !annotated.has(c) &&
+        (!c.quote ||
+          (n.content || [])
+            .map((t) => t.text || "")
+            .join("")
+            .includes(c.quote)),
+    );
   function blocks(nodes = []) {
     return nodes.flatMap((n) => {
       const children = n.content || [];
+      if (n.type === "horizontalRule")
+        return new Paragraph({ pageBreakBefore: true });
       if (n.type === "image") {
         const { src, width, height } = n.attrs;
         const scale = Math.min(1, 580 / width, 820 / height);
@@ -403,85 +436,172 @@ export function wordBlob(d) {
           (t.marks || []).map((x) => [x.type, x.attrs || {}]),
         );
         const style = m.textStyle || {};
-        return new TextRun({
+        const note = style.vertical === "super" && t.text?.match(/^\[(\d+)\]$/);
+        if (note && d.notes?.[+note[1] - 1]) {
+          const id = +note[1];
+          notes[id] = { children: [new Paragraph(d.notes[id - 1])] };
+          return new FootnoteReferenceRun(id);
+        }
+        const Run =
+          t.revision === "insert"
+            ? InsertedTextRun
+            : t.revision === "delete"
+              ? DeletedTextRun
+              : TextRun;
+        return new Run({
+          ...(t.revision
+            ? { id: ++revisionID, author: "Luma Office", date }
+            : {}),
           text: t.text || "",
           font: style.fontFamily || undefined,
           bold: !!m.bold,
           italics: !!m.italic,
-          underline: m.underline ? {} : undefined,
+          underline: m.underline
+            ? {
+                type:
+                  {
+                    wavy: "wave",
+                    dashed: "dash",
+                    dotted: "dotted",
+                    double: "double",
+                  }[m.underline.decoration] || "single",
+              }
+            : undefined,
+          superScript: style.vertical === "super",
+          subScript: style.vertical === "sub",
           strike: !!m.strike,
-          highlight: m.highlight ? "yellow" : undefined,
+          shading: m.highlight
+            ? { fill: hex(m.highlight.color || "#ffff00") }
+            : undefined,
           size: parseFloat(style.fontSize) * 2 || undefined,
           color: style.color ? hex(style.color) : undefined,
         });
       });
+      for (const comment of commentsFor(n)) {
+        annotated.add(comment);
+        const id = comments.length;
+        comments.push({
+          id,
+          author: "Luma Office",
+          children: [new Paragraph(comment.text)],
+        });
+        runs.unshift(new CommentRangeStart(id));
+        runs.push(
+          new CommentRangeEnd(id),
+          new TextRun({ children: [new CommentReference(id)] }),
+        );
+      }
       if (n.prefix) runs.unshift(new TextRun(n.prefix));
       return new Paragraph({
-        spacing: { line: Math.round(240 * (d.spacing || 1.5)) },
-        alignment: n.attrs?.textAlign || "left",
+        spacing: {
+          line: Math.round(240 * (n.attrs?.line || d.spacing || 1.5)),
+          before: 20 * n.attrs?.before || 0,
+          after: 20 * n.attrs?.after || 0,
+        },
+        indent: {
+          left: 20 * n.attrs?.left || 0,
+          right: 20 * n.attrs?.right || 0,
+          firstLine: 20 * n.attrs?.indent || 0,
+        },
+        widowControl: !!n.attrs?.widow,
+        shading: n.attrs?.bg ? { fill: hex(n.attrs.bg) } : undefined,
+        border: n.attrs?.border
+          ? Object.fromEntries(
+              ["top", "bottom", "left", "right"].map((k) => [
+                k,
+                {
+                  style: n.attrs.border.includes("double")
+                    ? "double"
+                    : n.attrs.border.includes("dashed")
+                      ? "dashed"
+                      : "single",
+                  size: 6,
+                  color: "555555",
+                },
+              ]),
+            )
+          : undefined,
+        alignment:
+          n.attrs?.textAlign === "justify"
+            ? "both"
+            : n.attrs?.textAlign || "left",
         heading: n.type === "heading" ? "Heading" + n.attrs.level : undefined,
         children: runs,
       });
     });
   }
   const mm = Math.round(((d.margin || 20) * 1440) / 25.4);
+  const sections = [[]];
+  for (const n of revisions(d.revision?.content, d.rich.content)) {
+    if (n.type === "horizontalRule" && n.attrs?.section) sections.push([]);
+    else sections.at(-1).push(n);
+  }
+  const bodies = sections.map((nodes) => blocks(nodes));
+  for (const c of d.comments || [])
+    if (!annotated.has(c))
+      bodies
+        .at(-1)
+        .push(new Paragraph("Комментарий · " + c.quote + " — " + c.text));
   return Packer.toBlob(
     new Document({
-      sections: [
-        {
-          properties: {
-            page: {
-              size: {
-                width:
-                  d.paper === "letter"
-                    ? 12240
-                    : d.paper === "a5"
-                      ? 8391
-                      : 11906,
-                height:
-                  d.paper === "letter"
-                    ? 15840
-                    : d.paper === "a5"
-                      ? 11906
-                      : 16838,
-                orientation: d.landscape ? "landscape" : "portrait",
-              },
-              margin: { left: mm, right: mm, top: mm, bottom: mm },
+      features: d.revision ? { trackRevisions: true } : undefined,
+      evenAndOddHeaderAndFooters: !!(d.evenHeader || d.evenFooter),
+      footnotes: notes,
+      comments: comments.length ? { children: comments } : undefined,
+      sections: bodies.map((children) => ({
+        properties: {
+          column: { count: d.columns || 1, space: 300, equalWidth: true },
+          titlePage: !!(d.firstHeader || d.firstFooter),
+          page: {
+            size: {
+              width:
+                d.paper === "letter" ? 12240 : d.paper === "a5" ? 8391 : 11906,
+              height:
+                d.paper === "letter" ? 15840 : d.paper === "a5" ? 11906 : 16838,
+              orientation: d.landscape ? "landscape" : "portrait",
             },
+            margin: { left: mm, right: mm, top: mm, bottom: mm },
           },
-          headers: d.header
-            ? { default: new Header({ children: [new Paragraph(d.header)] }) }
-            : undefined,
-          footers:
-            d.footer || d.pages
-              ? {
-                  default: new Footer({
-                    children: [
-                      new Paragraph({
-                        children: [
-                          new TextRun(d.footer || ""),
-                          ...(d.pages
-                            ? [
-                                new TextRun({
-                                  children: ["   ", PageNumber.CURRENT],
-                                }),
-                              ]
-                            : []),
-                        ],
-                      }),
-                    ],
-                  }),
-                }
-              : undefined,
-          children: blocks(d.rich.content),
         },
-      ],
+        headers: Object.fromEntries(
+          ["default", "first", "even"].map((k) => [
+            k,
+            new Header({
+              children: [new Paragraph(d[k + "Header"] || d.header || "")],
+            }),
+          ]),
+        ),
+        footers: Object.fromEntries(
+          ["default", "first", "even"].map((k) => [
+            k,
+            new Footer({
+              children: [
+                new Paragraph({
+                  children: [
+                    new TextRun(d[k + "Footer"] || d.footer || ""),
+                    ...(d.pages
+                      ? [new TextRun({ children: ["   ", PageNumber.CURRENT] })]
+                      : []),
+                  ],
+                }),
+              ],
+            }),
+          ]),
+        ),
+        children,
+      })),
     }),
   );
 }
 
 // Read the supported Word subset as structured nodes. Never inject XML as HTML.
-export function readWord(doc, all, pictures) {
+export function readWord(
+  doc,
+  all,
+  pictures,
+  footnotes = new Map(),
+  original = false,
+) {
   const attr = (node, tag) =>
     all(node, tag)[0]?.getAttributeNS(node.namespaceURI, "val");
   const children = (node, name) =>
@@ -491,6 +611,8 @@ export function readWord(doc, all, pictures) {
     const level = Number(attr(p, "pStyle")?.match(/^Heading([1-6])$/i)?.[1]);
     const content = [];
     for (const run of all(p, "r")) {
+      const parent = run.parentNode.localName;
+      if (parent === (original ? "ins" : "del")) continue;
       const marks = [];
       for (const [tag, type] of Object.entries({
         b: "bold",
@@ -503,11 +625,31 @@ export function readWord(doc, all, pictures) {
           all(run, tag).length &&
           !["false", "none", "0"].includes(attr(run, tag))
         )
-          marks.push({ type });
+          marks.push({
+            type,
+            ...(tag === "u"
+              ? {
+                  attrs: {
+                    decoration:
+                      {
+                        wave: "wavy",
+                        dash: "dashed",
+                        double: "double",
+                        dotted: "dotted",
+                      }[attr(run, tag)] || "solid",
+                  },
+                }
+              : {}),
+          });
       }
       const size = +attr(run, "sz") / 2,
         color = attr(run, "color");
       const attrs = {};
+      if (attr(run, "vertAlign") === "superscript") attrs.vertical = "super";
+      if (attr(run, "vertAlign") === "subscript") attrs.vertical = "sub";
+      const fill = all(run, "shd")[0]?.getAttributeNS(run.namespaceURI, "fill");
+      if (/^[0-9a-f]{6}$/i.test(fill))
+        marks.push({ type: "highlight", attrs: { color: "#" + fill } });
       const family = all(run, "rFonts")[0]?.getAttributeNS(
         run.namespaceURI,
         "ascii",
@@ -517,16 +659,46 @@ export function readWord(doc, all, pictures) {
       if (/^[a-f0-9]{6}$/i.test(color)) attrs.color = "#" + color;
       if (Object.keys(attrs).length) marks.push({ type: "textStyle", attrs });
       for (const c of run.children) {
+        if (c.localName === "footnoteReference") {
+          const id = footnotes.get(c.getAttributeNS(c.namespaceURI, "id"));
+          if (id)
+            content.push({
+              type: "text",
+              text: "[" + id + "]",
+              marks: [{ type: "textStyle", attrs: { vertical: "super" } }],
+            });
+        }
         if (c.localName === "br") content.push({ type: "hardBreak" });
-        if (c.localName === "t" && c.textContent)
+        if (
+          (c.localName === "t" || (original && c.localName === "delText")) &&
+          c.textContent
+        )
           content.push({ type: "text", text: c.textContent, marks });
       }
     }
+    const prop = children(p, "pPr")[0],
+      value = (tag, key) =>
+        prop && all(prop, tag)[0]?.getAttributeNS(p.namespaceURI, key);
+    const bg = value("shd", "fill");
     return {
       type: level ? "heading" : "paragraph",
       attrs: {
         level,
-        textAlign: ["left", "center", "right"].includes(align) ? align : "left",
+        left: +value("ind", "left") / 20 || 0,
+        right: +value("ind", "right") / 20 || 0,
+        indent: +value("ind", "firstLine") / 20 || 0,
+        line: +value("spacing", "line") / 240 || null,
+        before: +value("spacing", "before") / 20 || 0,
+        after: +value("spacing", "after") / 20 || 0,
+        bg: /^[0-9a-f]{6}$/i.test(bg) ? "#" + bg : null,
+        border: all(p, "pBdr").length ? "1px solid #555" : null,
+        widow: attr(p, "widowControl") === "true",
+        textAlign:
+          align === "both"
+            ? "justify"
+            : ["left", "center", "right"].includes(align)
+              ? align
+              : "left",
       },
       content,
     };
@@ -534,6 +706,11 @@ export function readWord(doc, all, pictures) {
   const content = [];
   for (const c of all(doc, "body")[0].children) {
     if (c.localName === "p") {
+      if (all(c, "pageBreakBefore").length || all(c, "sectPr").length)
+        content.push({
+          type: "horizontalRule",
+          attrs: { section: !!all(c, "sectPr").length },
+        });
       const p = para(c);
       const images = all(c, "blip")
         .map((x) => pictures.get(x))

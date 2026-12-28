@@ -202,6 +202,13 @@ public final class RenderService extends Service {
         if ("clip".equals(type) && graph.contains("[" + n + ":a]") && !probe(file, "a"))
           graph = graph.replace("[" + n + ":a]", "anullsrc=r=48000:cl=stereo,");
         Collections.addAll(args, "-protocol_whitelist", "file,pipe", "-threads", "2");
+        if ("frames".equals(type)) {
+          int fps = plan.getInt("fps");
+          if (!Arrays.asList(24,25,30,50,60).contains(fps)) throw new IOException("Invalid FPS");
+          Collections.addAll(args, "-f", "image2", "-framerate", Integer.toString(fps),
+              "-start_number", "0", "-pattern_type", "sequence");
+          file = n + "_%06d.png";
+        }
         if ("png".equals(type)) Collections.addAll(args, "-f", "image2", "-pattern_type", "none");
         Collections.addAll(args, "-i", file);
       }

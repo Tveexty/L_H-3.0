@@ -1,3 +1,4 @@
+import { gradeFilters } from "./color.js";
 // Only finite numeric settings and fixed filter names reach FFmpeg.
 // Text is rasterised locally, never inserted into an expression or filename.
 import { duration, dimensions } from "./compositor.js";
@@ -24,7 +25,25 @@ function curve(c, prop) {
       start = num((a.at - c.start) / speed),
       end = num((b.at - c.start) / speed);
     const t = "clip((t-(" + start + "))/" + num(end - start) + ",0,1)";
-    const f = c.smooth ? "(" + t + "*" + t + "*(3-2*" + t + "))" : t;
+    const f = c.bezier
+      ? "(3*pow(1-" +
+        t +
+        ",2)*" +
+        t +
+        "*" +
+        bounded(c.bezier[0], 0, 1) +
+        "+3*(1-" +
+        t +
+        ")*pow(" +
+        t +
+        ",2)*" +
+        bounded(c.bezier[1], 0, 1) +
+        "+pow(" +
+        t +
+        ",3))"
+      : c.smooth
+        ? "(" + t + "*" + t + "*(3-2*" + t + "))"
+        : t;
     result =
       "if(lt(t," +
       end +
@@ -53,7 +72,7 @@ export async function makePlan(d, add, graphics) {
     filters = [],
     streams = [];
   function input(blob, type) {
-    if (!(blob instanceof Blob) || !blob.size)
+    if (type !== "frames" && (!(blob instanceof Blob) || !blob.size))
       throw Error("Исходный файл недоступен");
     const id = inputs.length;
     inputs.push(type);
@@ -75,34 +94,24 @@ export async function makePlan(d, add, graphics) {
       "fps=" + fps,
       "setsar=1",
     ];
+    if (c.reverse && end - start > 10)
+      throw Error("Сократите фрагмент для реверса до 10 секунд");
+    if (c.freezeAt != null) {
+      const at = num(Math.max(start, Math.min(end - 1 / fps, c.freezeAt)));
+      base.splice(
+        0,
+        2,
+        "trim=start=" + at,
+        "trim=end_frame=1",
+        "setpts=PTS-STARTPTS",
+        "tpad=stop_mode=clone:stop_duration=" + len,
+        "trim=duration=" + len,
+      );
+    } else if (c.reverse) base.splice(1, 0, "reverse");
     if (c.rotation === 90) base.push("transpose=clock");
     if (c.rotation === 270) base.push("transpose=cclock");
     if (c.rotation === 180) base.push("hflip", "vflip");
     if (c.filter === "mirror") base.push("hflip");
-    const sat =
-      c.filter === "mono"
-        ? 0
-        : (c.filter === "contrast" ? 1.28 : 1) *
-          (1 + (c.saturation || 0) / 100);
-    if (sat !== 1) base.push("hue=s=" + num(sat));
-    if (c.light || c.contrast || c.filter === "contrast") {
-      const brightness = 1 + (c.light || 0) / 100,
-        contrast =
-          (1 + (c.contrast || 0) / 100) * (c.filter === "contrast" ? 1.24 : 1);
-      const luma = (x) =>
-        num(Math.max(0, Math.min(1, (x * brightness - 0.5) * contrast + 0.5)));
-      base.push(
-        "curves=all='0/" +
-          luma(0) +
-          " 0.5/" +
-          luma(0.5) +
-          " 1/" +
-          luma(1) +
-          "'",
-      );
-    }
-    if (c.filter === "warm") base.push("colorchannelmixer=rr=1.1:bb=0.86");
-    if (c.filter === "cool") base.push("colorchannelmixer=bb=1.1:rr=0.85");
     const zoom =
       "(" + curve(c, "zoom") + ")" + (c.push ? "*(1+0.18*t/" + len + ")" : "");
     const factor =
@@ -156,6 +165,24 @@ export async function makePlan(d, add, graphics) {
         curve(c, "y") +
         ")'",
     );
+    const grade = (item, id) => {
+      const effects = gradeFilters(item, id, add);
+      if (effects.length)
+        filters.push(
+          "[layer" +
+            i +
+            "_" +
+            layer +
+            "]" +
+            effects.join(",") +
+            ",format=yuv420p[layer" +
+            i +
+            "_" +
+            ++layer +
+            "]",
+        );
+    };
+    grade(c, i * 2);
     if (c.inset) {
       const inset = input(c.inset.blob, "inset"),
         offset = num(c.inset.origin - start),
@@ -188,11 +215,177 @@ export async function makePlan(d, add, graphics) {
           ":eof_action=pass",
       );
     }
+    const layerAudio = [];
+    for (const l of c.layers || []) {
+      const x = bounded(l.x, 0, 1),
+        y = bounded(l.y, 0, 1),
+        size = bounded(l.size, 0.05, 1),
+        alpha = bounded(l.alpha, 0, 1);
+      const first = Math.max(0, num(start - l.origin)),
+        delay = Math.max(0, num((l.origin - start) / speed));
+      if (delay >= len || first >= l.duration) continue;
+      const n = input(l.blob, "clip"),
+        tag = "extra" + n;
+      const blend = [
+        "screen",
+        "multiply",
+        "softlight",
+        "overlay",
+        "addition",
+      ].includes(l.blend)
+        ? l.blend
+        : null;
+      const effects = [
+        "trim=start=" + first,
+        "setpts=(PTS-STARTPTS)/" + speed + "+" + delay + "/TB",
+        "scale=" +
+          Math.max(2, Math.round(w * size)) +
+          ":" +
+          Math.max(2, Math.round(h * size)) +
+          ":force_original_aspect_ratio=decrease",
+        "setsar=1",
+        "format=rgba",
+      ];
+      if (l.keyColor) {
+        if (!/^#[a-f\d]{6}$/i.test(l.keyColor))
+          throw Error("Проверьте ключевой цвет");
+        effects.push(
+          "colorkey=0x" +
+            l.keyColor.slice(1) +
+            ":" +
+            bounded(Math.max(0.01, l.threshold), 0.01, 1) +
+            ":0",
+        );
+      }
+      if (l.mask !== "none") {
+        const dist =
+          l.mask === "circle"
+            ? "0.9-2*hypot(X-W/2,Y-H/2)/min(W,H)"
+            : l.mask === "line"
+              ? "2*X/W-1"
+              : "0.86-max(abs(2*X/W-1),abs(2*Y/H-1))";
+        effects.push(
+          "geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='alpha(X,Y)*clip(0.5" +
+            (l.invert ? "-" : "+") +
+            "(" +
+            dist +
+            ")/" +
+            Math.max(0.0001, bounded(l.feather ?? 0, 0, 1)) +
+            ",0,1)'",
+        );
+      }
+      if (!blend) effects.push("colorchannelmixer=aa=" + alpha);
+      filters.push("[" + n + ":v]" + effects.join(",") + "[" + tag + "]");
+      const xy = "x=(W-w)*" + x + ":y=(H-h)*" + y + ":eof_action=pass";
+      if (!blend) over(tag, xy);
+      else {
+        const neutral =
+          blend === "multiply"
+            ? "white"
+            : blend === "overlay" || blend === "softlight"
+              ? "0x808080"
+              : "black";
+        filters.push(
+          "color=c=" +
+            neutral +
+            ":s=" +
+            w +
+            "x" +
+            h +
+            ":r=" +
+            fps +
+            ":d=" +
+            len +
+            ",format=gbrp[neutral" +
+            n +
+            "]",
+        );
+        filters.push(
+          "[neutral" +
+            n +
+            "][" +
+            tag +
+            "]overlay=" +
+            xy +
+            ":format=rgb,format=gbrp[pad" +
+            n +
+            "]",
+        );
+        filters.push(
+          "[layer" + i + "_" + layer + "]format=gbrp[under" + n + "]",
+        );
+        filters.push(
+          "[under" +
+            n +
+            "][pad" +
+            n +
+            "]blend=all_mode=" +
+            blend +
+            ":all_opacity=" +
+            alpha +
+            ",format=yuv420p[layer" +
+            i +
+            "_" +
+            ++layer +
+            "]",
+        );
+      }
+      if (l.volume) {
+        const tempo = [];
+        let speedRest = speed;
+        while (speedRest > 2) {
+          tempo.push("atempo=2");
+          speedRest /= 2;
+        }
+        while (speedRest < 0.5) {
+          tempo.push("atempo=0.5");
+          speedRest *= 2;
+        }
+        tempo.push("atempo=" + num(speedRest));
+        filters.push(
+          "[" +
+            n +
+            ":a]atrim=start=" +
+            first +
+            ",asetpts=PTS-STARTPTS,aformat=sample_rates=48000:channel_layouts=stereo," +
+            tempo.join(",") +
+            ",volume=" +
+            bounded(l.volume, 0, 1) +
+            ",adelay=" +
+            Math.round(delay * 1000) +
+            ":all=1,atrim=duration=" +
+            len +
+            "[mix" +
+            n +
+            "]",
+        );
+        layerAudio.push("[mix" + n + "]");
+      }
+    }
+    if (d.adjustment) grade(d.adjustment, i * 2 + 1);
     if (graphics)
       for (const img of await graphics(c, i, w, h)) {
         const from = num(Math.max(0, img.start)),
           to = num(Math.min(len, img.end));
         if (to <= from) continue;
+        if (img.frames) {
+          const n = input(img.frames, "frames");
+          const label = "animation" + n;
+          filters.push(
+            "[" +
+              n +
+              ":v]format=rgba,setpts=PTS-STARTPTS+" +
+              from +
+              "/TB[" +
+              label +
+              "]",
+          );
+          over(
+            label,
+            "eof_action=pass:enable='gte(t," + from + ")*lt(t," + to + ")'",
+          );
+          continue;
+        }
         const png = input(img.blob, "png");
         let label = png + ":v",
           x = 0;
@@ -252,6 +445,7 @@ export async function makePlan(d, add, graphics) {
       "asetpts=PTS-STARTPTS",
       "aformat=sample_rates=48000:channel_layouts=stereo",
     ];
+    if (c.reverse) audio.splice(1, 0, "areverse");
     let tempo = speed;
     while (tempo < 0.5) {
       audio.push("atempo=0.5");
@@ -276,7 +470,21 @@ export async function makePlan(d, add, graphics) {
           num(c.audioOut),
       );
     filters.push("[" + id + ":a]" + audio.join(",") + "[a" + i + "]");
-    streams.push("[v" + i + "][a" + i + "]");
+    if (layerAudio.length)
+      filters.push(
+        "[a" +
+          i +
+          "]" +
+          layerAudio.join("") +
+          "amix=inputs=" +
+          (layerAudio.length + 1) +
+          ":duration=first:normalize=0[withLayers" +
+          i +
+          "]",
+      );
+    streams.push(
+      "[v" + i + "][" + (layerAudio.length ? "withLayers" : "a") + i + "]",
+    );
   }
   filters.push(
     streams.join("") +
@@ -328,6 +536,7 @@ export async function makePlan(d, add, graphics) {
       "[sound]",
   );
   return {
+    fps,
     graph: filters.join(";\n"),
     inputs,
     codec: d.codec || "h264_mediacodec",

@@ -1,3 +1,4 @@
+import { motionFields, motionInit, motionValues } from "./motion-tools";
 import { $, button, click, dialog, modal, icons, esc } from "./common";
 import { drawInk } from "./ink";
 import { motionAt, setMotion } from "./motion";
@@ -204,7 +205,8 @@ export function wireTools({
     <label>Размер<input id="titleSize" type="range" step=".005" min=".03" max=".18" value="${t.size}"></label>
     <label>X<input id="titleX" type="range" step=".01" min=".05" max=".95" value="${t.x}"></label>
     <label>Y<input id="titleY" type="range" step=".01" min=".05" max=".95" value="${t.y}"></label>
-    <small id="titleError"></small><button id="applyTitle" class="primary">Применить</button>${old ? '<button id="deleteTitle">Удалить слой</button>' : ""}`);
+    ${motionFields(t)}<small id="titleError"></small><button id="applyTitle" class="primary">Применить</button>${old ? '<button id="deleteTitle">Удалить слой</button>' : ""}`);
+    motionInit(t);
     function commit(next) {
       history.checkpoint();
       c.titles = next;
@@ -227,6 +229,7 @@ export function wireTools({
       }
       const next = [...(c.titles || [])];
       next[index ?? next.length] = {
+        ...motionValues(),
         text,
         from,
         to,
@@ -250,13 +253,6 @@ export function wireTools({
       $("#layers").append(b);
     }
   }
-  click("resetColor", () => {
-    history.checkpoint();
-    for (const k of ["contrast", "saturation", "light"])
-      $("#" + k).value = c[k] = 0;
-    paint();
-    change();
-  });
   markers();
   sync();
   layers();

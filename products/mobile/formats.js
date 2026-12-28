@@ -1,3 +1,13 @@
+import { chartTypes, writeChart, readChart } from "./charts";
+import {
+  writeNotes,
+  noteTypes,
+  printRanges,
+  workbookStyles,
+  parseStyles,
+  sheetParts,
+  readParts,
+} from "./workbook-xml";
 import { legacyOffice } from "./office-extra";
 import { photo } from "./common";
 import { readWord, wordBlob } from "./word";
@@ -67,6 +77,8 @@ function pack(files, count) {
           '+xml"/>',
       )
       .join("") +
+    chartTypes(files) +
+    noteTypes(files) +
     "</Types>";
   for (const [path, s] of Object.entries(files))
     data[path] = strToU8(
@@ -89,13 +101,7 @@ export async function officeBlob(d) {
   if (d.type === "sheet") {
     const ns = prefix + "spreadsheetml/2006/main",
       files = {};
-    files["xl/styles.xml"] = `<styleSheet xmlns="${ns}">
-     <fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts>
-     <fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFC5F4DF"/></patternFill></fill></fills>
-     <borders count="1"><border/></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
-     <cellXfs count="16">${[0, 2, 10, 3].flatMap((fmt) => [0, 1, 2, 3].map((i) => '<xf applyNumberFormat="1" numFmtId="' + fmt + '" fontId="' + (i % 2) + '" fillId="' + (i > 1 ? 2 : 0) + '" borderId="0" xfId="0" applyFont="1" applyFill="1"/>')).join("")}</cellXfs>
-     <cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>
-   </styleSheet>`;
+    const styles = workbookStyles(ns);
     files["xl/workbook.xml"] =
       '<workbook xmlns="' +
       ns +
@@ -114,11 +120,14 @@ export async function officeBlob(d) {
             '"/>',
         )
         .join("") +
-      "</sheets></workbook>";
+      "</sheets>" +
+      printRanges(d.sheets) +
+      "</workbook>";
     d.sheets.forEach((sh, i) => {
       const calc = calculator(sh.cells, d.sheets);
       let rows = "";
-      const used = new Map();
+      const hidden = new Set(sh.hidden || []),
+        used = new Map([...hidden].map((r) => [r, []]));
       for (const id of new Set([
         ...Object.keys(sh.cells),
         ...Object.keys(sh.styles || {}),
@@ -135,10 +144,7 @@ export async function officeBlob(d) {
             st = sh.styles?.[id];
           if (!v && !st) continue;
           const n = calc(id),
-            style =
-              4 * Math.max(0, [0, 2, 10, 3].indexOf(st?.format)) +
-              (st?.bold ? 1 : 0) +
-              (st?.shade ? 2 : 0);
+            style = styles.index(st);
           row +=
             '<c r="' +
             id +
@@ -163,14 +169,22 @@ export async function officeBlob(d) {
                     ? n
                     : xml(n.startsWith("#") ? "#VALUE!" : n)) +
                 "</v>"
-              : /^-?(0|[1-9]\d*)(\.\d+)?$/.test(v)
+              : st?.format !== 49 && /^-?(0|[1-9]\d*)(\.\d+)?$/.test(v)
                 ? 't="n"><v>' + v + "</v>"
                 : 't="inlineStr"><is><t xml:space="preserve">' +
                   xml(v) +
                   "</t></is>") +
             "</c>";
         }
-        if (row) rows += '<row r="' + (r + 1) + '">' + row + "</row>";
+        if (row || hidden.has(r))
+          rows +=
+            '<row r="' +
+            (r + 1) +
+            '"' +
+            (hidden.has(r) ? ' hidden="1"' : "") +
+            ">" +
+            row +
+            "</row>";
       }
       const scales = new Map();
       for (const [k, v] of Object.entries(sh.styles || {}))
@@ -194,6 +208,7 @@ export async function officeBlob(d) {
           max +
           '"/><color rgb="FFFFAFAF"/><color rgb="FFAEF4D1"/></colorScale></cfRule></conditionalFormatting>';
       }
+      const parts = sheetParts(sh);
       files["xl/worksheets/sheet" + (i + 1) + ".xml"] =
         '<worksheet xmlns="' +
         ns +
@@ -202,16 +217,23 @@ export async function officeBlob(d) {
           ? '<sheetViews><sheetView workbookViewId="0"><pane xSplit="1" ySplit="1" topLeftCell="B2" activePane="bottomRight" state="frozen"/></sheetView></sheetViews>'
           : "") +
         (sh.cellWidth
-          ? '<sheetFormatPr defaultRowHeight="15" defaultColWidth="' +
+          ? '<sheetFormatPr defaultRowHeight="' +
+            (sh.rowHeight || 42) * 0.75 +
+            '" defaultColWidth="' +
             ((sh.cellWidth - 5) / 7).toFixed(2) +
             '"/>'
           : "") +
         "<sheetData>" +
         rows +
         "</sheetData>" +
+        parts.before +
         conditional +
+        parts.after +
+        writeChart(files, i + 1, sh.chart, sh, calc) +
+        writeNotes(files, i + 1, sh, ns) +
         "</worksheet>";
     });
+    files["xl/styles.xml"] = styles.xml();
     return pack(files, d.sheets.length);
   }
   const deck = new PptxGenJS();
@@ -396,7 +418,7 @@ export async function importOffice(file) {
     filter: (entry) => {
       if (
         !/^(?:word|ppt)\/media\/[\w.-]+\.(?:png|jpe?g)$/i.test(entry.name) &&
-        !/^(word\/(?:(?:_rels\/)?document|(?:header|footer)\d+)|xl\/(sharedStrings|styles|workbook|_rels\/workbook|worksheets\/sheet\d+)|ppt\/(?:slides\/(?:_rels\/)?slide\d+|notesSlides\/notesSlide\d+|(?:_rels\/)?presentation))\.xml(?:\.rels)?$/.test(
+        !/^(word\/(?:(?:_rels\/)?document|comments|footnotes|(?:header|footer)\d+)|xl\/(sharedStrings|(?:comments\/)?comments\d+|styles|workbook|_rels\/workbook|worksheets\/(?:_rels\/)?sheet\d+|charts\/chart\d+|drawings\/(?:_rels\/)?drawing\d+)|ppt\/(?:slides\/(?:_rels\/)?slide\d+|notesSlides\/notesSlide\d+|(?:_rels\/)?presentation))\.xml(?:\.rels)?$/.test(
           entry.name,
         )
       )
@@ -452,7 +474,26 @@ export async function importOffice(file) {
     const path = "word/document.xml",
       doc = read(path);
     const rels = relationships(path);
-    d.rich = readWord(doc, all, await pictures(doc, rels));
+    const notes = new Map();
+    if (files["word/footnotes.xml"])
+      for (const n of all(read("word/footnotes.xml"), "footnote")) {
+        const id = n.getAttributeNS(n.namespaceURI, "id");
+        if (+id > 0) notes.set(id, (d.notes ??= []).push(text(n)));
+      }
+    if (files["word/comments.xml"]) {
+      const anchors = new Map();
+      for (const p of all(doc, "p"))
+        for (const n of all(p, "commentRangeStart"))
+          anchors.set(n.getAttributeNS(n.namespaceURI, "id"), text(p));
+      d.comments = all(read("word/comments.xml"), "comment").map((n) => ({
+        quote: anchors.get(n.getAttributeNS(n.namespaceURI, "id")) || "",
+        text: text(n),
+      }));
+    }
+    const inlinePictures = await pictures(doc, rels);
+    d.rich = readWord(doc, all, inlinePictures, notes);
+    if (all(doc, "ins").length || all(doc, "del").length)
+      d.revision = readWord(doc, all, inlinePictures, notes, true);
     // Luma has one page style per document. Read the default section only.
     const section = all(doc, "sectPr").at(-1);
     if (section) {
@@ -475,6 +516,19 @@ export async function importOffice(file) {
               /\bPAGE\b/i.test(el.getAttributeNS(ns, "instr")),
             );
       }
+      d.columns = Math.max(
+        1,
+        Math.min(3, +all(section, "cols")[0]?.getAttributeNS(ns, "num") || 1),
+      );
+      for (const kind of ["header", "footer"])
+        for (const ref of all(section, kind + "Reference")) {
+          const type = ref.getAttributeNS(ns, "type"),
+            part = rels.get(ref.getAttributeNS(relNamespace, "id"));
+          if (["first", "even"].includes(type) && files[part])
+            d[type + (kind === "header" ? "Header" : "Footer")] = text(
+              read(part),
+            ).trimEnd();
+        }
       const left = all(section, "pgMar")[0]?.getAttributeNS(ns, "left");
       const mm = Math.round((+left * 25.4) / 1440);
       if ([10, 20, 25, 30].includes(mm)) d.margin = mm;
@@ -491,9 +545,10 @@ export async function importOffice(file) {
       : [];
     d.sheets = [];
     const fonts = files["xl/styles.xml"] ? read("xl/styles.xml") : null;
-    const formats = fonts ? all(fonts, "cellXfs")[0]?.children : [];
+    const formats = parseStyles(fonts, all);
     const rels = all(read("xl/_rels/workbook.xml.rels"), "Relationship");
-    for (const node of all(read("xl/workbook.xml"), "sheet")) {
+    const workbook = read("xl/workbook.xml");
+    for (const node of all(workbook, "sheet")) {
       const rel = node.getAttributeNS(
         prefix + "officeDocument/2006/relationships",
         "id",
@@ -536,17 +591,11 @@ export async function importOffice(file) {
       );
       for (const c of all(source, "c")) {
         const style = formats?.[c.getAttribute("s")];
-        if (style) {
-          const font = all(fonts, "font")[+style.getAttribute("fontId")];
+        if (style)
           sheet.styles[c.getAttribute("r")] = {
-            bold: !!font && !!all(font, "b").length,
-            format: [2, 10, 3].includes(+style.getAttribute("numFmtId"))
-              ? +style.getAttribute("numFmtId")
-              : 0,
-            shade: +style.getAttribute("fillId") > 1,
+            ...style,
             scale: scales.get(c.getAttribute("r")),
           };
-        }
         const [r, col] = rc(c.getAttribute("r"));
         const t = c.getAttribute("t"),
           v = all(c, "v")[0]?.textContent || "",
@@ -563,6 +612,46 @@ export async function importOffice(file) {
                 : v,
         );
       }
+      const area = all(workbook, "definedName").find(
+        (el) =>
+          el.getAttribute("name") === "_xlnm.Print_Area" &&
+          Number(el.getAttribute("localSheetId")) === d.sheets.length - 1,
+      );
+      if (area) {
+        const coords = area.textContent
+          .split("!")
+          .at(-1)
+          .replaceAll("$", "")
+          .split(":");
+        try {
+          if (coords.length === 2) {
+            coords.forEach(rc);
+            sheet.printArea = coords;
+          }
+        } catch {}
+      }
+      for (const target of relationships(path).values()) {
+        if (
+          files[target] &&
+          /^xl\/(?:comments\/)?comments\d+\.xml$/.test(target)
+        )
+          for (const note of all(read(target), "comment")) {
+            const id = note.getAttribute("ref");
+            rc(id);
+            (sheet.styles[id] ??= {}).note = text(note);
+          }
+      }
+      const ht = +all(source, "sheetFormatPr")[0]?.getAttribute(
+        "defaultRowHeight",
+      );
+      if (ht > 0)
+        sheet.rowHeight = Math.max(32, Math.min(200, Math.round(ht / 0.75)));
+      sheet.hidden = all(source, "row")
+        .filter((el) => el.getAttribute("hidden") === "1")
+        .map((el) => Number(el.getAttribute("r")) - 1)
+        .filter((r) => Number.isInteger(r) && r >= 0 && r < maxRows);
+      readParts(sheet, source, all);
+      sheet.chart = readChart(path, files, read, all, relationships);
     }
     if (!d.sheets.length) throw Error("Нет листов");
   }

@@ -72,7 +72,43 @@ async function draw(c, i, w, h, d, picture, lastFrame) {
     );
     await push((c.inText ?? 0) * len, (c.outText ?? 1) * len);
   }
-  for (const title of c.titles || []) {
+  const animated = (c.titles || []).filter(
+    (t) => t.fx && t.fx !== "none" && t.to > c.start && t.from < c.end,
+  );
+  if (animated.length) {
+    const fps = d.fps || 30,
+      speed = c.speed || 1;
+    const start = Math.max(
+      0,
+      Math.floor(
+        ((Math.min(...c.titles.map((t) => t.from)) - c.start) * fps) / speed,
+      ) / fps,
+    );
+    const end = Math.min(
+      len,
+      (Math.max(...c.titles.map((t) => t.to)) - c.start) / speed,
+    );
+    list.push({
+      start,
+      end,
+      frames: async function* () {
+        const layer = document.createElement("canvas");
+        layer.width = w;
+        layer.height = h;
+        const ctx = layer.getContext("2d");
+        try {
+          for (let frame = 0; frame < Math.ceil((end - start) * fps); frame++) {
+            ctx.clearRect(0, 0, w, h);
+            captions(ctx, c, c.start + (start + frame / fps) * speed);
+            yield await png(layer);
+          }
+        } finally {
+          layer.width = layer.height = 1;
+        }
+      },
+    });
+  }
+  for (const title of animated.length ? [] : c.titles || []) {
     if (title.to <= c.start || title.from >= c.end) continue;
     captions(g, { titles: [title] }, title.from);
     await push(
@@ -135,7 +171,17 @@ export function exportDialog(d, change, picture, lastFrame, realtime) {
       const plan = await makePlan(
         d,
         (blob, id, type) =>
-          media.push([id + (type === "png" ? ".png" : ".bin"), blob]),
+          type === "frames"
+            ? media.push([id, blob])
+            : media.push([
+                id +
+                  (type === "png"
+                    ? ".png"
+                    : type === "cube"
+                      ? ".cube"
+                      : ".bin"),
+                blob,
+              ]),
         (...args) => draw(...args, d, picture, lastFrame),
       );
       await serial(async () => {
@@ -144,7 +190,19 @@ export function exportDialog(d, change, picture, lastFrame, realtime) {
           current =
             "Копирование исходников · " + (n + 1) + " / " + media.length;
           if ($("#renderProgress")) $("#renderProgress").textContent = current;
-          await transfer(name, blob, { op: "asset", run });
+          if (typeof blob === "function") {
+            let i = 0;
+            for await (const frame of blob()) {
+              if (cancelled) throw Error("Экспорт отменён");
+              if ($("#renderProgress"))
+                $("#renderProgress").textContent = "Анимация · кадр " + (i + 1);
+              await transfer(
+                name + "_" + String(i++).padStart(6, "0") + ".png",
+                frame,
+                { op: "asset", run },
+              );
+            }
+          } else await transfer(name, blob, { op: "asset", run });
         }
         if (cancelled) throw Error("Экспорт отменён");
         if ($("#cancelRender"))

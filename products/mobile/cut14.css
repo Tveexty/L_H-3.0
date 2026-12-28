@@ -1,0 +1,62 @@
+.cut #grading .gradebar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  padding-bottom: 10px;
+}
+.cut #grading .gradebar button {
+  min-height: 35px;
+  padding: 7px 10px;
+  background: #2e3448;
+  font-size: 13px;
+}
+.cut #grading .gradebar button:first-child {
+  background: #9ae4c7;
+  color: #162931;
+  user-select: none;
+}
+.cut #grading .gradebar button:first-child:active {
+  background: white;
+}
+.cut #grading .gradeSliders label {
+  display: grid;
+  grid-template-columns: minmax(82px, 1fr) minmax(60px, 1.2fr) 32px;
+  align-items: center;
+  gap: 5px;
+  font-size: 13px;
+}
+.cut #grading .gradeSliders input {
+  width: 100%;
+  margin: 0;
+  min-width: 0;
+  accent-color: #b1a2ff;
+}
+.cut #grading .gradeSliders output {
+  text-align: end;
+  color: #d5cdfc;
+  font-variant-numeric: tabular-nums;
+}
+.cut #grading details details {
+  background: #101424;
+  padding: 0 7px 4px;
+}
+.cut #grading fieldset {
+  min-width: 0;
+  border: 1px solid #41465c;
+  border-radius: 10px;
+  margin: 8px 0;
+  padding: 6px;
+}
+.cut #grading legend {
+  color: #aed6ff;
+  font-weight: 600;
+}
+.cut #controls details button {
+  margin: 3px 4px 3px 0;
+  font-size: 13px;
+}
+.cut #beatInfo {
+  overflow-wrap: anywhere;
+  max-height: 96px;
+  overflow: auto;
+}

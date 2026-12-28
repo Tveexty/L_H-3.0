@@ -16,6 +16,19 @@ import org.json.JSONObject;
 public final class Editor extends Activity {
   static final String ORIGIN = "https://editor.luma.invalid/";
   WebView page;
+  PermissionRequest microphone;
+
+  @Override
+  public void onRequestPermissionsResult(int request, String[] names, int[] results) {
+    super.onRequestPermissionsResult(request,names,results);
+    if(request!=43 || microphone==null)return;
+    PermissionRequest pending=microphone;
+    microphone=null;
+    if(results.length==1 && results[0]==android.content.pm.PackageManager.PERMISSION_GRANTED
+        && ORIGIN.equals(page.getUrl()) && !isFinishing() && !isDestroyed())
+      pending.grant(new String[]{PermissionRequest.RESOURCE_AUDIO_CAPTURE});
+    else pending.deny();
+  }
   WebMessagePortCompat port;
   Documents docs;
   final java.util.Map<Integer, Shell> shells = new java.util.HashMap<>();
@@ -138,6 +151,26 @@ public final class Editor extends Activity {
         });
     page.setWebChromeClient(
         new WebChromeClient() {
+          @Override
+          public void onPermissionRequest(PermissionRequest r) {
+            String[] resources=r.getResources();
+            if(!getPackageName().equals("os.luma.cut") || !ORIGIN.equals(page.getUrl())
+               || !Uri.parse(ORIGIN).getAuthority().equals(r.getOrigin().getAuthority())
+               || !"https".equals(r.getOrigin().getScheme()) || resources.length!=1
+               || !PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(resources[0]) || microphone!=null) {
+              r.deny(); return;
+            }
+            if(checkSelfPermission("android.permission.RECORD_AUDIO")==android.content.pm.PackageManager.PERMISSION_GRANTED)
+              r.grant(new String[]{PermissionRequest.RESOURCE_AUDIO_CAPTURE});
+            else {
+              microphone=r;
+              requestPermissions(new String[]{"android.permission.RECORD_AUDIO"},43);
+            }
+          }
+          @Override
+          public void onPermissionRequestCanceled(PermissionRequest r) {
+            if(microphone==r)microphone=null;
+          }
           @Override
           public boolean onShowFileChooser(
               WebView v, ValueCallback<Uri[]> cb, FileChooserParams params) {
@@ -339,7 +372,7 @@ public final class Editor extends Activity {
         String run = job.getString("run");
         String file = job.getString("name");
         if ("render".equals(op)) file = "plan.json";
-        else if (!file.matches("[0-9]+[.](bin|png)")) throw new IOException();
+        else if (!file.matches("[0-9]+([.](bin|png|cube)|_[0-9]{6,9}[.]png)")) throw new IOException();
         if (!stage.renameTo(new File(RenderService.directory(this, run), file)))
           throw new IOException();
         if ("render".equals(op)) RenderService.launch(this, run, writeKey);

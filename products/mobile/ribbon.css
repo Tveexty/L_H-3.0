@@ -1,0 +1,662 @@
+.desk {
+  --brand: #2b579a;
+  --tint: #d5e7fb;
+  --control: 29px;
+  font-family: "Liberation Sans", Arial, sans-serif;
+}
+.desk.excel {
+  --brand: #217346;
+  --tint: #d4ebdd;
+}
+header.desk,
+.desk .ribbonTabLine {
+  display: flex;
+  background-color: var(--brand);
+  color: #fff;
+  align-items: center;
+  border: 0;
+  gap: 2px;
+  padding: 0 5px;
+  flex: none;
+  font-size: 13px;
+}
+header.desk {
+  height: 33px;
+  background-image:
+    radial-gradient(
+      circle at 89% -75%,
+      transparent 40px,
+      #0002 41px 45px,
+      transparent 46px
+    ),
+    linear-gradient(135deg, transparent 85%, #0001 85% 86%, transparent 86%);
+}
+header.desk .grow {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 2px;
+  overflow: hidden;
+}
+header.desk #title {
+  font-size: 13px;
+  font-weight: 400;
+  max-width: 60%;
+  text-overflow: ellipsis;
+  text-align: right;
+}
+header.desk .nameSuffix {
+  white-space: nowrap;
+}
+header.desk #saved {
+  position: absolute;
+  right: 46px;
+  max-width: 18vw;
+  overflow: hidden;
+  white-space: nowrap;
+  color: white;
+  opacity: 0.78;
+}
+header.desk button,
+header.desk #export,
+.officeBar button,
+.officeBar select,
+.officeBar input {
+  border-radius: 1px;
+  font-weight: 400;
+  min-height: var(--control);
+  height: var(--control);
+  min-width: var(--control);
+  font-size: 13px;
+  flex: none;
+  background: none;
+  color: inherit;
+  padding: 3px;
+  gap: 4px;
+  touch-action: manipulation;
+}
+header.desk svg,
+.officeBar svg {
+  width: 17px;
+  height: 17px;
+}
+.quick,
+.tabStrip,
+.groupStrip,
+.toolsRow,
+.groupContent,
+.toolGroup,
+.stack,
+.groupFoot {
+  display: flex;
+  align-items: center;
+}
+.tabStrip,
+.groupStrip {
+  overflow-x: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #bac6d1 transparent;
+  scroll-behavior: smooth;
+}
+.tabStrip {
+  flex: 1;
+  scrollbar-width: none;
+  gap: 2px;
+}
+.officeBar {
+  flex: none;
+  font-size: 13px;
+  background: #f3f3f3;
+  color: #242424;
+  color-scheme: light;
+  border-bottom: 1px solid #c7c7c7;
+  user-select: none;
+}
+.officeBar .tabStrip button {
+  padding: 3px 12px;
+  white-space: nowrap;
+  font-size: 13px;
+  align-self: flex-end;
+}
+.officeBar .tabStrip [aria-selected="true"] {
+  color: var(--brand);
+  background: white;
+}
+header.desk button:hover,
+.ribbonTabLine button:hover {
+  background: #ffffff28;
+}
+#share14 {
+  padding: 0 10px;
+  background: #0003;
+  white-space: nowrap;
+}
+#commands14 {
+  color: #fffc;
+  min-width: 180px;
+}
+.groupStrip {
+  align-items: stretch;
+  padding: 4px 0 1px;
+  overflow-y: hidden;
+}
+.toolGroup {
+  padding: 0 5px;
+  flex-direction: column;
+  border-right: 1px solid #c9c9c9;
+  flex: none;
+  justify-content: space-between;
+  gap: 2px;
+}
+.groupContent {
+  flex: 1;
+  gap: 3px;
+}
+.stack {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
+.toolsRow {
+  gap: 1px;
+}
+.groupFoot {
+  justify-content: center;
+  position: relative;
+  width: 100%;
+  font-size: 11px;
+  white-space: nowrap;
+  color: #535353;
+  min-height: 16px;
+  padding-inline: 12px;
+}
+.groupFoot button {
+  position: absolute;
+  right: -4px;
+  bottom: 0;
+  min-height: 18px;
+  min-width: 18px;
+  height: 18px;
+  color: #666;
+}
+.officeBar .big {
+  flex-direction: column;
+  height: 62px;
+  white-space: normal;
+  max-width: 104px;
+  min-width: 45px;
+  line-height: 1.08;
+  font-size: 12px;
+}
+.officeBar .big svg {
+  width: 27px;
+  height: 27px;
+  color: #2766a4;
+}
+.officeBar #paste svg {
+  color: #ad7911;
+  fill: #fce5ac;
+}
+.officeBar #conditional svg {
+  color: #00825a;
+  fill: #fbe8b6;
+}
+.officeBar #pdf svg,
+.officeBar #pdfTab svg {
+  color: #c52533;
+}
+.officeBar #painter svg,
+.officeBar #highlighter svg {
+  color: #b77c1e;
+}
+.officeBar :is(select, input) {
+  background: white;
+  border: 1px solid #b8b8b8;
+  width: 107px;
+  min-width: 0;
+  padding: 2px;
+}
+.officeBar #size {
+  width: 47px;
+}
+.officeBar input[type="color"] {
+  width: 29px;
+}
+.officeBar #bold,
+.officeBar #italic,
+.officeBar #underline {
+  font-weight: bold;
+  font-size: 15px;
+}
+.officeBar #italic {
+  font-style: italic;
+}
+.officeBar #underline {
+  text-decoration: underline;
+}
+.officeBar #strikethrough {
+  text-decoration: line-through;
+}
+.officeBar .labelled {
+  justify-content: start;
+  white-space: nowrap;
+}
+.officeBar .labelled,
+.officeBar .compact {
+  height: 21px;
+  min-height: 20px;
+  font-size: 12px;
+}
+.ribbonTabLine .labelled {
+  height: var(--control);
+}
+.groupStrip button:hover,
+.groupStrip button:focus-visible,
+.groupStrip .primary {
+  background: var(--tint);
+  color: #132535;
+  box-shadow: inset 0 0 0 1px #748fad;
+}
+.toolGroup:has(.styleList) {
+  min-width: 210px;
+  flex: 1;
+}
+.toolGroup:has(.styleList) .groupContent {
+  width: 100%;
+  min-width: 0;
+}
+.styleList {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  background: #fff;
+  border: 1px solid #ccc;
+  overflow: auto;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+}
+.styleList button.labelled {
+  height: 60px;
+  justify-content: center;
+  width: 80px;
+  overflow: hidden;
+  flex-direction: column;
+  min-height: 59px;
+  scroll-snap-align: start;
+  padding: 2px;
+}
+.styleList button span {
+  font-size: 11px;
+  white-space: nowrap;
+}
+.styleList button b {
+  font-family: Georgia, serif;
+  font-weight: normal;
+  font-size: 17px;
+}
+.styleList button:nth-child(n + 3):nth-child(-n + 6) b {
+  color: #3676bd;
+  font-size: 20px;
+}
+.styleList button:nth-child(n + 9) b {
+  font-style: italic;
+}
+.styleList button:nth-child(n + 11) b {
+  font-weight: bold;
+}
+.desk .formula,
+.desk .tabs,
+.desk .statusline {
+  background: #f4f4f4;
+  color: #272727;
+}
+.desk .tabs button,
+.desk .formula input {
+  background: white;
+  color: #222;
+  border-radius: 0;
+}
+.desk .tabs button.active {
+  color: var(--brand);
+  border-bottom: 3px solid var(--brand);
+}
+.desk .tabs,
+.desk .formula {
+  padding: 3px;
+}
+.desk .tabs button {
+  min-height: 32px;
+  padding: 5px 12px;
+}
+.desk .formula input {
+  font-size: 14px;
+  padding: 5px;
+}
+.desk #address {
+  color: var(--brand);
+  padding-left: 7px;
+}
+.desk .sheet th {
+  background: #f0f0f0;
+  font-size: 13px;
+  font-weight: 400;
+}
+.desk .sheet input {
+  width: 100%;
+  padding: 3px;
+  color: #121212;
+}
+.desk .document {
+  background: #e7e7e7;
+}
+.desk .paper {
+  box-shadow: 0 1px 4px #0002;
+  min-height: var(--page-height, 90vh);
+  border-radius: 0;
+}
+.desk .paper p {
+  margin-top: 0;
+}
+.desk .paper hr {
+  break-after: page;
+  display: block;
+  height: 18px;
+  border: 0;
+  border-block: 1px solid #c4c4c4;
+  background: #ececec;
+  margin: 22px 0;
+}
+.desk .paper.showMarks :is(p, h1, h2, h3, h4, h5, h6):after {
+  content: "¶";
+  color: #6486b6;
+}
+.desk .paper .whitespace {
+  position: relative;
+}
+.desk .paper .whitespace:after {
+  position: absolute;
+  left: 0;
+  top: 0;
+  color: #6786ab;
+  content: attr(data-show);
+  pointer-events: none;
+}
+#options14 {
+  display: grid;
+  gap: 10px;
+}
+#options14 label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+#options14 label :is(input, select, textarea) {
+  width: 52%;
+}
+#options14 label input[type="checkbox"] {
+  width: 24px;
+  height: 24px;
+}
+.desk .statusline {
+  display: flex !important;
+  justify-content: end;
+  gap: 15px;
+  padding: 4px 10px;
+  font-size: 12px;
+  overflow: auto;
+  white-space: nowrap;
+}
+.desk .sheet .merged {
+  position: relative;
+  z-index: 2;
+  overflow: visible;
+}
+.desk .sheet .merged input {
+  position: absolute;
+  left: 0;
+  top: 0;
+  box-shadow: 0 0 0 1px #ccd1dd;
+}
+@media (max-width: 760px) {
+  .desk {
+    --control: 35px;
+  }
+  header.desk {
+    height: 36px;
+  }
+  header.desk #title {
+    max-width: 100%;
+    text-align: left;
+  }
+  header.desk .nameSuffix,
+  header.desk #saved,
+  #share14 span {
+    display: none;
+  }
+  .officeBar .tabStrip button {
+    padding: 4px 11px;
+    font-size: 14px;
+  }
+  .officeBar .big,
+  .styleList button {
+    height: 70px;
+  }
+  .groupFoot {
+    min-height: 21px;
+    font-size: 12px;
+  }
+  .groupFoot button {
+    height: 25px;
+    min-width: 25px;
+  }
+  .officeBar .labelled,
+  .officeBar .compact {
+    height: 24px;
+  }
+  .toolGroup:has(.styleList) {
+    min-width: 300px;
+  }
+  .groupStrip {
+    scrollbar-width: none;
+    scroll-snap-type: x proximity;
+  }
+  .toolGroup {
+    scroll-snap-align: start;
+  }
+}
+@media (max-height: 500px) {
+  .desk {
+    --control: 28px;
+  }
+  .officeBar .big {
+    height: 54px;
+  }
+  header.desk {
+    height: 29px;
+  }
+}
+.desk .paper hr[data-section="true"] {
+  border-block: 3px double #888;
+}
+.desk .paper.showMarks hr:before {
+  content: "Разрыв страницы";
+  font: 12px sans-serif;
+  color: #6486b6;
+}
+.desk .paper {
+  font-family: "Times New Roman", serif;
+}
+.desk [hidden] {
+  display: none !important;
+}
+.desk .gridSurface tr {
+  height: var(--row, 42px);
+}
+.desk .gridSurface td {
+  position: relative;
+  overflow: visible;
+  background: white;
+}
+.desk .gridSurface td[data-arrow]:before {
+  content: attr(data-arrow);
+  position: absolute;
+  color: #217346;
+  left: 3px;
+  top: 10px;
+  pointer-events: none;
+}
+.desk .gridSurface td .cellWrap {
+  position: absolute;
+  inset: 0;
+  background-color: white;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+  overflow: hidden;
+}
+.desk .gridSurface :focus + .cellWrap {
+  display: none;
+}
+.desk .headFilter {
+  position: absolute;
+  top: 3px;
+  right: 1px;
+  min-height: 25px;
+  padding: 2px;
+  background: #fff;
+  color: #217346;
+}
+.desk #range14 {
+  background: #fff;
+  color: #217346;
+  min-height: 28px;
+  padding: 4px;
+}
+.desk #range14 svg {
+  width: 18px;
+  height: 18px;
+}
+.desk .gridSurface input {
+  border-radius: 0;
+}
+.desk .gridSurface input.current {
+  outline: 2px solid #217346;
+  outline-offset: -2px;
+}
+.desk .gridSurface input.inRange {
+  background-color: #e0f5eb !important;
+}
+.desk #numberFormat {
+  width: 161px;
+}
+.desk .tabStrip button,
+.desk .groupFoot {
+  font-family: Arial, sans-serif;
+}
+.desk .groupFoot button {
+  font-size: 0;
+}
+.desk .groupFoot button:after {
+  content: "";
+  width: 7px;
+  height: 7px;
+  display: block;
+  border-right: 1px solid currentColor;
+  border-bottom: 1px solid currentColor;
+  background: linear-gradient(
+    45deg,
+    transparent 43%,
+    currentColor 45% 55%,
+    transparent 57%
+  );
+}
+.desk .styleList button.labelled {
+  width: 92px;
+  align-items: center;
+  padding: 3px 6px;
+}
+.desk .styleList button span {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.desk .styleList button b {
+  font-size: 16px;
+}
+.desk .document aside {
+  background: #f6f6f6;
+  color: #444;
+  border-left: 1px solid #ccc;
+}
+.desk .document aside button {
+  color: #222;
+}
+.desk.excel .toolsRow .labelled:is(#cut, #copy, #painter) span {
+  position: absolute;
+  clip-path: inset(50%);
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+}
+@media (min-width: 1024px) {
+  .desk.excel .groupContent .big {
+    font-size: 11px;
+    max-width: 91px;
+  }
+  .desk.excel .groupStrip {
+    --control: 26px;
+  }
+  .desk.excel .toolGroup {
+    padding-inline: 4px;
+  }
+  .desk.excel #numberFormat {
+    width: 146px;
+  }
+}
+@media (max-width: 760px) {
+  .desk .statusline {
+    justify-content: start;
+    font-size: 11px;
+  }
+  .desk .groupFoot button {
+    min-width: 29px;
+  }
+  .desk.excel .toolsRow .labelled:is(#cut, #copy, #painter) span {
+    position: static;
+    clip-path: none;
+    width: auto;
+    height: auto;
+  }
+}
+dialog:has(.pagePreview) {
+  width: min(94vw, 900px);
+  max-width: none;
+}
+.pagePreview {
+  max-height: 75vh;
+  overflow: auto;
+}
+.pagePreview canvas {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 8px auto;
+}
+@media print {
+  .desk .officeBar,
+  .desk .statusline,
+  .desk .document aside {
+    display: none !important;
+  }
+}
+.desk .gridSurface .hasNote:after {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  border: 5px solid transparent;
+  border-top-color: #df4b4b;
+  border-right-color: #df4b4b;
+  pointer-events: none;
+}

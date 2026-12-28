@@ -1,3 +1,5 @@
+import { drawLayers } from "./layer-pixels.js";
+import { applyGrade } from "./color.js";
 import { motionAt, captions } from "./motion.js";
 export const duration = (clip) => (clip.end - clip.start) / (clip.speed || 1);
 export function dimensions(d) {
@@ -14,7 +16,18 @@ export function dimensions(d) {
       ? [short, long]
       : [long, short];
 }
-export function compose(g, v, c, overlay, ink, previous, inset) {
+export function compose(
+  g,
+  v,
+  c,
+  overlay,
+  ink,
+  previous,
+  inset,
+  bypass = false,
+  adjustment,
+  extras = [],
+) {
   const { width: w, height: h } = g.canvas;
   const t = (v.currentTime - c.start) / (c.end - c.start);
   const move = motionAt(c, v.currentTime);
@@ -33,20 +46,9 @@ export function compose(g, v, c, overlay, ink, previous, inset) {
   if (c.filter === "mirror") g.scale(-1, 1);
   g.rotate((angle * Math.PI) / 180);
   g.scale(scale, scale);
-  if (c.filter === "mono") g.filter = "grayscale(1)";
-  if (c.filter === "contrast") g.filter = "contrast(1.24) saturate(1.28)";
-  if (c.light || c.saturation || c.contrast) {
-    const fx = g.filter === "none" ? "" : g.filter + " ";
-    g.filter =
-      fx +
-      `brightness(${100 + (c.light || 0)}%) contrast(${100 + (c.contrast || 0)}%) saturate(${100 + (c.saturation || 0)}%)`;
-  }
   g.drawImage(v, -v.videoWidth / 2, -v.videoHeight / 2);
   g.restore();
-  if (c.filter === "warm" || c.filter === "cool") {
-    g.fillStyle = c.filter === "warm" ? "#ff8d2328" : "#0796fe29";
-    g.fillRect(0, 0, w, h);
-  }
+  if (!bypass) applyGrade(g, c);
   if (
     c.inset &&
     inset?.readyState >= 2 &&
@@ -69,6 +71,8 @@ export function compose(g, v, c, overlay, ink, previous, inset) {
     );
     g.restore();
   }
+  drawLayers(g, extras, v.currentTime);
+  if (!bypass && adjustment) applyGrade(g, adjustment);
   if (overlay) {
     const k =
       Math.min(w / overlay.width, h / overlay.height) * (c.overlaySize || 0.3);
@@ -134,11 +138,7 @@ export function controls(c) {
     '<div class="options">' +
     '<label>Скорость<select id="speed"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1">1×</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option><option value="2">2×</option><option value="3">3×</option></select></label>' +
     '<label>Эффект<select id="filter"><option value="none">Оригинал</option><option value="warm">Теплее</option><option value="cool">Холоднее</option><option value="mono">Чёрно-белый</option><option value="contrast">Контраст</option><option value="mirror">Отразить</option></select></label></div>' +
-    `<details><summary>Цвет и свет</summary>
-     <label>Яркость<input type="range" id="light" min="-90" max="100"></label>
-     <label>Контрастность<input type="range" id="contrast" min="-90" max="100"></label>
-     <label>Насыщенность<input type="range" id="saturation" min="-100" max="150"></label>
-     <button id="resetColor">Сбросить цвет</button></details>
+    `<div id="grading"></div>
      <details ${c.inset ? "open" : ""}><summary>Видео поверх видео</summary>
        <button id="videoLayer">${c.inset ? "Заменить" : "Добавить видео"}</button>
        ${

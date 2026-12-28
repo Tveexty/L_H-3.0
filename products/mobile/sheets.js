@@ -1,3 +1,5 @@
+import { sheetRibbon, showCell, summaries } from "./sheet-ribbon";
+import { valid, displayNumber } from "./cells";
 import {
   $,
   click,
@@ -39,7 +41,10 @@ export function workbook(d, change) {
     20,
   );
   const work = $("#work");
+  const clip = {};
   function grid() {
+    for (const n of document.querySelectorAll(".quick #undo,.quick #redo"))
+      n.remove();
     sheet = d.sheets[index];
     sheet.styles ??= {};
     const { cells, rows, cols } = sheet;
@@ -69,21 +74,44 @@ export function workbook(d, change) {
             "</button>",
         )
         .join("") +
-      "</nav>";
+      '</nav><small id="sheetStatus" class="statusline"></small>';
     const table = $("tbody"),
       bar = $("#formula");
     let calc = calculator(cells, d.sheets),
       range = [selected],
       rangeMode = false;
+    let ui,
+      summary = summaries(sheet, calc);
+    function status() {
+      const values = range.map(calc).filter((x) => x !== ""),
+        numbers = values.filter((v) => Number.isFinite(+v)).map(Number),
+        sum = numbers.reduce((a, b) => a + b, 0);
+      $("#sheetStatus").textContent =
+        "Среднее " +
+        (numbers.length
+          ? (sum / numbers.length).toLocaleString("ru-RU")
+          : "—") +
+        "　Количество " +
+        values.length +
+        "　Сумма " +
+        sum.toLocaleString("ru-RU");
+      if (!ui) return;
+      const st = sheet.styles[selected] || {};
+      $("#numberFormat").value = st.format || 0;
+      $("#size").value = st.size || 11;
+      $("#family").value = st.family || "Calibri";
+      for (const k of ["bold", "italic", "underline", "wrap"])
+        $("#" + k).classList.toggle("primary", !!st[k]);
+    }
     function display(k) {
-      const x = calc(k),
-        fmt = sheet.styles[k]?.format;
-      if (!fmt || x === "" || !Number.isFinite(+x)) return x;
-      return (+x).toLocaleString("ru-RU", {
-        style: fmt === 10 ? "percent" : "decimal",
-        minimumFractionDigits: fmt === 3 ? 0 : 2,
-        maximumFractionDigits: fmt === 3 ? 0 : 2,
-      });
+      return displayNumber(calc(k), sheet.styles[k]);
+    }
+    function refresh() {
+      calc = calculator(cells, d.sheets);
+      summary = summaries(sheet, calc);
+      paint(true);
+      bar.value = cells[selected] || "";
+      status();
     }
     const viewport = $(".sheet"),
       stage = $(".gridSurface"),
@@ -94,7 +122,7 @@ export function workbook(d, change) {
     function paint(force = false) {
       const freeze = sheet.freeze ? 1 : 0;
       const width = sheet.cellWidth || 108,
-        height = 42;
+        height = sheet.rowHeight || 42;
       const y = Math.max(0, Math.floor(viewport.scrollTop / height) - 5),
         x = Math.max(0, Math.floor(viewport.scrollLeft / width) - 5);
       const count = Math.ceil(viewport.clientHeight / height) + 12,
@@ -125,6 +153,12 @@ export function workbook(d, change) {
       if (freeze && y > 0 && !visibleRows) ids.push(pageStart);
       for (let i = y; i < Math.min(max, y + count); i++)
         ids.push(visibleRows ? visibleRows[i] : pageStart + i);
+      if (sheet.hidden?.length) {
+        const hide = new Set(sheet.hidden);
+        for (let i = ids.length - 1; i >= 0; i--)
+          if (hide.has(ids[i])) ids.splice(i, 1);
+      }
+      pane.style.setProperty("--row", height + "px");
       const selectedIds = new Set(range);
       table.innerHTML = ids
         .map(
@@ -156,6 +190,45 @@ export function workbook(d, change) {
       for (const input of table.querySelectorAll("input")) {
         input.value = display(input.id);
         style(input.id);
+        const st = sheet.styles[input.id];
+        if (st?.wrap) {
+          const view = document.createElement("span");
+          view.className = "cellWrap";
+          view.textContent = input.value;
+          view.style.cssText = input.style.cssText;
+          input.after(view);
+        }
+      }
+      for (const ref of sheet.merges || []) {
+        const [first, end] = ref.split(":"),
+          [r, c] = rc(first),
+          [y, z] = rc(end);
+        const input = $("#" + first);
+        if (!input) continue;
+        const holder = input.parentElement;
+        holder.classList.add("merged");
+        input.style.width = (z - c + 1) * width - 2 + "px";
+        input.style.height = (y - r + 1) * height - 2 + "px";
+        input.style.backgroundColor = sheet.styles[first]?.fill || "#fff";
+      }
+      if (sheet.autoFilter) {
+        const [a, end] = sheet.autoFilter.split(":"),
+          [r, c] = rc(a),
+          z = rc(end || a)[1];
+        for (const j of columns.filter((j) => j >= c && j <= z)) {
+          const key = cell(r, j),
+            input = $("#" + key);
+          if (!input) continue;
+          const button = document.createElement("button");
+          button.textContent = "▾";
+          button.className = "headFilter";
+          button.title = "Фильтр";
+          button.onclick = () => {
+            select(key);
+            ui.filter();
+          };
+          input.after(button);
+        }
       }
     }
     function go(k) {
@@ -163,7 +236,10 @@ export function workbook(d, change) {
       selected = k;
       visibleRows = null;
       paint(true);
-      viewport.scrollTop = Math.max(0, ((r % 100000) - 2) * 42);
+      viewport.scrollTop = Math.max(
+        0,
+        ((r % 100000) - 2) * (sheet.rowHeight || 42),
+      );
       viewport.scrollLeft = Math.max(0, (c - 1) * (sheet.cellWidth || 108));
       paint(true);
       select(k);
@@ -181,9 +257,12 @@ export function workbook(d, change) {
       );
       click("goNow", () => {
         const k = $("#goToCell").value.toUpperCase().trim();
-        rc(k);
+        const [start, end] = k.split(":");
+        rc(start);
+        if (end) rc(end);
         modal.close();
-        go(k);
+        go(start);
+        if (end) extend(end);
       });
     });
     click("freeze", () => {
@@ -197,8 +276,11 @@ export function workbook(d, change) {
     function style(k) {
       const el = $("#" + k);
       if (!el) return;
+      el.parentElement.querySelector("datalist")?.remove();
+      delete el.parentElement.dataset.arrow;
       el.style.fontWeight = sheet.styles[k]?.bold ? "700" : "400";
       el.style.background = sheet.styles[k]?.shade ? "#c5f4df" : "";
+      showCell(el, sheet.styles[k] || {}, sheet, calc(k), summary);
       const rule = sheet.styles[k]?.scale;
       if (rule && cells[k] && Number.isFinite(+calc(k))) {
         const amount = Math.min(
@@ -214,20 +296,27 @@ export function workbook(d, change) {
       $("#numberFormat").value = sheet.styles[k]?.format || 0;
       $("#" + selected)?.classList.remove("current");
       selected = k;
-      $("#" + k).classList.add("current");
+      $("#" + k)?.classList.add("current");
       $("#address").textContent = k;
       bar.value = cells[k] || "";
+      status();
     }
     function recalc() {
       calc = calculator(cells, d.sheets);
+      summary = summaries(sheet, calc);
+      status();
       for (const el of table.querySelectorAll("input"))
         if (el !== document.activeElement) {
           el.value = display(el.id);
+          const wrap = el.parentElement.querySelector(".cellWrap");
+          if (wrap) wrap.textContent = el.value;
           style(el.id);
         }
     }
     let editing = false;
-    function edit(value) {
+    function edit(value, confirmed = false) {
+      if (sheet.protected || (!confirmed && sheet.styles[selected]?.validation))
+        return;
       if (!editing) history.checkpoint();
       editing = true;
       const [r, c] = rc(selected);
@@ -237,7 +326,9 @@ export function workbook(d, change) {
       change();
     }
     table.addEventListener("focusin", (e) => {
+      if (!e.target.matches("input")) return;
       select(e.target.id);
+      ui?.paintFormat();
       e.target.value = bar.value;
     });
     table.onpaste = (e) => {
@@ -255,6 +346,16 @@ export function workbook(d, change) {
         width = col + matrix.reduce((n, a) => Math.max(n, a.length), 0);
       if (width > maxCols || height > maxRows)
         return toast("Диапазон выходит за границы листа");
+      if (
+        sheet.protected ||
+        matrix.some((items, r) =>
+          items.some(
+            (v, c) =>
+              !valid(v, sheet.styles[cell(row + r, col + c)]?.validation),
+          ),
+        )
+      )
+        return toast("Проверьте ограничения листа");
       history.checkpoint();
       sheet.rows = Math.max(height, rows);
       sheet.cols = Math.max(width, cols);
@@ -273,6 +374,14 @@ export function workbook(d, change) {
       edit(bar.value);
     };
     bar.onblur = () => {
+      const validation = sheet.styles[selected]?.validation;
+      if (validation && bar.value !== (cells[selected] || "")) {
+        if (valid(bar.value, validation)) edit(bar.value, true);
+        else {
+          bar.value = cells[selected] || "";
+          toast("Значение не соответствует правилу");
+        }
+      }
       editing = false;
       recalc();
     };
@@ -296,6 +405,7 @@ export function workbook(d, change) {
     click("undo", history.undo);
     click("redo", history.redo);
     function format(attr, value) {
+      if (sheet.protected) return toast("Лист защищён");
       history.checkpoint();
       for (const k of range) {
         (sheet.styles[k] ??= {})[attr] = value;
@@ -312,6 +422,8 @@ export function workbook(d, change) {
     function extend(end) {
       const [a, b] = rc(selected),
         [y, x] = rc(end);
+      if ((Math.abs(y - a) + 1) * (Math.abs(x - b) + 1) > 100000)
+        return toast("До 100 000 ячеек за раз");
       for (const k of range) $("#" + k)?.classList.remove("inRange");
       range = [];
       for (let i = Math.min(a, y); i <= Math.max(a, y); i++)
@@ -322,6 +434,7 @@ export function workbook(d, change) {
         }
       $("#address").textContent =
         range.length > 1 ? range[0] + ":" + range.at(-1) : selected;
+      status();
     }
     click("range", () => {
       rangeMode = !rangeMode;
@@ -333,7 +446,9 @@ export function workbook(d, change) {
       if (!rangeMode || !e.target.matches("input") || drag != null) return;
       e.preventDefault();
       document.activeElement.blur();
+      if (!e.target.matches("input")) return;
       select(e.target.id);
+      ui?.paintFormat();
       drag = e.pointerId;
       table.setPointerCapture(drag);
     };
@@ -352,6 +467,11 @@ export function workbook(d, change) {
       true,
     );
     const apply = (updates) => {
+      if (
+        sheet.protected ||
+        updates.some(([id, v]) => !valid(v, sheet.styles[id]?.validation))
+      )
+        throw Error("Проверьте ограничения листа");
       history.checkpoint();
       for (const [id, value, style] of updates) {
         if (value) cells[id] = value;
@@ -676,9 +796,19 @@ export function workbook(d, change) {
       if (!values.length) return toast("Выберите столбец с числами");
       if (values.length > 1000)
         return toast("Выберите столбец до 1000 значений для диаграммы");
+      const start = rc(values[0][0])[0] + 1,
+        end = rc(values.at(-1)[0])[0] + 1;
+      if (end - start >= 1000)
+        return toast("Разброс значений больше 1000 строк");
       const max = Math.max(...values.map((x) => Math.abs(x[1]))) || 1;
       dialog(
-        "<h3>Столбец " +
+        '<button id="saveChart">Сохранить диаграмму в XLSX</button>' +
+          (sheet.chart
+            ? '<button id="dropChart">Удалить диаграмму ' +
+              sheet.chart.col +
+              "</button>"
+            : "") +
+          "<h3>Столбец " +
           col +
           "</h3>" +
           values
@@ -696,7 +826,49 @@ export function workbook(d, change) {
             )
             .join(""),
       );
+      click("saveChart", () => {
+        history.checkpoint();
+        sheet.chart = { col, start, end };
+        change();
+        modal.close();
+      });
+      if (sheet.chart)
+        click("dropChart", () => {
+          history.checkpoint();
+          delete sheet.chart;
+          change();
+          modal.close();
+        });
     });
+    ui = sheetRibbon({
+      d,
+      sheet,
+      cells,
+      history,
+      change,
+      go,
+      grid,
+      paint,
+      refresh,
+      clip,
+      calc: (k) => calc(k),
+      get selected() {
+        return selected;
+      },
+      get range() {
+        return range;
+      },
+      switch(i) {
+        index = i;
+        selected = "A1";
+      },
+      filter(rows) {
+        visibleRows = rows;
+        viewport.scrollTop = 0;
+        paint(true);
+      },
+    });
+    status();
     icons();
   }
   grid();
