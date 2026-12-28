@@ -139,10 +139,10 @@ def build_defaults():
             })
 
     for app_id, package, version, name, title, icon, color, category, description in [
-        ('office_suite','office','1.4.0','OfficeSuite','Office Suite','document','#475de9','Работа',
-         'Лента команд Word и Excel для телефона и планшета. Правки DOCX, диаграммы и проверка данных XLSX, постраничный PDF и рукописная подпись.'),
-        ('cut_studio','cut','1.4.0','CutStudio','Cut Studio','film','#8653ef','Творчество',
-         'Видеослои со звуком, цветокоррекция, LUT, маски и анимированные титры. Монтаж по субтитрам и экспорт MP4 до 4K на совместимых устройствах.'),
+        ('office_suite','office','1.5.0','OfficeSuite','Office Suite','document','#475de9','Работа',
+         'Документы с шаблонами и ссылками, таблицы с поиском по 258 функциям, презентации с переходами и таймером. Экспорт DOCX, XLSX, PPTX и PDF.'),
+        ('cut_studio','cut','1.5.0','CutStudio','Cut Studio','film','#8653ef','Творчество',
+         'Настраивайте цвет во время просмотра, выбирайте из 17 пресетов и вводите точные значения. Автоматическое качество предпросмотра и экспорт MP4 до 4K на совместимых устройствах.'),
         ('code_studio','code','1.3.0','CodeStudio','Code Studio','code','#037c97','Разработка',
          'Папки Android, локальный Git, терминал и разделение редактора. Подсказки TypeScript и запуск JS, TS и MicroPython без сети.'),
     ]:

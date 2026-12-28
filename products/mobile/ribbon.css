@@ -660,3 +660,313 @@ dialog:has(.pagePreview) {
   border-right-color: #df4b4b;
   pointer-events: none;
 }
+.desk #insertFn {
+  background: white;
+  color: #217346;
+  font:
+    bold italic 18px Georgia,
+    serif;
+  padding: 4px 10px;
+  min-height: 32px;
+}
+#formulaTips {
+  display: flex;
+  min-height: 36px;
+  background: white;
+  overflow-x: auto;
+  flex: none;
+  gap: 4px;
+  padding: 3px;
+}
+#formulaTips:empty {
+  display: none;
+}
+#formulaTips button {
+  white-space: nowrap;
+  background: #e0f1e8;
+  color: #16462d;
+  flex: none;
+  padding: 6px 11px;
+  min-height: 32px;
+}
+#catalogFn {
+  height: 40dvh;
+  overflow: auto;
+  margin-top: 8px;
+}
+#catalogFn button {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 3px 8px;
+  width: 100%;
+  text-align: left;
+  border-radius: 0;
+  background: transparent;
+  border-bottom: 1px solid #ffffff22;
+}
+#catalogFn button:focus,
+#catalogFn button:active {
+  background: #334456;
+}
+#catalogFn strong {
+  color: #99e3c0;
+  overflow-wrap: anywhere;
+}
+#catalogFn small {
+  grid-column: 1/3;
+}
+#categoryFn,
+#searchFn {
+  width: 100%;
+  margin-bottom: 9px;
+}
+.desk.powerpoint {
+  --brand: #b7472a;
+  --tint: #f9dfd6;
+}
+.powerpoint .deck {
+  background: #ebeaea;
+  color: #382924;
+}
+.powerpoint .thumbs {
+  background: #f6f5f4;
+  border: 0;
+  min-height: 0;
+}
+.powerpoint .thumbs button {
+  flex: none;
+  box-shadow: 0 1px 3px #0002;
+  border-radius: 2px;
+}
+.powerpoint .thumbs button.selected {
+  outline-color: #b7472a;
+}
+.powerpoint .slide:not(.big) {
+  box-shadow: 0 2px 9px #0002;
+  border-radius: 1px;
+  width: 100%;
+  height: auto;
+}
+.powerpoint .slide {
+  padding: 0;
+  overflow: hidden;
+  container-type: inline-size;
+}
+.powerpoint .slide .row {
+  display: contents;
+}
+.powerpoint .slide :is(strong, span, img) {
+  position: absolute;
+  overflow: hidden;
+  max-height: none;
+  margin: 0;
+  line-height: 1.16;
+}
+.powerpoint .slide strong {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+.powerpoint .slide :is(strong, span) {
+  cursor: text;
+}
+.powerpoint .slideObject {
+  font-size: 1.98cqw;
+}
+.powerpoint .slideObject[data-shape="diamond"] {
+  clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
+}
+.powerpoint .slideObject[data-shape="triangle"] {
+  clip-path: polygon(50% 0, 100% 100%, 0 100%);
+}
+.powerpoint .slideObject[data-shape="rightArrow"] {
+  clip-path: polygon(0 24%, 60% 24%, 60% 0, 100% 50%, 60% 100%, 60% 76%, 0 76%);
+}
+.powerpoint .slideTools {
+  margin: 10px auto;
+  background: white;
+  padding: 12px;
+  border-radius: 6px;
+  min-width: 0;
+}
+.powerpoint .slideTools :is(input, textarea, button) {
+  background: #fbfafa;
+  color: #292525;
+  border: 1px solid #d3ccca;
+  border-radius: 4px;
+  min-width: 0;
+}
+.powerpoint .slideTools :is(input, textarea):focus {
+  outline: 2px solid #b7472a;
+}
+.powerpoint #notes {
+  background: #fff8e5;
+}
+.powerpoint .slideTools .row {
+  flex-wrap: wrap;
+}
+.powerpoint .slideTools input[type="color"] {
+  width: 39px;
+  padding: 3px;
+}
+.powerpoint .slide.big {
+  inset: 0;
+  aspect-ratio: 16/9;
+  width: min(100vw, 177.7778dvh);
+  height: auto;
+  margin: auto;
+  box-shadow: 0 0 0 100vmax black;
+}
+.powerpoint .presenter {
+  color: white;
+}
+.powerpoint .deck:has(.big) .page {
+  background: black;
+  position: fixed;
+  inset: 0;
+  z-index: 6;
+  padding: 0;
+}
+.powerpoint .deck:has(.big) .slideTools {
+  display: none;
+}
+@media (min-width: 1080px) {
+  .powerpoint .deck .page:has(.slideTools[hidden]) {
+    display: block;
+  }
+}
+@media (max-width: 739px) {
+  .powerpoint .page {
+    padding: 10px;
+  }
+  .powerpoint .thumbs {
+    padding: 7px 12px;
+  }
+  .powerpoint .thumbs button {
+    width: 84px;
+    height: 47px;
+  }
+  .powerpoint .slideTools textarea {
+    min-height: 74px;
+  }
+}
+.wordFooter {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  background: #f4f4f4;
+  color: #222;
+  min-width: 0;
+  flex: none;
+}
+.wordFooter #stats {
+  flex: 1;
+  min-width: 0;
+  cursor: pointer;
+}
+.wordFooter button {
+  background: transparent;
+  color: #245493;
+  min-width: 32px;
+  min-height: 32px;
+  padding: 0 6px;
+  border-radius: 3px;
+  font-size: 13px;
+}
+.wordFooter button:active {
+  background: #d3e5ff;
+}
+#measure {
+  margin: auto;
+  height: 19px;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background:
+    repeating-linear-gradient(90deg, #536780 0 1px, transparent 1px 10%) left
+      bottom/100% 13px no-repeat,
+    repeating-linear-gradient(90deg, #8292a5 0 1px, transparent 1px 1%) left
+      bottom/100% 5px no-repeat,
+    #f8fafc;
+  pointer-events: none;
+}
+.desk .paper a {
+  color: #1254a2;
+  text-decoration: underline;
+}
+.desk .paper img {
+  cursor: pointer;
+  object-fit: contain;
+}
+.desk .paper table {
+  overflow-wrap: anywhere;
+}
+.desk #tableTools {
+  background: #edf3fa;
+  gap: 4px;
+  padding: 4px;
+  overflow-x: auto;
+}
+.desk #tableTools button {
+  background: white;
+  color: #254d7a;
+  border: 1px solid #bed0e2;
+  border-radius: 4px;
+  height: auto;
+  min-height: 34px;
+  white-space: nowrap;
+}
+@media screen and (max-width: 700px) {
+  .desk .document {
+    position: relative;
+  }
+  .desk .document aside {
+    position: absolute;
+    top: 0;
+    right: 0;
+    max-width: 75%;
+    padding: 9px;
+    overflow: auto;
+    height: 100%;
+    z-index: 3;
+    background: white;
+    box-shadow: 0 4px 18px #0003;
+  }
+  .desk .paper {
+    padding: 18px 5%;
+    column-count: 1 !important;
+  }
+  .desk .paper :is(td, th) {
+    padding: 3px;
+  }
+  .desk #paper {
+    padding: 5px;
+  }
+}
+@media screen and (max-height: 450px) {
+  .wordFooter #stats {
+    padding: 2px 4px;
+  }
+  .wordFooter button {
+    min-height: 25px;
+  }
+  .desk.word .groupFoot,
+  .desk.excel .groupFoot,
+  .desk.powerpoint .groupFoot {
+    display: none;
+  }
+  .desk #paper {
+    padding: 2px;
+  }
+}
+@media print {
+  .wordFooter,
+  #tableTools,
+  #measure {
+    display: none !important;
+  }
+  .desk .paper {
+    zoom: 1 !important;
+    min-width: 0 !important;
+  }
+}

@@ -20,7 +20,7 @@
 }
 .cut #grading .gradeSliders label {
   display: grid;
-  grid-template-columns: minmax(82px, 1fr) minmax(60px, 1.2fr) 32px;
+  grid-template-columns: minmax(82px, 1fr) minmax(60px, 1.2fr) 66px;
   align-items: center;
   gap: 5px;
   font-size: 13px;
@@ -31,7 +31,7 @@
   min-width: 0;
   accent-color: #b1a2ff;
 }
-.cut #grading .gradeSliders output {
+.cut #grading .gradeSliders .exactValue {
   text-align: end;
   color: #d5cdfc;
   font-variant-numeric: tabular-nums;
@@ -59,4 +59,56 @@
   overflow-wrap: anywhere;
   max-height: 96px;
   overflow: auto;
+}
+.cut #grading .gradebar button[aria-pressed="true"] {
+  background: #bbaaff;
+  color: #18132e;
+  box-shadow: 0 0 0 1px #e1daff inset;
+  font-weight: 700;
+}
+.cut #grading .gradebar button[aria-pressed="true"]::before {
+  content: "✓ ";
+}
+.cut #grading .gradeSliders .exactValue,
+.cut .exactValue,
+dialog .exactValue {
+  padding: 6px 4px;
+  min-height: 35px;
+  width: 70px;
+  max-width: 100%;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+.cut #viewOptions,
+.cut #viewOptions label {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  margin: 0;
+}
+.cut #viewOptions {
+  justify-content: space-between;
+  padding: 4px 0 6px;
+  flex-wrap: wrap;
+}
+.cut #viewOptions input {
+  width: 56px;
+  text-align: center;
+}
+.cut #viewOptions select {
+  width: auto;
+}
+@media (max-width: 739px) and (min-height: 481px) {
+  .cut .player {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+  }
+  .cut .player canvas {
+    max-height: 26dvh;
+  }
+  .cut #viewOptions :is(input, select) {
+    min-height: 30px;
+    padding: 4px;
+  }
 }

@@ -70,11 +70,40 @@ export function wordPDF(d) {
     }
     if (n.type === "tableRow") {
       const text = (node) =>
-        node.text || node.content?.map(text).join("") || "";
-      return block({
-        type: "paragraph",
-        content: [{ text: nodes.map(text).join("   |   ") }],
+        node.text ||
+        node.content?.map(text).join(node.type === "tableCell" ? "\n" : "") ||
+        "";
+      const span = (cell) => cell.attrs?.colspan || 1;
+      const columns = nodes.reduce((k, c) => k + span(c), 0);
+      const cells = nodes.map((cell) => {
+        const width = (cw * span(cell)) / columns;
+        const style = cell.type === "tableHeader" ? "bold" : "normal";
+        p.setFont("Luma", style).setFontSize(10);
+        return {
+          width,
+          style,
+          lines: p.splitTextToSize(text(cell), Math.max(5, width - 8)),
+        };
       });
+      const max = Math.max(1, ...cells.map((c) => c.lines.length));
+      const pageRows = Math.max(1, Math.floor((h - 2 * m - 8) / 13));
+      for (let start = 0; start < max; start += pageRows) {
+        const height = Math.min(pageRows, max - start) * 13 + 8;
+        room(height);
+        let px = x();
+        for (const { width, style, lines } of cells) {
+          p.setFillColor(style === "bold" ? "#e7efff" : "#ffffff")
+            .setDrawColor("#9faec2")
+            .rect(px, y, width, height, "FD");
+          p.setFont("Luma", style).setTextColor("#161616").setFontSize(10);
+          p.text(lines.slice(start, start + pageRows), px + 4, y + 14, {
+            lineHeightFactor: 1.3,
+          });
+          px += width;
+        }
+        y += height;
+      }
+      return;
     }
     if (!["paragraph", "heading", "codeBlock"].includes(n.type))
       return nodes.forEach(block);
@@ -121,7 +150,11 @@ export function wordPDF(d) {
           .setFontSize(size)
           .setTextColor(ts.color || "#161616")
           .text(text, px, py);
-        if (marks.underline) p.line(px, py + 1, px + width, py + 1);
+        if (marks.link?.href && /^(https?:|mailto:)/i.test(marks.link.href)) {
+          p.link(px, py - size, width, size * 1.2, { url: marks.link.href });
+        }
+        if (marks.underline || marks.link)
+          p.line(px, py + 1, px + width, py + 1);
         if (marks.strike)
           p.line(px, py - 0.3 * size, px + width, py - 0.3 * size);
       }

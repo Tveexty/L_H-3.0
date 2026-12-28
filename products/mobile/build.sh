@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-out=${LUMA_OUT_DIR:-$PWD/build/mobile-1.4.0-test}
+out=${LUMA_OUT_DIR:-$PWD/build/mobile-1.5.0-test}
 src=products/mobile
 tools=$ANDROID_HOME/build-tools/35.0.0
 platform=$ANDROID_HOME/platforms/android-34/android.jar
@@ -22,8 +22,8 @@ dest=$(realpath "$out")
 if [[ "$dest" == */mobile-1.3.0 || "$dest" == "$PWD"/builds/* || "$dest" == "$PWD"/builds ]]; then
  echo "Select a separate test APK directory" >&2; exit 2
 fi
-version=1.4.0
-version_code=10400
+version=1.5.0
+version_code=10500
 targets=(office cut)
 if [[ ${1:-} == code ]]; then
  # Keep the standalone 1.3 toolchain separate from the test APKs.
@@ -55,6 +55,7 @@ for app in "${targets[@]}"; do
  code) label="Code Studio";color=037c97;glyph='M33,32L17,48L33,64M63,32L79,48L63,64M55,24L41,72';;
  esac
  if [[ $app == office ]]; then
+   cp "$src"/fonts/OpenSans-LICENSE.txt "$tmp/assets/"
    cp "$src"/fonts/copyright "$tmp/assets/Liberation-LICENSE.txt"
    cp "$src/node_modules/pdfjs-dist/legacy/build/pdf.min.mjs" "$tmp/assets/pdf-runtime.js"
    cp "$src/node_modules/pdfjs-dist/legacy/build/pdf.worker.min.mjs" "$tmp/assets/pdf-worker.js"
@@ -63,7 +64,7 @@ for app in "${targets[@]}"; do
    cp "$src/node_modules/pdfjs-dist/legacy/build/pdf.min.mjs" "$tmp/assets/pdf-runtime.js"
    cp "$src/node_modules/pdfjs-dist/legacy/build/pdf.worker.min.mjs" "$tmp/assets/pdf-worker.js"
  else
-   mv "$tmp/assets/Liberation-LICENSE.txt" "$tmp/"
+   mv "$tmp/assets/OpenSans-LICENSE.txt" "$tmp/assets/Liberation-LICENSE.txt" "$tmp/"
    cp "$cache/FFmpeg-n8.0.1/COPYING.LGPLv2.1" "$tmp/assets/FFmpeg-LGPL.txt"
    cp "$src/ffmpeg-android.sh" "$tmp/assets/ffmpeg-build.txt"
    mv "$tmp/assets/pdf-runtime.js" "$tmp/assets/pdf-worker.js" "$tmp/"

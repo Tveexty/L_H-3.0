@@ -1,3 +1,4 @@
+import { aliases, names } from "./function-catalog.js";
 // A bounded expression grammar. Cell contents are data, never JavaScript.
 import * as excel from "@formulajs/formulajs";
 export const maxRows = 1048576,
@@ -16,94 +17,6 @@ export function rc(id) {
   if (c > maxCols || +m[2] > maxRows) fail("#ССЫЛКА");
   return [+m[2] - 1, c - 1];
 }
-const aliases = {
-  ЕСЛИМН: "IFS",
-  ПЕРЕКЛЮЧ: "SWITCH",
-  ЕСЛИОШИБКА: "IFERROR",
-  ЕСНД: "IFNA",
-  ИСТИНА: "TRUE",
-  ЛОЖЬ: "FALSE",
-  ВПР: "VLOOKUP",
-  ГПР: "HLOOKUP",
-  ПРОСМОТРX: "XLOOKUP",
-  ПРОСМОТРХ: "XLOOKUP",
-  ИНДЕКС: "INDEX",
-  ПОИСКПОЗ: "MATCH",
-  СМЕЩ: "OFFSET",
-  ДВССЫЛ: "INDIRECT",
-  ВЫБОР: "CHOOSE",
-  СТРОКА: "ROW",
-  СТОЛБЕЦ: "COLUMN",
-  СУММЕСЛИ: "SUMIF",
-  СУММЕСЛИМН: "SUMIFS",
-  СЧЁТЕСЛИ: "COUNTIF",
-  СЧЕТЕСЛИ: "COUNTIF",
-  СЧЁТЕСЛИМН: "COUNTIFS",
-  СЧЕТЕСЛИМН: "COUNTIFS",
-  СРЗНАЧЕСЛИ: "AVERAGEIF",
-  СРЗНАЧЕСЛИМН: "AVERAGEIFS",
-  МАКСЕСЛИ: "MAXIFS",
-  МИНЕСЛИ: "MINIFS",
-  "ПРОМЕЖУТОЧНЫЕ.ИТОГИ": "SUBTOTAL",
-  СЦЕП: "CONCAT",
-  СЦЕПИТЬ: "CONCAT",
-  ОБЪЕДИНИТЬ: "TEXTJOIN",
-  ЛЕВСИМВ: "LEFT",
-  ПРАВСИМВ: "RIGHT",
-  ПСТР: "MID",
-  ДЛСТР: "LEN",
-  СЖПРОБЕЛЫ: "TRIM",
-  ПРОПИСН: "UPPER",
-  СТРОЧН: "LOWER",
-  ПРОПНАЧ: "PROPER",
-  ПОДСТАВИТЬ: "SUBSTITUTE",
-  ЗАМЕНИТЬ: "REPLACE",
-  НАЙТИ: "FIND",
-  ПОИСК: "SEARCH",
-  ТЕКСТ: "TEXT",
-  ЗНАЧЕН: "VALUE",
-  СЕГОДНЯ: "TODAY",
-  ТДАТА: "NOW",
-  ДАТА: "DATE",
-  ГОД: "YEAR",
-  МЕСЯЦ: "MONTH",
-  ДЕНЬ: "DAY",
-  ДЕНЬНЕД: "WEEKDAY",
-  РАЗНДАТ: "DATEDIF",
-  ЧИСТРАБДНИ: "NETWORKDAYS",
-  КОНМЕСЯЦ: "EOMONTH",
-  ОКРУГЛВВЕРХ: "ROUNDUP",
-  ОКРУГЛВНИЗ: "ROUNDDOWN",
-  МОДА: "MODE",
-  СТАНДОТКЛОН: "STDEV",
-  ДИСП: "VAR",
-  ПЕРСЕНТИЛЬ: "PERCENTILE",
-  РАНГ: "RANK",
-  КОРРЕЛ: "CORREL",
-  ПЛТ: "PMT",
-  ПС: "PV",
-  БС: "FV",
-  ЧПС: "NPV",
-  ВСД: "IRR",
-  СТАВКА: "RATE",
-  МЕДИАНА: "MEDIAN",
-  ЦЕЛОЕ: "INT",
-  ОСТАТ: "MOD",
-  ЗНАК: "SIGN",
-  И: "AND",
-  ИЛИ: "OR",
-  НЕ: "NOT",
-  СУММ: "SUM",
-  СРЗНАЧ: "AVERAGE",
-  МИН: "MIN",
-  МАКС: "MAX",
-  СЧЁТ: "COUNT",
-  ПРОИЗВЕД: "PRODUCT",
-  КОРЕНЬ: "SQRT",
-  ОКРУГЛ: "ROUND",
-  ЕСЛИ: "IF",
-  СТЕПЕНЬ: "POWER",
-};
 // Separate sheet qualifiers before changing cell references or translating function names.
 const qualifier = /("(?:[^"]|"")*"|(?:'(?:[^']|'')+'|[\p{L}_][\p{L}\d_.]*)!)/gu;
 const sheetKey = (q) =>
@@ -128,14 +41,20 @@ export function renameReferences(sheets, previous, next) {
         );
     }
 }
-export const normalize = (s) =>
-  formulaParts(s, (part) =>
-    part
+export function normalize(s) {
+  // Semicolon-delimited calls can use Russian decimal commas without
+  // changing quoted strings, sheet names or ordinary XLSX argument lists.
+  const decimalComma =
+    s.includes(";") &&
+    s.split(qualifier).some((x, i) => !(i % 2) && x.includes(";"));
+  return formulaParts(s, (part) =>
+    (decimalComma ? part.replace(/(\d),(?=\d)/g, "$1.") : part)
       .toUpperCase()
       .replaceAll("; ", ",")
       .replaceAll(";", ",")
-      .replace(/[А-ЯЁ][А-ЯЁX.]*/g, (k) => aliases[k] || k),
+      .replace(/[А-ЯЁ][А-ЯЁA-Z0-9.]*/g, (k) => aliases[k] || k),
   );
+}
 const fail = (msg = "#ФОРМУЛА") => {
   throw new Error(msg);
 };
@@ -145,20 +64,48 @@ const number = (x) => {
 };
 const ops = {
   ...excel,
+  // Limit iteration for non-converging cash flows.
+  XIRR(flows, dates, guess = 0.1) {
+    if (
+      !Array.isArray(flows) ||
+      flows.length !== dates?.length ||
+      flows.length < 2
+    )
+      fail("#ЧИСЛО");
+    const years = dates.map((d) => (d - dates[0]) / 365);
+    let r = +guess;
+    for (let n = 0; n < 80 && r > -1; n++) {
+      let f = 0,
+        df = 0;
+      for (let i = 0; i < flows.length; i++) {
+        const pv = flows[i] / (1 + r) ** years[i];
+        f += pv;
+        df -= (years[i] * pv) / (1 + r);
+      }
+      if (!df) break;
+      const next = r - f / df;
+      if (Math.abs(next - r) < 1e-9) return number(next);
+      r = next;
+    }
+    fail("#ЧИСЛО");
+  },
+  LCM(...args) {
+    return args.flat().reduce((x, v) => {
+      const y = Math.trunc(+v);
+      if (y < 0 || !Number.isSafeInteger(y)) fail("#ЧИСЛО");
+      if (!x || !y) return 0;
+      const result = (x / excel.GCD(x, y)) * y;
+      if (!Number.isSafeInteger(result)) fail("#ЧИСЛО");
+      return result;
+    }, 1);
+  },
   MODE: excel.MODE.SNGL,
   STDEV: excel.STDEV.S,
   VAR: excel.VAR.S,
   PERCENTILE: excel.PERCENTILE.INC,
   RANK: excel.RANK.EQ,
 };
-export const functionNames = [
-  ...new Set([
-    ...Object.values(aliases),
-    ..."ABS SIN COS TAN LN EXP SUM COUNT COUNTA PI RAND ROUND SQRT LOG10".split(
-      " ",
-    ),
-  ]),
-];
+export const functionNames = names.map((n) => n.en);
 const precedence = {
   "=": 1,
   "<>": 1,
@@ -341,6 +288,20 @@ function evaluate(raw, here, get) {
         h === 1 && w === 1 ? null : cell(y + h - 1, x + w - 1),
       )();
     }
+    if (["ISERROR", "ISERR", "ISNA"].includes(name)) {
+      try {
+        args[0]();
+        return false;
+      } catch (e) {
+        const na = /^#(Н\/Д|N\/A)/.test(e.message);
+        return name === "ISERROR" || (name === "ISNA" ? na : !na);
+      }
+    }
+    if (name === "ROWS" || name === "COLUMNS") {
+      const ref = args[0];
+      if (ref?.y !== undefined)
+        return name === "ROWS" ? ref.end - ref.y + 1 : ref.b - ref.x + 1;
+    }
     const values = args.map((read) => read());
     if (name === "XLOOKUP") {
       const index = flat(values[1]).indexOf(values[0]);
@@ -356,7 +317,27 @@ function evaluate(raw, here, get) {
       typeof ops[name] !== "function"
     )
       fail("#ИМЯ");
-    const matrix = ["HLOOKUP", "VLOOKUP"].includes(name);
+    if (
+      name === "REPT" &&
+      Math.max(1, String(values[0]).length) * values[1] > 32767
+    )
+      fail("#ЛИМИТ");
+    if (name === "BASE" && values[2] > 255) fail("#ЛИМИТ");
+    if (name === "WORKDAY" && Math.abs(values[1]) > 100000) fail("#ЛИМИТ");
+    if (name === "ROMAN" && (values[0] < 0 || values[0] > 3999)) fail("#ЧИСЛО");
+    if (
+      ["FACT", "FACTDOUBLE", "COMBIN", "COMBINA", "PERMUT"].includes(name) &&
+      values.some((x) => +x > 10000)
+    )
+      fail("#ЛИМИТ");
+    if (
+      ["CUMIPMT", "CUMPRINC", "DB", "DDB"].includes(name) &&
+      +values[name.startsWith("CUM") ? 4 : 3] > 100000
+    )
+      fail("#ЛИМИТ");
+    const matrix = ["HLOOKUP", "VLOOKUP", "LOOKUP", "ROWS", "COLUMNS"].includes(
+      name,
+    );
     const args2 = values.map((v) =>
       Array.isArray(v) && !matrix ? v.flat() : v,
     );
@@ -367,6 +348,7 @@ function evaluate(raw, here, get) {
         (val.getTime() - val.getTimezoneOffset() * 60000) / 86400000 + 25569,
       );
     if (typeof val === "number") return number(val);
+    if (typeof val === "string" && val.length > 32767) fail("#ЛИМИТ");
     if (typeof val === "string" || typeof val === "boolean") return val;
     fail();
   }
@@ -429,7 +411,7 @@ export function shiftFormula(value, dr, dc) {
   if (!value?.startsWith("=")) return value;
   return formulaParts(value, (part) =>
     part.replace(
-      /(^|[^a-z0-9_$])(\$?)([a-z]{1,3})(\$?)([1-9]\d*)(?![a-z0-9_])/gi,
+      /(^|[^a-z0-9_$])(\$?)([a-z]{1,3})(\$?)([1-9]\d*)(?![a-z0-9_]|\s*\()/gi,
       (_, prefix, lockCol, col, lockRow, row) => {
         const x = rc(col.toUpperCase() + "1")[1] + (lockCol ? 0 : dc),
           y = +row + (lockRow ? 0 : dr);

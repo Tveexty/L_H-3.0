@@ -57,19 +57,20 @@ with ZipFile(root/'builds/store-1.4.0/LumaStore_Android.apk') as z, sync_playwri
         page.locator('[data-cmd="launch:'+a['id']+'"]').click()
         assert page.evaluate('window.opened')==a['packageName']
         print('PASS Android Store 1.4.0',a['file'])
-    # An existing Android 1.3.0 library should only offer the two new APKs.
-    page.evaluate('''async () => {
-        Object.assign(present, {office_suite:'1.3.0',cut_studio:'1.3.0',code_studio:'1.3.0'});
-        installedChanged(present);
-        await action('refresh');
-    }''')
-    assert page.evaluate("availableUpdates().map(p=>p.id).sort()")==['cut_studio','office_suite']
-    for a in editors:
-        if a['id']=='code_studio':
-            continue
-        card=page.locator('#results article').filter(has_text=a['name'])
-        expect(card.get_by_role('button',name='Обновить',exact=True)).to_be_visible()
+    # Exercise the ordinary Store against libraries from both previous releases.
+    for previous in ('1.3.0','1.4.0'):
+        page.evaluate('''async previous => {
+            Object.assign(present, {office_suite:previous,cut_studio:previous,code_studio:'1.3.0'});
+            installedChanged(present);
+            await action('refresh');
+        }''',previous)
+        assert page.evaluate("availableUpdates().map(p=>p.id).sort()")==['cut_studio','office_suite']
+        for a in editors:
+            if a['id']=='code_studio':
+                continue
+            card=page.locator('#results article').filter(has_text=a['name'])
+            expect(card.get_by_role('button',name='Обновить',exact=True)).to_be_visible()
     page.evaluate("async list=>{for(const a of list)present[a.id]=a.version;installedChanged(present);await action('refresh')}",editors)
     assert page.evaluate("availableUpdates().length")==0
-    print('PASS Store detects Office and Cut from 1.3.0 and hides already installed updates')
+    print('PASS Store detects Office and Cut from 1.3.0 and 1.4.0 and hides already installed updates')
     browser.close()

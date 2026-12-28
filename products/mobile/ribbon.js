@@ -1,3 +1,4 @@
+import { extraFonts } from "./office-fonts";
 import { $, click, dialog, modal, esc, problem, toast, save } from "./common";
 import { serial, transfer } from "./transfer";
 import { officeBlob } from "./formats";
@@ -51,8 +52,10 @@ import {
   Signature,
   FileText,
   ArrowDownUp,
+  Presentation,
 } from "lucide";
 const glyphs = {
+  present: Presentation,
   paste: ClipboardPaste,
   cut: Scissors,
   copy: Copy,
@@ -209,6 +212,7 @@ export function fontControls(apply, get) {
     "Courier New",
     "Verdana",
     "Roboto",
+    ...extraFonts,
     "serif",
     "sans-serif",
     "monospace",
@@ -216,6 +220,7 @@ export function fontControls(apply, get) {
   const family = select("family", "Шрифт", fonts, get().family, (v) =>
     apply("family", v),
   );
+  for (const opt of family.options) opt.style.fontFamily = opt.value;
   const size = el("input");
   size.id = "size";
   size.title = "Кегль";
@@ -270,9 +275,14 @@ export function ribbon(d, tabs, shortcuts = {}) {
   }
   const work = $("#work"),
     header = $("main>header"),
-    excel = d.type === "sheet";
-  const brand = excel ? "excel" : "word",
-    suffix = excel ? ".xlsx - Luma Excel" : ".docx - Luma Word";
+    excel = d.type === "sheet",
+    slides = d.type === "slides";
+  const brand = slides ? "powerpoint" : excel ? "excel" : "word",
+    suffix = slides
+      ? ".pptx - Luma Slides"
+      : excel
+        ? ".xlsx - Luma Excel"
+        : ".docx - Luma Word";
   work.className = "desk " + brand;
   header.className = work.className;
   const old = $(".ribbon", work);
@@ -350,9 +360,9 @@ export function ribbon(d, tabs, shortcuts = {}) {
     localStorage["fold14"] = on ? "yes" : "no";
   }
   tools.append(share, collapse);
-  const fire = (id) => () => $("#" + id).click();
+  const fire = (id) => () => $("#" + id)?.click();
   const file = [
-    group("Документ", [
+    group(slides ? "Презентация" : "Документ", [
       [
         big("save14", "Сохранить", "export", fire("export")),
         big("file14", "Файлы Android", "links", fire("links")),

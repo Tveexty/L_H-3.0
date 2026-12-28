@@ -1,3 +1,4 @@
+import { exactValue } from "./numeric-range";
 import { copyClip, moveUnit, siblings, nest, dissolve } from "./sequence";
 import css14 from "./cut14.css" with { type: "text" };
 const cutStyle = document.createElement("style");
@@ -270,7 +271,7 @@ library({
       button("undo", "undo-2", "Отменить") +
       button("redo", "redo-2", "Повторить") +
       '<select id="fps" aria-label="Кадров в секунду"><option value="24">24 FPS</option><option value="25">25 FPS</option><option value="30">30 FPS</option><option value="50">50 FPS</option><option value="60">60 FPS</option></select>' +
-      '<select id="ratio" aria-label="Пропорции"><option value="auto">Авто</option><option>16:9</option><option>9:16</option><option>1:1</option><option>4:5</option><option>21:9</option></select><select id="quality" aria-label="Качество"><option value="480">480p</option><option value="720">720p</option><option value="1080">1080p</option><option value="1440">1440p</option><option value="2160">4K</option></select></nav><video playsinline preload="auto"></video><canvas width="1280" height="720"></canvas><div class="row">' +
+      '<select id="ratio" aria-label="Пропорции"><option value="auto">Авто</option><option>16:9</option><option>9:16</option><option>1:1</option><option>4:5</option><option>21:9</option></select><select id="quality" aria-label="Качество экспорта"><option value="480">480p</option><option value="720">720p</option><option value="1080">1080p</option><option value="1440">1440p</option><option value="2160">4K</option></select></nav><video playsinline preload="auto"></video><canvas width="1280" height="720"></canvas><div class="row">' +
       button("play", "play", "Воспроизвести") +
       '<input type="range" aria-label="Позиция" id="seek" min="0" step="0.01" value="0"><small id="time"></small></div></section><section class="tracks"><div class="row">' +
       button("add", "plus", "Добавить видео", true) +
@@ -280,7 +281,32 @@ library({
       canvas = $("canvas"),
       g = canvas.getContext("2d", { alpha: false }),
       seek = $("#seek");
-    let bypass = false;
+    $(".player").append(
+      Object.assign(document.createElement("div"), { id: "viewOptions" }),
+    );
+    $("#viewOptions").innerHTML =
+      '<label>Просмотр <select id="previewQuality"><option value="0">Авто</option><option value="360">360p</option><option value="480">480p</option><option value="720">720p</option><option value="1080">1080p</option></select></label><label>Сетка <input id="viewGrid" type="number" min="0" max="16" value="0"></label>';
+    let bypass = false,
+      grid = 0,
+      previewSize = 0,
+      autoSize = 720,
+      queued = 0;
+    $("#previewQuality").onchange = (e) => {
+      previewSize = +e.target.value;
+      resize();
+    };
+    $("#viewGrid").oninput = (e) => {
+      grid = Math.min(16, Math.max(0, Math.round(+e.target.value)));
+      invalidate();
+    };
+    $("#viewGrid").onchange = (e) => (e.target.value = grid);
+    function invalidate() {
+      if (!queued && !mode)
+        queued = requestAnimationFrame(() => {
+          queued = 0;
+          if (alive && !mode) paint();
+        });
+    }
     function paint() {
       const c = active;
       if (!c || v.readyState < 2) return;
@@ -296,6 +322,22 @@ library({
         d.adjustment,
         extras,
       );
+      if (grid > 1 && mode !== "export") {
+        g.save();
+        g.strokeStyle = "rgba(255,255,255,.66)";
+        g.lineWidth = 1.5;
+        g.beginPath();
+        for (let i = 1; i < grid; i++) {
+          const x = (canvas.width * i) / grid,
+            y = (canvas.height * i) / grid;
+          g.moveTo(x, 0);
+          g.lineTo(x, canvas.height);
+          g.moveTo(0, y);
+          g.lineTo(canvas.width, y);
+        }
+        g.stroke();
+        g.restore();
+      }
       if (!mode) syncTools?.();
       seek.value = position();
       $("#time").textContent = time(position()) + " / " + time(total());
@@ -317,17 +359,23 @@ library({
       );
     }
     function resize() {
-      [canvas.width, canvas.height] = dimensions(
-        !mode || mode === "preview"
-          ? {
+      const cap = proxies.has(active?.blob) ? 480 : 1080;
+      const [w, h] = dimensions(
+        mode === "export"
+          ? d
+          : {
               ...d,
               quality: Math.min(
-                proxies.has(active?.blob) ? 480 : 1080,
-                d.quality || 720,
+                cap,
+                previewSize ||
+                  Math.min(mode ? autoSize : 1080, d.quality || 720),
               ),
-            }
-          : d,
+            },
       );
+      if (canvas.width !== w || canvas.height !== h) {
+        canvas.width = w;
+        canvas.height = h;
+      }
       canvas.style.aspectRatio = canvas.width + "/" + canvas.height;
       paint();
     }
@@ -416,6 +464,7 @@ library({
         el.onchange = () => {
           history.checkpoint();
           d[key] = Math.max(0, +el.value);
+          if (key === "musicVolume" && trackGain) trackGain.gain.value = d[key];
           el.value = d[key];
           change();
         };
@@ -532,7 +581,12 @@ library({
     }
     function lock() {
       for (const el of document.querySelectorAll("button,select,input")) {
-        if (loading || mode) {
+        const live =
+          mode === "preview" &&
+          el.closest(
+            "#grading,#viewOptions,#filter,#volume,#volume-number,#musicVolume,#musicVolume-number,#caption,#textColor,#textY,#textSize,#textY-number,#textSize-number,#insetAlpha,#insetAlpha-number",
+          );
+        if (loading || (mode && !live)) {
           if (!el.disabled) {
             el.dataset.playbackLock = "1";
             el.disabled = true;
@@ -554,6 +608,10 @@ library({
     }
     async function render(at) {
       if (!alive) return;
+      const expanded = Array.from(
+        document.querySelectorAll("#grading details"),
+        (d) => d.open,
+      );
       syncTools = null;
       $("#fps").value = d.fps || 30;
       $("#ratio").value = d.ratio || "auto";
@@ -681,13 +739,13 @@ library({
           $("#filter").value = c.filter;
           change();
         },
-        paint,
+        paint: invalidate,
         compare: (val) => {
           bypass = val;
-          paint();
+          invalidate();
         },
       };
-      gradeUI($("#grading"), c, d.clips, cfg);
+      const highlight = gradeUI($("#grading"), c, d.clips, cfg);
       scriptTools({
         c,
         d,
@@ -834,8 +892,8 @@ library({
             el.value = c[key] = Math.min(c[key], (c.outText ?? 1) - 0.01);
           if (key === "outText")
             el.value = c[key] = Math.max(c[key], (c.inText ?? 0) + 0.01);
-          refresh();
-          paint();
+          if (!mode) refresh();
+          invalidate();
         };
         el.onchange = () => {
           changed = false;
@@ -957,6 +1015,7 @@ library({
       $("#filter").onchange = (e) => {
         history.checkpoint();
         c.filter = e.target.value;
+        highlight();
         paint();
         change();
       };
@@ -1001,6 +1060,15 @@ library({
           $("#clip" + index + " small").textContent = time(duration(c));
         };
       }
+      for (const range of document.querySelectorAll(
+        ".cut label input[type=range]",
+      )) {
+        if (!range.closest("#grading")) exactValue(range);
+      }
+      document
+        .querySelectorAll("#grading details")
+        .forEach((d, i) => (d.open = !!expanded[i]));
+      lock();
     }
     v.onseeked = () => {
       if (!alive || !active) return;
@@ -1064,6 +1132,14 @@ library({
       if (loading || !d.clips.length) return;
       const id = ++token;
       mode = record ? "export" : "preview";
+      // Never upscale a low-resolution source just for playback. The encoder
+      // always uses the project dimensions and ignores this preview budget.
+      const source = Math.min(v.videoHeight, v.videoWidth);
+      const screen =
+        Math.min(canvas.clientHeight, canvas.clientWidth) *
+        window.devicePixelRatio;
+      const shortSide = Math.min(source || 720, screen || 720);
+      autoSize = shortSide <= 360 ? 360 : shortSide <= 480 ? 480 : 720;
       lock();
       let recorder,
         finished,
@@ -1128,7 +1204,10 @@ library({
             !record && n === index && v.currentTime < active.end - 0.04
               ? v.currentTime
               : undefined;
-          await select(n, from);
+          if (!record && n !== index) {
+            index = n;
+            await render(from);
+          } else await select(n, from);
           await startMusic();
           if (token !== id) break;
           if (recorder) {
@@ -1137,6 +1216,15 @@ library({
           }
           await v.play();
           await new Promise((ok, no) => {
+            let lastFrame = -1,
+              lastTime = -1,
+              measured = 0,
+              slow = 0;
+            $("#total").textContent =
+              (record ? "Экспорт " : "Просмотр ") +
+              (n + 1) +
+              " / " +
+              d.clips.length;
             const tick = () => {
               if (v.error) {
                 no(Error(mediaError));
@@ -1151,7 +1239,28 @@ library({
                   if (inset.paused && !inset.ended) inset.play().catch(no);
                 }
               }
-              paint();
+              const count = v.getVideoPlaybackQuality?.().totalVideoFrames;
+              const now = performance.now();
+              if (
+                record ||
+                count !== lastFrame ||
+                now - lastTime > 1000 / (d.fps || 30) + 12
+              ) {
+                const skipped = lastFrame >= 0 && count - lastFrame > 1;
+                paint();
+                lastFrame = count;
+                lastTime = now;
+                if (!record && !previewSize && autoSize > 360) {
+                  if (skipped || performance.now() - now > 30) slow++;
+                  if (++measured >= 8) {
+                    if (slow >= 4) {
+                      autoSize = autoSize > 480 ? 480 : 360;
+                      resize();
+                    }
+                    measured = slow = 0;
+                  }
+                }
+              }
               syncExtras(true);
               multi.sync(position());
               if (
@@ -1163,11 +1272,6 @@ library({
               ) {
                 track.play().catch(no);
               }
-              $("#total").textContent =
-                (record ? "Экспорт " : "Просмотр ") +
-                (n + 1) +
-                " / " +
-                d.clips.length;
               if (token !== id || v.ended || v.currentTime >= active.end) {
                 v.pause();
                 inset.pause();
@@ -1234,6 +1338,7 @@ library({
       alive = false;
       stop();
       cancelAnimationFrame(frame);
+      cancelAnimationFrame(queued);
       release(v);
       clearInset();
       clearExtras();

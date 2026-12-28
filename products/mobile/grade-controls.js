@@ -1,3 +1,4 @@
+import { exactValue } from "./numeric-range";
 import { controls, presets, bands, parseCube, gradeKeys } from "./color.js";
 import { choose, toast } from "./common";
 export function gradeUI(root, c, clips, { before, commit, paint, compare }) {
@@ -75,8 +76,26 @@ export function gradeUI(root, c, clips, { before, commit, paint, compare }) {
     }),
   );
   const remove = press("Убрать LUT", () => update(() => delete c.lut));
-  for (const [label, grade] of Object.entries(presets))
-    press(label, () => update(() => replace(grade)));
+  const choices = Object.entries(presets).map(([label, grade]) => [
+    press(label, () => update(() => replace(grade))),
+    grade,
+  ]);
+  function highlight() {
+    for (const [btn, grade] of choices)
+      btn.setAttribute(
+        "aria-pressed",
+        String(
+          !c.lut &&
+            (!c.filter || ["none", "mirror"].includes(c.filter)) &&
+            gradeKeys.every(
+              (k) =>
+                JSON.stringify(c[k] || 0) === JSON.stringify(grade[k] || 0),
+            ),
+        ),
+      );
+  }
+  section.addEventListener("input", highlight);
+
   function details(label) {
     const d = document.createElement("details"),
       t = document.createElement("summary");
@@ -86,23 +105,21 @@ export function gradeUI(root, c, clips, { before, commit, paint, compare }) {
     return d;
   }
   function slider(parent, name, id, value, fn, min = -100) {
-    const lab = document.createElement("label"),
-      out = document.createElement("output");
+    const lab = document.createElement("label");
     const input = document.createElement("input");
     input.type = "range";
     input.id = (global ? "master-" : "") + id;
     input.min = min;
     input.max = 100;
     input.value = value || 0;
-    out.textContent = input.value;
-    lab.append(name, input, out);
+    lab.append(name, input);
     parent.append(lab);
     let touching = false,
       last = -1000;
     input.oninput = () => {
       if (!touching) before();
       touching = true;
-      out.textContent = input.value;
+
       fn(+input.value);
       paint();
     };
@@ -113,17 +130,21 @@ export function gradeUI(root, c, clips, { before, commit, paint, compare }) {
     function reset() {
       if (!+input.value) return;
       input.value = 0;
-      input.oninput();
+      input.dispatchEvent(new Event("input", { bubbles: true }));
       input.onchange();
     }
-    lab.ondblclick = reset;
+    const field = exactValue(input, name);
+    lab.ondblclick = (e) => {
+      if (e.target !== field) reset();
+    };
     lab.addEventListener("pointerup", (e) => {
-      if (e.pointerType === "mouse") return;
+      if (e.target === field || e.pointerType === "mouse") return;
       if (e.timeStamp - last < 280) reset();
       last = e.timeStamp;
     });
   }
   function refresh() {
+    highlight();
     sliders.replaceChildren();
     remove.hidden = !c.lut;
     for (const [k, name] of Object.entries(controls))
@@ -133,7 +154,16 @@ export function gradeUI(root, c, clips, { before, commit, paint, compare }) {
         "grade-" + k,
         c[k],
         (v) => (c[k] = v),
-        k === "grain" || k === "fadeFilm" ? 0 : -100,
+        [
+          "grain",
+          "fadeFilm",
+          "negative",
+          "sepia",
+          "solarize",
+          "posterize",
+        ].includes(k)
+          ? 0
+          : -100,
       );
     function channels(key, title, names, dims) {
       const view = details(title);
@@ -212,11 +242,12 @@ export function gradeUI(root, c, clips, { before, commit, paint, compare }) {
           Math.round(z * scale),
         );
         (c.wheels ??= [])[i] = rgb;
-        group.querySelectorAll("input").forEach((s, j) => {
+        group.querySelectorAll("input[type=range]").forEach((s, j) => {
           s.value = rgb[j];
-          s.nextSibling.textContent = s.value;
+          s.nextSibling.value = s.value;
         });
         point();
+        highlight();
         paint();
       }
       wheel.onpointerdown = (e) => {
@@ -231,4 +262,5 @@ export function gradeUI(root, c, clips, { before, commit, paint, compare }) {
     }
   }
   refresh();
+  return highlight;
 }

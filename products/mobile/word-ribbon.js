@@ -1,3 +1,4 @@
+import { wordTools } from "./word-tools";
 import { showPDF } from "./pdf";
 import { dialog, modal } from "./common";
 import { Extension } from "@tiptap/core";
@@ -677,6 +678,7 @@ export function wordRibbon(editor, d, change, pageStyle) {
     if (!host.isConnected || !modal.open) close();
     else modal.addEventListener("close", close, { once: true });
   }
+  const extra = wordTools(editor, selected);
   const tools = (...nodes) => [g("Документ", nodes)];
   ribbon(d, {
     Главная: [clipboard, font, paragraphs, styles, editing, pdf()],
@@ -685,9 +687,10 @@ export function wordRibbon(editor, d, change, pageStyle) {
       old.photo,
       old.table,
       old.sketch,
+      ...extra.insert,
       big("breakPage", "Разрыв страницы", "doc", section(false)),
     ),
-    Дизайн: [stylesMenu()],
+    Дизайн: [stylesMenu(), g("Блоки", [extra.templates])],
     Макет: tools(
       old.pageSetup,
       big("section", "Новый раздел", "doc", section(true)),
@@ -705,6 +708,7 @@ export function wordRibbon(editor, d, change, pageStyle) {
     ),
     Рассылки: tools(big("mailMerge", "Слияние CSV / XLSX", "table", merge)),
     Рецензирование: tools(
+      extra.stats,
       big("comment", "Комментарий", "comment", () =>
         form(
           "Комментарий",
@@ -737,6 +741,7 @@ export function wordRibbon(editor, d, change, pageStyle) {
       }),
     ),
     Вид: tools(
+      ...extra.view,
       big("outline14", "Структура", "list", () => {
         const el = $(".document aside");
         el.style.display =

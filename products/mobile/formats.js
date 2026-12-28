@@ -1,3 +1,4 @@
+import { boxes, layouts, animations, transitions } from "./slide-layout";
 import { chartTypes, writeChart, readChart } from "./charts";
 import {
   writeNotes,
@@ -242,42 +243,48 @@ export async function officeBlob(d) {
     const page = deck.addSlide();
     page.background = { color: s.color.slice(1) };
     if (s.notes) page.addNotes(s.notes);
+    const [title, body, photo] = boxes(s);
     if (s.image) {
-      const scale = Math.min(5.6 / s.image.width, 4.5 / s.image.height);
+      const [px, py, pw, ph] = photo;
+      const scale = Math.min(pw / s.image.width, ph / s.image.height);
       const w = s.image.width * scale,
         h = s.image.height * scale;
       page.addImage({
         data: s.image.src,
-        x: 9.8 - w / 2,
-        y: 4.5 - h / 2,
+        x: px + (pw - w) / 2,
+        y: py + (ph - h) / 2,
         w,
         h,
       });
     }
-    const text = {
-      color: (s.ink || "#ffffff").slice(1),
-      align: s.center ? "center" : "left",
-    };
-    page.addText(s.title, {
-      x: 0.8,
-      y: 0.65,
-      w: 11.7,
-      h: 1.45,
-      fontSize: 34,
-      bold: true,
-      ...text,
-      fit: "shrink",
-    });
-    page.addText(s.body, {
-      x: 0.8,
-      y: 2.35,
-      w: s.image ? 5.85 : 11.7,
-      h: 4.45,
-      fontSize: 23,
-      ...text,
-      valign: "top",
-      fit: "shrink",
-    });
+    for (const [key, [x, y, w, h]] of [
+      ["title", title],
+      ["body", body],
+    ]) {
+      page.addText(s[key], {
+        x,
+        y,
+        w,
+        h,
+        margin: 0,
+        objectName:
+          key === "title"
+            ? "Luma-title-" +
+              (s.layout || "standard") +
+              "-" +
+              (s.animation || "none")
+            : "Luma-body",
+        fontSize: s[key + "Size"] || (key === "title" ? 34 : 23),
+        fontFace: s.family || "Calibri",
+        bold: s[key + "Bold"] ?? key === "title",
+        italic: !!s[key + "Italic"],
+        underline: s[key + "Underline"] ? { style: "sng" } : undefined,
+        color: (s.ink || "#ffffff").slice(1),
+        align: s.center ? "center" : "left",
+        valign: key === "title" ? "middle" : "top",
+        fit: "shrink",
+      });
+    }
     for (const o of s.objects || []) {
       const options = {
         x: (o.x * 40) / 3,
@@ -313,10 +320,41 @@ export async function officeBlob(d) {
         h: 7.5,
       });
   }
-  return new Blob(
-    [await deck.write({ outputType: "arraybuffer", compression: true })],
-    { type: mime("pptx") },
+  let bytes = new Uint8Array(
+    await deck.write({ outputType: "arraybuffer", compression: true }),
   );
+  // PptxGenJS does not expose slide transition timing.
+  if (
+    d.slides.some((s) => s.seconds || (s.transition && s.transition !== "none"))
+  ) {
+    const files = unzipSync(bytes);
+    const kinds = {
+      fade: "<p:fade/>",
+      push: '<p:push dir="l"/>',
+      wipe: '<p:wipe dir="r"/>',
+      split: '<p:split orient="vert" dir="out"/>',
+    };
+    d.slides.forEach((s, i) => {
+      const effect = kinds[s.transition] || "";
+      const advance = s.seconds
+        ? ' advTm="' + Math.round(1000 * s.seconds) + '"'
+        : "";
+      if (!advance && !effect) return;
+      const path = "ppt/slides/slide" + (i + 1) + ".xml";
+      files[path] = strToU8(
+        strFromU8(files[path]).replace(
+          "</p:sld>",
+          '<p:transition spd="fast" advClick="1"' +
+            advance +
+            ">" +
+            effect +
+            "</p:transition></p:sld>",
+        ),
+      );
+    });
+    bytes = zipSync(files, { level: 3 });
+  }
+  return new Blob([bytes], { type: mime("pptx") });
 }
 export const blank = {
   doc: () => ({
@@ -474,6 +512,16 @@ export async function importOffice(file) {
     const path = "word/document.xml",
       doc = read(path);
     const rels = relationships(path);
+    const links = new Map();
+    const linkFile = "word/_rels/document.xml.rels";
+    if (files[linkFile])
+      for (const rel of all(read(linkFile), "Relationship")) {
+        if (
+          rel.getAttribute("Type")?.endsWith("/hyperlink") &&
+          rel.getAttribute("TargetMode") === "External"
+        )
+          links.set(rel.getAttribute("Id"), rel.getAttribute("Target"));
+      }
     const notes = new Map();
     if (files["word/footnotes.xml"])
       for (const n of all(read("word/footnotes.xml"), "footnote")) {
@@ -491,9 +539,9 @@ export async function importOffice(file) {
       }));
     }
     const inlinePictures = await pictures(doc, rels);
-    d.rich = readWord(doc, all, inlinePictures, notes);
+    d.rich = readWord(doc, all, inlinePictures, notes, false, links);
     if (all(doc, "ins").length || all(doc, "del").length)
-      d.revision = readWord(doc, all, inlinePictures, notes, true);
+      d.revision = readWord(doc, all, inlinePictures, notes, true, links);
     // Luma has one page style per document. Read the default section only.
     const section = all(doc, "sectPr").at(-1);
     if (section) {
@@ -670,7 +718,9 @@ export async function importOffice(file) {
         .filter((shape) => {
           const kind = all(shape, "cNvPr")[0]
             ?.getAttribute("name")
-            ?.match(/^Luma-(ellipse|rect|label)$/)?.[1];
+            ?.match(
+              /^Luma-(ellipse|rect|label|diamond|triangle|roundRect|rightArrow)$/,
+            )?.[1];
           const off = all(shape, "off")[0],
             ext = all(shape, "ext")[0];
           if (!kind || !off || !ext) return true;
@@ -692,6 +742,16 @@ export async function importOffice(file) {
           ]?.getAttribute("val");
           objects.push({
             type: kind,
+            rotation:
+              Number(all(shape, "xfrm")[0]?.getAttribute("rot")) / 60000 || 0,
+            alpha: Math.min(
+              1,
+              Math.max(
+                0,
+                Number(all(shape, "alpha")[0]?.getAttribute("val") ?? 100000) /
+                  100000,
+              ),
+            ),
             x,
             y,
             w,
@@ -740,7 +800,50 @@ export async function importOffice(file) {
         ink = titleShape && all(titleShape, "srgbClr")[0]?.getAttribute("val");
       const center =
         titleShape && all(titleShape, "pPr")[0]?.getAttribute("algn") === "ctr";
+      const [heading, content] = all(slide, "sp");
+      const props = {};
+      const kind =
+        heading &&
+        all(heading, "cNvPr")[0]
+          ?.getAttribute("name")
+          ?.match(/^Luma-title-(\w+)-(\w+)$/);
+      if (kind) {
+        if (Object.hasOwn(layouts, kind[1])) props.layout = kind[1];
+        if (Object.hasOwn(animations, kind[2])) props.animation = kind[2];
+      }
+      for (const [key, node] of [
+        ["title", heading],
+        ["body", content],
+      ]) {
+        if (!node) continue;
+        const fmt = all(node, "rPr")[0] || all(node, "endParaRPr")[0];
+        if (!fmt) continue;
+        const size = Number(fmt.getAttribute("sz")) / 100;
+        if (size >= 8 && size <= 96) props[key + "Size"] = size;
+        for (const [attr, suffix] of [
+          ["b", "Bold"],
+          ["i", "Italic"],
+          ["u", "Underline"],
+        ]) {
+          if (fmt.hasAttribute(attr) || kind)
+            props[key + suffix] = ["1", "true", "sng"].includes(
+              fmt.getAttribute(attr),
+            );
+        }
+        const family = all(fmt, "latin")[0]?.getAttribute("typeface");
+        if (/^[\w -]{1,60}$/.test(family || "")) props.family = family;
+      }
+      const advance = all(slide, "transition")[0];
+      if (advance) {
+        const effect = advance.firstElementChild?.localName;
+        if (Object.hasOwn(transitions, effect)) props.transition = effect;
+        props.seconds = Math.max(
+          0,
+          Math.min(3600, Number(advance.getAttribute("advTm")) / 1000 || 0),
+        );
+      }
       d.slides.push({
+        ...props,
         title: title || "",
         body: body.join("\n"),
         notes,

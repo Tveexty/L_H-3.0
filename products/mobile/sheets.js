@@ -1,3 +1,4 @@
+import { formulaPicker } from "./formula-picker";
 import { sheetRibbon, showCell, summaries } from "./sheet-ribbon";
 import { valid, displayNumber } from "./cells";
 import {
@@ -20,7 +21,6 @@ import {
   cell,
   shiftFormula,
   renameReferences,
-  functionNames,
 } from "./formulas";
 export function workbook(d, change) {
   if (!d.sheets)
@@ -59,7 +59,7 @@ export function workbook(d, change) {
       button("chart", "chart-column", "Диаграмма по столбцу") +
       button("bold", "bold", "Полужирный") +
       '<button id="shade">Заливка</button><button id="row">+ Строка</button><button id="col">+ Столбец</button><button id="rename">Управление листом</button></nav>' +
-      '<div class="row formula"><b id="address"></b><em>ƒx</em><input id="formula" aria-label="Строка формул" autocomplete="off"></div>' +
+      '<div class="row formula"><b id="address"></b><button id="insertFn" aria-label="Вставить функцию">ƒx</button><input id="formula" aria-label="Строка формул" autocomplete="off"></div>' +
       '<div class="sheet"><div class="gridSurface"><table><thead><tr></tr></thead><tbody></tbody></table></div></div><nav class="tabs">' +
       button("addSheet", "plus", "Новый лист") +
       d.sheets
@@ -133,6 +133,16 @@ export function workbook(d, change) {
       const pageStart = Math.floor(rc(selected)[0] / 100000) * 100000;
       const max = visibleRows?.length ?? Math.min(100000, maxRows - pageStart);
       stage.style.height = max * height + 44 + "px";
+      // Resizing for the IME must not destroy the input receiving that IME.
+      if (
+        !force &&
+        table.contains(document.activeElement) &&
+        document.activeElement.matches("input")
+      ) {
+        const [r, c] = rc(document.activeElement.id);
+        const row = visibleRows ? visibleRows.indexOf(r) : r - pageStart;
+        if (row >= y && row < y + count && c >= x && c < x + colsShown) return;
+      }
       pane.style.left = x * width + "px";
       pane.style.top = y * height + "px";
       if (signature === last && !force) return;
@@ -245,6 +255,11 @@ export function workbook(d, change) {
       select(k);
     }
     viewport.onscroll = () => paint();
+    table.addEventListener("focusout", () =>
+      requestAnimationFrame(() => {
+        if (viewport.isConnected) paint();
+      }),
+    );
     const resize = new ResizeObserver(() => {
       if (viewport.isConnected) paint();
       else resize.disconnect();
@@ -330,6 +345,7 @@ export function workbook(d, change) {
       select(e.target.id);
       ui?.paintFormat();
       e.target.value = bar.value;
+      e.target.select();
     });
     table.onpaste = (e) => {
       const raw = e.clipboardData.getData("text/plain");
@@ -442,7 +458,14 @@ export function workbook(d, change) {
       $("#range").classList.toggle("primary", rangeMode);
       if (rangeMode) toast("Проведите по ячейкам и откройте «Данные»");
     });
+    let tapped;
     table.onpointerdown = (e) => {
+      tapped =
+        !rangeMode &&
+        e.target.matches("input") &&
+        document.activeElement !== e.target
+          ? e.target
+          : null;
       if (!rangeMode || !e.target.matches("input") || drag != null) return;
       e.preventDefault();
       document.activeElement.blur();
@@ -463,6 +486,12 @@ export function workbook(d, change) {
       "click",
       (e) => {
         if (rangeMode) e.preventDefault();
+        else if (!sheet.protected && e.target.matches("input,td")) {
+          const input = e.target.closest("td").querySelector("input");
+          input.focus({ preventScroll: true });
+          if (tapped === input || e.target !== input) input.select();
+          tapped = null;
+        }
       },
       true,
     );
@@ -755,34 +784,7 @@ export function workbook(d, change) {
       }),
     );
     $("#sheet" + index).scrollIntoView({ inline: "nearest", block: "nearest" });
-    click("sum", () => {
-      const names = functionNames;
-      dialog(
-        "<p>Формула в " +
-          selected +
-          '</p><div class="functions">' +
-          names
-            .map((n) => '<button id="fn' + n + '">' + n + "</button>")
-            .join("") +
-          "</div><p>Примеры</p>=A1*B1+10<br>=СУММ(A1:A5)<br>=IF(B2>0,1,0)<br>=СУММ('Лист 1'!A1:A5)",
-      );
-      names.forEach((n) =>
-        click("fn" + n, () => {
-          modal.close();
-          const col = column(rc(selected)[1]),
-            end = rc(selected)[0];
-          const arg =
-            end > 0 &&
-            ["SUM", "AVERAGE", "MIN", "MAX", "COUNT", "PRODUCT"].includes(n)
-              ? col + "1:" + col + end
-              : "";
-          bar.value = "=" + n + "(" + arg + ")";
-          bar.focus();
-          bar.setSelectionRange(n.length + 2, n.length + 2 + arg.length);
-          bar.dispatchEvent(new Event("input"));
-        }),
-      );
-    });
+    const functions = formulaPicker(bar, table, () => selected);
     click("chart", () => {
       const col = column(rc(selected)[1]),
         values = [];
@@ -841,6 +843,7 @@ export function workbook(d, change) {
         });
     });
     ui = sheetRibbon({
+      functions,
       d,
       sheet,
       cells,

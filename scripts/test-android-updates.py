@@ -29,6 +29,10 @@ for p in items:
         check_upgrade(metadata(root/'builds/mobile-1.1.0'/p['file']), actual)
         check_upgrade(metadata(root/'builds/mobile-1.2.0'/p['file']), actual)
         old = root/'builds/mobile-1.3.0'/p['file']
+        if p['id'] in ('office_suite', 'cut_studio'):
+            check_upgrade(metadata(old), actual)
+            old = root/'builds/mobile-1.4.0'/p['file']
+            assert actual['versionCode'] > 10400
         with ZipFile(root/p['path']) as editor:
             names = set(editor.namelist())
             for abi in ('arm64-v8a','armeabi-v7a','x86','x86_64'):

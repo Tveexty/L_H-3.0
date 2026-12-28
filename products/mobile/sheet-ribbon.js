@@ -1,3 +1,4 @@
+import { categories } from "./function-catalog";
 import { $, toast, save, dialog, modal } from "./common";
 import {
   button as b,
@@ -980,7 +981,12 @@ export function sheetRibbon(ctx) {
           commit(() => delete sh.printArea),
         ),
       ),
-      Формулы: tools(old.sum),
+      Формулы: tools(
+        old.sum,
+        ...categories.map((name, i) =>
+          big("fnCat" + i, name, "table", () => ctx.functions(name)),
+        ),
+      ),
       Данные: tools(
         old.dataTools,
         big("validate", "Проверка данных", "table", validation),

@@ -1,3 +1,4 @@
+import { exactValue } from "./numeric-range";
 import { $, click, dialog, modal, esc, choose, toast } from "./common";
 // Layers live on the project clock, independently of the source video's speed.
 export function audioLayers(d, history, change, render) {
@@ -117,6 +118,8 @@ export function audioLayers(d, history, change, render) {
         $("#bass").value = t.bass || 0;
         $("#compress").checked = !!t.compress;
         $("#noise").checked = !!t.noise;
+        for (const el of modal.querySelectorAll("input[type=range]"))
+          exactValue(el);
         function apply(remove) {
           history.checkpoint();
           d.tracks = remove

@@ -1,3 +1,4 @@
+import { drawGrade } from "./grade-gpu.js";
 // One scene-referred RGB transform, sampled by both preview and FFmpeg.
 export const controls = {
   light: "Свет",
@@ -17,8 +18,28 @@ export const controls = {
   vignette: "Виньетка",
   grain: "Зерно",
   fadeFilm: "Матовость",
+  negative: "Инверсия",
+  sepia: "Сепия",
+  solarize: "Соляризация",
+  posterize: "Постеризация",
 };
 export const presets = {
+  Негатив: { negative: 100 },
+  Медь: { sepia: 85, contrast: 22, grain: 14 },
+  "Поп-арт": { posterize: 86, saturation: 58, contrast: 40 },
+  Солярис: { solarize: 90, vibrance: 40 },
+  "Синий час": { temperature: -42, shadows: 20, tint: 18, brightness: -9 },
+  Закат: { temperature: 43, highlights: -21, shadows: 16, tint: 21 },
+  Ретро: { fadeFilm: 26, sepia: 42, grain: 30, vignette: 26 },
+  Север: { temperature: -23, saturation: -36, contrast: 31 },
+  Неон: {
+    tint: 40,
+    temperature: -24,
+    contrast: 35,
+    saturation: 26,
+    blacks: -18,
+  },
+  Газета: { saturation: -100, contrast: 80, posterize: 77, grain: 19 },
   Cinematic: {
     contrast: 24,
     highlights: -26,
@@ -226,6 +247,27 @@ export function makeLut(c, size = 17) {
             (mean + sat * (rgb[i] - mean)) * (1 - 0.45 * q.fadeFilm) +
               0.22 * q.fadeFilm,
           );
+        if (q.sepia) {
+          const [r, g, b] = rgb;
+          const warm = [
+            0.393 * r + 0.769 * g + 0.189 * b,
+            0.349 * r + 0.686 * g + 0.168 * b,
+            0.272 * r + 0.534 * g + 0.131 * b,
+          ];
+          for (let i = 0; i < 3; i++)
+            rgb[i] += q.sepia * (clamp(warm[i]) - rgb[i]);
+        }
+        if (q.negative || q.solarize || q.posterize)
+          for (let i = 0; i < 3; i++) {
+            let x = rgb[i];
+            x += q.negative * (1 - 2 * x);
+            x += q.solarize * (1 - Math.abs(2 * x - 1) - x);
+            if (q.posterize) {
+              const n = Math.max(1, Math.round(16 - 15 * q.posterize));
+              x = Math.round(x * n) / n;
+            }
+            rgb[i] = x;
+          }
         if (c.hsl) adjustHsl(rgb, c.hsl);
         if (c.lut) sample(c.lut, ...rgb, rgb);
         for (const x of rgb) values[index++] = clamp(x);
@@ -248,6 +290,14 @@ export function applyGrade(ctx, c) {
     entry = { key, lut: c.lut, table: makeLut(c) };
     cache.set(c, entry);
   }
+  if (
+    drawGrade(
+      ctx,
+      entry.table,
+      [c.sharpen, c.clarity, c.vignette, c.grain].map(unit),
+    )
+  )
+    return;
   const w = ctx.canvas.width,
     h = ctx.canvas.height,
     frame = ctx.getImageData(0, 0, w, h),

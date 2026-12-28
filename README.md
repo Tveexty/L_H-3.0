@@ -29,11 +29,11 @@
 
 | Редактор | Windows 2.3.2 | Android |
 |---|---|---|
-| Office Suite | [EXE](builds/desktop/2.3.2/LumaOffice.exe) · вставка диапазонов и клавиши быстрого доступа | [APK 1.4.0](builds/mobile-1.4.0/LumaOfficeSuite_Android.apk) · лента Word и Excel, правки DOCX, диаграммы XLSX и постраничный PDF |
-| Cut Studio | [EXE](builds/desktop/2.3.2/LumaCutStudio.exe) · покадровая навигация, Ctrl+B для разреза | [APK 1.4.0](builds/mobile-1.4.0/LumaCutStudio_Android.apk) · видеослои со звуком, цветокоррекция, маски и анимированные титры |
+| Office Suite | [EXE](builds/desktop/2.3.2/LumaOffice.exe) · вставка диапазонов и клавиши быстрого доступа | [APK 1.5.0](builds/mobile-1.5.0/LumaOfficeSuite_Android.apk) · шаблоны DOCX, поиск по 258 функциям XLSX, слайды с переходами и таймером |
+| Cut Studio | [EXE](builds/desktop/2.3.2/LumaCutStudio.exe) · покадровая навигация, Ctrl+B для разреза | [APK 1.5.0](builds/mobile-1.5.0/LumaCutStudio_Android.apk) · адаптивный предпросмотр, 17 пресетов и цветокоррекция во время показа |
 | Code Studio | [EXE](builds/desktop/2.3.2/LumaCodeStudio.exe) · отступы и комментарии для выделенных строк | [APK 1.3.0](builds/mobile-1.3.0/LumaCodeStudio_Android.apk) · TypeScript, MicroPython, терминал, локальный Git и сравнение файлов |
 
-На Android откройте **Luma Store → Проверить обновления**. Для Office Suite и Cut Studio доступна версия 1.4.0. Если вы уже установили тестовую сборку 10400, повторная установка не требуется. [Возможности редакторов и ограничения совместимости](products/mobile/README.md).
+На Android откройте **Luma Store → Проверить обновления**. Для Office Suite и Cut Studio доступна версия 1.5.0. Если вы уже установили тестовую сборку 10500, повторная установка не требуется. [Возможности редакторов и ограничения совместимости](products/mobile/README.md).
 
 На ПК откройте **Luma Store 1.5.1** или встроенный магазин Luma OS 2.3.1. Выберите программу и нажмите «Установить». Все 14 программ запускаются отдельно. Папка Apps нужна только для установки без сети. Для записи и экспорта видео на ПК нужен FFmpeg в PATH.
 
@@ -43,7 +43,7 @@
 
 <p align="center"><img src="products/views/office-phone.png" width="29%" alt="Luma Office Suite на Android" />　<img src="products/views/cut-phone.png" width="29%" alt="Luma Cut Studio на Android" />　<img src="products/views/code-phone.png" width="29%" alt="Luma Code Studio на Android" /></p>
 
-Контрольные суммы SHA-256　·　[Base и Pro](https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/builds/2.3.1/SHA256SUMS)　·　[Store для ПК](https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/builds/store-1.5.1/SHA256SUMS)　·　[EXE 2.3.2](https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/builds/desktop/2.3.2/SHA256SUMS)　·　[EXE 2.3.1](https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/builds/desktop/2.3.1/SHA256SUMS)　·　[Store Preview](https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/builds/android-preview-1.5.3/SHA256SUMS)　·　[Office и Cut 1.4.0](https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/builds/mobile-1.4.0/SHA256SUMS)　·　[Редакторы 1.3.0](https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/builds/mobile-1.3.0/SHA256SUMS)
+Контрольные суммы SHA-256　·　[Base и Pro](https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/builds/2.3.1/SHA256SUMS)　·　[Store для ПК](https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/builds/store-1.5.1/SHA256SUMS)　·　[EXE 2.3.2](https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/builds/desktop/2.3.2/SHA256SUMS)　·　[EXE 2.3.1](https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/builds/desktop/2.3.1/SHA256SUMS)　·　[Store Preview](https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/builds/android-preview-1.5.3/SHA256SUMS)　·　[Office и Cut 1.5.0](https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/builds/mobile-1.5.0/SHA256SUMS)　·　[Редакторы 1.3.0](https://raw.githubusercontent.com/Tveexty/L_H-3.0/main/builds/mobile-1.3.0/SHA256SUMS)
 
 Архив SHA-256 версии 2.3.0　·　[Base, Pro и сервер](https://raw.githubusercontent.com/Tveexty/L_H-3.0/v2.3.0/builds/2.3.0/SHA256SUMS)　·　[Browser](https://raw.githubusercontent.com/Tveexty/L_H-3.0/v2.3.0/builds/browser-3.5.0/SHA256SUMS)　·　[Store](https://raw.githubusercontent.com/Tveexty/L_H-3.0/v2.3.0/builds/store-1.5.0/SHA256SUMS)　·　[Все APK](https://raw.githubusercontent.com/Tveexty/L_H-3.0/v2.3.0/builds/android-preview-1.5.0/SHA256SUMS)
 

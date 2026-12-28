@@ -1,3 +1,4 @@
+import { safeLink } from "./word-tools";
 import { revisions } from "./revisions";
 import { Layout, wordRibbon } from "./word-ribbon";
 import { drawInk } from "./ink";
@@ -20,6 +21,7 @@ import {
   TableCell,
   WidthType,
   ImageRun,
+  ExternalHyperlink,
   Header,
   Footer,
   PageNumber,
@@ -93,7 +95,9 @@ export function write(d, change) {
     element: $("#paper"),
     content: d.rich || upgrade(d),
     extensions: [
-      StarterKit.configure({ link: false }),
+      StarterKit.configure({
+        link: { openOnClick: false, autolink: false, linkOnPaste: false },
+      }),
       TextStyleKit,
       Highlight.configure({ multicolor: true }),
       Layout,
@@ -387,6 +391,11 @@ export function wordBlob(d) {
         const { src, width, height } = n.attrs;
         const scale = Math.min(1, 580 / width, 820 / height);
         const image = new ImageRun({
+          altText: {
+            name: "Image",
+            title: n.attrs.alt || "",
+            description: n.attrs.alt || "",
+          },
           type: src.startsWith("data:image/png") ? "png" : "jpg",
           data: Uint8Array.from(atob(src.split(",")[1]), (x) =>
             x.charCodeAt(0),
@@ -448,7 +457,7 @@ export function wordBlob(d) {
             : t.revision === "delete"
               ? DeletedTextRun
               : TextRun;
-        return new Run({
+        const run = new Run({
           ...(t.revision
             ? { id: ++revisionID, author: "Luma Office", date }
             : {}),
@@ -474,8 +483,10 @@ export function wordBlob(d) {
             ? { fill: hex(m.highlight.color || "#ffff00") }
             : undefined,
           size: parseFloat(style.fontSize) * 2 || undefined,
-          color: style.color ? hex(style.color) : undefined,
+          color: style.color ? hex(style.color) : m.link ? "1859a7" : undefined,
         });
+        const link = m.link && safeLink(m.link.href);
+        return link ? new ExternalHyperlink({ link, children: [run] }) : run;
       });
       for (const comment of commentsFor(n)) {
         annotated.add(comment);
@@ -601,6 +612,7 @@ export function readWord(
   pictures,
   footnotes = new Map(),
   original = false,
+  links = new Map(),
 ) {
   const attr = (node, tag) =>
     all(node, tag)[0]?.getAttributeNS(node.namespaceURI, "val");
@@ -614,6 +626,17 @@ export function readWord(
       const parent = run.parentNode.localName;
       if (parent === (original ? "ins" : "del")) continue;
       const marks = [];
+      if (parent === "hyperlink") {
+        const href = safeLink(
+          links.get(
+            run.parentNode.getAttributeNS(
+              "http://schemas.openxmlformats.org/officeDocument/2006/relationships",
+              "id",
+            ),
+          ),
+        );
+        if (href) marks.push({ type: "link", attrs: { href } });
+      }
       for (const [tag, type] of Object.entries({
         b: "bold",
         i: "italic",
@@ -713,7 +736,22 @@ export function readWord(
         });
       const p = para(c);
       const images = all(c, "blip")
-        .map((x) => pictures.get(x))
+        .map((x) => {
+          const img = pictures.get(x);
+          const drawing = x.closest("drawing") || all(c, "drawing")[0];
+          if (!drawing || !img) return img;
+          const box = all(drawing, "extent")[0],
+            width = +box?.getAttribute("cx") / 9525,
+            height = +box?.getAttribute("cy") / 9525;
+          if (width > 0 && width <= 4096 && height > 0 && height <= 4096)
+            return {
+              ...img,
+              width: Math.round(width),
+              height: Math.round(height),
+              alt: all(drawing, "docPr")[0]?.getAttribute("descr") || "",
+            };
+          return img;
+        })
         .filter(Boolean);
       if (p.content.length || !images.length) content.push(p);
       for (const attrs of images) content.push({ type: "image", attrs });
@@ -722,6 +760,12 @@ export function readWord(
       const rows = children(c, "tr").map((row) => ({
         type: "tableRow",
         content: children(row, "tc").map((td) => ({
+          attrs: {
+            colspan: Math.max(
+              1,
+              Math.min(100, Number(attr(td, "gridSpan")) || 1),
+            ),
+          },
           type: "tableCell",
           content: all(td, "p").map(para),
         })),

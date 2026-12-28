@@ -223,6 +223,7 @@ export function library({
   open,
   parse,
   output,
+  confirmExit = false,
   projectFolder,
   removeProject,
   leave = () => {},
@@ -235,14 +236,26 @@ export function library({
   let pending,
     dirty = false,
     disk = Promise.resolve();
+  let revision = 0,
+    exported = 0;
+  async function saveFile() {
+    const doc = current,
+      version = revision;
+    const { name, blob } = await output(doc);
+    const key = await save(name, blob);
+    if (doc === current) exported = version;
+    return key;
+  }
   async function sync(doc) {
     clearTimeout(pending);
     if (!dirty || !doc?.link) return;
     dirty = false;
-    const key = doc.link.key;
+    const key = doc.link.key,
+      version = revision;
     const write = async () => {
       const { name, blob } = await output(doc);
       await serial(() => transfer(name, blob, { key }));
+      if (doc === current && doc.link?.key === key) exported = version;
       if (doc === current && !dirty) $("#saved").textContent = "Файл сохранён";
     };
     disk = disk.then(write, write);
@@ -263,6 +276,7 @@ export function library({
     const doc = current,
       rev = ++stamp;
     if (!doc) return;
+    if (mark) revision++;
     if (doc.link && mark) {
       dirty = true;
       clearTimeout(pending);
@@ -284,6 +298,7 @@ export function library({
   }
   function show(doc) {
     current = doc;
+    revision = exported = 0;
     back = null;
     main.innerHTML =
       "<header>" +
@@ -312,9 +327,11 @@ export function library({
         );
         click("bind", async () => {
           modal.close();
+          const version = revision;
           const { name, blob } = await output(doc);
           const key = await save(name, blob);
           if (key && doc === current) {
+            exported = version;
             doc.link = { name, key };
             await change(false);
           }
@@ -341,18 +358,45 @@ export function library({
           });
         }
       });
-    edit(doc, change, (fn) => (back = fn));
+    edit(doc, change, (fn) => (back = fn), saveFile);
     icons();
   }
   async function create(info) {
     show({ ...info, id: crypto.randomUUID() });
-    await change();
+    await change(!confirmExit);
   }
-  async function home() {
+  async function home(keep = false) {
     if (current) {
       if (back?.()) return;
-      if (!(await change(false))) return;
-      await sync(current);
+      const doc = current;
+      document.activeElement?.blur();
+      if (!(await change(false)) || doc !== current) return;
+      if (!keep) await sync(doc);
+      if (doc.link) await disk.catch(() => {});
+      if (doc !== current) return;
+      if (confirmExit && !keep && (revision !== exported || dirty)) {
+        dialog(
+          "<h3>Закрыть «" +
+            esc(doc.title) +
+            "»?</h3><p>Черновик сохранён на устройстве. " +
+            (dirty
+              ? "Не удалось обновить связанный файл."
+              : "Последние изменения ещё не сохранены в файл.") +
+            '</p><button class="primary" id="saveAndExit">Сохранить в файл и выйти</button><button id="keepDraft">Оставить черновик</button><button id="continueEditing">Продолжить работу</button>',
+        );
+        click("continueEditing", () => modal.close());
+        click("keepDraft", () => {
+          modal.close();
+          return home(true);
+        });
+        click("saveAndExit", async () => {
+          modal.close();
+          await saveFile();
+          if (doc === current && revision === exported) return home(true);
+        });
+        return;
+      }
+      clearTimeout(pending);
       dirty = false;
       leave();
       current = null;

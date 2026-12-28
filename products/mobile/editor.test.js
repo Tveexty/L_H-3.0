@@ -1,6 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { calculator, renameReferences, shiftFormula } from "./formulas.js";
+import { names } from "./function-catalog.js";
+import {
+  calculator,
+  renameReferences,
+  shiftFormula,
+  normalize,
+} from "./formulas.js";
 import { envelope, motionAt, setMotion } from "./motion.js";
 import { withDuration } from "./webm.js";
 
@@ -91,7 +97,32 @@ test("Large addresses, bounded lookup and finance functions in RU/EN", () => {
   assert.equal(calc('MAXIFS(B1:B3,A1:A3,">1")'), 30);
   assert.equal(calc("PMT(0,10,500)"), -50);
   assert.equal(calc("IFERROR(1/0,7)"), 7);
-  assert.equal(calc('REPT("a",1)'), "#ИМЯ");
+  assert.equal(calc('REPT("a",1)'), "a");
+  assert.equal(calc('ПОВТОР("да";3)'), "дадада");
+  assert.equal(calc('REPT("a",99999999)'), "#ЛИМИТ");
+  assert.equal(calc('UNKNOWN("a",1)'), "#ИМЯ");
+  assert.equal(calc("СУММПРОИЗВ(A1:A3;B1:B3)"), 140);
+  assert.equal(calc("ПЛТ(0;10;500)"), -50);
+  assert.equal(calc("ОКРУГЛ(1,25;1)"), 1.3);
+  assert.equal(calc("НОК(25;10;15)"), 150);
+  assert.equal(normalize('СЦЕП("1,2";"МАКС")'), 'CONCAT("1,2","МАКС")');
+  assert.equal(calc("СУММ(1;2;3)"), 6);
+  assert.equal(calc("SUM(1,2,3)"), 6);
+  for (const { ru, en } of names)
+    assert.equal(normalize(ru.toLowerCase() + "()"), en + "()");
+  const rate = calculator({
+    A1: "-100",
+    A2: "110",
+    B1: "45000",
+    B2: "45365",
+    C1: "=ЧИСТВНДОХ(A1:A2;B1:B2)",
+  })("C1");
+  assert.ok(Math.abs(rate - 0.1) < 0.000001);
+  assert.equal(calc("ЧИСЛСТОЛБ(A1:B2)"), 2);
+  assert.equal(calc("ЕОШИБКА(1/0)"), true);
+  assert.equal(calc("ЧЁТН(7)"), 8);
+  assert.equal(calc("ДЕС.В.ДВ(6)"), "110");
+  assert.equal(shiftFormula("=LOG10(A1)", 1, 0), "=LOG10(A2)");
 });
 test("Cut package carries original media and timed subtitles, never local grants", async () => {
   const blob = new Blob(["movie"], { type: "video/mp4" }),

@@ -1,3 +1,5 @@
+import { slideRibbon } from "./slide-ribbon";
+import { animateSlide, drawSlide } from "./slide-layout";
 import { wordPDF } from "./print";
 import { raster, textOutput } from "./office-extra";
 import { showPDF } from "./pdf";
@@ -45,7 +47,8 @@ library({
         );
     }),
   leave: () => dispose?.(),
-  edit(d, persist, back) {
+  confirmExit: true,
+  edit(d, persist, back, saveFile) {
     const change = () => {
       d.edited = true;
       return persist();
@@ -104,7 +107,7 @@ library({
       }
       click("file", async () => {
         modal.close();
-        await save(d.title + "." + ext, await officeBlob(d));
+        await saveFile();
       });
       if (d.type === "doc") {
         click("txt", () => {
@@ -129,6 +132,7 @@ library({
 function slides(d, change, back) {
   let index = 0,
     playing = false,
+    timer,
     started = 0;
   const history = historyFor(
     () => ({ slides: structuredClone(d.slides), index }),
@@ -141,6 +145,7 @@ function slides(d, change, back) {
     10,
   );
   function render() {
+    clearTimeout(timer);
     const s = d.slides[index];
     $("#work").innerHTML =
       '<nav class="ribbon">' +
@@ -185,6 +190,7 @@ function slides(d, change, back) {
       '<input id="caption" aria-label="Заголовок" placeholder="Заголовок"><textarea id="body" rows="4" aria-label="Содержание" placeholder="Текст слайда"></textarea><textarea id="notes" aria-label="Заметки докладчика" placeholder="Заметки докладчика"></textarea></div></div></div>';
     const preview = $(".slide");
     function draw() {
+      drawSlide(preview, s);
       preview.style.background = s.color;
       preview.style.color = s.ink || "#fff";
       preview.style.textAlign = s.center ? "center" : "left";
@@ -211,10 +217,10 @@ function slides(d, change, back) {
     }
     draw();
     icons();
-    const modify = (fn) => {
+    const modify = (fn, rebuild = true) => {
       history.checkpoint();
       fn();
-      render();
+      if (rebuild) render();
       change();
     };
     d.slides.forEach((_, n) =>
@@ -224,25 +230,25 @@ function slides(d, change, back) {
       }),
     );
     $("#s" + index).scrollIntoView({ inline: "nearest", block: "nearest" });
-    function shape(index) {
+    function shape(index, kind = "rect") {
       const item = s.objects?.[index] || {
         x: 0.18,
         y: 0.58,
         w: 0.4,
         h: 0.22,
-        type: "rect",
+        type: kind,
         color: "#38bd9a",
         text: "",
       };
       dialog(`<h3>Объект</h3>
-        <select id="shapeType"><option value="rect">Прямоугольник</option><option value="ellipse">Овал</option><option value="label">Текст</option></select>
+        <select id="shapeType"><option value="rect">Прямоугольник</option><option value="ellipse">Овал</option><option value="roundRect">Скруглённый</option><option value="triangle">Треугольник</option><option value="diamond">Ромб</option><option value="rightArrow">Стрелка</option><option value="label">Текст</option></select>
         <input id="shapeText" maxlength="120" value="${esc(item.text)}" placeholder="Подпись">
         <label>Цвет<input id="shapeColor" type="color" value="${item.color}"></label>
         <label>Поворот<input type="range" id="turn" min="-180" max="180" value="${item.rotation || 0}"></label>
         <label>Непрозрачность<input type="range" id="alpha" min=".05" max="1" step=".05" value="${item.alpha ?? 1}"></label>
         <label>Ширина<input id="shapeW" type="range" step=".01" min=".1" max="1" value="${item.w}"></label>
         <label>Высота<input id="shapeH" type="range" step=".01" min=".08" max="1" value="${item.h}"></label>
-        <button class="primary" id="place">Готово</button>${index != null ? '<button id="raise">На передний план</button><button id="removeShape">Удалить объект</button>' : ""}
+        <button class="primary" id="place">Готово</button>${index != null ? '<button id="copyShape">Дублировать</button><button id="lower">На задний план</button><button id="raise">На передний план</button><button id="removeShape">Удалить объект</button>' : ""}
         <small>Перетащите объект на слайде. Коснитесь для редактирования.</small>`);
       $("#shapeType").value = item.type;
       click("place", () => {
@@ -268,11 +274,18 @@ function slides(d, change, back) {
         });
       });
       if (index != null)
-        for (const key of ["removeShape", "raise"])
+        for (const key of ["removeShape", "raise", "lower", "copyShape"])
           click(key, () => {
             modal.close();
             modify(() => {
+              if (key === "copyShape")
+                return s.objects.push({
+                  ...item,
+                  x: Math.min(1 - item.w, item.x + 0.04),
+                  y: Math.min(1 - item.h, item.y + 0.04),
+                });
               s.objects.splice(index, 1);
+              if (key === "lower") s.objects.unshift(item);
               if (key === "raise") s.objects.push(item);
             });
           });
@@ -281,6 +294,7 @@ function slides(d, change, back) {
     for (const [i, o] of (s.objects || []).entries()) {
       const el = document.createElement("div");
       el.className = "slideObject";
+      el.dataset.shape = o.type;
       el.textContent = o.text;
       const position = () =>
         Object.assign(el.style, {
@@ -292,7 +306,8 @@ function slides(d, change, back) {
           height: o.h * 100 + "%",
           background: o.type === "label" ? "transparent" : o.color,
           color: o.type === "label" ? o.color : "white",
-          borderRadius: o.type === "ellipse" ? "50%" : "0",
+          borderRadius:
+            o.type === "ellipse" ? "50%" : o.type === "roundRect" ? "12%" : "0",
         });
       position();
       preview.append(el);
@@ -359,6 +374,10 @@ function slides(d, change, back) {
     });
     click("theme", () => {
       const themes = [
+        ["Мята", "#cef4db", "#143d36"],
+        ["Лён", "#f4ead2", "#562b19"],
+        ["Лаванда", "#e0dbff", "#282250"],
+        ["Графит", "#202225", "#ffdf8f"],
         ["Ночь", "#162139", "#fafaff"],
         ["Бумага", "#fffefa", "#182640"],
         ["Океан", "#056572", "#f3faff"],
@@ -383,8 +402,7 @@ function slides(d, change, back) {
         }),
       );
     });
-    click("undo", history.undo);
-    click("redo", history.redo);
+
     click("center", () => modify(() => (s.center = !s.center)));
     click("duplicate", () =>
       modify(() => d.slides.splice(++index, 0, structuredClone(s))),
@@ -395,6 +413,9 @@ function slides(d, change, back) {
           title: "",
           body: "",
           color: s.color,
+          layout: s.layout,
+          center: s.center,
+          family: s.family,
           ink: s.ink,
         }),
       ),
@@ -426,13 +447,38 @@ function slides(d, change, back) {
       }),
     );
     if (s.image) click("removeImage", () => modify(() => delete s.image));
-    click("show", () => {
+    function start(first) {
       playing = true;
       started = Date.now();
-      index = 0;
+      if (first) index = 0;
       render();
+    }
+    click("show", () => start(true));
+    for (const id of ["add", "shapes", "attach", "sketch", "theme", "show"]) {
+      const b = $("#" + id);
+      b.className = "big";
+      b.title = b.getAttribute("aria-label");
+      b.replaceChildren(
+        b.firstChild,
+        Object.assign(document.createElement("span"), { textContent: b.title }),
+      );
+    }
+    slideRibbon(d, s, {
+      modify,
+      draw,
+      start,
+      shape,
+      preview: () => animateSlide(preview, s),
+      playing,
     });
+    click("undo", history.undo);
+    click("redo", history.redo);
     if (playing) {
+      animateSlide(preview, s);
+      if (s.seconds > 0)
+        timer = setTimeout(() => {
+          if (preview.isConnected) preview.onclick({ clientX: innerWidth });
+        }, 1000 * s.seconds);
       preview.classList.add("big");
       preview.tabIndex = 0;
       preview.focus();
