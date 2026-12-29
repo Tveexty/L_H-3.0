@@ -1,7 +1,234 @@
 import { exactValue } from "./numeric-range";
-import { controls, presets, bands, parseCube, gradeKeys } from "./color.js";
+import {
+  controls,
+  presets,
+  bands,
+  parseCube,
+  gradeKeys,
+  toneKeys,
+  toneCurve,
+  toneStats,
+  toneAuto,
+} from "./color.js";
 import { choose, toast } from "./common";
-export function gradeUI(root, c, clips, { before, commit, paint, compare }) {
+
+const TONE_PRESETS = [
+  ["Мягкий", -28, 0, -12, 55],
+  ["Кино", 30, -5, 26, 68],
+  ["Чёткий", 50, 0, 32, 36],
+  ["Тени", 12, -17, 40, 74],
+  ["Света", 17, 15, 32, 78],
+];
+
+function mountTonePanel(
+  host,
+  settings,
+  global,
+  { before, commit, paint, highlight, getFrameSource },
+) {
+  const id = (global ? "master-" : "") + "grade-contrast";
+  const range = host.querySelector("#" + id);
+  const exact = host.querySelector("#" + id + "-number");
+  if (!range || !exact) return;
+  const row = range.closest("label");
+  if (!row) return;
+
+  const panel = document.createElement("section");
+  panel.className = "lc-tone";
+  const keys = ["contrast", ...toneKeys];
+  panel.innerHTML = `<div class="lc-toneHead">
+    <strong>Контраст</strong>
+    <button type="button" data-tone="reset">Сбросить</button>
+    <button type="button" data-tone="auto">Авто</button>
+  </div>
+  <div class="lc-toneInput">
+    <button type="button" data-delta="-1" aria-label="Контраст минус один">−</button>
+    <button type="button" data-delta="1" aria-label="Контраст плюс один">+</button>
+  </div>
+  <div class="lc-looks">
+    ${TONE_PRESETS.map(([name], i) => `<button type="button" data-look="${i}">${name}</button>`).join("")}
+  </div>
+  <button type="button" class="lc-moreTone" aria-expanded="false">Точная настройка ▾</button>
+  <div class="lc-toneDetail" hidden>
+    <canvas width="416" height="114" aria-label="Исходная яркость и кривая контраста"></canvas>
+    <small>Гистограмма и кривая контраста (тени слева → света справа)</small>
+    ${[
+      ["Точка перегиба", 20, 80],
+      ["Контраст полутонов", -100, 100],
+      ["Защита теней и светов", 0, 100],
+    ]
+      .map(
+        ([name, lo, hi], i) =>
+          `<div class="lc-toneFine"><span>${name}</span><input type="number" min="${lo}" max="${hi}" data-fine="${i + 1}" aria-label="${name} · значение"><input type="range" min="${lo}" max="${hi}" data-fine="${i + 1}" aria-label="${name}"></div>`,
+      )
+      .join("")}
+  </div>
+  <p class="lc-feedback" role="status"></p>`;
+
+  row.replaceWith(panel);
+  const q = (s) => panel.querySelector(s);
+  const inputRow = q(".lc-toneInput");
+  range.setAttribute("aria-label", "Контраст");
+  inputRow.insertBefore(range, inputRow.lastElementChild);
+  inputRow.append(exact);
+
+  const resetBtn = q("[data-tone=reset]");
+  const autoBtn = q("[data-tone=auto]");
+  const moreBtn = q(".lc-moreTone");
+  const detail = q(".lc-toneDetail");
+  const feedback = q(".lc-feedback");
+  let stats = null;
+
+  const rounded = (v) => (Number.isFinite(v) ? Math.round(v) : 0);
+
+  function drawGraph() {
+    const cv = q("canvas");
+    const g = cv?.getContext("2d");
+    if (!g) return;
+    const curveFn = toneCurve(settings);
+    g.clearRect(0, 0, 416, 114);
+    if (stats) {
+      const max = Math.sqrt(Math.max(...stats.hist, 1));
+      g.fillStyle = "rgba(117, 130, 175, 0.55)";
+      stats.hist.forEach((n, i) =>
+        g.fillRect(i * 3.25, 114, 3.3, (-Math.sqrt(n) * 109) / max),
+      );
+    }
+    g.lineWidth = 1;
+    g.strokeStyle = "#868499";
+    g.setLineDash([6, 6]);
+    g.beginPath();
+    g.moveTo(0, 111);
+    g.lineTo(416, 3);
+    g.stroke();
+    g.setLineDash([]);
+    g.beginPath();
+    g.strokeStyle = "#79e8d4";
+    g.lineWidth = 3;
+    for (let n = 0; n <= 128; n++) {
+      g.lineTo(n * 3.25, 111 - curveFn(n / 128) * 108);
+    }
+    g.stroke();
+    const pivotX = Math.max(
+      0.2,
+      Math.min(0.8, 0.5 + (Number(settings.contrastPivot) || 0) / 100),
+    );
+    g.fillStyle = "#d8c9ff";
+    g.beginPath();
+    g.arc(pivotX * 416, 111 - pivotX * 108, 5, 0, Math.PI * 2);
+    g.fill();
+  }
+
+  function sync() {
+    const values = keys.map((k) => rounded(settings[k]));
+    range.value = values[0];
+    if (document.activeElement !== exact) exact.value = values[0];
+    for (const node of panel.querySelectorAll("[data-fine]")) {
+      const i = Number(node.dataset.fine);
+      const displayVal = values[i] + (i === 1 ? 50 : 0);
+      if (node.type === "range" || document.activeElement !== node) {
+        node.value = displayVal;
+      }
+    }
+    for (const btn of panel.querySelectorAll("[data-look]")) {
+      const preset = TONE_PRESETS[Number(btn.dataset.look)];
+      btn.setAttribute(
+        "aria-pressed",
+        String(values.every((v, i) => v === preset[i + 1])),
+      );
+    }
+    if (!detail.hidden) drawGraph();
+  }
+
+  function applyValues(values, hint = "") {
+    before();
+    values.forEach((v, i) => {
+      settings[keys[i]] = v;
+    });
+    commit();
+    paint();
+    highlight();
+    sync();
+    feedback.textContent = hint;
+  }
+
+  for (const step of panel.querySelectorAll("[data-delta]")) {
+    step.onclick = () => {
+      applyValues([
+        Math.min(100, Math.max(-100, +range.value + Number(step.dataset.delta))),
+      ]);
+    };
+  }
+  for (const look of panel.querySelectorAll("[data-look]")) {
+    look.onclick = () =>
+      applyValues(TONE_PRESETS[Number(look.dataset.look)].slice(1));
+  }
+  moreBtn.onclick = () => {
+    detail.hidden = !detail.hidden;
+    moreBtn.setAttribute("aria-expanded", String(!detail.hidden));
+    moreBtn.textContent = detail.hidden
+      ? "Точная настройка ▾"
+      : "Точная настройка ▴";
+    if (!detail.hidden) {
+      stats = toneStats(getFrameSource?.());
+      sync();
+    }
+  };
+  resetBtn.onclick = () => applyValues([0, 0, 0, 0]);
+  autoBtn.onclick = () => {
+    stats = toneStats(getFrameSource?.());
+    if (!stats) {
+      feedback.textContent = "Подождите, пока появится кадр.";
+      return;
+    }
+    const vals = toneAuto(stats);
+    if (!vals) {
+      feedback.textContent = "В кадре мало деталей. Выберите другой момент.";
+      return;
+    }
+    applyValues(vals, `По текущему кадру · контраст ${vals[0]}, полутона ${vals[2]}`);
+  };
+
+  for (const node of panel.querySelectorAll("[data-fine]")) {
+    let edited = false;
+    node.oninput = () => {
+      if (!Number.isFinite(node.valueAsNumber)) return;
+      if (!edited) before();
+      edited = true;
+      const i = Number(node.dataset.fine);
+      settings[keys[i]] =
+        Math.round(Math.min(+node.max, Math.max(+node.min, +node.value))) -
+        (i === 1 ? 50 : 0);
+      paint();
+      highlight();
+      sync();
+      feedback.textContent = "";
+    };
+    node.onblur = node.onchange = () => {
+      if (edited) commit();
+      edited = false;
+      const i = Number(node.dataset.fine);
+      node.value = rounded(settings[keys[i]]) + (i === 1 ? 50 : 0);
+    };
+  }
+
+  range.addEventListener("input", () => {
+    sync();
+    feedback.textContent = "";
+  });
+  exact.addEventListener("input", () => {
+    sync();
+    feedback.textContent = "";
+  });
+  sync();
+}
+
+export function gradeUI(
+  root,
+  c,
+  clips,
+  { before, commit, paint, compare, getFrameSource },
+) {
   const section = document.createElement("details");
   section.innerHTML =
     '<summary>Цвет и свет</summary><div class="gradebar"></div><div class="gradeSliders"></div>';
@@ -165,6 +392,13 @@ export function gradeUI(root, c, clips, { before, commit, paint, compare }) {
           ? 0
           : -100,
       );
+    mountTonePanel(sliders, c, global, {
+      before,
+      commit,
+      paint,
+      highlight,
+      getFrameSource,
+    });
     function channels(key, title, names, dims) {
       const view = details(title);
       for (const [i, name] of names.entries()) {

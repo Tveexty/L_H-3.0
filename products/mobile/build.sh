@@ -70,7 +70,7 @@ for app in "${targets[@]}"; do
  cut) label="Cut Studio";color=8653ef;glyph='M19,26H77V70H19ZM19,36H77M19,60H77M42,42L55,48L42,54Z';;
  code) label="Code Studio";color=037c97;glyph='M33,32L17,48L33,64M63,32L79,48L63,64M55,24L41,72';;
  esac
- rm -f "$tmp/assets/OpenSans-LICENSE.txt" "$tmp/assets/Liberation-LICENSE.txt" "$tmp/assets/pdf-runtime.js" "$tmp/assets/pdf-worker.js" "$tmp/assets/FFmpeg-LGPL.txt" "$tmp/assets/ffmpeg-build.txt" "$tmp/assets/MicroPython-LICENSE.txt" "$tmp/res/xml/network_security_config.xml" "$tmp/res.zip"
+ rm -f "$tmp/assets/OpenSans-LICENSE.txt" "$tmp/assets/Liberation-LICENSE.txt" "$tmp/assets/pdf-runtime.js" "$tmp/assets/pdf-worker.js" "$tmp/assets/FFmpeg-LGPL.txt" "$tmp/assets/ffmpeg-build.txt" "$tmp/assets/MicroPython-LICENSE.txt" "$tmp/assets/dusk.webm" "$tmp/assets/cover.jpg" "$tmp/res/xml/network_security_config.xml" "$tmp/res.zip"
  if [[ $app == office ]]; then
    cp "$src"/fonts/OpenSans-LICENSE.txt "$tmp/assets/"
    cp "$src"/fonts/copyright "$tmp/assets/Liberation-LICENSE.txt"
@@ -83,6 +83,19 @@ for app in "${targets[@]}"; do
  else
    cp "$cache/FFmpeg-n8.0.1/COPYING.LGPLv2.1" "$tmp/assets/FFmpeg-LGPL.txt"
    cp "$src/ffmpeg-android.sh" "$tmp/assets/ffmpeg-build.txt"
+   if [[ -f "$src/assets/dusk.webm" ]]; then cp "$src/assets/dusk.webm" "$tmp/assets/dusk.webm"; fi
+   if [[ -f "$src/assets/cover.jpg" ]]; then cp "$src/assets/cover.jpg" "$tmp/assets/cover.jpg"; fi
+   cat > "$tmp/res/xml/network_security_config.xml" <<XML
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+  <base-config cleartextTrafficPermitted="false" />
+  <domain-config cleartextTrafficPermitted="true">
+    <domain includeSubdomains="false">localhost</domain>
+    <domain includeSubdomains="false">127.0.0.1</domain>
+    <domain includeSubdomains="false">10.0.2.2</domain>
+  </domain-config>
+</network-security-config>
+XML
  fi
  cp "$tmp/$app.js" "$tmp/assets/editor.js"
  cat > "$tmp/res/drawable/icon.xml" <<XML

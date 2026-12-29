@@ -2,6 +2,11 @@ import { serial, transfer, folder, loadEntry, native } from "./transfer";
 export { native };
 import {
   createIcons,
+  Minus,
+  ArrowRight,
+  Square,
+  Circle,
+  Sparkles,
   PenTool,
   Eraser,
   Settings2,
@@ -100,6 +105,11 @@ export const button = (id, i, title, show = false) =>
 export function icons() {
   createIcons({
     icons: {
+      Minus,
+      ArrowRight,
+      Square,
+      Circle,
+      Sparkles,
       PenTool,
       Eraser,
       Settings2,

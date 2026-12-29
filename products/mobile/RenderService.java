@@ -6,6 +6,7 @@ import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
 import android.os.SystemClock;
+import android.provider.DocumentsContract;
 import java.io.*;
 import java.lang.ref.WeakReference;
 import java.util.*;
@@ -25,6 +26,7 @@ public final class RenderService extends Service {
   private Notification.Builder builder;
   private long started, updated;
   private File folder;
+  private final ArrayDeque<String> logRing = new ArrayDeque<>(16);
 
   static File directory(Context context, String run) throws IOException {
     if (!run.matches("[a-f0-9-]{36}")) throw new IOException();
@@ -58,6 +60,10 @@ public final class RenderService extends Service {
 
   @Override
   public int onStartCommand(Intent intent, int flags, int id) {
+    if (intent == null) {
+      if (active == null) stopSelf();
+      return START_NOT_STICKY;
+    }
     if ("stop".equals(intent.getAction())) {
       cancel();
       if (active == null) stopSelf();
@@ -103,7 +109,10 @@ public final class RenderService extends Service {
   @Override
   public void onDestroy() {
     cancel();
-    if (active == this) active = null;
+    if (active == this) {
+      active = null;
+      if (!finishing) latest = null;
+    }
     super.onDestroy();
   }
 
@@ -126,6 +135,36 @@ public final class RenderService extends Service {
     publish(text, false);
   }
 
+  private void recordLog(String line) {
+    if (line == null || line.isEmpty()) return;
+    if (line.startsWith("frame=")
+        || line.startsWith("fps=")
+        || line.startsWith("stream_")
+        || line.startsWith("bitrate=")
+        || line.startsWith("total_size=")
+        || line.startsWith("out_time")
+        || line.startsWith("dup_frames=")
+        || line.startsWith("drop_frames=")
+        || line.startsWith("speed=")
+        || line.startsWith("progress=")) return;
+    synchronized (logRing) {
+      if (logRing.size() >= 15) logRing.removeFirst();
+      logRing.addLast(line.length() > 220 ? line.substring(0, 220) : line);
+    }
+  }
+
+  private String lastErrorDetail() {
+    synchronized (logRing) {
+      if (logRing.isEmpty()) return "";
+      StringBuilder sb = new StringBuilder();
+      for (String l : logRing) {
+        if (sb.length() > 0) sb.append(" | ");
+        sb.append(l);
+      }
+      return sb.length() > 280 ? sb.substring(sb.length() - 280) : sb.toString();
+    }
+  }
+
   private boolean execute(String tool, List<String> args, double seconds) throws Exception {
     if (cancelled) throw new InterruptedException();
     String path = getApplicationInfo().nativeLibraryDir;
@@ -134,21 +173,27 @@ public final class RenderService extends Service {
     cmd.addAll(args);
     ProcessBuilder pb = new ProcessBuilder(cmd).directory(folder).redirectErrorStream(true);
     pb.environment().put("LD_LIBRARY_PATH", path);
-    process = pb.start();
+    Process p = pb.start();
+    process = p;
     boolean match = false;
-    try (BufferedReader reader =
-        new BufferedReader(new InputStreamReader(process.getInputStream()))) {
+    try (BufferedReader reader = new BufferedReader(new InputStreamReader(p.getInputStream()))) {
       if (cancelled) throw new InterruptedException();
       for (String line; (line = reader.readLine()) != null; ) {
         if (line.matches("[0-9]+")) match = true;
         if (seconds > 0 && line.startsWith("out_time_us=") && line.substring(12).matches("[0-9]+"))
           progress(Double.parseDouble(line.substring(12)) / 1000000 / seconds);
+        else recordLog(line);
         if (cancelled) throw new InterruptedException();
       }
-      if (process.waitFor() != 0) throw new IOException("Encoder or input error");
+      if (p.waitFor() != 0) throw new IOException("Encoder or input error");
       return match;
     } finally {
-      process.destroy();
+      p.destroy();
+      try {
+        p.waitFor();
+      } catch (InterruptedException ignored) {
+        Thread.currentThread().interrupt();
+      }
       process = null;
     }
   }
@@ -171,9 +216,94 @@ public final class RenderService extends Service {
         0);
   }
 
+  private void deleteEmptyDestination(String key) {
+    if (key == null || !key.matches("[a-f0-9-]{36}")) return;
+    try {
+      SharedPreferences prefs = getSharedPreferences("documents", 0);
+      String raw = prefs.getString("file_" + key, null);
+      if (raw == null) return;
+      android.net.Uri uri = android.net.Uri.parse(raw);
+      androidx.documentfile.provider.DocumentFile doc =
+          androidx.documentfile.provider.DocumentFile.fromSingleUri(this, uri);
+      if (doc != null && doc.length() == 0) {
+        DocumentsContract.deleteDocument(getContentResolver(), uri);
+      }
+    } catch (Exception ignored) {
+    }
+  }
+
+  private List<String> buildArgs(
+      JSONObject plan, JSONArray inputs, String codec, String pixFmt, double seconds)
+      throws Exception {
+    List<String> args =
+        new ArrayList<>(
+            Arrays.asList(
+                "-y",
+                "-nostdin",
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-nostats",
+                "-progress",
+                "pipe:1",
+                "-filter_complex_threads",
+                "2"));
+    for (int n = 0; n < inputs.length(); n++) {
+      String type = inputs.getString(n);
+      String file = n + ("png".equals(type) ? ".png" : ".bin");
+      Collections.addAll(args, "-protocol_whitelist", "file,pipe", "-threads", "2");
+      if ("frames".equals(type)) {
+        int fps = plan.getInt("fps");
+        if (!Arrays.asList(24, 25, 30, 50, 60).contains(fps)) throw new IOException("Invalid FPS");
+        Collections.addAll(
+            args,
+            "-f",
+            "image2",
+            "-framerate",
+            Integer.toString(fps),
+            "-start_number",
+            "0",
+            "-pattern_type",
+            "sequence");
+        file = n + "_%06d.png";
+      }
+      if ("png".equals(type)) Collections.addAll(args, "-f", "image2", "-pattern_type", "none");
+      Collections.addAll(args, "-i", file);
+    }
+    Collections.addAll(
+        args,
+        "-/filter_complex",
+        "graph.txt",
+        "-map",
+        "[video]",
+        "-map",
+        "[sound]",
+        "-c:v",
+        codec);
+    if (!"mpeg4".equals(codec)) Collections.addAll(args, "-ndk_codec", "1");
+    Collections.addAll(
+        args,
+        "-pix_fmt",
+        pixFmt,
+        "-b:v",
+        plan.getInt("bitrate") + "k",
+        "-c:a",
+        "aac",
+        "-b:a",
+        "192k",
+        "-movflags",
+        "+faststart",
+        "-t",
+        Double.toString(seconds),
+        "movie.mp4");
+    return args;
+  }
+
   private void runJob(Intent i) {
+    String key = i.getStringExtra("key");
     String result =
         "Ошибка экспорта. Проверьте кодек, размер кадра, исходные файлы и свободное место.";
+    boolean committed = false;
     try {
       folder = directory(this, i.getStringExtra("run"));
       File planFile = new File(folder, "plan.json");
@@ -183,77 +313,51 @@ public final class RenderService extends Service {
       JSONArray inputs = plan.getJSONArray("inputs");
       String graph = plan.getString("graph");
       double seconds = plan.getDouble("duration");
-      List<String> args =
-          new ArrayList<>(
-              Arrays.asList(
-                  "-y",
-                  "-nostdin",
-                  "-hide_banner",
-                  "-loglevel",
-                  "error",
-                  "-nostats",
-                  "-progress",
-                  "pipe:1",
-                  "-filter_complex_threads",
-                  "2"));
       for (int n = 0; n < inputs.length(); n++) {
         String type = inputs.getString(n);
         String file = n + ("png".equals(type) ? ".png" : ".bin");
-        if ("clip".equals(type) && graph.contains("[" + n + ":a]") && !probe(file, "a"))
-          graph = graph.replace("[" + n + ":a]", "anullsrc=r=48000:cl=stereo,");
-        Collections.addAll(args, "-protocol_whitelist", "file,pipe", "-threads", "2");
-        if ("frames".equals(type)) {
-          int fps = plan.getInt("fps");
-          if (!Arrays.asList(24,25,30,50,60).contains(fps)) throw new IOException("Invalid FPS");
-          Collections.addAll(args, "-f", "image2", "-framerate", Integer.toString(fps),
-              "-start_number", "0", "-pattern_type", "sequence");
-          file = n + "_%06d.png";
+        if ("clip".equals(type) && graph.contains("[" + n + ":a]") && !probe(file, "a")) {
+          graph = graph.replace("[" + n + ":a]", "anullsrc=r=48000:cl=stereo:d=" + seconds + ",");
         }
-        if ("png".equals(type)) Collections.addAll(args, "-f", "image2", "-pattern_type", "none");
-        Collections.addAll(args, "-i", file);
       }
       // Use a file for the generated graph to avoid ARG_MAX on long projects.
       java.nio.file.Files.write(new File(folder, "graph.txt").toPath(), graph.getBytes("UTF-8"));
       String codec = plan.getString("codec");
       if (!Arrays.asList("h264_mediacodec", "hevc_mediacodec", "mpeg4").contains(codec))
         throw new IOException();
-      Collections.addAll(
-          args,
-          "-/filter_complex",
-          "graph.txt",
-          "-map",
-          "[video]",
-          "-map",
-          "[sound]",
-          "-c:v",
-          codec);
-      if (!"mpeg4".equals(codec)) Collections.addAll(args, "-ndk_codec", "1");
-      Collections.addAll(
-          args,
-          "-pix_fmt",
-          "yuv420p",
-          "-b:v",
-          plan.getInt("bitrate") + "k",
-          "-c:a",
-          "aac",
-          "-b:a",
-          "192k",
-          "-movflags",
-          "+faststart",
-          "-t",
-          Double.toString(seconds),
-          "movie.mp4");
       started = SystemClock.elapsedRealtime();
-      execute("ffmpeg", args, seconds);
+      synchronized (logRing) {
+        logRing.clear();
+      }
+      try {
+        execute("ffmpeg", buildArgs(plan, inputs, codec, "yuv420p", seconds), seconds);
+      } catch (Exception firstErr) {
+        if (!cancelled && !"mpeg4".equals(codec)) {
+          synchronized (logRing) {
+            logRing.clear();
+          }
+          publish("Повтор экспорта (NV12)…", false);
+          execute("ffmpeg", buildArgs(plan, inputs, codec, "nv12", seconds), seconds);
+        } else {
+          throw firstErr;
+        }
+      }
       if (!probe("movie.mp4", "v") || !probe("movie.mp4", "a") || cancelled)
         throw new IOException();
       finishing = true;
       publish("Запись MP4…", false);
-      new Documents(this).commit(i.getStringExtra("key"), new File(folder, "movie.mp4"), true);
+      new Documents(this).commit(key, new File(folder, "movie.mp4"), true);
+      committed = true;
       result = "MP4 сохранён";
     } catch (Exception ex) {
-      if (cancelled) result = "Экспорт отменён";
+      if (cancelled) {
+        result = "Экспорт отменён";
+      } else {
+        String detail = lastErrorDetail();
+        if (!detail.isEmpty()) result = "Ошибка экспорта: " + detail;
+      }
     } finally {
+      if (!committed) deleteEmptyDestination(key);
       if (folder != null) clean(folder);
       final String message = result;
       new Handler(Looper.getMainLooper())

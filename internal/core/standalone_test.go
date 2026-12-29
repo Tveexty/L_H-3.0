@@ -30,7 +30,10 @@ func TestStandaloneProfileRestart(t *testing.T) {
 	if restarted.Addr().String() != host {
 		t.Fatal("app origin changed")
 	}
-	web := fstest.MapFS{"index.html": {Data: []byte("window")}}
+	web := fstest.MapFS{
+		"index.html":        {Data: []byte("window")},
+		"cut-demo/dusk.webm": {Data: []byte("webm")},
+	}
 	h := appHandler(host, "session2", web, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(204) }))
 	for _, tc := range []struct {
 		url, token, origin string
@@ -38,6 +41,8 @@ func TestStandaloneProfileRestart(t *testing.T) {
 	}{
 		{"/?session=session2", "", "", 200},
 		{"/?session=session1", "", "", 403},
+		{"/cut-demo/dusk.webm", "", "", 200},
+		{"/secret.txt", "", "", 404},
 		{"/api/kernel/mobile", "session2", "http://" + host, 204},
 		{"/api/kernel/mobile", "session2", "https://example.org", 403},
 		{"/api/kernel/mobile", "session1", "", 403},

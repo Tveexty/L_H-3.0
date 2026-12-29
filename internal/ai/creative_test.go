@@ -1,10 +1,12 @@
 package ai
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -47,4 +49,64 @@ func TestCreativeWorkflow(t *testing.T) {
 	if _, err = promptWorkflow([]byte(`{"inputs":{"text":"none"}}`), prompt); err == nil {
 		t.Fatal("accepted missing prompt node")
 	}
+}
+
+func TestCreativeAIStatusAndConsentGate(t *testing.T) {
+	mux := http.NewServeMux()
+	registerCreativeAI(mux)
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	// 1. GET /status returns honest structured status
+	res, err := http.Get(srv.URL + "/api/kernel/ai2/studio/status")
+	if err != nil || res.StatusCode != 200 {
+		t.Fatalf("status failed: %v %d", err, res.StatusCode)
+	}
+	var status map[string]any
+	if err := json.NewDecoder(res.Body).Decode(&status); err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	for _, key := range []string{"ollama", "whisper", "comfy"} {
+		if _, ok := status[key]; !ok {
+			t.Fatalf("missing %s in status", key)
+		}
+	}
+
+	// 2. cloud-media refuses without cloud_consent
+	payload, _ := json.Marshal(map[string]any{
+		"prompt":       "neon intro",
+		"endpoint_url": "https://api.openai.com/v1",
+		"api_key":      "sk-test",
+	})
+	cm, err := http.Post(srv.URL+"/api/kernel/ai2/studio/cloud-media", "application/json", bytes.NewReader(payload))
+	if err != nil || cm.StatusCode != 422 {
+		t.Fatalf("expected 422 without consent, got %v %d", err, cm.StatusCode)
+	}
+	var errResp map[string]string
+	_ = json.NewDecoder(cm.Body).Decode(&errResp)
+	cm.Body.Close()
+	if !strings.Contains(errResp["error"], "согласие") {
+		t.Fatalf("unexpected error message: %s", errResp["error"])
+	}
+
+	// 3. cloud-media rejects non-HTTPS endpoint
+	badProto, _ := json.Marshal(map[string]any{
+		"cloud_consent": true,
+		"prompt":        "neon intro",
+		"endpoint_url":  "http://example.com/v1",
+		"api_key":       "sk-test",
+	})
+	bp, err := http.Post(srv.URL+"/api/kernel/ai2/studio/cloud-media", "application/json", bytes.NewReader(badProto))
+	if err != nil || bp.StatusCode != 422 {
+		t.Fatalf("expected 422 for non-https, got %v %d", err, bp.StatusCode)
+	}
+	bp.Body.Close()
+
+	// 4. cloud-speech refuses without X-Luma-Cloud-Consent header
+	cs, err := http.Post(srv.URL+"/api/kernel/ai2/studio/cloud-speech", "audio/wav", bytes.NewReader([]byte("RIFF")))
+	if err != nil || cs.StatusCode != 422 {
+		t.Fatalf("expected 422 for cloud-speech without header, got %v %d", err, cs.StatusCode)
+	}
+	cs.Body.Close()
 }

@@ -56,7 +56,7 @@ export function layerTools({
     dialog(
       "<h3>" +
         esc(l.name) +
-        '</h3><label>Начало, с<input type="number" step=".01" id="layerStart"></label>' +
+        '</h3><label>Начало, с<input type="number" step=".01" id="vLayerStart"></label>' +
         Object.entries({
           size: "Размер",
           alpha: "Непрозрачность",
@@ -93,14 +93,14 @@ export function layerTools({
     $("#mask14").value = l.mask;
     $("#blend14").value = l.blend;
     $("#invert14").checked = !!l.invert;
-    $("#layerStart").value = ((l.origin - c.start) / (c.speed || 1)).toFixed(3);
+    $("#vLayerStart").value = ((l.origin - c.start) / (c.speed || 1)).toFixed(3);
     $("#chroma14").checked = !!l.keyColor;
     $("#keyColor").value = l.keyColor || "#00ff00";
     const other = c.layers.filter((_, n) => n !== i);
     click("delLayer", () => update(other));
     click("frontLayer", () => update([...other, l]));
     click("saveLayer", () => {
-      const origin = c.start + (c.speed || 1) * Number($("#layerStart").value);
+      const origin = c.start + (c.speed || 1) * Number($("#vLayerStart").value);
       if (origin >= c.end || origin + l.duration <= c.start)
         throw Error("Слой за пределами клипа");
       const next = {

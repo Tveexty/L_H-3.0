@@ -6,7 +6,7 @@ on:
       targets:
         description: "Targets to build & sign"
         required: true
-        default: "office_all"
+        default: "all"
         type: choice
         options:
           - office_all
@@ -17,14 +17,14 @@ on:
           - cut_windows
           - all
       mobile_version:
-        description: "Android versionName (e.g. 1.6.0)"
+        description: "Android versionName (e.g. 1.6.3)"
         required: true
-        default: "1.6.0"
+        default: "1.6.3"
         type: string
       mobile_code:
-        description: "Android versionCode (e.g. 10600)"
+        description: "Android versionCode (e.g. 10603)"
         required: true
-        default: "10600"
+        default: "10603"
         type: string
       desktop_version:
         description: "Windows standalone desktopVersion (e.g. 2.4.0)"
@@ -168,7 +168,7 @@ jobs:
       - name: Run unit tests (Node + Go)
         run: |
           set -euo pipefail
-          tests=(products/mobile/editor.test.js products/mobile/office.test.js)
+          tests=(products/mobile/editor.test.js products/mobile/render.test.js products/mobile/office.test.js)
           if [[ -f products/mobile/hypermotion.test.js ]]; then
             tests+=(products/mobile/hypermotion.test.js)
           fi
@@ -269,6 +269,9 @@ jobs:
           python3 scripts/test-standalone.py "${TARGETS_TO_BUILD[@]}"
           if [[ " ${TARGET_IDS} " == *" office_suite "* ]]; then
             LUMA_OUT_DIR=build/desktop-release python3 scripts/test-desktop-office.py
+          fi
+          if [[ " ${TARGET_IDS} " == *" cut_studio "* ]]; then
+            python3 scripts/test-desktop-cut.py
           fi
           mkdir -p "builds/desktop/${DVER}"
           for tid in "${TARGETS_TO_BUILD[@]}"; do

@@ -1,33 +1,53 @@
 import { rampSections } from "./sequence";
 import { example, parseBlock } from "./markup.js";
 import { $, modal, dialog, click, esc, toast } from "./common";
-import { effects, transcriptCut } from "./motion";
+import { effects, transcriptCut, TEXT_PRESETS, TEXT_FONTS } from "./motion";
 const options = (o) =>
   Object.entries(o)
     .map(([key, name]) => '<option value="' + key + '">' + name + "</option>")
     .join("");
+const fontOptions = () =>
+  TEXT_FONTS.map(
+    (f) => `<option value="${esc(f.id)}">${esc(f.label)}</option>`,
+  ).join("");
+
 export function motionFields(t) {
+  const presetChips = TEXT_PRESETS.map(
+    (p) =>
+      `<button type="button" class="txt-preset-chip" data-txt-preset="${esc(p.id)}" aria-pressed="${t.preset === p.id}">${esc(p.name)}</button>`,
+  ).join("");
   return (
-    '<label>Шаблон<select id="motionFx">' +
+    '<div class="txt-presets-wrap"><small>Готовые стили текста</small><div class="txt-presets">' +
+    presetChips +
+    '</div></div><input type="hidden" id="motionPreset" value="' +
+    esc(t.preset || "") +
+    '"><label>Шаблон анимации<select id="motionFx">' +
     options(effects) +
     '</select></label><label>Интерполяция<select id="motionEase">' +
     options({ linear: "Линейная", smooth: "Плавная", out: "Замедление" }) +
     '</select></label><label>Шрифт<select id="motionFont">' +
-    options({
-      "sans-serif": "Без засечек",
-      serif: "С засечками",
-      monospace: "Моноширинный",
-      cursive: "Рукописный",
-    }) +
+    fontOptions() +
     '</select></label><div class="row"><label>Акцент<input type="color" id="motionAccent" value="' +
     esc(t.accent || "#44dfb1") +
     '"></label><label>Фон<input type="color" id="motionBg" value="' +
     esc(t.bg || "#151a29") +
-    '"></label></div><label><input id="strokeTitle" type="checkbox" ' +
+    '"></label><label>Обводка<input type="color" id="strokeColor" value="' +
+    esc(t.strokeColor || "#000000") +
+    '"></label></div><div class="row"><label>Прозрачность фона<input type="range" id="bgAlpha" min="0" max="1" step=".05" value="' +
+    (t.bgAlpha ?? 0.78) +
+    '"></label><label>Скругление<input type="range" id="bgRadius" min="0" max="0.6" step=".02" value="' +
+    (t.bgRadius ?? 0.18) +
+    '"></label></div><div class="row"><label>Толщина обводки<input type="range" id="strokeWidth" min="0" max="0.25" step=".01" value="' +
+    (t.strokeWidth ?? 0.09) +
+    '"></label><label>Межбукв. интервал<input type="range" id="letterSpacing" min="0" max="0.3" step=".01" value="' +
+    (t.letterSpacing ?? 0) +
+    '"></label></div><div class="row"><label><input id="strokeTitle" type="checkbox" ' +
     (t.outline ? "checked" : "") +
     '> Обводка</label><label><input id="shadowTitle" type="checkbox" ' +
     (t.shadow ? "checked" : "") +
-    '> Тень</label><label id="blockLabel">Блок 640 × 160 · div, span, svg, path. Анимация data-motion="slide", "fade" или "grow".<textarea id="markup14" rows="7" maxlength="8192">' +
+    '> Тень / Свечение</label><label><input id="uppercaseTitle" type="checkbox" ' +
+    (t.uppercase ? "checked" : "") +
+    '> ПРОПИСНЫЕ</label></div><label id="blockLabel">Блок 640 × 160 · div, span, svg, path. Анимация data-motion="slide", "fade" или "grow".<textarea id="markup14" rows="7" maxlength="8192">' +
     esc(t.markup || example) +
     '</textarea></label><label id="barsLabel">Столбцы через запятую<input id="motionValues" value="' +
     esc((t.values || [2, 5, 4, 8]).join(",")) +
@@ -36,10 +56,15 @@ export function motionFields(t) {
     "</textarea></label>"
   );
 }
+
 export function motionInit(t) {
   const fx = $("#motionFx");
   fx.value = t.fx || "none";
-  $("#motionFont").value = t.font || "sans-serif";
+  const fontSel = $("#motionFont");
+  if (t.font && ![...fontSel.options].some((o) => o.value === t.font)) {
+    fontSel.add(new Option(t.font, t.font));
+  }
+  fontSel.value = t.font || TEXT_FONTS[0].id;
   $("#motionEase").value = t.ease || "out";
   fx.onchange = () => {
     $("#blockLabel").hidden = fx.value !== "markup";
@@ -47,7 +72,41 @@ export function motionInit(t) {
     $("#pathLabel").hidden = fx.value !== "logo";
   };
   fx.onchange();
+
+  document.querySelectorAll(".txt-preset-chip").forEach((chip) => {
+    chip.onclick = () => {
+      const preset = TEXT_PRESETS.find((p) => p.id === chip.dataset.txtPreset);
+      if (!preset) return;
+      const st = preset.style;
+      $("#motionPreset").value = preset.id;
+      document
+        .querySelectorAll(".txt-preset-chip")
+        .forEach((b) => b.setAttribute("aria-pressed", String(b === chip)));
+      if (st.fx) fx.value = st.fx;
+      if (st.ease) $("#motionEase").value = st.ease;
+      if (st.font) {
+        if (![...fontSel.options].some((o) => o.value === st.font)) {
+          fontSel.add(new Option(st.font, st.font));
+        }
+        fontSel.value = st.font;
+      }
+      if (st.accent) $("#motionAccent").value = st.accent;
+      if (st.bg) $("#motionBg").value = st.bg;
+      if (st.strokeColor) $("#strokeColor").value = st.strokeColor;
+      if (st.color && $("#titleColor")) $("#titleColor").value = st.color;
+      if (st.box != null && $("#titleBox")) $("#titleBox").checked = !!st.box;
+      if (st.bgAlpha != null) $("#bgAlpha").value = st.bgAlpha;
+      if (st.bgRadius != null) $("#bgRadius").value = st.bgRadius;
+      if (st.strokeWidth != null) $("#strokeWidth").value = st.strokeWidth;
+      if (st.letterSpacing != null) $("#letterSpacing").value = st.letterSpacing;
+      $("#strokeTitle").checked = !!st.outline;
+      $("#shadowTitle").checked = !!st.shadow;
+      $("#uppercaseTitle").checked = !!st.uppercase;
+      fx.onchange();
+    };
+  });
 }
+
 export function motionValues() {
   const fx = $("#motionFx").value,
     values = $("#motionValues").value.split(",").map(Number);
@@ -61,13 +120,25 @@ export function motionValues() {
     throw Error("Задайте SVG path, начиная с M");
   const markup = fx === "markup" ? $("#markup14").value : undefined;
   if (fx === "markup") parseBlock(markup);
+  const presetId = $("#motionPreset")?.value || "";
+  const preset = TEXT_PRESETS.find((p) => p.id === presetId);
   return {
+    preset: presetId || undefined,
     fx,
     markup,
     values: fx === "chart" ? values : undefined,
     path: fx === "logo" ? path : undefined,
     accent: $("#motionAccent").value,
     bg: $("#motionBg").value,
+    bgAlpha: Number($("#bgAlpha")?.value ?? 0.78),
+    bgRadius: Number($("#bgRadius")?.value ?? 0.18),
+    strokeColor: $("#strokeColor")?.value || "#000000",
+    strokeWidth: Number($("#strokeWidth")?.value ?? 0.09),
+    letterSpacing: Number($("#letterSpacing")?.value ?? 0),
+    uppercase: Boolean($("#uppercaseTitle")?.checked),
+    gradient: preset?.style?.gradient,
+    shadowColor: preset?.style?.shadowColor,
+    shadowBlur: preset?.style?.shadowBlur,
     font: $("#motionFont").value,
     ease: $("#motionEase").value,
     outline: $("#strokeTitle").checked,
@@ -77,7 +148,7 @@ export function motionValues() {
 export function scriptTools({ c, d, index, history, change, render, at }) {
   const panel = document.createElement("details");
   panel.innerHTML =
-    '<summary>Монтаж по тексту и движение</summary><button id="scriptCut">Монтаж по фразам</button><button id="captionStyle">Оформить все субтитры</button><button id="easeEditor">Кривая Безье</button><button id="slip">Сдвиг источника</button><button id="ramp">Скорость по участкам</button><button id="reverse">Реверс MP4</button><button id="freeze14">Стоп-кадр MP4</button><button id="beats">Метки по ритму</button><div id="beatInfo"></div>';
+    '<summary>Монтаж по тексту и движение</summary><button id="scriptCut">Монтаж по фразам</button><button id="captionStyleAll">Оформить все субтитры</button><button id="easeEditor">Кривая Безье</button><button id="slip">Сдвиг источника</button><button id="ramp">Скорость по участкам</button><button id="reverse">Реверс MP4</button><button id="freeze14">Стоп-кадр MP4</button><button id="beats">Метки по ритму</button><div id="beatInfo"></div>';
   $("#grading").after(panel);
   const commit = (fn) => {
     history.checkpoint();
@@ -126,7 +197,7 @@ export function scriptTools({ c, d, index, history, change, render, at }) {
       return commit(() => d.clips.splice(index, 1, ...clips));
     });
   });
-  click("captionStyle", () => {
+  click("captionStyleAll", () => {
     if (!c.titles?.length) return toast("Добавьте субтитры");
     dialog(
       "<h3>Все фразы клипа</h3>" +

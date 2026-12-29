@@ -117,7 +117,9 @@ fn read_http_request(stream: &mut TcpStream) -> io::Result<Option<ParsedRequest>
         }
     }
 
-    let max_body: usize = if path.split('?').next() == Some("/api/kernel/store/install") {
+    let max_body: usize = if path.contains("/cut/render") || path.contains("/creative/") {
+        64 * 1024 * 1024
+    } else if path.split('?').next() == Some("/api/kernel/store/install") {
         48 * 1024 * 1024
     } else if path.contains("/capture")
         || path.contains("/circlex/")

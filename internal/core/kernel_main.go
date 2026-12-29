@@ -3218,6 +3218,7 @@ func Run(edition string, distFS fs.FS, srcFS fs.FS) {
 	system.RegisterAppStoreRoutes(mux, notifyStoreChange)
 	system.RegisterLumaIDRoutes(mux)
 	system.RegisterBroadcastStudioRoutes(mux)
+	system.RegisterCutRenderRoutes(mux)
 	system.RegisterWallpaperEngineRoutes(mux)
 	system.RegisterSettingsBackupRoutes(mux)
 	system.RegisterCustomAppsRoutes(mux)

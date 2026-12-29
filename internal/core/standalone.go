@@ -37,13 +37,19 @@ func standaloneAPI(id string, web fs.FS) (http.Handler, func()) {
 		registerAppPicker(mux, k)
 		registerAppPhoto(mux)
 	case "broadcast_studio", "cut_studio":
-		cleanup = system.RegisterBroadcastStudioRoutes(mux)
+		bcCleanup := system.RegisterBroadcastStudioRoutes(mux)
 		if id == "broadcast_studio" {
+			cleanup = bcCleanup
 			registerAppWindows(mux, k)
 			registerAppAudio(mux, k)
 			registerAppStatus(mux, k)
 			system.RegisterMultiMonitorRoutes(mux)
 		} else {
+			cutCleanup := system.RegisterCutRenderRoutes(mux)
+			cleanup = func() {
+				cutCleanup()
+				bcCleanup()
+			}
 			ai.RegisterLumaAI20Routes(mux, getCachedCurrencyRates)
 		}
 	case "connect20":
@@ -165,7 +171,7 @@ func appHandler(host, secret string, web fs.FS, api http.Handler) http.Handler {
 			// Image, media and download elements cannot attach custom headers.
 			resource := r.Method == "GET" && r.Header.Get("Sec-Fetch-Site") == "same-origin" &&
 				(path == "/api/kernel/fs/raw-file" || path == "/api/kernel/mobile/apk.svg" || path == "/api/kernel/connect2/phone-stream.mjpeg" ||
-					path == "/api/kernel/oxygen-connect/inbox-file" || path == "/api/download/beta.apk" || path == "/api/kernel/broadcast/file")
+					path == "/api/kernel/oxygen-connect/inbox-file" || path == "/api/download/beta.apk" || path == "/api/kernel/broadcast/file" || path == "/api/kernel/cut/render/download")
 			if !resource && !valid(r.Header.Get("X-Luma-Token")) {
 				http.Error(w, "Forbidden", 403)
 				return
@@ -179,7 +185,7 @@ func appHandler(host, secret string, web fs.FS, api http.Handler) http.Handler {
 				return
 			}
 			w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' blob:; img-src 'self' blob: data: https:; media-src 'self' blob: data:; connect-src 'self' blob: data: https:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; frame-src 'self' blob: data:; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'none'")
-		} else if path != "/app.js" && path != "/app.css" && path != "/icon.png" && !strings.HasPrefix(path, "/segment/") {
+		} else if path != "/app.js" && path != "/app.css" && path != "/icon.png" && !strings.HasPrefix(path, "/segment/") && !strings.HasPrefix(path, "/cut-demo/") {
 			http.NotFound(w, r)
 			return
 		}

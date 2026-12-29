@@ -138,14 +138,32 @@ export function rampSections(c, speeds, smooth = false) {
       ? speeds[j] +
         ((speeds[j + 1] ?? speeds[j]) - speeds[j]) * t * t * (3 - 2 * t)
       : speeds[i];
+    const start = c.start + (i * length) / count;
+    const end = i === count - 1 ? c.end : c.start + ((i + 1) * length) / count;
+    const base = copyClip(c);
+    if (i > 0) delete base.freezeAt;
+    if (i > 0 && i < count - 1) delete base.fade;
+    delete base.reverse;
+    if (base.titles?.length)
+      base.titles = base.titles
+        .filter((x) => x.to > start && x.from < end)
+        .map((x) => ({
+          ...x,
+          from: Math.max(start, x.from),
+          to: Math.min(end, x.to),
+        }));
+    if (base.keys?.length)
+      base.keys = base.keys.filter((k) => k.at >= start && k.at <= end);
     return {
-      ...copyClip(c),
-      start: c.start + (i * length) / count,
-      end: i === count - 1 ? c.end : c.start + ((i + 1) * length) / count,
+      ...base,
+      start,
+      end,
       speed: +speed.toFixed(3),
       transition: i ? "none" : c.transition,
       audioIn: i ? 0 : c.audioIn,
       audioOut: i === count - 1 ? c.audioOut : 0,
+      ...(i === count - 1 && c.reverse ? { reverse: c.reverse } : {}),
+      ...(i === 0 && c.fade ? { fade: c.fade } : {}),
     };
   });
 }

@@ -79,5 +79,48 @@
 - [x] **Excel (Android) — поколоночная ширина и построчная высота** (`products/mobile/sheets.js`, `sheet-ribbon.js`, `workbook-xml.js`, `formats.js`, `style.css`, `ribbon.css`, `office.test.js`): `<colgroup>`, O(customKeys)-смещения `colW`/`rowH`/`colOffset`/`rowOffset`/`colAtX`/`rowAtY` (виртуализация `XFD1048576` сохранена), Pointer Events `.colResize`/`.rowResize` с живым предпросмотром и двойным кликом для автоподбора, CSS `--r-h` для высоты `<input>`, обновлённые диалоги «Размеры» / «Автоподбор ширины» / «Сбросить размеры», чистые ESM-хелперы `writeColsXML`/`readSheetDims` + `<row ht customHeight="1">` и модульный тест round-trip.
 - **Проверка**: `CLEAN_PROMPT_EVAL`, `CLEAN_APP_IMPORT`, `node --test` **26/26 PASS**, `go test -race ./internal/...` **PASS**, `npm run lint && npm run build` **PASS**, `aapt2 dump badging` → **0 `uses-permission`**, `test-standalone.py office_suite` **PASS**, `test-desktop-office.py` **PASS** (4 листа Word / 0 overflowers / 0 gap crossers, Excel resize `108→198w` / `26→71h` + `cellSize` + XLSX), `test-mobile-14.py` **PASS**, `test-office-16.py` **PASS** (Word multi-page 2 стр. / 1 маркер, Excel resize + XLSX). Скриншоты `desktop-word-multipage.png`, `desktop-word.png`, `desktop-excel.png`, `Word-16.png`, `Excel-16.png` визуально проверены.
 
+## Luma Cut Studio 1.6.3 (Android `os.luma.cut` + Windows `LumaCutStudio.exe`) — ЗАВЕРШЕНО И ПРОВЕРЕНО (ЛОКАЛЬНЫЕ ТЕСТОВЫЕ СБОРКИ)
+- **Артефакты (без `git push` и без GitHub Release):**
+  - Android Cut Studio `1.6.3` (`versionCode=10603`, `os.luma.cut`, тестовая подпись v3): `build/mobile-1.6.3-test/LumaCutStudio_Android.apk` (17 МБ, SHA-256 `69da1a2a7735cb4ddbb9b00078e045d611735b9873f7d93e25dc9f6b294f9433`, содержит `assets/dusk.webm` 978 835 Б и `assets/cover.jpg` 45 986 Б).
+  - Android Office Suite `1.6.3` (`versionCode=10603`, `os.luma.office`, тестовая подпись v3): `build/mobile-1.6.3-test/LumaOfficeSuite_Android.apk` (3.7 МБ, SHA-256 `e5022b4ca16933c436841ae50b7343927e5c583066a3c6ebe5367e1800b6a4bc`, **0** `uses-permission`, **без** демо-видео).
+  - Windows Cut Studio (`cut_studio`, PE32+ GUI x86-64, без подписи `LUMAEXE2`): `build/desktop-2.4.0-test/Apps/LumaCutStudio.exe` (25 МБ, SHA-256 `edf1db52cecfde45b79ae2672e2ade37149c865b7175747091b1204c0c2b0374`, встроенный `/cut-demo/dusk.webm`).
+
+### Ключевые доработки и новые возможности
+- **HyperMotion (`products/mobile/hypermotion/{engine,templates,editor-ui}.js`)**: расширено до **52 шаблонов в 8 категориях** (включая 18 шаблонов «Движение» из CutLab и 12 новых Pro-шаблонов), **24 детерминированных `HYPER_TRANSFORMS`**, тип графика `equalizer`, поиск `#hmSearch`, троттлинг превью 65 мс с пропуском скрытых карточек и `sourceOffset`/клампинг по длительности `V1`.
+- **14 реальных переходов (`products/mobile/transitions.js`, `compositor.js`, `native-export.js`, `src/standalone/cut-bridge.ts`)**: `none`, `dissolve`, `dipBlack`, `flash`, `wipe`, `wipeUp`, `slide`, `push`, `zoom`, `zoomOut`, `spin`, `blur`, `iris`, `split` — паритет предпросмотра и FFmpeg-экспорта (PNG frame sequence), селектор `#transition` + чипы `#trGrid`.
+- **Кинетический текст (`products/mobile/motion.js`, `motion-tools.js`)**: **22 анимации текста**, **10 пресетов `TEXT_PRESETS`**, **6 шрифтов с кириллицей `TEXT_FONTS`**, скруглённые плашки, градиент, обводка, свечение, межбуквенный интервал, `uppercase`.
+- **Монотонная тональная кривая (`products/mobile/color.js`, `grade-controls.js`)**: `toneKeys`, `toneCurve(settings)`, `toneStats(source)`, `toneAuto(stats)`, интеграция в `makeLut()`, панель с `−1`/`+1`, 5 пресетами (`Мягкий`/`Кино`/`Чёткий`/`Тени`/`Света`), кнопкой `Авто` по кадру и раскрываемой гистограммой/кривой `Точная настройка`.
+- **Траектория камеры и стилус (`products/mobile/studio/{camera-math,camera-path,gestures,workspace-ui}.js`, `ink.js`, `common.js`)**: **16 пресетов камеры** + рисование «Свой путь» (до 9 ключевых кадров), мультитач-жесты/пинч/скраббинг, настройки доступности (`luma.cut.prefs`), полноэкранный плеер с транспортом `#fsTransport`, **7 инструментов стилуса** (`pen`, `marker`, `rubber`, `line`, `arrow`, `rect`, `ellipse`) с сохранением API `drawInk` для Word.
+- **Аудио, V2+ и совместимость (`render-plan.js`, `audio-layers.js`, `timeline-ui.js`, `cut-core.js`, `Blocks.java`, `WebSupport.java`, `compat.js`, `Editor.java`, `transfer.js`, `bundle.sh`, `build.sh`)**: `atrim` для вторичных аудиодорожек в FFmpeg, живой WebAudio 5-полосный EQ / `solo` / `mute` / `gainDb` / ducking, пики волны `OfflineAudioContext` на `A1+`, пул `v2Pool`, режимы `Roll` и `Slip`, `V1→V2`, демо «Закат» через статический ресурс (без base64 в JS), совместимость Android 9 / WebView 66 (`--target=chrome66`, fallback `lab:text` / `lab64:`).
+
+### Найденные и исправленные ошибки во время финального аудита и QA
+1. **`scripts/desktop-ui.mjs`**: строка 41 перезаписывала `web/app.css`, стирая скомпилированные esbuild стили `cut14.css` и `cut-pro.css` (из-за чего настольный `LumaCutStudio.exe` открывался без сетки и оформления). Исправлено сохранением и добавлением `extraCss`.
+2. **`internal/core/standalone.go`**: статический обработчик `appHandler` возвращал `404` для `/cut-demo/dusk.webm` (разрешался только `/segment/`). Добавлен префикс `/cut-demo/` и модульные тесты в `internal/core/standalone_test.go`.
+3. **`products/mobile/studio/workspace-ui.js` (два бага)**:
+   - Определена очередность URL демо-файла по платформе (`editor.luma.invalid` → `./assets/dusk.webm`, desktop → `/cut-demo/dusk.webm`), чтобы не было лишних `404` в консоли.
+   - Исправлена гонка асинхронного `requestFullscreen()` в `enterCutFullscreen` через слушатель `fullscreenchange` (при быстром выходе по `KeyF` или `Escape` плеер больше не застревает в нативном полноэкранном режиме).
+4. **`products/mobile/motion-tools.js`**: дублировался `id="captionStyle"` с `<select id="captionStyle">` в `compositor.js:178`. Кнопка пакетного оформления и её обработчик переименованы в `captionStyleAll`.
+5. **`products/mobile/video-layers.js`**: дублировался `id="layerStart"` с кнопкой `<button id="layerStart">` в `compositor.js:149`. Поле начала слоя в модальном окне переименовано в `vLayerStart`.
+6. **`products/mobile/studio/cut-pro.css`**: добавлены `color-scheme: dark;`, `--accent: #c4a7ff;`, явная отрисовка тёмных треков ползунков `::-webkit-slider-runnable-track` (ранее на десктопном Chromium треки исчезали на тёмном фоне) и отступ `.mt-zoom-wrap` (`gap: 6px; white-space: nowrap; flex-shrink: 0;`).
+7. **`products/mobile/cut-project.js`**: исправлена дедупликация LUT (хэш-бакет + полное поэлементное сравнение) и ограничены числовые границы в `unpack()`.
+8. **`products/mobile/hypermotion.test.js` / `camera-math.js`**: чистая математика траекторий выделена в `camera-math.js` без импорта `common.js` для прямого прогона под Node ESM.
+9. **Сборка Android (`products/mobile/build.sh`)**: повторный прогон без `LUMA_MOBILE_VERSION=1.6.3 LUMA_MOBILE_VERSION_CODE=10603` откатывал APK к `1.6.0`/`10600`; финальная сборка явно проверена через `aapt2 dump badging`.
+
+### Результаты финальной проверки
+- `node --test products/mobile/editor.test.js products/mobile/render.test.js products/mobile/office.test.js products/mobile/hypermotion.test.js` → **29/29 PASS**.
+- `go test -race ./internal/...` → **PASS** (включая `/cut-demo/dusk.webm` = 200, `/secret.txt` = 404).
+- `npm run lint` → **PASS** (`tsc --noEmit`).
+- `python3 scripts/test-standalone.py cut_studio` → **PASS** (`PASS cut_studio`).
+- `python3 scripts/test-desktop-cut.py` → **PASS** (`ALL DESKTOP CUT STUDIO 1.6.3 CHECKS PASSED`: загрузка `dusk.webm`, 52 шаблона, 14 переходов, кривая тона, 11 стилей текста, 16 пресетов камеры, горячие клавиши, `KeyF` с проверкой выхода из нативного fullscreen, 3-колоночный CSS grid, 0 HTTP 4xx/5xx/console/page errors).
+- `LUMA_OUT_DIR=build/mobile-1.6.3-test python3 scripts/test-cut-16.py` → **PASS** (`ALL CUT 1.6.3 CHECKS PASSED`: 52 шаблона, кривая тона, 11 стилей текста + `captionStyleAll`, 16 пресетов камеры, 7 инструментов стилуса, настройки, полноэкранный режим `#fsClose`, 14 переходов + `iris`, детерминированный MP4-экспорт 60 кадров, проверка overflow и доков, загрузка `Демо · Закат` из `assets/dusk.webm`). Примечание: в логе mock-теста присутствует одно некритичное `net::ERR_FAILED` от отклонённого маршрутом запроса.
+- `LUMA_OUT_DIR=build/mobile-1.6.3-test python3 scripts/test-mobile-14.py` → **PASS** (полный регресс Word/Excel/PPTX/Cut 1.4).
+- `LUMA_OUT_DIR=build/mobile-1.6.3-test python3 scripts/test-office-16.py` → **PASS** (`ALL OFFICE 1.6.0 CHECKS PASSED`).
+- Визуальный QA скриншотов выполнен (`cut-pc-desktop.png`, `cut-android-tablet.png`, `cut-android-phone.png`): чистая 3-панельная десктопная раскладка, видимые треки ползунков, читаемые русские подписи, корректные дорожки `V2 / M1 / ADJ / V1 / A1`, без переполнения и обрезки.
+
+### Ограничения
+- Все UI-проверки Android и Windows выполнялись в Chromium с имитацией Android-моста и через Go standalone-сервер с реальным FFmpeg; **физическое устройство Android 9+ / WebView 66 и Windows WebView2 не проверялись** (`h264_mediacodec`, запись микрофона `RECORD_AUDIO`, стилус, DeX, фоновая служба экспорта требуют теста на реальном железе).
+- Использована тестовая подпись APK (`LUMA_TEST_SIGNER=1`), EXE без боевой подписи `LUMAEXE2`; каталоги `products/*.json` и `builds/` не изменялись.
+
 ## Следующий шаг
-Ожидание изменений Luma Cut Studio от пользователя; после проверки и подтверждения — подписанный релиз и публикация в `main` / Luma Store.
+Ожидание проверки локальных тестовых сборок `LumaCutStudio_Android.apk` и `LumaCutStudio.exe` пользователем. После подтверждения — подписанная релизная сборка, обновление `products/*.json` / `builds/` и публикация в `main` / Luma Store.
+

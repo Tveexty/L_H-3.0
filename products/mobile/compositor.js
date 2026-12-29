@@ -1,6 +1,7 @@
 import { drawLayers } from "./layer-pixels.js";
 import { applyGrade } from "./color.js";
 import { motionAt, captions } from "./motion.js";
+import { TRANSITIONS, drawTransitionOverlay } from "./transitions.js";
 export const duration = (clip) => (clip.end - clip.start) / (clip.speed || 1);
 export function dimensions(d) {
   const vertical = d.clips[0]?.height > d.clips[0]?.width;
@@ -29,7 +30,7 @@ export function compose(
   extras = [],
 ) {
   const { width: w, height: h } = g.canvas;
-  const t = (v.currentTime - c.start) / (c.end - c.start);
+  const t = (v.currentTime - c.start) / Math.max(0.001, c.end - c.start);
   const move = motionAt(c, v.currentTime);
   const angle = c.rotation || 0;
   const flip = angle % 180 !== 0;
@@ -48,18 +49,18 @@ export function compose(
   g.scale(scale, scale);
   g.drawImage(v, -v.videoWidth / 2, -v.videoHeight / 2);
   g.restore();
-  if (!bypass) applyGrade(g, c);
+  if (!bypass) applyGrade(g, c, v.currentTime);
   if (
     c.inset &&
     inset?.readyState >= 2 &&
     v.currentTime >= c.inset.origin &&
     v.currentTime - c.inset.origin < inset.duration
   ) {
-    const scale =
+    const sc =
       Math.min(w / inset.videoWidth, h / inset.videoHeight) *
       (c.insetSize ?? 0.35);
-    const a = inset.videoWidth * scale,
-      b = inset.videoHeight * scale;
+    const a = inset.videoWidth * sc,
+      b = inset.videoHeight * sc;
     g.save();
     g.globalAlpha = c.insetAlpha ?? 1;
     g.drawImage(
@@ -72,7 +73,7 @@ export function compose(
     g.restore();
   }
   drawLayers(g, extras, v.currentTime);
-  if (!bypass && adjustment) applyGrade(g, adjustment);
+  if (!bypass && adjustment) applyGrade(g, adjustment, v.currentTime);
   if (overlay) {
     const k =
       Math.min(w / overlay.width, h / overlay.height) * (c.overlaySize || 0.3);
@@ -87,18 +88,24 @@ export function compose(
     );
   }
   if (c.caption && t >= (c.inText ?? 0) && t <= (c.outText ?? 1)) {
-    const y = h * (c.textY ?? 0.83),
-      size = Math.round(Math.min(w, h) * (c.textSize || 0.061));
-    g.save();
-    g.textAlign = "center";
-    g.textBaseline = "middle";
-    g.font = "bold " + size + "px sans-serif";
-    const box = Math.min(w * 0.96, g.measureText(c.caption).width + size);
-    g.fillStyle = "#000b";
-    g.fillRect((w - box) / 2, y - size * 0.82, box, size * 1.64);
-    g.fillStyle = c.textColor || "white";
-    g.fillText(c.caption, w / 2, y, w * 0.9);
-    g.restore();
+    const inT = c.inText ?? 0,
+      outT = Math.max(inT + 0.01, c.outText ?? 1);
+    const local = {
+      from: inT,
+      to: outT,
+      text: c.caption,
+      color: c.textColor || "#ffffff",
+      size: c.textSize || 0.061,
+      x: 0.5,
+      y: c.textY ?? 0.83,
+      box: c.captionStyle ? undefined : true,
+      preset: c.captionStyle || undefined,
+      fx: c.captionAnim || (c.captionStyle ? undefined : "none"),
+      bg: "#000000",
+      bgAlpha: c.captionStyle ? undefined : 0.72,
+      bgRadius: c.captionStyle ? undefined : 0.18,
+    };
+    captions(g, { titles: [local] }, t);
   }
   captions(g, c, v.currentTime);
   if (ink && t >= (c.inkStart ?? 0) && t <= (c.inkEnd ?? 1))
@@ -112,28 +119,21 @@ export function compose(
     g.fillRect(0, 0, w, h);
   }
   if (previous && c.transition && c.transition !== "none") {
+    const trLen = Math.min(duration(c), c.transitionLength || 0.45);
     const progress = Math.max(
       0,
-      Math.min(
-        1,
-        (t * duration(c)) / Math.min(duration(c), c.transitionLength || 0.4),
-      ),
+      Math.min(1, (t * duration(c)) / Math.max(0.05, trLen)),
     );
     if (progress < 1) {
-      g.save();
-      if (c.transition === "dissolve") g.globalAlpha = 1 - progress;
-      else if (c.transition === "wipe") {
-        g.beginPath();
-        g.rect(w * progress, 0, w * (1 - progress), h);
-        g.clip();
-      } else g.translate(-w * progress, 0);
-      g.drawImage(previous, 0, 0, w, h);
-      g.restore();
+      drawTransitionOverlay(g, c.transition, previous, progress, w, h);
     }
   }
 }
 
 export function controls(c) {
+  const transitionOptions = TRANSITIONS.map(
+    (tr) => `<option value="${tr.id}">${tr.label}</option>`,
+  ).join("");
   return (
     '<div class="options">' +
     '<label>Скорость<select id="speed"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1">1×</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option><option value="2">2×</option><option value="3">3×</option></select></label>' +
@@ -156,9 +156,15 @@ export function controls(c) {
            : ""
        }
      </details>
-     <details><summary>Вход из предыдущего кадра</summary>
-     <select id="transition"><option value="none">Без перехода</option><option value="dissolve">Растворение</option><option value="wipe">Шторка</option><option value="push">Сдвиг</option></select>
-     <label>Длительность, с<input type="number" min=".1" max="3" step=".1" id="transitionLength"></label></details>
+     <details><summary>Вход из предыдущего кадра · ${TRANSITIONS.length - 1} переходов</summary>
+     <select id="transition">${transitionOptions}</select>
+     <div class="tr-grid" id="trGrid">${TRANSITIONS.filter((t) => t.id !== "none")
+       .map(
+         (t) =>
+           `<button type="button" class="tr-chip" data-tr="${t.id}" aria-pressed="${(c.transition || "none") === t.id}">${t.label}</button>`,
+       )
+       .join("")}</div>
+     <label>Длительность, с<input type="number" min=".1" max="3" step=".05" id="transitionLength"></label></details>
      <details><summary>Звук клипа</summary><div class="options">
        <label>Нарастание, с<input type="number" id="audioIn" min="0" max="10" step=".1"></label>
        <label>Затухание, с<input type="number" id="audioOut" min="0" max="10" step=".1"></label>
@@ -168,7 +174,10 @@ export function controls(c) {
     (c.fill ? "Вписать" : "Заполнить") +
     "</button></div>" +
     '<label><input id="fade" type="checkbox"> Плавный вход и выход</label><label><input id="push" type="checkbox"> Приближение в движении</label></details>' +
-    '<details><summary>Оформление титров</summary><label>Цвет <input type="color" id="textColor"></label>' +
+    '<details id="cameraMount"><summary>Траектория камеры · 16 пресетов</summary><div id="cameraPanelHost"></div></details>' +
+    '<details><summary>Оформление титров</summary><label>Стиль<select id="captionStyle"><option value="">Стандартный</option><option value="cinema">Кино титр</option><option value="neon">Неон Кибер</option><option value="youtube">YouTube Болд</option><option value="glass">Стекло Минимал</option><option value="magazine">Журнал</option><option value="news">Новость / Плашка</option><option value="meme">Мем / Контур</option><option value="cinemaSub">Субтитры Кино</option><option value="comic">Комикс</option><option value="gold">Золотой градиент</option></select></label>' +
+    '<label>Анимация<select id="captionAnim"><option value="">По стилю</option><option value="none">Без анимации</option><option value="fade">Появление</option><option value="rise">Подъём</option><option value="slide">Сдвиг</option><option value="pop">Упругий поп</option><option value="glow">Свечение</option><option value="neonPulse">Пульс неона</option><option value="wave">Волна</option><option value="blurReveal">Из размытия</option><option value="glitchText">Глитч</option><option value="splitWord">Раздвижка слов</option><option value="karaoke">Караоке</option><option value="typewriter">Печать</option></select></label>' +
+    '<label>Цвет <input type="color" id="textColor"></label>' +
     '<label>Высота<input type="range" id="textY" min=".1" max=".9" step=".01"></label><label>Размер<input type="range" id="textSize" min=".035" max=".12" step=".005"></label>' +
     '<label>Появление<input type="range" id="inText" min="0" max=".99" step=".01"></label><label>Исчезновение<input type="range" id="outText" min=".01" max="1" step=".01"></label></details>' +
     "<details " +

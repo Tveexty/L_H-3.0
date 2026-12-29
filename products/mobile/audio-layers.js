@@ -13,41 +13,92 @@ export function audioLayers(d, history, change, render) {
     }
     layers = [];
   }
+  const EQ_BANDS = [60, 230, 910, 3600, 14000];
   function start(ctx, mix) {
     close();
+    const soloActive = (d.tracks || []).some((tr) => tr.solo);
     for (const t of d.tracks || []) {
       const audio = new Audio(URL.createObjectURL(t.blob));
-      const source = ctx.createMediaElementSource(audio),
-        gain = ctx.createGain(),
-        pan = ctx.createStereoPanner(),
-        eq = ctx.createBiquadFilter();
-      gain.gain.value = t.volume ?? 1;
+      audio.preload = "auto";
+      const source = ctx.createMediaElementSource(audio);
+      const gain = ctx.createGain();
+      const pan = ctx.createStereoPanner();
+      const baseVol =
+        t.muted || (soloActive && !t.solo)
+          ? 0
+          : (t.volume ?? 1) * (t.gainDb ? 10 ** (t.gainDb / 20) : 1);
+      gain.gain.value = baseVol;
       pan.pan.value = t.pan || 0;
-      eq.type = "peaking";
-      eq.frequency.value = 120;
-      eq.gain.value = t.bass || 0;
-      const nodes = [source, pan, eq, gain];
-      source.connect(pan).connect(eq);
+      const nodes = [source, pan];
+      let head = pan;
+      source.connect(pan);
+      if (Array.isArray(t.eq)) {
+        EQ_BANDS.forEach((freq, bi) => {
+          const g = Number(t.eq[bi] || 0);
+          if (Math.abs(g) > 0.05) {
+            const f = ctx.createBiquadFilter();
+            f.type = "peaking";
+            f.frequency.value = freq;
+            f.Q.value = 1;
+            f.gain.value = Math.max(-18, Math.min(18, g));
+            head.connect(f);
+            head = f;
+            nodes.push(f);
+          }
+        });
+      } else if (t.bass) {
+        const eq = ctx.createBiquadFilter();
+        eq.type = "peaking";
+        eq.frequency.value = 120;
+        eq.gain.value = Math.max(-18, Math.min(18, t.bass));
+        head.connect(eq);
+        head = eq;
+        nodes.push(eq);
+      }
       if (t.compress) {
         const comp = ctx.createDynamicsCompressor();
-        eq.connect(comp).connect(gain);
+        head.connect(comp);
+        head = comp;
         nodes.push(comp);
-      } else eq.connect(gain);
+      }
+      head.connect(gain);
+      nodes.push(gain);
       gain.connect(mix);
       gain.connect(ctx.destination);
-      layers.push({ audio, nodes, t });
+      layers.push({ audio, nodes, gain, baseVol, t });
     }
   }
   function sync(at) {
+    const soloActive = (d.tracks || []).some((tr) => tr.solo);
     for (const layer of layers) {
-      const { audio, t } = layer;
-      const sec = at - (t.offset || 0);
-      if (sec < 0 || sec >= audio.duration) {
+      const { audio, gain, t } = layer;
+      const offset = Math.max(0, Number(t.offset) || 0);
+      const srcOff = Math.max(0, Number(t.sourceOffset) || 0);
+      const maxDur =
+        Number.isFinite(t.duration) && t.duration > 0 ? t.duration : Infinity;
+      const rel = at - offset;
+      const sec = srcOff + rel;
+      if (
+        rel < 0 ||
+        rel >= maxDur ||
+        (Number.isFinite(audio.duration) && sec >= audio.duration)
+      ) {
         audio.pause();
         continue;
       }
+      const isSilenced = t.muted || (soloActive && !t.solo);
+      let vol = isSilenced
+        ? 0
+        : (t.volume ?? 1) * (t.gainDb ? 10 ** (t.gainDb / 20) : 1);
+      if (!isSilenced && Array.isArray(t.duckIntervals) && t.duckIntervals.length) {
+        const ducked = t.duckIntervals.some(
+          (pair) => Array.isArray(pair) && at >= pair[0] && at <= pair[1],
+        );
+        if (ducked) vol *= Math.max(0, Math.min(1, t.duckLevel ?? 0.25));
+      }
+      gain.gain.value = vol;
       if (audio.readyState === 0 || layer.failed) continue;
-      if (Math.abs(sec - audio.currentTime) > 0.2) audio.currentTime = sec;
+      if (Math.abs(sec - audio.currentTime) > 0.16) audio.currentTime = sec;
       if (audio.paused && !audio.ended)
         audio.play().catch(() => {
           layer.failed = true;
