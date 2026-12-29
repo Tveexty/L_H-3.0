@@ -1,6 +1,6 @@
 import { safeLink } from "./word-tools";
 import { revisions } from "./revisions";
-import { Layout, wordRibbon } from "./word-ribbon";
+import { Layout, wordRibbon, syncWordOverlays } from "./word-ribbon";
 import { drawInk } from "./ink";
 import { Editor } from "@tiptap/core";
 import StarterKit from "@tiptap/starter-kit";
@@ -89,7 +89,8 @@ export function write(d, change) {
     '<input type="color" id="ink" aria-label="Цвет текста" value="#3156be">' +
     button("photo", "image-plus", "Вставить фото") +
     button("table", "table", "Вставить таблицу") +
-    '</nav><nav id="tableTools" hidden><button id="moreRow">+ Строка</button><button id="moreCol">+ Столбец</button><button id="lessRow">− Строка</button><button id="lessCol">− Столбец</button><button id="mergeCells">Объединить</button><button id="splitCell">Разделить</button><button id="noTable">Удалить таблицу</button></nav>' +
+    '</nav><nav id="tableTools" hidden><button id="moreRow">+ Строка</button><button id="moreCol">+ Столбец</button><button id="lessRow">− Строка</button><button id="lessCol">− Столбец</button><button id="mergeCells">Объединить</button><button id="splitCell">Разделить</button><button id="tblBlue">Синий</button><button id="tblGreen">Зелёный</button><button id="tblPlain">Сетка</button><button id="noTable">Удалить таблицу</button></nav>' +
+    '<nav id="imageTools" hidden><button id="imgLeft">Слева</button><button id="imgCenter">По центру</button><button id="imgRight">Справа</button><button id="imgSmall">50%</button><button id="imgFull">100%</button><button id="imgDrop">Удалить фото</button></nav>' +
     '<div class="document"><div id="paper"></div><aside><h3>Структура</h3><div id="outline"></div></aside></div><small class="statusline" id="stats"></small>';
   const editor = new Editor({
     element: $("#paper"),
@@ -143,14 +144,18 @@ export function write(d, change) {
     $("#size").value =
       parseFloat(editor.getAttributes("textStyle").fontSize) || 13;
     $("#tableTools").hidden = !editor.isActive("table");
+    $("#imageTools").hidden = !editor.isActive("image");
   }
   function overview() {
     d.text = editor.getText({ blockSeparator: "\n" });
+    const pages = $(".paper")?.dataset.pages || "1";
     $("#stats").textContent =
       (d.text.match(/\S+/g) || []).length +
       " слов　·　" +
       d.text.length +
-      " знаков";
+      " знаков　·　" +
+      pages +
+      " стр.";
     const list = $("#outline");
     list.replaceChildren();
     editor.state.doc.descendants((node, pos) => {
@@ -173,6 +178,7 @@ export function write(d, change) {
   editor.on("transaction", update);
   editor.on("update", () => {
     d.rich = editor.getJSON();
+    syncWordOverlays(d);
     overview();
     change();
   });
@@ -295,24 +301,38 @@ export function write(d, change) {
     $(".paper").style.columnCount = d.columns || 1;
     $(".paper").style.setProperty(
       "--page-height",
-      (d.landscape ? 600 : d.paper === "a5" ? 820 : 1100) + "px",
+      (d.landscape
+        ? d.paper === "a3"
+          ? 820
+          : 600
+        : d.paper === "a5"
+          ? 820
+          : d.paper === "a3"
+            ? 1480
+            : 1100) + "px",
     );
     $(".paper").style.maxWidth = d.landscape
-      ? "1120px"
+      ? d.paper === "a3"
+        ? "1400px"
+        : "1120px"
       : d.paper === "a5"
         ? "580px"
-        : "820px";
+        : d.paper === "a3"
+          ? "1060px"
+          : "820px";
     $(".paper").style.lineHeight = d.spacing || 1.5;
     $(".paper").style.paddingInline =
       "min(" + (d.margin || 20) * 0.38 + "%,85px)";
+    syncWordOverlays(d);
   }
   pageStyle();
   click("pageSetup", () => {
-    dialog(`<h3>Разметка страницы</h3><label>Бумага<select id="paperSize"><option value="a4">A4</option><option value="a5">A5</option><option value="letter">Letter</option></select></label>
+    dialog(`<h3>Разметка страницы</h3><label>Бумага<select id="paperSize"><option value="a4">A4</option><option value="a5">A5</option><option value="a3">A3</option><option value="letter">Letter</option></select></label>
     <label><input id="landscape" type="checkbox"> Альбомная ориентация</label><label>Поля, мм <select id="margin"><option>10</option><option>20</option><option>25</option><option>30</option></select></label>
     <label>Интервал <select id="spacing"><option>1</option><option>1.15</option><option>1.5</option><option>2</option></select></label>
     <label>Верхний колонтитул DOCX<input id="headText" value="${esc(d.header)}"></label>
     <label>Нижний колонтитул DOCX<input id="footText" value="${esc(d.footer)}"></label>
+    <label>Водяной знак<input id="wmText" value="${esc(d.watermark)}" placeholder="Например, ЧЕРНОВИК"></label>
     <label><input id="pages" type="checkbox" ${d.pages ? "checked" : ""}> Номера страниц DOCX</label>
     <button id="applyPage" class="primary">Готово</button>`);
     $("#landscape").checked = !!d.landscape;
@@ -327,6 +347,7 @@ export function write(d, change) {
         margin: +$("#margin").value,
         header: $("#headText").value,
         footer: $("#footText").value,
+        watermark: $("#wmText").value.trim(),
         pages: $("#pages").checked,
       });
       pageStyle();
@@ -336,6 +357,41 @@ export function write(d, change) {
   });
   click("mergeCells", () => run().mergeCells().run());
   click("splitCell", () => run().splitCell().run());
+  const styleTable = (hdrBg, border) => {
+    const tbl = editor.state.doc.nodeAt(editor.state.selection.$from.before(1));
+    if (!tbl || tbl.type.name !== "table") return;
+    const pos = editor.state.selection.$from.before(1);
+    const json = structuredClone(tbl.toJSON());
+    json.content?.forEach((row, ri) => {
+      row.content?.forEach((td) => {
+        td.attrs = { ...(td.attrs || {}), bg: ri === 0 ? hdrBg : "#ffffff", border };
+      });
+    });
+    const node = editor.schema.nodeFromJSON(json);
+    editor.view.dispatch(editor.state.tr.replaceWith(pos, pos + tbl.nodeSize, node));
+  };
+  click("tblBlue", () => styleTable("#dbeafe", "single"));
+  click("tblGreen", () => styleTable("#dcfce7", "single"));
+  click("tblPlain", () => styleTable("#f8fafc", "single"));
+  for (const [id, align] of [
+    ["imgLeft", "left"],
+    ["imgCenter", "center"],
+    ["imgRight", "right"],
+  ])
+    click(id, () => run().setTextAlign(align).run());
+  click("imgSmall", () => {
+    const { width, height } = editor.getAttributes("image");
+    run()
+      .updateAttributes("image", {
+        width: Math.max(40, Math.round((width || 400) * 0.5)),
+        height: Math.max(30, Math.round((height || 300) * 0.5)),
+      })
+      .run();
+  });
+  click("imgFull", () => {
+    run().updateAttributes("image", { width: 580 }).run();
+  });
+  click("imgDrop", () => run().deleteSelection().run());
   click("table", () =>
     run().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run(),
   );
@@ -418,6 +474,7 @@ export function wordBlob(d) {
                     new TableCell({
                       columnSpan: td.attrs?.colspan || 1,
                       rowSpan: td.attrs?.rowspan || 1,
+                      shading: td.attrs?.bg ? { fill: hex(td.attrs.bg) } : undefined,
                       children: blocks(td.content),
                     }),
                 ),
@@ -491,10 +548,18 @@ export function wordBlob(d) {
       for (const comment of commentsFor(n)) {
         annotated.add(comment);
         const id = comments.length;
+        const commentParas = [
+          new Paragraph(
+            comment.text + (comment.resolved ? " [Решено]" : ""),
+          ),
+          ...(comment.replies || []).map(
+            (r) => new Paragraph("↳ " + (r.author || "Ответ") + ": " + r.text),
+          ),
+        ];
         comments.push({
           id,
-          author: "Luma Office",
-          children: [new Paragraph(comment.text)],
+          author: comment.author || "Luma Office",
+          children: commentParas,
         });
         runs.unshift(new CommentRangeStart(id));
         runs.push(
@@ -566,9 +631,21 @@ export function wordBlob(d) {
           page: {
             size: {
               width:
-                d.paper === "letter" ? 12240 : d.paper === "a5" ? 8391 : 11906,
+                d.paper === "letter"
+                  ? 12240
+                  : d.paper === "a5"
+                    ? 8391
+                    : d.paper === "a3"
+                      ? 16838
+                      : 11906,
               height:
-                d.paper === "letter" ? 15840 : d.paper === "a5" ? 11906 : 16838,
+                d.paper === "letter"
+                  ? 15840
+                  : d.paper === "a5"
+                    ? 11906
+                    : d.paper === "a3"
+                      ? 23811
+                      : 16838,
               orientation: d.landscape ? "landscape" : "portrait",
             },
             margin: { left: mm, right: mm, top: mm, bottom: mm },

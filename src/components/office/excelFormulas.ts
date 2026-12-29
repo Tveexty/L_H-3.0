@@ -1,16 +1,61 @@
-import { colIndexToLetter, expandRangeKeys, makeCellKey, parseCellRef } from './officeTypes';
+import { colIndexToLetter, expandRangeKeys, makeCellKey, OfficeSheet, parseCellRef } from './officeTypes';
 
-// ==================== COMPLETE 140+ MICROSOFT EXCEL FORMULA ENGINE (RU + EN) ====================
+// ==================== COMPLETE 155+ MICROSOFT EXCEL 365 FORMULA ENGINE (RU + EN) ====================
 
 export interface FormulaCatalogItem {
-  cat: 'Математика' | 'Статистика' | 'Логика' | 'Поиск' | 'Финансы' | 'Текст' | 'Дата и время' | 'Инженерные';
+  cat: 'Математика' | 'Статистика' | 'Логика' | 'Поиск' | 'Финансы' | 'Текст' | 'Дата и время' | 'Инженерные' | 'Excel 365';
   ru: string;
   en: string;
   template: string;
   desc: string;
 }
 
+export const FORMULA_SIGNATURES: Record<string, string> = {
+  SUM: 'СУММ(число1; [число2]; ...)',
+  AVERAGE: 'СРЗНАЧ(число1; [число2]; ...)',
+  IF: 'ЕСЛИ(условие; если_истина; [если_ложь])',
+  IFS: 'ЕСЛИМН(условие1; значение1; ...)',
+  IFERROR: 'ЕСЛИОШИБКА(значение; если_ошибка)',
+  SUMIF: 'СУММЕСЛИ(диапазон; критерий; [диапазон_суммирования])',
+  SUMIFS: 'СУММЕСЛИМН(диап_сумм; диап_крит1; крит1; ...)',
+  COUNTIF: 'СЧЁТЕСЛИ(диапазон; критерий)',
+  COUNTIFS: 'СЧЁТЕСЛИМН(диап_крит1; крит1; ...)',
+  AVERAGEIFS: 'СРЗНАЧЕСЛИМН(диап_ср; диап_крит1; крит1; ...)',
+  VLOOKUP: 'ВПР(искомое; таблица; номер_столбца; [точное=0])',
+  HLOOKUP: 'ГПР(искомое; таблица; номер_строки; [точное=0])',
+  XLOOKUP: 'ПРОСМОТРX(искомое; массив_поиска; массив_возврата; [если_не_найдено])',
+  XMATCH: 'ПОИСКПОЗX(искомое; массив; [режим=0])',
+  INDEX: 'ИНДЕКС(массив; строка; [столбец])',
+  MATCH: 'ПОИСКПОЗ(искомое; массив; [тип=0])',
+  FILTER: 'ФИЛЬТР(массив; условие_включения; [если_пусто])',
+  UNIQUE: 'УНИК(диапазон)',
+  SORT: 'СОРТ(диапазон; [индекс_столбца=1]; [порядок=1])',
+  SORTBY: 'СОРТПО(массив; массив_сорт; [порядок=1])',
+  SEQUENCE: 'ПОСЛЕД(строки; [столбцы=1]; [начало=1]; [шаг=1])',
+  LET: 'ПУСТЬ(имя1; значение1; выражение)',
+  LAMBDA: 'ЛЯМБДА(парам1; ...; расчёт)',
+  AGGREGATE: 'АГРЕГАТ(номер_функции; опции; диапазон)',
+  SUBTOTAL: 'ПРОМЕЖУТОЧНЫЕ.ИТОГИ(номер_функции; диапазон)',
+  INDIRECT: 'ДВССЫЛ(текст_ссылки)',
+  OFFSET: 'СМЕЩ(ссылка; смещ_строк; смещ_столбцов)',
+  TEXTJOIN: 'ОБЪЕДИНИТЬ(разделитель; пропуск_пустых; диапазон)',
+  PMT: 'ПЛТ(ставка; кол_периодов; сумма)',
+};
+
 export const FULL_EXCEL_FORMULA_CATALOG: FormulaCatalogItem[] = [
+  // Excel 365 & dynamic arrays
+  { cat: 'Excel 365', ru: 'ПОИСКПОЗX', en: 'XMATCH', template: '=ПОИСКПОЗX(A2;A2:A7;0)', desc: 'Современная позиция элемента (Excel 365)' },
+  { cat: 'Excel 365', ru: 'ФИЛЬТР', en: 'FILTER', template: '=ФИЛЬТР(A2:C7;C2:C7>100;"Пусто")', desc: 'Динамическая фильтрация диапазона' },
+  { cat: 'Excel 365', ru: 'УНИК', en: 'UNIQUE', template: '=УНИК(A2:A10)', desc: 'Уникальные значения диапазона' },
+  { cat: 'Excel 365', ru: 'СОРТ', en: 'SORT', template: '=СОРТ(A2:B7;2;-1)', desc: 'Сортировка таблицы по столбцу' },
+  { cat: 'Excel 365', ru: 'СОРТПО', en: 'SORTBY', template: '=СОРТПО(A2:A7;B2:B7;-1)', desc: 'Сортировка по другому столбцу' },
+  { cat: 'Excel 365', ru: 'ПОСЛЕД', en: 'SEQUENCE', template: '=ПОСЛЕД(5;1;10;5)', desc: 'Генерация последовательности чисел' },
+  { cat: 'Excel 365', ru: 'ПУСТЬ', en: 'LET', template: '=ПУСТЬ(x;B2;x*1.2)', desc: 'Локальные переменные внутри формулы' },
+  { cat: 'Excel 365', ru: 'ЛЯМБДА', en: 'LAMBDA', template: '=ЛЯМБДА(x;x*x)(5)', desc: 'Пользовательская функция без VBA' },
+  { cat: 'Excel 365', ru: 'АГРЕГАТ', en: 'AGGREGATE', template: '=АГРЕГАТ(9;6;B2:B7)', desc: 'Агрегация с пропуском ошибок (1-19)' },
+  { cat: 'Excel 365', ru: 'ПРОМЕЖУТОЧНЫЕ.ИТОГИ', en: 'SUBTOTAL', template: '=ПРОМЕЖУТОЧНЫЕ.ИТОГИ(9;B2:B7)', desc: 'Промежуточный итог по списку' },
+  { cat: 'Excel 365', ru: 'ДВССЫЛ', en: 'INDIRECT', template: '=ДВССЫЛ("B2")', desc: 'Косвенная ссылка из текста' },
+  { cat: 'Excel 365', ru: 'СМЕЩ', en: 'OFFSET', template: '=СМЕЩ(A1;1;1)', desc: 'Смещение ссылки на заданное число строк/столбцов' },
   // Математика
   { cat: 'Математика', ru: 'СУММ', en: 'SUM', template: '=СУММ(B2:B7)', desc: 'Сумма всех чисел диапазона' },
   { cat: 'Математика', ru: 'СУММЕСЛИ', en: 'SUMIF', template: '=СУММЕСЛИ(B2:B7;">10000")', desc: 'Сумма ячеек по условию' },
@@ -128,8 +173,11 @@ const RU_TO_EN_ALL: Record<string, string> = {
   'И': 'AND', 'ИЛИ': 'OR', 'ИСКЛИЛИ': 'XOR', 'НЕ': 'NOT', 'ИСТИНА': 'TRUE', 'ЛОЖЬ': 'FALSE',
   'ЕПУСТО': 'ISBLANK', 'ЕЧИСЛО': 'ISNUMBER', 'ЕТЕКСТ': 'ISTEXT', 'ЕОШИБКА': 'ISERROR', 'ЕЧЁТН': 'ISEVEN', 'ЕНЕЧЁТ': 'ISODD',
   'ВПР': 'VLOOKUP', 'ГПР': 'HLOOKUP', 'ПРОСМОТРX': 'XLOOKUP', 'ПРОСМОТРХ': 'XLOOKUP', 'ПРОСМОТР': 'LOOKUP',
-  'ИНДЕКС': 'INDEX', 'ПОИСКПОЗ': 'MATCH', 'ВЫБОР': 'CHOOSE', 'СТРОКА': 'ROW', 'СТОЛБЕЦ': 'COLUMN',
+  'ИНДЕКС': 'INDEX', 'ПОИСКПОЗ': 'MATCH', 'ПОИСКПОЗX': 'XMATCH', 'ПОИСКПОЗХ': 'XMATCH', 'ВЫБОР': 'CHOOSE', 'СТРОКА': 'ROW', 'СТОЛБЕЦ': 'COLUMN',
   'ЧСТРОК': 'ROWS', 'ЧИСЛСТОЛБ': 'COLUMNS',
+  'ФИЛЬТР': 'FILTER', 'УНИК': 'UNIQUE', 'СОРТ': 'SORT', 'СОРТПО': 'SORTBY', 'СОРТ_ПО': 'SORTBY',
+  'ПОСЛЕД': 'SEQUENCE', 'ПУСТЬ': 'LET', 'ЛЯМБДА': 'LAMBDA', 'АГРЕГАТ': 'AGGREGATE',
+  'ПРОМЕЖУТОЧНЫЕ.ИТОГИ': 'SUBTOTAL', 'ДВССЫЛ': 'INDIRECT', 'СМЕЩ': 'OFFSET',
   'ПЛТ': 'PMT', 'ПРПЛТ': 'IPMT', 'ОСПЛТ': 'PPMT', 'БС': 'FV', 'ПС': 'PV', 'ЧПС': 'NPV',
   'КПЕР': 'NPER', 'СТАВКА': 'RATE', 'АПЛ': 'SLN', 'ДДОБ': 'DDB', 'ЭФФЕКТ': 'EFFECT', 'НОМИНАЛ': 'NOMINAL',
   'СЦЕПИТЬ': 'CONCAT', 'ОБЪЕДИНИТЬ': 'TEXTJOIN', 'ЛЕВСИМВ': 'LEFT', 'ПРАВСИМВ': 'RIGHT', 'ПСТР': 'MID',
@@ -249,16 +297,80 @@ function parseDateAny(s: string): Date | null {
   return Number.isNaN(d.getTime()) ? null : d;
 }
 
-export function evaluateFullExcelFormula(rawInput: string, cells: Record<string, string>, depth = 0): string {
+export function extractFormulaCellRefs(formula: string): string[] {
+  if (!formula || !formula.trim().startsWith('=')) return [];
+  const refs: string[] = [];
+  const seen = new Set<string>();
+  const re = /\$?[A-Za-z]+\$?\d+(?::\$?[A-Za-z]+\$?\d+)?/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(formula)) !== null) {
+    const tok = m[0].replace(/\$/g, '').toUpperCase();
+    if (!seen.has(tok)) {
+      seen.add(tok);
+      refs.push(tok);
+    }
+  }
+  return refs;
+}
+
+export function evaluateFullExcelFormula(
+  rawInput: string,
+  cells: Record<string, string>,
+  depth = 0,
+  allSheets?: OfficeSheet[],
+  definedNames?: Record<string, string>,
+  localEnv?: Record<string, string>,
+): string {
   if (!rawInput) return '';
   const trimmed = rawInput.trim();
   if (!trimmed.startsWith('=')) return rawInput;
   if (depth > 18) return '#ЦИКЛ!';
 
+  const resolveSheetCells = (sheetName: string): Record<string, string> | null => {
+    if (!allSheets?.length) return null;
+    const clean = sheetName.replace(/^'|'$/g, '').trim().toLowerCase();
+    const found = allSheets.find((sh) => sh.name.trim().toLowerCase() === clean);
+    return found ? found.cells : null;
+  };
+
   const evalCell = (ref: string): string => {
-    const k = ref.replace(/\$/g, '').toUpperCase();
+    const t = ref.trim();
+    const exIdx = t.lastIndexOf('!');
+    if (exIdx > 0) {
+      const shCells = resolveSheetCells(t.slice(0, exIdx));
+      if (!shCells) return '#ССЫЛКА!';
+      const k = t.slice(exIdx + 1).replace(/\$/g, '').toUpperCase();
+      const v = shCells[k] ?? '';
+      return v.trim().startsWith('=') ? evaluateFullExcelFormula(v, shCells, depth + 1, allSheets, definedNames) : v;
+    }
+    const k = t.replace(/\$/g, '').toUpperCase();
     const v = cells[k] ?? '';
-    return v.trim().startsWith('=') ? evaluateFullExcelFormula(v, cells, depth + 1) : v;
+    return v.trim().startsWith('=') ? evaluateFullExcelFormula(v, cells, depth + 1, allSheets, definedNames) : v;
+  };
+
+  const evalMatrix = (rangeExpr: string): string[][] => {
+    const t = rangeExpr.trim();
+    const exIdx = t.lastIndexOf('!');
+    const targetCells = exIdx > 0 ? resolveSheetCells(t.slice(0, exIdx)) : cells;
+    if (!targetCells) return [['#ССЫЛКА!']];
+    const body = (exIdx > 0 ? t.slice(exIdx + 1) : t).replace(/\$/g, '').toUpperCase();
+    const parts = body.split(':');
+    const a = parseCellRef(parts[0] || '');
+    const b = parseCellRef(parts[1] || parts[0] || '');
+    if (!a || !b) return [[evalExpr(t)]];
+    const r1 = Math.min(a.row, b.row), r2 = Math.max(a.row, b.row);
+    const c1 = Math.min(a.col, b.col), c2 = Math.max(a.col, b.col);
+    const mat: string[][] = [];
+    for (let r = r1; r <= r2; r++) {
+      const row: string[] = [];
+      for (let c = c1; c <= c2; c++) {
+        const k = makeCellKey(c, r);
+        const v = targetCells[k] ?? '';
+        row.push(v.trim().startsWith('=') ? evaluateFullExcelFormula(v, targetCells, depth + 1, allSheets, definedNames) : v);
+      }
+      mat.push(row);
+    }
+    return mat;
   };
 
   const toNum = (v: string): number => {
@@ -762,6 +874,159 @@ export function evaluateFullExcelFormula(rawInput: string, cells: Record<string,
         if (from === 'lb' && to === 'kg') return String(v * 0.453592);
         return String(v);
       }
+
+      // --- EXCEL 365 & DYNAMIC ARRAYS ---
+      case 'XMATCH': {
+        const needle = evalExpr(args[0] || '').toLowerCase();
+        const mode = Math.round(toNum(evalExpr(args[2] || '0')) || 0);
+        const vals = collectStrings([args[1] || '']);
+        if (mode === 0) {
+          const idx = vals.findIndex((v) => v.toLowerCase() === needle);
+          return idx >= 0 ? String(idx + 1) : '#Н/Д';
+        }
+        const nNeedle = toNum(needle);
+        if (Number.isNaN(nNeedle)) return '#Н/Д';
+        let bestIdx = -1, bestVal = mode < 0 ? -Infinity : Infinity;
+        vals.forEach((s, i) => {
+          const n = toNum(s);
+          if (Number.isNaN(n)) return;
+          if (mode < 0 && n <= nNeedle && n > bestVal) { bestVal = n; bestIdx = i; }
+          if (mode > 0 && n >= nNeedle && n < bestVal) { bestVal = n; bestIdx = i; }
+        });
+        return bestIdx >= 0 ? String(bestIdx + 1) : '#Н/Д';
+      }
+      case 'SEQUENCE': {
+        const r = Math.max(1, Math.min(200, Math.round(toNum(evalExpr(args[0] || '1')) || 1)));
+        const c = Math.max(1, Math.min(20, Math.round(toNum(evalExpr(args[1] || '1')) || 1)));
+        const start = toNum(evalExpr(args[2] || '1'));
+        const step = args[3] ? toNum(evalExpr(args[3])) : 1;
+        const s0 = Number.isNaN(start) ? 1 : start;
+        const st = Number.isNaN(step) ? 1 : step;
+        const mat: string[][] = [];
+        let cur = s0;
+        for (let i = 0; i < r; i++) {
+          const row: string[] = [];
+          for (let j = 0; j < c; j++) {
+            row.push(String(Math.round(cur * 1e9) / 1e9));
+            cur += st;
+          }
+          mat.push(row);
+        }
+        return JSON.stringify({ __lumaArr: mat });
+      }
+      case 'UNIQUE': {
+        const mat = evalMatrix(args[0] || '');
+        const seen = new Set<string>();
+        const out: string[][] = [];
+        for (const row of mat) {
+          const key = row.join('\x00');
+          if (!seen.has(key) && row.some((x) => x.trim() !== '')) {
+            seen.add(key);
+            out.push(row);
+          }
+        }
+        return out.length ? JSON.stringify({ __lumaArr: out }) : '';
+      }
+      case 'SORT': {
+        const mat = evalMatrix(args[0] || '').filter((r) => r.some((x) => x.trim() !== ''));
+        const sortCol = Math.max(1, Math.round(toNum(evalExpr(args[1] || '1')) || 1)) - 1;
+        const order = Math.round(toNum(evalExpr(args[2] || '1')) || 1) < 0 ? -1 : 1;
+        const sorted = [...mat].sort((a, b) => {
+          const av = a[sortCol] ?? '', bv = b[sortCol] ?? '';
+          const an = toNum(av), bn = toNum(bv);
+          if (!Number.isNaN(an) && !Number.isNaN(bn)) return (an - bn) * order;
+          return av.localeCompare(bv, 'ru') * order;
+        });
+        return sorted.length ? JSON.stringify({ __lumaArr: sorted }) : '';
+      }
+      case 'SORTBY': {
+        const mat = evalMatrix(args[0] || '');
+        const byMat = evalMatrix(args[1] || '');
+        const order = Math.round(toNum(evalExpr(args[2] || '1')) || 1) < 0 ? -1 : 1;
+        const idxs = mat.map((_, i) => i).sort((ia, ib) => {
+          const av = byMat[ia]?.[0] ?? '', bv = byMat[ib]?.[0] ?? '';
+          const an = toNum(av), bn = toNum(bv);
+          if (!Number.isNaN(an) && !Number.isNaN(bn)) return (an - bn) * order;
+          return av.localeCompare(bv, 'ru') * order;
+        });
+        return JSON.stringify({ __lumaArr: idxs.map((i) => mat[i]) });
+      }
+      case 'FILTER': {
+        const mat = evalMatrix(args[0] || '');
+        const condExpr = (args[1] || '').trim();
+        const opM = /^(.*?)(>=|<=|<>|!=|>|<|=)(.*)$/.exec(condExpr);
+        const out: string[][] = [];
+        if (opM) {
+          const lhsMat = evalMatrix(opM[1].trim());
+          const op = opM[2];
+          const rhsStr = evalExpr(opM[3].trim());
+          const rn = toNum(rhsStr);
+          mat.forEach((row, ri) => {
+            const lv = lhsMat[ri]?.[0] ?? '';
+            const ln = toNum(lv);
+            let pass = false;
+            if (!Number.isNaN(ln) && !Number.isNaN(rn)) {
+              if (op === '>') pass = ln > rn;
+              else if (op === '<') pass = ln < rn;
+              else if (op === '>=') pass = ln >= rn;
+              else if (op === '<=') pass = ln <= rn;
+              else if (op === '=') pass = ln === rn;
+              else pass = ln !== rn;
+            } else {
+              pass = op === '=' ? lv.toLowerCase() === rhsStr.toLowerCase() : op === '<>' || op === '!=' ? lv.toLowerCase() !== rhsStr.toLowerCase() : false;
+            }
+            if (pass) out.push(row);
+          });
+        }
+        if (!out.length) return args[2] ? evalExpr(args[2]) : '#ВЫЧИСЛ!';
+        return JSON.stringify({ __lumaArr: out });
+      }
+      case 'LET': {
+        if (args.length < 3 || args.length % 2 === 0) return '#ЗНАЧ!';
+        const nextEnv: Record<string, string> = { ...(localEnv || {}) };
+        for (let i = 0; i < args.length - 1; i += 2) {
+          const varName = args[i].trim().toUpperCase();
+          nextEnv[varName] = evaluateFullExcelFormula('=' + args[i + 1], cells, depth + 1, allSheets, definedNames, nextEnv);
+        }
+        return evaluateFullExcelFormula('=' + args[args.length - 1], cells, depth + 1, allSheets, definedNames, nextEnv);
+      }
+      case 'LAMBDA': {
+        return JSON.stringify({ __lumaLambda: { params: args.slice(0, -1).map((x) => x.trim().toUpperCase()), body: args.at(-1) || '' } });
+      }
+      case 'SUBTOTAL':
+      case 'AGGREGATE': {
+        const fnNum = Math.round(toNum(evalExpr(args[0] || '9')) || 9);
+        const startIdx = fn === 'AGGREGATE' ? 2 : 1;
+        const rawVals = collectStrings(args.slice(startIdx)).filter((v) => !v.startsWith('#'));
+        const nums = rawVals.map(toNum).filter((n) => !Number.isNaN(n));
+        const code = fnNum > 100 ? fnNum - 100 : fnNum;
+        if (code === 1) return nums.length ? String(nums.reduce((a, b) => a + b, 0) / nums.length) : '#ДЕЛ/0!';
+        if (code === 2) return String(nums.length);
+        if (code === 3) return String(rawVals.filter((v) => v.trim() !== '').length);
+        if (code === 4) return nums.length ? String(Math.max(...nums)) : '0';
+        if (code === 5) return nums.length ? String(Math.min(...nums)) : '0';
+        if (code === 6) return nums.length ? String(nums.reduce((a, b) => a * b, 1)) : '0';
+        if (code === 9) return String(nums.reduce((a, b) => a + b, 0));
+        if (code === 12) {
+          if (!nums.length) return '#ЧИСЛО!';
+          const s = [...nums].sort((a, b) => a - b);
+          const m = Math.floor(s.length / 2);
+          return String(s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2);
+        }
+        return '#ЧИСЛО!';
+      }
+      case 'INDIRECT': {
+        const refTxt = evalExpr(args[0] || '').trim();
+        return refTxt ? evalCell(refTxt) : '#ССЫЛКА!';
+      }
+      case 'OFFSET': {
+        const p = parseCellRef(args[0] || '');
+        if (!p) return '#ССЫЛКА!';
+        const dr = Math.round(toNum(evalExpr(args[1] || '0')) || 0);
+        const dc = Math.round(toNum(evalExpr(args[2] || '0')) || 0);
+        if (p.row + dr < 0 || p.col + dc < 0) return '#ССЫЛКА!';
+        return evalCell(makeCellKey(p.col + dc, p.row + dr));
+      }
       default:
         return '#ИМЯ?';
     }
@@ -787,7 +1052,31 @@ export function evaluateFullExcelFormula(rawInput: string, cells: Record<string,
     if (/^(TRUE|ИСТИНА)$/i.test(e)) return 'TRUE';
     if (/^(FALSE|ЛОЖЬ)$/i.test(e)) return 'FALSE';
     if (/^-?\d+([.,]\d+)?%?$/.test(e)) return String(toNum(e));
-    if (/^\$?[A-Za-z]+\$?\d+$/.test(e)) return evalCell(e);
+    // Local LET/LAMBDA param or named range lookup
+    const upperE = e.toUpperCase();
+    if (localEnv && Object.prototype.hasOwnProperty.call(localEnv, upperE)) return localEnv[upperE];
+    if (definedNames && /^[A-Za-zА-Яа-яЁё_][A-Za-zА-Яа-яЁё0-9_]*$/.test(e)) {
+      const defKey = Object.keys(definedNames).find((k) => k.toUpperCase() === upperE);
+      if (defKey) {
+        const val = definedNames[defKey];
+        return val.startsWith('=') ? evaluateFullExcelFormula(val, cells, depth + 1, allSheets, definedNames) : evalExpr(val);
+      }
+    }
+    if (/^(?:'[^']+'|[A-Za-zА-Яа-яЁё0-9_ ]+)!\$?[A-Za-z]+\$?\d+$/.test(e) || /^\$?[A-Za-z]+\$?\d+$/.test(e)) {
+      return evalCell(e);
+    }
+
+    // Immediate LAMBDA invocation: LAMBDA(x; x*2)(5)
+    const immLam = /^(?:LAMBDA|ЛЯМБДА)\((.+)\)\(([^()]*)\)$/i.exec(e);
+    if (immLam) {
+      const lArgs = splitArgsTopLevel(immLam[1]);
+      const callArgs = splitArgsTopLevel(immLam[2]);
+      const nextEnv: Record<string, string> = { ...(localEnv || {}) };
+      lArgs.slice(0, -1).forEach((p, idx) => {
+        nextEnv[p.trim().toUpperCase()] = evalExpr(callArgs[idx] || '');
+      });
+      return evaluateFullExcelFormula('=' + lArgs.at(-1), cells, depth + 1, allSheets, definedNames, nextEnv);
+    }
 
     // Top-level & string concat
     {
@@ -839,22 +1128,35 @@ export function evaluateFullExcelFormula(rawInput: string, cells: Record<string,
 
     if (exprWork.includes('#ДЕЛ/0!') || exprWork.includes('#Н/Д') || exprWork.includes('#ЗНАЧ!')) return exprWork;
 
-    // Replace cell references with numbers
+    // Replace local env & definedNames & cross-sheet & cell references with numbers
+    if (localEnv) {
+      for (const [k, v] of Object.entries(localEnv)) {
+        const n = toNum(v);
+        exprWork = exprWork.replace(new RegExp(`(?<![A-Za-zА-Яа-яЁё0-9_])${k}(?![A-Za-zА-Яа-яЁё0-9_])`, 'gi'), Number.isNaN(n) ? '0' : String(n));
+      }
+    }
+    if (definedNames) {
+      for (const [k, v] of Object.entries(definedNames)) {
+        const n = toNum(v);
+        if (!Number.isNaN(n)) {
+          exprWork = exprWork.replace(new RegExp(`(?<![A-Za-zА-Яа-яЁё0-9_])${k}(?![A-Za-zА-Яа-яЁё0-9_])`, 'gi'), String(n));
+        }
+      }
+    }
+    exprWork = exprWork.replace(/(?:'[^']+'|[A-Za-zА-Яа-яЁё0-9_]+)!\$?[A-Za-z]+\$?\d+/g, (ref) => {
+      const n = toNum(evalCell(ref));
+      return Number.isNaN(n) ? '0' : String(n);
+    });
     exprWork = exprWork.replace(/\$?[A-Za-z]+\$?\d+/g, (ref) => {
       const n = toNum(evalCell(ref));
       return Number.isNaN(n) ? '0' : String(n);
     });
     exprWork = exprWork.replace(/\^/g, '**');
     if (/^[0-9+\-*/().\sEea-f]+$/i.test(exprWork) && !/[a-df-z]/i.test(exprWork)) {
-      try {
-        const res = Function(`"use strict"; return (${exprWork});`)();
-        if (typeof res === 'number') {
-          if (!Number.isFinite(res)) return '#ДЕЛ/0!';
-          return String(Math.round(res * 1e9) / 1e9);
-        }
-      } catch {
-        return '#ЗНАЧ!';
-      }
+      const res = evalSafeArithmetic(exprWork);
+      if (res === null) return '#ЗНАЧ!';
+      if (!Number.isFinite(res)) return '#ДЕЛ/0!';
+      return String(Math.round(res * 1e9) / 1e9);
     }
     return exprWork;
   };
@@ -864,6 +1166,141 @@ export function evaluateFullExcelFormula(rawInput: string, cells: Record<string,
   } catch {
     return '#ОШИБКА!';
   }
+}
+
+export function evalSafeArithmetic(input: string): number | null {
+  const s = input.replace(/\s+/g, '');
+  let pos = 0;
+  let steps = 0;
+  const parseExpr = (): number | null => {
+    let left = parseTerm();
+    if (left === null) return null;
+    while (pos < s.length && (s[pos] === '+' || s[pos] === '-')) {
+      if (++steps > 2000) return null;
+      const op = s[pos++];
+      const right = parseTerm();
+      if (right === null) return null;
+      left = op === '+' ? left + right : left - right;
+    }
+    return left;
+  };
+  const parseTerm = (): number | null => {
+    let left = parsePow();
+    if (left === null) return null;
+    while (pos < s.length && (s[pos] === '*' || s[pos] === '/' || s[pos] === '%')) {
+      if (s[pos] === '*' && s[pos + 1] === '*') break;
+      if (++steps > 2000) return null;
+      const op = s[pos++];
+      const right = parsePow();
+      if (right === null) return null;
+      left = op === '*' ? left * right : op === '/' ? left / right : left % right;
+    }
+    return left;
+  };
+  const parsePow = (): number | null => {
+    const base = parseUnary();
+    if (base === null) return null;
+    if (s[pos] === '*' && s[pos + 1] === '*') {
+      pos += 2;
+      const exp = parsePow();
+      if (exp === null) return null;
+      return Math.pow(base, exp);
+    }
+    return base;
+  };
+  const parseUnary = (): number | null => {
+    if (++steps > 2000) return null;
+    if (s[pos] === '+') { pos++; return parseUnary(); }
+    if (s[pos] === '-') { pos++; const v = parseUnary(); return v === null ? null : -v; }
+    return parsePrimary();
+  };
+  const parsePrimary = (): number | null => {
+    if (s[pos] === '(') {
+      pos++;
+      const v = parseExpr();
+      if (v === null || s[pos] !== ')') return null;
+      pos++;
+      return v;
+    }
+    const rest = s.slice(pos);
+    const m = /^(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/.exec(rest);
+    if (!m) return null;
+    pos += m[0].length;
+    const n = Number(m[0]);
+    return Number.isNaN(n) ? null : n;
+  };
+  if (!s) return null;
+  const out = parseExpr();
+  return out === null || pos !== s.length ? null : out;
+}
+
+export function computeSheetEvaluations(
+  sheet: OfficeSheet,
+  allSheets: OfficeSheet[],
+): {
+  values: Record<string, string>;
+  spills: Record<string, string>;
+  spillOwners: Record<string, string>;
+} {
+  const mergedNames: Record<string, string> = {};
+  for (const sh of allSheets) {
+    if (sh.definedNames) Object.assign(mergedNames, sh.definedNames);
+  }
+  const values: Record<string, string> = {};
+  const spills: Record<string, string> = {};
+  const spillOwners: Record<string, string> = {};
+
+  for (const [k, raw] of Object.entries(sheet.cells)) {
+    if (!raw.trim().startsWith('=')) {
+      values[k] = raw;
+      continue;
+    }
+    const res = evaluateFullExcelFormula(raw, sheet.cells, 0, allSheets, mergedNames);
+    if (res.startsWith('{"__lumaArr":')) {
+      try {
+        const parsed = JSON.parse(res) as { __lumaArr: string[][] };
+        const mat = parsed.__lumaArr || [];
+        const base = parseCellRef(k);
+        if (!base || !mat.length) {
+          values[k] = '';
+          continue;
+        }
+        let blocked = false;
+        for (let dr = 0; dr < mat.length; dr++) {
+          for (let dc = 0; dc < (mat[dr]?.length || 0); dc++) {
+            if (dr === 0 && dc === 0) continue;
+            const tk = makeCellKey(base.col + dc, base.row + dr);
+            if ((sheet.cells[tk] || '').trim() !== '' || spillOwners[tk]) {
+              blocked = true;
+              break;
+            }
+          }
+          if (blocked) break;
+        }
+        if (blocked) {
+          values[k] = '#ПЕРЕНОС!';
+          continue;
+        }
+        values[k] = mat[0]?.[0] ?? '';
+        for (let dr = 0; dr < mat.length; dr++) {
+          for (let dc = 0; dc < (mat[dr]?.length || 0); dc++) {
+            if (dr === 0 && dc === 0) continue;
+            const tk = makeCellKey(base.col + dc, base.row + dr);
+            const v = mat[dr][dc] ?? '';
+            values[tk] = v;
+            spills[tk] = v;
+            spillOwners[tk] = k;
+          }
+        }
+        continue;
+      } catch {
+        values[k] = '#ОШИБКА!';
+        continue;
+      }
+    }
+    values[k] = res;
+  }
+  return { values, spills, spillOwners };
 }
 
 export { colIndexToLetter };

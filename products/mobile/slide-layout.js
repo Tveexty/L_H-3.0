@@ -51,6 +51,21 @@ export const animations = {
   fade: "Появление",
   rise: "Подъём",
   zoom: "Масштаб",
+  flyLeft: "Вылет слева",
+  flyRight: "Вылет справа",
+  bounce: "Отскок",
+};
+const animKeyframes = {
+  fade: { opacity: [0, 1] },
+  rise: { translate: ["0 15%", "0 0"], opacity: [0, 1] },
+  zoom: { scale: [0.7, 1], opacity: [0, 1] },
+  flyLeft: { translate: ["-35% 0", "0 0"], opacity: [0, 1] },
+  flyRight: { translate: ["35% 0", "0 0"], opacity: [0, 1] },
+  bounce: [
+    { transform: "scale(0.65)", opacity: 0 },
+    { transform: "scale(1.08)", opacity: 1, offset: 0.7 },
+    { transform: "scale(1)", opacity: 1 },
+  ],
 };
 export function drawSlide(el, s) {
   const [title, body, photo] = boxes(s);
@@ -83,20 +98,30 @@ export function animateSlide(node, s) {
     split: { clipPath: ["inset(0 50%)", "inset(0)"] },
   }[s.transition];
   if (enter) node.animate(enter, { duration: 500, easing: "ease-out" });
-  const frames = {
-    fade: { opacity: [0, 1] },
-    rise: { translate: ["0 15%", "0 0"], opacity: [0, 1] },
-    zoom: { scale: [0.7, 1], opacity: [0, 1] },
-  }[s.animation];
-  if (frames)
+  const defaultFrames = animKeyframes[s.animation];
+  if (defaultFrames)
     node
-      .querySelectorAll("strong,span,img:not([hidden]),.slideObject")
+      .querySelectorAll("strong,span,img:not([hidden])")
       .forEach((el, i) =>
-        el.animate(frames, {
+        el.animate(defaultFrames, {
           duration: 430,
           fill: "backwards",
           delay: Math.min(i, 8) * 120,
           easing: "ease-out",
         }),
       );
+  node.querySelectorAll(".slideObject").forEach((el, i) => {
+    const o = s.objects?.[+el.dataset.idx];
+    const kind = o?.anim && o.anim !== "none" ? o.anim : s.animation;
+    const frames = animKeyframes[kind];
+    if (!frames) return;
+    const delayMs =
+      o?.animDelay != null ? o.animDelay * 1000 : Math.min(i + 2, 8) * 120;
+    el.animate(frames, {
+      duration: 450,
+      fill: "backwards",
+      delay: delayMs,
+      easing: "ease-out",
+    });
+  });
 }

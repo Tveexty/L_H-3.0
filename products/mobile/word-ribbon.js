@@ -5,6 +5,15 @@ import { Extension } from "@tiptap/core";
 import { Plugin } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import {
+  WORD_EQUATIONS,
+  WORD_ART_PRESETS,
+  WORD_SHAPE_KINDS,
+  shapeToPng,
+  openRevisionReview,
+  openCommentsPanel,
+} from "./office/word-pro";
+import { diffHunks } from "./revisions";
+import {
   button as b,
   big,
   menu,
@@ -18,6 +27,10 @@ import {
 import { $, choose, toast, save } from "./common";
 import { importOffice } from "./formats";
 import { wordPDF } from "./print";
+const overlaySyncers = new WeakMap();
+export function syncWordOverlays(doc) {
+  overlaySyncers.get(doc)?.();
+}
 const rules = {
   indent: "text-indent",
   left: "margin-left",
@@ -63,6 +76,21 @@ export const Layout = Extension.create({
         attributes: attrs(
           "indent left right before after line bg border widow",
         ),
+      },
+      {
+        types: ["tableCell", "tableHeader"],
+        attributes: {
+          bg: {
+            default: null,
+            renderHTML: (a) =>
+              a.bg ? { style: "background-color:" + a.bg } : {},
+          },
+          border: {
+            default: null,
+            renderHTML: (a) =>
+              a.border ? { style: "border:1px solid #94a3b8" } : {},
+          },
+        },
       },
       { types: ["textStyle"], attributes: attrs("vertical effect") },
       { types: ["underline"], attributes: attrs("decoration") },
@@ -616,8 +644,21 @@ export function wordRibbon(editor, d, change, pageStyle) {
     button?.classList.toggle("active", !!d.revision);
   };
   const track = () => {
-    if (d.revision)
+    if (d.revision) {
+      const hunks = diffHunks(d.revision.content || [], editor.getJSON().content || []);
       return menu("Правки с момента включения", [
+        ...(hunks.length
+          ? [
+              [
+                "Просмотр правок (" + hunks.length + ")",
+                () =>
+                  openRevisionReview(d, editor, () => {
+                    change();
+                    markTrack();
+                  }),
+              ],
+            ]
+          : []),
         [
           "Принять все",
           () => {
@@ -634,6 +675,7 @@ export function wordRibbon(editor, d, change, pageStyle) {
           },
         ],
       ]);
+    }
     option("revision", editor.getJSON());
     markTrack();
     toast("Запись правок включена");
@@ -653,15 +695,25 @@ export function wordRibbon(editor, d, change, pageStyle) {
           })
           .unsetMark("textStyle")
           .run();
+        syncWordOverlays(d);
       },
     );
   function toc() {
     const lines = [];
+    let chars = 0;
     editor.state.doc.descendants((n) => {
-      if (n.type.name === "heading")
-        lines.push("　".repeat(n.attrs.level - 1) + n.textContent);
+      if (n.type.name === "heading" && n.textContent.trim()) {
+        const pg = Math.max(1, Math.floor(chars / 1800) + 1);
+        lines.push(
+          "　".repeat(Math.max(0, n.attrs.level - 1)) +
+            n.textContent.trim() +
+            " ······· " +
+            pg,
+        );
+      }
+      if (n.isText) chars += n.text.length;
     });
-    if (lines.length) insert(lines.join("\n"));
+    if (lines.length) insert("ОГЛАВЛЕНИЕ\n" + lines.join("\n"));
     else toast("Добавьте заголовки");
   }
   const section = (flag) => () =>
@@ -678,8 +730,136 @@ export function wordRibbon(editor, d, change, pageStyle) {
     if (!host.isConnected || !modal.open) close();
     else modal.addEventListener("close", close, { once: true });
   }
-  const extra = wordTools(editor, selected);
+  const extra = wordTools(editor, selected, d, () => addComment());
+  overlaySyncers.set(d, extra.syncOverlays);
+  editor.on("update", () => extra.syncOverlays());
+  function addComment() {
+    form(
+      "Комментарий",
+      [["text", "Текст", "", "textarea", { required: true }]],
+      (v) => {
+        (d.comments ??= []).push({
+          id: "c_" + Date.now(),
+          author: "Luma Office",
+          time: new Date().toISOString(),
+          quote: selected(),
+          text: v.text,
+          resolved: false,
+          replies: [],
+        });
+        change();
+      },
+    );
+  }
   const tools = (...nodes) => [g("Документ", nodes)];
+  const insertTextBox = () =>
+    form(
+      "Текстовый блок / Выноска",
+      [
+        ["title", "Заголовок", "Примечание"],
+        ["body", "Текст", "", "textarea", { required: true }],
+        ["bg", "Цвет фона", "#eff6ff", "color"],
+      ],
+      (v) =>
+        run()
+          .insertContent({
+            type: "paragraph",
+            attrs: { bg: v.bg, border: "1px solid #2b579a", before: 6, after: 6, left: 8, right: 8 },
+            content: [
+              ...(v.title
+                ? [
+                    { type: "text", text: v.title + ": ", marks: [{ type: "bold" }] },
+                  ]
+                : []),
+              { type: "text", text: v.body },
+            ],
+          })
+          .run(),
+    );
+  const insertShape = () =>
+    form(
+      "Вставить фигуру",
+      [
+        ["kind", "Фигура", "round", WORD_SHAPE_KINDS],
+        ["label", "Подпись внутри", ""],
+        ["fill", "Заливка", "#2b579a", "color"],
+      ],
+      (v) => {
+        const img = shapeToPng(v.kind, v.label, v.fill, "#1e3a8a");
+        run().setImage(img).run();
+      },
+    );
+  const insertEquation = () =>
+    menu("Математические формулы", [
+      ...WORD_EQUATIONS.map(([name, expr]) => [
+        name + " · " + expr,
+        () =>
+          run()
+            .insertContent({
+              type: "text",
+              text: expr,
+              marks: [{ type: "textStyle", attrs: { fontFamily: "Georgia" } }, { type: "italic" }],
+            })
+            .run(),
+      ]),
+      [
+        "Своя формула…",
+        () =>
+          form("Формула", [["expr", "Выражение", "E = mc²", "text", { required: true }]], (v) =>
+            run()
+              .insertContent({
+                type: "text",
+                text: v.expr,
+                marks: [{ type: "textStyle", attrs: { fontFamily: "Georgia" } }, { type: "italic" }],
+              })
+              .run(),
+          ),
+      ],
+    ]);
+  const insertWordArt = () =>
+    menu(
+      "WordArt",
+      WORD_ART_PRESETS.map((p) => [
+        p.name,
+        () =>
+          form("Текст WordArt", [["txt", "Заголовок", "Заголовок", "text", { required: true }]], (v) =>
+            run()
+              .insertContent({
+                type: "paragraph",
+                attrs: { textAlign: "center" },
+                content: [
+                  {
+                    type: "text",
+                    text: v.txt,
+                    marks: [
+                      { type: "bold" },
+                      {
+                        type: "textStyle",
+                        attrs: { color: p.color, fontSize: p.size, effect: p.effect },
+                      },
+                    ],
+                  },
+                ],
+              })
+              .run(),
+          ),
+      ]),
+    );
+  const bookmarkRef = () => {
+    const headings = [];
+    editor.state.doc.descendants((n, pos) => {
+      if (n.type.name === "heading" && n.textContent.trim())
+        headings.push([n.textContent.trim(), pos]);
+    });
+    if (!headings.length) return toast("Сначала добавьте заголовки");
+    menu(
+      "Перекрёстная ссылка",
+      headings.map(([title]) => [
+        "→ " + title,
+        () => insert("см. раздел «" + title + "»"),
+      ]),
+    );
+  };
   ribbon(d, {
     Главная: [clipboard, font, paragraphs, styles, editing, pdf()],
     "Luma PDF": [pdf("Tab")],
@@ -688,6 +868,10 @@ export function wordRibbon(editor, d, change, pageStyle) {
       old.table,
       old.sketch,
       ...extra.insert,
+      big("insertTextBox", "Блок текста", "doc", insertTextBox),
+      big("insertShape", "Фигура", "grid", insertShape),
+      big("insertEquation", "Формула", "Ω", insertEquation),
+      big("insertWordArt", "WordArt", "A", insertWordArt),
       big("breakPage", "Разрыв страницы", "doc", section(false)),
     ),
     Дизайн: [stylesMenu(), g("Блоки", [extra.templates])],
@@ -705,34 +889,53 @@ export function wordRibbon(editor, d, change, pageStyle) {
     Ссылки: tools(
       big("toc", "Оглавление", "book", toc),
       big("note", "Сноска", "doc", note),
+      big("bookmarkRef", "Перекр. ссылка", "links", bookmarkRef),
+      big("bibliography", "Литература", "book", () =>
+        form(
+          "Список литературы (ГОСТ)",
+          [
+            ["author", "Автор / стандарт", "ГОСТ Р 7.0.5–2008", "text", { required: true }],
+            ["title", "Название источника", "Библиографическая ссылка", "text", { required: true }],
+            ["publisher", "Издательство / источник", "Стандартинформ", "text", {}],
+            ["year", "Год", "2026", "text", {}],
+          ],
+          (v) => {
+            const line =
+              v.author.trim() +
+              ". " +
+              v.title.trim() +
+              (v.publisher.trim() ? ". — " + v.publisher.trim() : "") +
+              (v.year.trim() ? ", " + v.year.trim() : "") +
+              ".";
+            run()
+              .insertContent([
+                {
+                  type: "heading",
+                  attrs: { level: 2 },
+                  content: [{ type: "text", text: "Список использованной литературы" }],
+                },
+                {
+                  type: "orderedList",
+                  content: [
+                    {
+                      type: "listItem",
+                      content: [
+                        { type: "paragraph", content: [{ type: "text", text: line }] },
+                      ],
+                    },
+                  ],
+                },
+              ])
+              .run();
+          },
+        ),
+      ),
     ),
     Рассылки: tools(big("mailMerge", "Слияние CSV / XLSX", "table", merge)),
     Рецензирование: tools(
       extra.stats,
-      big("comment", "Комментарий", "comment", () =>
-        form(
-          "Комментарий",
-          [["text", "Текст", "", "textarea", { required: true }]],
-          (v) => {
-            (d.comments ??= []).push({ quote: selected(), text: v.text });
-            change();
-          },
-        ),
-      ),
-      big("comments", "Комментарии", "book", () =>
-        d.comments?.length
-          ? menu(
-              "Удалить комментарий",
-              d.comments.map(({ quote, text }, i) => [
-                quote + " · " + text,
-                () => {
-                  d.comments.splice(i, 1);
-                  change();
-                },
-              ]),
-            )
-          : toast("Нет комментариев"),
-      ),
+      big("comment", "Комментарий", "comment", addComment),
+      big("comments", "Комментарии", "book", () => openCommentsPanel(d, change)),
       big("track", "Запись правок", "doc", track),
       big("spell", "Орфография Android", "find", () => {
         const e = $(".paper");

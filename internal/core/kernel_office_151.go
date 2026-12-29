@@ -19,55 +19,135 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 )
 
 // ==================== LUMA OS 1.5.1 (CARBON) NATIVE ZERO-DEP OFFICE ENGINE ====================
 // Full bidirectional OOXML (.pptx, .docx, .xlsx) + ODF (.odp, .odt, .ods) + CSV/TSV/MD/HTML/RTF/TXT/JSON
 // Built purely with Go stdlib archive/zip + encoding/xml — zero external dependencies, 100% offline!
 
+type OfficeSlideChartPoint struct {
+	Label string  `json:"label"`
+	Value float64 `json:"value"`
+}
+
 type OfficeSlideElement struct {
-	ID       string     `json:"id"`
-	Type     string     `json:"type"` // text | image | shape | table
-	X        float64    `json:"x"`    // percentage 0..100
-	Y        float64    `json:"y"`
-	W        float64    `json:"w"`
-	H        float64    `json:"h"`
-	Text     string     `json:"text,omitempty"`
-	FontSize int        `json:"fontSize,omitempty"`
-	Bold     bool       `json:"bold,omitempty"`
-	Italic   bool       `json:"italic,omitempty"`
-	Align    string     `json:"align,omitempty"` // left | center | right
-	Color    string     `json:"color,omitempty"`
-	BgColor  string     `json:"bgColor,omitempty"`
-	ImageSrc string     `json:"imageSrc,omitempty"`
-	Shape    string     `json:"shape,omitempty"` // rect | rounded | circle | line
-	Rows     [][]string `json:"rows,omitempty"`
+	ID            string                  `json:"id"`
+	Type          string                  `json:"type"` // text | image | shape | table | chart
+	X             float64                 `json:"x"`    // percentage 0..100
+	Y             float64                 `json:"y"`
+	W             float64                 `json:"w"`
+	H             float64                 `json:"h"`
+	Text          string                  `json:"text,omitempty"`
+	FontSize      int                     `json:"fontSize,omitempty"`
+	Bold          bool                    `json:"bold,omitempty"`
+	Italic        bool                    `json:"italic,omitempty"`
+	Align         string                  `json:"align,omitempty"` // left | center | right
+	Color         string                  `json:"color,omitempty"`
+	BgColor       string                  `json:"bgColor,omitempty"`
+	BorderColor   string                  `json:"borderColor,omitempty"`
+	BorderWidth   float64                 `json:"borderWidth,omitempty"`
+	Opacity       float64                 `json:"opacity,omitempty"`
+	Rotate        float64                 `json:"rotate,omitempty"`
+	ImageSrc      string                  `json:"imageSrc,omitempty"`
+	Shape         string                  `json:"shape,omitempty"`
+	Rows          [][]string              `json:"rows,omitempty"`
+	ChartType     string                  `json:"chartType,omitempty"`
+	ChartTitle    string                  `json:"chartTitle,omitempty"`
+	ChartData     []OfficeSlideChartPoint `json:"chartData,omitempty"`
+	SmartArtItems []string                `json:"smartArtItems,omitempty"`
+	GroupID       string                  `json:"groupId,omitempty"`
 }
 
 type OfficeSlide struct {
-	ID         string               `json:"id"`
-	Title      string               `json:"title"`
-	Background string               `json:"background"`
-	Transition string               `json:"transition"` // fade | slide | zoom | none
-	Notes      string               `json:"notes"`
-	Elements   []OfficeSlideElement `json:"elements"`
+	ID                 string               `json:"id"`
+	Title              string               `json:"title"`
+	Background         string               `json:"background"`
+	Transition         string               `json:"transition"` // fade | slide | zoom | push | wipe | none
+	TransitionDuration float64              `json:"transitionDuration,omitempty"`
+	AutoAdvanceSec     float64              `json:"autoAdvanceSec,omitempty"`
+	Notes              string               `json:"notes"`
+	Elements           []OfficeSlideElement `json:"elements"`
+}
+
+type OfficeExcelChart struct {
+	ID         string `json:"id"`
+	Type       string `json:"type"` // bar | hbar | line | area | pie | donut | scatter | combo | histogram | radar
+	Title      string `json:"title"`
+	LabelCol   int    `json:"labelCol"`
+	ValueCol   int    `json:"valueCol"`
+	SeriesCols []int  `json:"seriesCols,omitempty"`
+	StartRow   int    `json:"startRow"`
+	EndRow     int    `json:"endRow"`
+	ShowLegend bool   `json:"showLegend,omitempty"`
+	ShowLabels bool   `json:"showLabels,omitempty"`
+}
+
+type OfficeRowGroup struct {
+	Start     int  `json:"start"`
+	End       int  `json:"end"`
+	Collapsed bool `json:"collapsed"`
 }
 
 type OfficeSheet struct {
-	Name   string              `json:"name"`
-	Cells  map[string]string   `json:"cells"`            // "A1" -> raw value or "=SUM(A1:A5)"
-	Styles map[string]CellMeta `json:"styles,omitempty"` // optional cell styling
-	Rows   int                 `json:"rows"`
-	Cols   int                 `json:"cols"`
+	Name           string              `json:"name"`
+	Cells          map[string]string   `json:"cells"`            // "A1" -> raw value or "=SUM(A1:A5)"
+	Styles         map[string]CellMeta `json:"styles,omitempty"` // optional cell styling
+	Rows           int                 `json:"rows"`
+	Cols           int                 `json:"cols"`
+	Charts         []OfficeExcelChart  `json:"charts,omitempty"`
+	ColWidths      map[int]int         `json:"col_widths,omitempty"`
+	RowHeights     map[int]int         `json:"row_heights,omitempty"`
+	FreezeHeader   bool                `json:"freeze_header,omitempty"`
+	FreezeFirstCol bool                `json:"freeze_first_col,omitempty"`
+	FreezeRows     int                 `json:"freeze_rows,omitempty"`
+	FreezeCols     int                 `json:"freeze_cols,omitempty"`
+	DefinedNames   map[string]string   `json:"defined_names,omitempty"`
+	Merges         []string            `json:"merges,omitempty"`
+	RowGroups      []OfficeRowGroup    `json:"row_groups,omitempty"`
+	TabColor       string              `json:"tab_color,omitempty"`
+}
+
+type OfficeSlideMaster struct {
+	Background       string `json:"background,omitempty"`
+	FontFamily       string `json:"fontFamily,omitempty"`
+	FooterText       string `json:"footerText,omitempty"`
+	ShowSlideNumbers bool   `json:"showSlideNumbers,omitempty"`
 }
 
 type CellMeta struct {
-	Bold   bool   `json:"bold,omitempty"`
-	Italic bool   `json:"italic,omitempty"`
-	Align  string `json:"align,omitempty"`
-	Bg     string `json:"bg,omitempty"`
-	Color  string `json:"color,omitempty"`
-	Format string `json:"format,omitempty"` // text | number | currency | percent
+	Bold           bool     `json:"bold,omitempty"`
+	Italic         bool     `json:"italic,omitempty"`
+	Underline      bool     `json:"underline,omitempty"`
+	Strike         bool     `json:"strike,omitempty"`
+	FontFamily     string   `json:"fontFamily,omitempty"`
+	FontSize       int      `json:"fontSize,omitempty"`
+	Align          string   `json:"align,omitempty"`
+	Bg             string   `json:"bg,omitempty"`
+	Color          string   `json:"color,omitempty"`
+	Border         string   `json:"border,omitempty"` // none | all | thin | thick | bottom | outer
+	Format         string   `json:"format,omitempty"` // general | text | number | currency | usd | eur | percent | date
+	Wrap           bool     `json:"wrap,omitempty"`
+	Note           string   `json:"note,omitempty"`
+	ValidationList []string `json:"validationList,omitempty"`
+}
+
+type OfficeDocCommentReply struct {
+	ID     string `json:"id"`
+	Author string `json:"author"`
+	Text   string `json:"text"`
+	Time   string `json:"time"`
+}
+
+type OfficeDocComment struct {
+	ID       string                  `json:"id"`
+	Author   string                  `json:"author"`
+	Quote    string                  `json:"quote,omitempty"`
+	Text     string                  `json:"text"`
+	Time     string                  `json:"time"`
+	Resolved bool                    `json:"resolved,omitempty"`
+	Replies  []OfficeDocCommentReply `json:"replies,omitempty"`
 }
 
 type OfficeImportResponse struct {
@@ -85,15 +165,24 @@ type OfficeImportResponse struct {
 }
 
 type OfficeExportRequest struct {
-	Kind       string        `json:"kind"`   // docs | sheets | slides
-	Format     string        `json:"format"` // pptx | docx | xlsx | html | md | csv | tsv | rtf | txt | json
-	FileName   string        `json:"file_name"`
-	Title      string        `json:"title"`
-	DocHTML    string        `json:"doc_html,omitempty"`
-	DocText    string        `json:"doc_text,omitempty"`
-	Sheets     []OfficeSheet `json:"sheets,omitempty"`
-	Slides     []OfficeSlide `json:"slides,omitempty"`
-	SaveToDisk string        `json:"save_to_disk,omitempty"`
+	Kind        string             `json:"kind"`   // docs | sheets | slides
+	Format      string             `json:"format"` // pptx | docx | xlsx | html | md | csv | tsv | rtf | txt | json
+	FileName    string             `json:"file_name"`
+	Title       string             `json:"title"`
+	DocHTML     string             `json:"doc_html,omitempty"`
+	DocText     string             `json:"doc_text,omitempty"`
+	Sheets      []OfficeSheet      `json:"sheets,omitempty"`
+	Slides      []OfficeSlide      `json:"slides,omitempty"`
+	SaveToDisk  string             `json:"save_to_disk,omitempty"`
+	PageSize    string             `json:"page_size,omitempty"`
+	Orientation string             `json:"orientation,omitempty"`
+	Margins     string             `json:"margins,omitempty"`
+	HeaderText  string             `json:"header_text,omitempty"`
+	FooterText  string             `json:"footer_text,omitempty"`
+	Watermark   string             `json:"watermark,omitempty"`
+	DocComments []OfficeDocComment `json:"doc_comments,omitempty"`
+	Footnotes   []string           `json:"footnotes,omitempty"`
+	SlideMaster *OfficeSlideMaster `json:"slide_master,omitempty"`
 }
 
 type OfficeExportResponse struct {
@@ -1914,28 +2003,57 @@ func parseXLSXBytes(raw []byte) ([]OfficeSheet, []string, error) {
 		path string
 	}
 	var refs []sheetRef
+	wbDefinedNames := map[string]string{}
 	if wbData, ok := files["xl/workbook.xml"]; ok {
 		wbRels := parseRelsXML(files["xl/_rels/workbook.xml.rels"])
 		dec := xml.NewDecoder(bytes.NewReader(wbData))
+		inDefName := false
+		curDefName := ""
+		var defBuf strings.Builder
 		for {
 			tok, err := dec.Token()
 			if err != nil {
 				break
 			}
-			if se, ok := tok.(xml.StartElement); ok && se.Name.Local == "sheet" {
-				var name, rid string
-				for _, a := range se.Attr {
-					if a.Name.Local == "name" {
-						name = a.Value
+			switch se := tok.(type) {
+			case xml.StartElement:
+				if se.Name.Local == "sheet" {
+					var name, rid string
+					for _, a := range se.Attr {
+						if a.Name.Local == "name" {
+							name = a.Value
+						}
+						if a.Name.Local == "id" {
+							rid = a.Value
+						}
 					}
-					if a.Name.Local == "id" {
-						rid = a.Value
+					if target, ok2 := wbRels[rid]; ok2 {
+						p := resolveRelTarget("xl/workbook.xml", target)
+						if _, exists := files[p]; exists {
+							refs = append(refs, sheetRef{name: nonEmpty(name, "Лист"), path: p})
+						}
+					}
+				} else if se.Name.Local == "definedName" {
+					curDefName = ""
+					for _, a := range se.Attr {
+						if a.Name.Local == "name" {
+							curDefName = a.Value
+						}
+					}
+					if curDefName != "" && !strings.HasPrefix(curDefName, "_xlnm.") {
+						inDefName = true
+						defBuf.Reset()
 					}
 				}
-				if target, ok2 := wbRels[rid]; ok2 {
-					p := resolveRelTarget("xl/workbook.xml", target)
-					if _, exists := files[p]; exists {
-						refs = append(refs, sheetRef{name: nonEmpty(name, "Лист"), path: p})
+			case xml.CharData:
+				if inDefName {
+					defBuf.Write(se)
+				}
+			case xml.EndElement:
+				if se.Name.Local == "definedName" && inDefName {
+					inDefName = false
+					if val := strings.TrimSpace(defBuf.String()); val != "" {
+						wbDefinedNames[curDefName] = val
 					}
 				}
 			}
@@ -1954,11 +2072,16 @@ func parseXLSXBytes(raw []byte) ([]OfficeSheet, []string, error) {
 	}
 
 	var sheets []OfficeSheet
-	for _, ref := range refs {
+	for idx, ref := range refs {
 		sdata := files[ref.path]
 		cells := map[string]string{}
 		maxRow := 24
 		maxCol := 10
+		freezeRows, freezeCols := 0, 0
+		tabColor := ""
+		colWidths := map[int]int{}
+		rowHeights := map[int]int{}
+		var merges []string
 		dec := xml.NewDecoder(bytes.NewReader(sdata))
 
 		curRef := ""
@@ -1976,6 +2099,101 @@ func parseXLSXBytes(raw []byte) ([]OfficeSheet, []string, error) {
 			switch t := tok.(type) {
 			case xml.StartElement:
 				switch t.Name.Local {
+				case "col":
+					var minC, maxC int
+					var wVal float64
+					for _, a := range t.Attr {
+						switch a.Name.Local {
+						case "min":
+							if n, err := strconv.Atoi(strings.TrimSpace(a.Value)); err == nil {
+								minC = n
+							}
+						case "max":
+							if n, err := strconv.Atoi(strings.TrimSpace(a.Value)); err == nil {
+								maxC = n
+							}
+						case "width":
+							if wf, err := strconv.ParseFloat(strings.TrimSpace(a.Value), 64); err == nil {
+								wVal = wf
+							}
+						}
+					}
+					if minC >= 1 && maxC >= minC && wVal > 0 {
+						px := int(math.Round(wVal * 7.0))
+						if px < 36 {
+							px = 36
+						} else if px > 600 {
+							px = 600
+						}
+						if maxC > 200 {
+							maxC = 200
+						}
+						for c := minC - 1; c <= maxC-1; c++ {
+							colWidths[c] = px
+						}
+					}
+				case "row":
+					var rNum int
+					var htVal float64
+					for _, a := range t.Attr {
+						switch a.Name.Local {
+						case "r":
+							if n, err := strconv.Atoi(strings.TrimSpace(a.Value)); err == nil {
+								rNum = n
+							}
+						case "ht":
+							if hf, err := strconv.ParseFloat(strings.TrimSpace(a.Value), 64); err == nil {
+								htVal = hf
+							}
+						}
+					}
+					if rNum >= 1 && htVal > 0 {
+						px := int(math.Round(htVal / 0.75))
+						if px < 18 {
+							px = 18
+						} else if px > 400 {
+							px = 400
+						}
+						rowHeights[rNum-1] = px
+					}
+				case "tabColor":
+					for _, a := range t.Attr {
+						if a.Name.Local == "rgb" && len(a.Value) >= 6 {
+							rgb := a.Value
+							if len(rgb) == 8 {
+								rgb = rgb[2:]
+							}
+							if hex := cleanHex6(rgb); hex != "" {
+								tabColor = "#" + hex
+							}
+						}
+					}
+				case "mergeCell":
+					for _, a := range t.Attr {
+						if a.Name.Local == "ref" && strings.TrimSpace(a.Value) != "" {
+							merges = append(merges, strings.TrimSpace(a.Value))
+						}
+					}
+				case "pane":
+					var state, xs, ys string
+					for _, a := range t.Attr {
+						switch a.Name.Local {
+						case "state":
+							state = a.Value
+						case "xSplit":
+							xs = a.Value
+						case "ySplit":
+							ys = a.Value
+						}
+					}
+					if state == "frozen" {
+						if xf, err := strconv.ParseFloat(xs, 64); err == nil && xf > 0 {
+							freezeCols = int(math.Round(xf))
+						}
+						if yf, err := strconv.ParseFloat(ys, 64); err == nil && yf > 0 {
+							freezeRows = int(math.Round(yf))
+						}
+					}
 				case "c":
 					curRef = ""
 					curType = ""
@@ -2047,14 +2265,183 @@ func parseXLSXBytes(raw []byte) ([]OfficeSheet, []string, error) {
 				}
 			}
 		}
-		sheets = append(sheets, OfficeSheet{
-			Name:  ref.name,
-			Cells: cells,
-			Rows:  maxRow,
-			Cols:  maxCol,
-		})
+
+		// Parse worksheet relationships for comments and embedded charts
+		styles := map[string]CellMeta{}
+		var parsedCharts []OfficeExcelChart
+		shRelPath := path.Dir(ref.path) + "/_rels/" + path.Base(ref.path) + ".rels"
+		if relBytes, ok := files[shRelPath]; ok {
+			shRels := parseRelsXML(relBytes)
+			for _, target := range shRels {
+				resolved := resolveRelTarget(ref.path, target)
+				if strings.Contains(resolved, "comments") {
+					if cBytes, ok := files[resolved]; ok {
+						for refCell, txt := range parseXLSXCommentsXML(cBytes) {
+							m := styles[refCell]
+							m.Note = txt
+							styles[refCell] = m
+						}
+					}
+				} else if strings.Contains(resolved, "drawing") {
+					drRelPath := path.Dir(resolved) + "/_rels/" + path.Base(resolved) + ".rels"
+					if drRelBytes, ok := files[drRelPath]; ok {
+						drRels := parseRelsXML(drRelBytes)
+						var drKeys []string
+						for rk := range drRels {
+							drKeys = append(drKeys, rk)
+						}
+						sort.Strings(drKeys)
+						for ci, rk := range drKeys {
+							chPath := resolveRelTarget(resolved, drRels[rk])
+							if chBytes, ok := files[chPath]; ok && strings.Contains(chPath, "chart") {
+								if ch, ok := parseXLSXChartXML(chBytes, ci); ok {
+									parsedCharts = append(parsedCharts, ch)
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+
+		sh := OfficeSheet{
+			Name:           ref.name,
+			Cells:          cells,
+			Styles:         styles,
+			Rows:           maxRow,
+			Cols:           maxCol,
+			FreezeRows:     freezeRows,
+			FreezeCols:     freezeCols,
+			FreezeHeader:   freezeRows >= 1,
+			FreezeFirstCol: freezeCols >= 1,
+			TabColor:       tabColor,
+			Merges:         merges,
+			Charts:         parsedCharts,
+		}
+		if len(colWidths) > 0 {
+			sh.ColWidths = colWidths
+		}
+		if len(rowHeights) > 0 {
+			sh.RowHeights = rowHeights
+		}
+		if idx == 0 && len(wbDefinedNames) > 0 {
+			sh.DefinedNames = wbDefinedNames
+		}
+		sheets = append(sheets, sh)
 	}
 	return sheets, nil, nil
+}
+
+func parseXLSXCommentsXML(data []byte) map[string]string {
+	out := map[string]string{}
+	dec := xml.NewDecoder(bytes.NewReader(data))
+	curRef := ""
+	inText := false
+	var buf strings.Builder
+	for {
+		tok, err := dec.Token()
+		if err != nil {
+			break
+		}
+		switch t := tok.(type) {
+		case xml.StartElement:
+			if t.Name.Local == "comment" {
+				curRef = ""
+				buf.Reset()
+				for _, a := range t.Attr {
+					if a.Name.Local == "ref" {
+						curRef = strings.ToUpper(a.Value)
+					}
+				}
+			} else if t.Name.Local == "t" && curRef != "" {
+				inText = true
+			}
+		case xml.CharData:
+			if inText {
+				buf.Write(t)
+			}
+		case xml.EndElement:
+			if t.Name.Local == "t" {
+				inText = false
+			} else if t.Name.Local == "comment" && curRef != "" {
+				if txt := strings.TrimSpace(buf.String()); txt != "" {
+					out[curRef] = txt
+				}
+				curRef = ""
+			}
+		}
+	}
+	return out
+}
+
+var xlsxRangeRefRe = regexp.MustCompile(`!\$?([A-Za-z]{1,3})\$?(\d+):\$?[A-Za-z]{1,3}\$?(\d+)`)
+
+func parseXLSXChartXML(data []byte, idx int) (OfficeExcelChart, bool) {
+	s := string(data)
+	chType := "bar"
+	switch {
+	case strings.Contains(s, "<c:lineChart"):
+		chType = "line"
+	case strings.Contains(s, "<c:areaChart"):
+		chType = "area"
+	case strings.Contains(s, "<c:pieChart"):
+		chType = "pie"
+	case strings.Contains(s, "<c:doughnutChart"):
+		chType = "donut"
+	case strings.Contains(s, "<c:scatterChart"):
+		chType = "scatter"
+	case strings.Contains(s, "<c:radarChart"):
+		chType = "radar"
+	case strings.Contains(s, `<c:barDir val="bar"`):
+		chType = "hbar"
+	}
+	title := fmt.Sprintf("Диаграмма %d", idx+1)
+	if tm := regexp.MustCompile(`<c:title>[\s\S]*?<a:t[^>]*>([^<]+)</a:t>`).FindStringSubmatch(s); len(tm) == 2 {
+		title = html.UnescapeString(tm[1])
+	}
+	labelCol := 0
+	var serCols []int
+	startRow, endRow := 2, 5
+	gotCat := false
+	for _, sm := range regexp.MustCompile(`<c:ser>([\s\S]*?)</c:ser>`).FindAllStringSubmatch(s, -1) {
+		body := sm[1]
+		if !gotCat {
+			if cm := regexp.MustCompile(`<c:(?:cat|xVal)>[\s\S]*?<c:f>([^<]+)</c:f>`).FindStringSubmatch(body); len(cm) == 2 {
+				if rm := xlsxRangeRefRe.FindStringSubmatch(html.UnescapeString(cm[1])); len(rm) == 4 {
+					lc, r1 := parseCellCoord(rm[1] + rm[2])
+					_, r2 := parseCellCoord(rm[1] + rm[3])
+					labelCol = lc
+					startRow, endRow = r1+1, r2+1
+					gotCat = true
+				}
+			}
+		}
+		if vm := regexp.MustCompile(`<c:(?:val|yVal)>[\s\S]*?<c:f>([^<]+)</c:f>`).FindStringSubmatch(body); len(vm) == 2 {
+			if rm := xlsxRangeRefRe.FindStringSubmatch(html.UnescapeString(vm[1])); len(rm) == 4 {
+				vc, r1 := parseCellCoord(rm[1] + rm[2])
+				_, r2 := parseCellCoord(rm[1] + rm[3])
+				serCols = append(serCols, vc)
+				if !gotCat {
+					startRow, endRow = r1+1, r2+1
+				}
+			}
+		}
+	}
+	if len(serCols) == 0 {
+		return OfficeExcelChart{}, false
+	}
+	return OfficeExcelChart{
+		ID:         fmt.Sprintf("ch_imp_%d", idx+1),
+		Type:       chType,
+		Title:      title,
+		LabelCol:   labelCol,
+		ValueCol:   serCols[0],
+		SeriesCols: serCols,
+		StartRow:   startRow,
+		EndRow:     endRow,
+		ShowLegend: strings.Contains(s, "<c:legend"),
+		ShowLabels: strings.Contains(s, "<c:dLbls"),
+	}, true
 }
 
 func parseODSBytes(raw []byte) ([]OfficeSheet, error) {
@@ -2138,8 +2525,46 @@ func parseODSBytes(raw []byte) ([]OfficeSheet, error) {
 	return sheets, nil
 }
 
+var cp1251Table = [128]rune{
+	0x0402, 0x0403, 0x201A, 0x0453, 0x201E, 0x2026, 0x2020, 0x2021, 0x20AC, 0x2030, 0x0409, 0x2039, 0x040A, 0x040C, 0x040B, 0x040F,
+	0x0452, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2013, 0x2014, 0x0098, 0x2122, 0x0459, 0x203A, 0x045A, 0x045C, 0x045B, 0x045F,
+	0x00A0, 0x040E, 0x045E, 0x0408, 0x00A4, 0x0490, 0x00A6, 0x00A7, 0x0401, 0x00A9, 0x0404, 0x00AB, 0x00AC, 0x00AD, 0x00AE, 0x0407,
+	0x00B0, 0x00B1, 0x0406, 0x0456, 0x0491, 0x00B5, 0x00B6, 0x00B7, 0x0451, 0x2116, 0x0454, 0x00BB, 0x0458, 0x0405, 0x0455, 0x0457,
+	0x0410, 0x0411, 0x0412, 0x0413, 0x0414, 0x0415, 0x0416, 0x0417, 0x0418, 0x0419, 0x041A, 0x041B, 0x041C, 0x041D, 0x041E, 0x041F,
+	0x0420, 0x0421, 0x0422, 0x0423, 0x0424, 0x0425, 0x0426, 0x0427, 0x0428, 0x0429, 0x042A, 0x042B, 0x042C, 0x042D, 0x042E, 0x042F,
+	0x0430, 0x0431, 0x0432, 0x0433, 0x0434, 0x0435, 0x0436, 0x0437, 0x0438, 0x0439, 0x043A, 0x043B, 0x043C, 0x043D, 0x043E, 0x043F,
+	0x0440, 0x0441, 0x0442, 0x0443, 0x0444, 0x0445, 0x0446, 0x0447, 0x0448, 0x0449, 0x044A, 0x044B, 0x044C, 0x044D, 0x044E, 0x044F,
+}
+
+func decodeCP1251(raw []byte) string {
+	var b strings.Builder
+	b.Grow(len(raw) * 2)
+	for _, ch := range raw {
+		if ch < 0x80 {
+			b.WriteByte(ch)
+		} else {
+			b.WriteRune(cp1251Table[ch-0x80])
+		}
+	}
+	return b.String()
+}
+
 func parseDelimitedSheet(name string, raw []byte, delim rune) OfficeSheet {
-	r := csv.NewReader(bytes.NewReader(bytes.TrimPrefix(raw, []byte{0xEF, 0xBB, 0xBF})))
+	trimmed := bytes.TrimPrefix(raw, []byte{0xEF, 0xBB, 0xBF})
+	var text string
+	if utf8.Valid(trimmed) {
+		text = string(trimmed)
+	} else {
+		text = decodeCP1251(trimmed)
+	}
+	firstLine := text
+	if idx := strings.IndexAny(text, "\r\n"); idx >= 0 {
+		firstLine = text[:idx]
+	}
+	if delim == ',' && strings.Contains(firstLine, ";") && !strings.Contains(firstLine, ",") {
+		delim = ';'
+	}
+	r := csv.NewReader(strings.NewReader(text))
 	r.Comma = delim
 	r.FieldsPerRecord = -1
 	r.LazyQuotes = true
@@ -2236,10 +2661,14 @@ func ExportOfficeDocument(req OfficeExportRequest) OfficeExportResponse {
 
 	switch fmtExt {
 	case "pptx":
-		outBytes, err = buildPPTXBytes(nonEmpty(req.Title, stem), req.Slides)
+		reqCopy := req
+		reqCopy.Title = nonEmpty(req.Title, stem)
+		outBytes, err = buildPPTXBytesFromReq(reqCopy)
 		mime = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
 	case "docx":
-		outBytes, err = buildDOCXBytes(nonEmpty(req.Title, stem), req.DocHTML, req.DocText)
+		reqCopy := req
+		reqCopy.Title = nonEmpty(req.Title, stem)
+		outBytes, err = buildDOCXBytesFromReq(reqCopy)
 		mime = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 	case "xlsx":
 		outBytes, err = buildXLSXBytes(req.Sheets)
@@ -2294,7 +2723,92 @@ func ExportOfficeDocument(req OfficeExportRequest) OfficeExportResponse {
 
 // ==================== BUILD REAL STANDARDS-COMPLIANT .PPTX ====================
 
+func pptxShapeGeom(kind string) string {
+	switch kind {
+	case "rounded":
+		return "roundRect"
+	case "circle":
+		return "ellipse"
+	case "triangle":
+		return "triangle"
+	case "diamond":
+		return "diamond"
+	case "arrow_right":
+		return "rightArrow"
+	case "arrow_left":
+		return "leftArrow"
+	case "arrow_up":
+		return "upArrow"
+	case "arrow_down":
+		return "downArrow"
+	case "star":
+		return "star5"
+	case "heart":
+		return "heart"
+	case "pentagon":
+		return "pentagon"
+	case "hexagon":
+		return "hexagon"
+	case "callout":
+		return "wedgeRoundRectCallout"
+	case "banner":
+		return "ribbon"
+	case "badge":
+		return "star12"
+	case "cylinder":
+		return "can"
+	case "line":
+		return "line"
+	default:
+		return "rect"
+	}
+}
+
+func buildPPTXChartXML(title, chartType string, data []OfficeSlideChartPoint) string {
+	if len(data) == 0 {
+		data = []OfficeSlideChartPoint{{Label: "Q1", Value: 10}, {Label: "Q2", Value: 20}}
+	}
+	var cats, vals strings.Builder
+	for i, pt := range data {
+		cats.WriteString(fmt.Sprintf(`<c:pt idx="%d"><c:v>%s</c:v></c:pt>`, i, xmlEsc(pt.Label)))
+		vals.WriteString(fmt.Sprintf(`<c:pt idx="%d"><c:v>%s</c:v></c:pt>`, i, strconv.FormatFloat(pt.Value, 'f', -1, 64)))
+	}
+	series := fmt.Sprintf(
+		`<c:ser><c:idx val="0"/><c:order val="0"/><c:tx><c:v>%s</c:v></c:tx>`+
+			`<c:cat><c:strLit><c:ptCount val="%d"/>%s</c:strLit></c:cat>`+
+			`<c:val><c:numLit><c:formatCode>General</c:formatCode><c:ptCount val="%d"/>%s</c:numLit></c:val></c:ser>`,
+		xmlEsc(nonEmpty(title, "Ряд 1")), len(data), cats.String(), len(data), vals.String(),
+	)
+	var plot string
+	switch chartType {
+	case "pie":
+		plot = `<c:pieChart><c:varyColors val="1"/>` + series + `</c:pieChart>`
+	case "line":
+		plot = `<c:lineChart><c:grouping val="standard"/>` + series + `<c:axId val="1"/><c:axId val="2"/></c:lineChart>` +
+			`<c:catAx><c:axId val="1"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:axPos val="b"/><c:crossAx val="2"/></c:catAx>` +
+			`<c:valAx><c:axId val="2"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:axPos val="l"/><c:crossAx val="1"/></c:valAx>`
+	default:
+		plot = `<c:barChart><c:barDir val="col"/><c:grouping val="clustered"/>` + series + `<c:axId val="1"/><c:axId val="2"/></c:barChart>` +
+			`<c:catAx><c:axId val="1"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:axPos val="b"/><c:crossAx val="2"/></c:catAx>` +
+			`<c:valAx><c:axId val="2"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:axPos val="l"/><c:crossAx val="1"/></c:valAx>`
+	}
+	titleXML := ""
+	if strings.TrimSpace(title) != "" {
+		titleXML = fmt.Sprintf(`<c:title><c:tx><c:rich><a:bodyPr/><a:lstStyle/><a:p><a:r><a:rPr lang="ru-RU"/><a:t>%s</a:t></a:r></a:p></c:rich></c:tx><c:overlay val="0"/></c:title>`, xmlEsc(title))
+	}
+	return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
+		`<c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">` +
+		`<c:chart>` + titleXML + `<c:plotArea><c:layout/>` + plot + `</c:plotArea>` +
+		`<c:legend><c:legendPos val="b"/></c:legend></c:chart></c:chartSpace>`
+}
+
 func buildPPTXBytes(title string, slides []OfficeSlide) ([]byte, error) {
+	return buildPPTXBytesFromReq(OfficeExportRequest{Title: title, Slides: slides})
+}
+
+func buildPPTXBytesFromReq(req OfficeExportRequest) ([]byte, error) {
+	title := req.Title
+	slides := req.Slides
 	if len(slides) == 0 {
 		slides = []OfficeSlide{{
 			ID: "sl_1", Title: title, Background: "#0f172a",
@@ -2323,6 +2837,8 @@ func buildPPTXBytes(title string, slides []OfficeSlide) ([]byte, error) {
 	var presSlideList strings.Builder
 	var presRels strings.Builder
 	mediaIdx := 0
+	chartIdx := 0
+	notesIdx := 0
 	mediaExts := map[string]string{}
 
 	for i, sl := range slides {
@@ -2340,8 +2856,12 @@ func buildPPTXBytes(title string, slides []OfficeSlide) ([]byte, error) {
 		for _, el := range sl.Elements {
 			xEmu := int64(el.X / 100.0 * slideW)
 			yEmu := int64(el.Y / 100.0 * slideH)
-			wEmu := int64(maxFloat(el.W, 8) / 100.0 * slideW)
-			hEmu := int64(maxFloat(el.H, 6) / 100.0 * slideH)
+			wEmu := int64(maxFloat(el.W, 4) / 100.0 * slideW)
+			hEmu := int64(maxFloat(el.H, 2) / 100.0 * slideH)
+			rotAttr := ""
+			if el.Rotate != 0 {
+				rotAttr = fmt.Sprintf(` rot="%d"`, int(math.Round(el.Rotate*60000)))
+			}
 
 			if el.Type == "image" && strings.HasPrefix(el.ImageSrc, "data:image/") {
 				parts := strings.SplitN(el.ImageSrc, ",", 2)
@@ -2368,11 +2888,31 @@ func buildPPTXBytes(title string, slides []OfficeSlide) ([]byte, error) {
 						spTree.WriteString(fmt.Sprintf(
 							`<p:pic><p:nvPicPr><p:cNvPr id="%d" name="Picture %d"/><p:cNvPicPr/><p:nvPr/></p:nvPicPr>`+
 								`<p:blipFill><a:blip r:embed="%s"/><a:stretch><a:fillRect/></a:stretch></p:blipFill>`+
-								`<p:spPr><a:xfrm><a:off x="%d" y="%d"/><a:ext cx="%d" cy="%d"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>`,
-							shapeId, shapeId, rid, xEmu, yEmu, wEmu, hEmu,
+								`<p:spPr><a:xfrm%s><a:off x="%d" y="%d"/><a:ext cx="%d" cy="%d"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>`,
+							shapeId, shapeId, rid, rotAttr, xEmu, yEmu, wEmu, hEmu,
 						))
 					}
 				}
+				continue
+			}
+
+			if el.Type == "chart" && len(el.ChartData) > 0 {
+				chartIdx++
+				cName := fmt.Sprintf("chart%d.xml", chartIdx)
+				_ = addFile("ppt/charts/"+cName, []byte(buildPPTXChartXML(el.ChartTitle, el.ChartType, el.ChartData)))
+				ctOverrides.WriteString(fmt.Sprintf(`<Override PartName="/ppt/charts/%s" ContentType="application/vnd.openxmlformats-officedocument.drawingml.chart+xml"/>`, cName))
+				rid := fmt.Sprintf("rId%d", relSeq)
+				relSeq++
+				slRels.WriteString(fmt.Sprintf(`<Relationship Id="%s" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/chart" Target="../charts/%s"/>`, rid, cName))
+				shapeId++
+				spTree.WriteString(fmt.Sprintf(
+					`<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="%d" name="Chart %d"/><p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr>`+
+						`<p:xfrm><a:off x="%d" y="%d"/><a:ext cx="%d" cy="%d"/></p:xfrm>`+
+						`<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/chart">`+
+						`<c:chart xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:id="%s"/>`+
+						`</a:graphicData></a:graphic></p:graphicFrame>`,
+					shapeId, shapeId, xEmu, yEmu, wEmu, hEmu, rid,
+				))
 				continue
 			}
 
@@ -2384,20 +2924,27 @@ func buildPPTXBytes(title string, slides []OfficeSlide) ([]byte, error) {
 				}
 				colW := wEmu / int64(cols)
 				rowH := hEmu / int64(len(el.Rows))
+				hdrHex := nonEmpty(cleanHex6(el.BgColor), "B7472A")
 				var tbl strings.Builder
 				tbl.WriteString(`<a:tbl><a:tblPr firstRow="1" bandRow="1"/><a:tblGrid>`)
 				for c := 0; c < cols; c++ {
 					tbl.WriteString(fmt.Sprintf(`<a:gridCol w="%d"/>`, colW))
 				}
 				tbl.WriteString(`</a:tblGrid>`)
-				for _, r := range el.Rows {
+				for ri, r := range el.Rows {
 					tbl.WriteString(fmt.Sprintf(`<a:tr h="%d">`, rowH))
 					for c := 0; c < cols; c++ {
 						cellTxt := ""
 						if c < len(r) {
 							cellTxt = r[c]
 						}
-						tbl.WriteString(fmt.Sprintf(`<a:tc><a:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:rPr lang="ru-RU" sz="1400"><a:solidFill><a:srgbClr val="F8FAFC"/></a:solidFill></a:rPr><a:t>%s</a:t></a:r></a:p></a:txBody><a:tcPr/></a:tc>`, xmlEsc(cellTxt)))
+						txtClr := "1E293B"
+						tcPr := `<a:tcPr><a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill></a:tcPr>`
+						if ri == 0 {
+							txtClr = "FFFFFF"
+							tcPr = fmt.Sprintf(`<a:tcPr><a:solidFill><a:srgbClr val="%s"/></a:solidFill></a:tcPr>`, hdrHex)
+						}
+						tbl.WriteString(fmt.Sprintf(`<a:tc><a:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:rPr lang="ru-RU" sz="1400"><a:solidFill><a:srgbClr val="%s"/></a:solidFill></a:rPr><a:t>%s</a:t></a:r></a:p></a:txBody>%s</a:tc>`, txtClr, xmlEsc(cellTxt), tcPr))
 					}
 					tbl.WriteString(`</a:tr>`)
 				}
@@ -2411,17 +2958,26 @@ func buildPPTXBytes(title string, slides []OfficeSlide) ([]byte, error) {
 				continue
 			}
 
-			// Text or Shape box
+			// Text or Shape box (18 prstGeom shapes + SmartArt text fallback)
 			shapeId++
-			geom := "rect"
-			if el.Shape == "rounded" {
-				geom = "roundRect"
-			} else if el.Shape == "circle" {
-				geom = "ellipse"
+			geom := pptxShapeGeom(el.Shape)
+			alphaXML := ""
+			if el.Opacity > 0 && el.Opacity < 0.999 {
+				alphaXML = fmt.Sprintf(`<a:alpha val="%d"/>`, int(math.Round(clampRange(el.Opacity, 0.05, 1)*100000)))
 			}
 			fillXML := `<a:noFill/>`
-			if hex6 := cleanHex6(el.BgColor); hex6 != "" {
-				fillXML = fmt.Sprintf(`<a:solidFill><a:srgbClr val="%s"/></a:solidFill>`, hex6)
+			if el.Shape != "line" {
+				if hex6 := cleanHex6(el.BgColor); hex6 != "" {
+					fillXML = fmt.Sprintf(`<a:solidFill><a:srgbClr val="%s">%s</a:srgbClr></a:solidFill>`, hex6, alphaXML)
+				}
+			}
+			lnXML := ""
+			if bHex := cleanHex6(el.BorderColor); bHex != "" {
+				wPt := maxFloat(el.BorderWidth, 1)
+				lnXML = fmt.Sprintf(`<a:ln w="%d"><a:solidFill><a:srgbClr val="%s"/></a:solidFill></a:ln>`, int(math.Round(wPt*12700)), bHex)
+			} else if el.Shape == "line" {
+				lHex := nonEmpty(cleanHex6(el.BgColor), nonEmpty(cleanHex6(el.Color), "B7472A"))
+				lnXML = fmt.Sprintf(`<a:ln w="28575"><a:solidFill><a:srgbClr val="%s">%s</a:srgbClr></a:solidFill></a:ln>`, lHex, alphaXML)
 			}
 			textHex := nonEmpty(cleanHex6(el.Color), "F8FAFC")
 			fontSz := el.FontSize
@@ -2434,17 +2990,14 @@ func buildPPTXBytes(title string, slides []OfficeSlide) ([]byte, error) {
 			} else if el.Align == "right" {
 				algn = "r"
 			}
-			bAttr := "0"
-			if el.Bold {
-				bAttr = "1"
-			}
-			iAttr := "0"
-			if el.Italic {
-				iAttr = "1"
+			bAttr := boolStr(el.Bold, "1", "0")
+			iAttr := boolStr(el.Italic, "1", "0")
+			rawText := el.Text
+			if rawText == "" && len(el.SmartArtItems) > 0 {
+				rawText = strings.Join(el.SmartArtItems, "\n→ ")
 			}
 			var paras strings.Builder
-			lines := strings.Split(el.Text, "\n")
-			for _, ln := range lines {
+			for _, ln := range strings.Split(rawText, "\n") {
 				paras.WriteString(fmt.Sprintf(
 					`<a:p><a:pPr algn="%s"/><a:r><a:rPr lang="ru-RU" sz="%d" b="%s" i="%s"><a:solidFill><a:srgbClr val="%s"/></a:solidFill></a:rPr><a:t>%s</a:t></a:r></a:p>`,
 					algn, fontSz*100, bAttr, iAttr, textHex, xmlEsc(ln),
@@ -2452,10 +3005,71 @@ func buildPPTXBytes(title string, slides []OfficeSlide) ([]byte, error) {
 			}
 			spTree.WriteString(fmt.Sprintf(
 				`<p:sp><p:nvSpPr><p:cNvPr id="%d" name="Box %d"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr>`+
-					`<p:spPr><a:xfrm><a:off x="%d" y="%d"/><a:ext cx="%d" cy="%d"/></a:xfrm><a:prstGeom prst="%s"><a:avLst/></a:prstGeom>%s</p:spPr>`+
+					`<p:spPr><a:xfrm%s><a:off x="%d" y="%d"/><a:ext cx="%d" cy="%d"/></a:xfrm><a:prstGeom prst="%s"><a:avLst/></a:prstGeom>%s%s</p:spPr>`+
 					`<p:txBody><a:bodyPr wrap="square"/><a:lstStyle/>%s</p:txBody></p:sp>`,
-				shapeId, shapeId, xEmu, yEmu, wEmu, hEmu, geom, fillXML, paras.String(),
+				shapeId, shapeId, rotAttr, xEmu, yEmu, wEmu, hEmu, geom, fillXML, lnXML, paras.String(),
 			))
+		}
+
+		if req.SlideMaster != nil && (strings.TrimSpace(req.SlideMaster.FooterText) != "" || req.SlideMaster.ShowSlideNumbers) {
+			parts := []string{}
+			if ft := strings.TrimSpace(req.SlideMaster.FooterText); ft != "" {
+				parts = append(parts, ft)
+			}
+			if req.SlideMaster.ShowSlideNumbers {
+				parts = append(parts, fmt.Sprintf("%d / %d", sNum, len(slides)))
+			}
+			footerTxt := strings.Join(parts, "  ·  ")
+			ftColor := "CBD5E1"
+			if isLightHex(sl.Background) {
+				ftColor = "475569"
+			}
+			shapeId++
+			spTree.WriteString(fmt.Sprintf(
+				`<p:sp><p:nvSpPr><p:cNvPr id="%d" name="SlideFooter %d"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr>`+
+					`<p:spPr><a:xfrm><a:off x="%d" y="%d"/><a:ext cx="%d" cy="%d"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/></p:spPr>`+
+					`<p:txBody><a:bodyPr wrap="square"/><a:lstStyle/><a:p><a:pPr algn="r"/><a:r><a:rPr lang="ru-RU" sz="1000"><a:solidFill><a:srgbClr val="%s"/></a:solidFill></a:rPr><a:t>%s</a:t></a:r></a:p></p:txBody></p:sp>`,
+				shapeId, shapeId, int64(0.04*slideW), int64(0.92*slideH), int64(0.92*slideW), int64(0.06*slideH), ftColor, xmlEsc(footerTxt),
+			))
+		}
+
+		if strings.TrimSpace(sl.Notes) != "" {
+			notesIdx++
+			nName := fmt.Sprintf("notesSlide%d.xml", notesIdx)
+			notesXML := fmt.Sprintf(
+				`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>`+
+					`<p:notes xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main">`+
+					`<p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/>`+
+					`<p:sp><p:nvSpPr><p:cNvPr id="2" name="Notes"/><p:cNvSpPr/><p:nvPr><p:ph type="body"/></p:nvPr></p:nvSpPr><p:spPr/>`+
+					`<p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:rPr lang="ru-RU"/><a:t>%s</a:t></a:r></a:p></p:txBody></p:sp>`+
+					`</p:spTree></p:cSld></p:notes>`,
+				xmlEsc(sl.Notes),
+			)
+			_ = addFile("ppt/notesSlides/"+nName, []byte(notesXML))
+			ctOverrides.WriteString(fmt.Sprintf(`<Override PartName="/ppt/notesSlides/%s" ContentType="application/vnd.openxmlformats-officedocument.presentationml.notesSlide+xml"/>`, nName))
+			rid := fmt.Sprintf("rId%d", relSeq)
+			relSeq++
+			slRels.WriteString(fmt.Sprintf(`<Relationship Id="%s" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/notesSlide" Target="../notesSlides/%s"/>`, rid, nName))
+		}
+
+		transitionXML := ""
+		if (sl.Transition != "" && sl.Transition != "none") || sl.AutoAdvanceSec > 0 {
+			advAttr := ""
+			if sl.AutoAdvanceSec > 0 {
+				advAttr = fmt.Sprintf(` advTm="%d"`, int(math.Round(sl.AutoAdvanceSec*1000)))
+			}
+			eff := ""
+			switch sl.Transition {
+			case "fade", "morph", "flash":
+				eff = "<p:fade/>"
+			case "push", "slide", "flip":
+				eff = `<p:push dir="l"/>`
+			case "wipe", "blinds":
+				eff = `<p:wipe dir="r"/>`
+			case "zoom":
+				eff = `<p:zoom/>`
+			}
+			transitionXML = fmt.Sprintf(`<p:transition spd="fast" advClick="1"%s>%s</p:transition>`, advAttr, eff)
 		}
 
 		bgHex := nonEmpty(cleanHex6(sl.Background), "0F172A")
@@ -2465,8 +3079,8 @@ func buildPPTXBytes(title string, slides []OfficeSlide) ([]byte, error) {
 				`<p:cSld><p:bg><p:bgPr><a:solidFill><a:srgbClr val="%s"/></a:solidFill><a:effectLst/></p:bgPr></p:bg>`+
 				`<p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>`+
 				`<p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/><a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr>`+
-				`%s</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>`,
-			bgHex, spTree.String(),
+				`%s</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr>%s</p:sld>`,
+			bgHex, spTree.String(), transitionXML,
 		)
 		if err := addFile(fmt.Sprintf("ppt/slides/slide%d.xml", sNum), []byte(slideXML)); err != nil {
 			return nil, err
@@ -2546,94 +3160,521 @@ func buildPPTXBytes(title string, slides []OfficeSlide) ([]byte, error) {
 
 // ==================== BUILD REAL STANDARDS-COMPLIANT .DOCX ====================
 
-var htmlBlockSplitRe = regexp.MustCompile(`(?is)<(h1|h2|h3|p|li|div|blockquote)[^>]*>(.*?)</(?:h1|h2|h3|p|li|div|blockquote)>`)
-var htmlTagStripRe = regexp.MustCompile(`<[^>]+>`)
+var (
+	htmlBlockSeqRe = regexp.MustCompile(`(?is)<table[^>]*>.*?</table>|<hr[^>]*>|<img[^>]*>|<(h1|h2|h3|p|li|blockquote|pre|div)[^>]*>.*?</(?:h1|h2|h3|p|li|blockquote|pre|div)>`)
+	htmlTableRowRe = regexp.MustCompile(`(?is)<tr[^>]*>(.*?)</tr>`)
+	htmlTableCelRe = regexp.MustCompile(`(?is)<(th|td)([^>]*)>(.*?)</(?:th|td)>`)
+	htmlImgSrcRe   = regexp.MustCompile(`(?is)src=["']([^"']+)["']`)
+	htmlStyleClrRe = regexp.MustCompile(`(?i)(?:^|[;"'\s])color\s*:\s*([^;"']+)`)
+	htmlStyleBgRe  = regexp.MustCompile(`(?i)(?:^|[;"'\s])background(?:-color)?\s*:\s*([^;"']+)`)
+	htmlInlineTok  = regexp.MustCompile(`(?is)<(/?)(strong|b|em|i|u|s|del|ins|br|span|a|sup)\b([^>]*)>|([^<]+)|<[^>]+>`)
+	htmlTagStripRe = regexp.MustCompile(`<[^>]+>`)
+)
+
+var htmlHrefAttrRe = regexp.MustCompile(`(?i)\bhref\s*=\s*["']([^"']+)["']`)
+var htmlFootnoteAttrRe = regexp.MustCompile(`(?i)\bdata-footnote\s*=\s*["']([^"']*)["']`)
+
+type docxRichCtx struct {
+	nextRelID  func() string
+	addLinkRel func(rid, url string)
+	addFn      func(text string) int
+	revSeq     int
+}
+
+func docxInlineRuns(rawInner string, baseSz string, forceBold bool) string {
+	return docxInlineRunsRich(rawInner, baseSz, forceBold, nil)
+}
+
+func docxInlineRunsRich(rawInner string, baseSz string, forceBold bool, rctx *docxRichCtx) string {
+	var out strings.Builder
+	bold, italic, underline, strike, isIns, isDel := 0, 0, 0, 0, 0, 0
+	if forceBold {
+		bold = 1
+	}
+	var colorStack []string
+	var bgStack []string
+	linkRID := ""
+	linkOpen := false
+	insOpen := false
+	delOpen := false
+	supFnText := ""
+	supOpen := false
+	pushStyle := func(attrs string) {
+		c, bg := "", ""
+		if m := htmlStyleClrRe.FindStringSubmatch(attrs); len(m) == 2 {
+			c = cleanHex6(m[1])
+		}
+		if m := htmlStyleBgRe.FindStringSubmatch(attrs); len(m) == 2 {
+			bg = cleanHex6(m[1])
+		}
+		colorStack = append(colorStack, c)
+		bgStack = append(bgStack, bg)
+	}
+	curColor := func() string {
+		for i := len(colorStack) - 1; i >= 0; i-- {
+			if colorStack[i] != "" {
+				return colorStack[i]
+			}
+		}
+		return ""
+	}
+	curBg := func() string {
+		for i := len(bgStack) - 1; i >= 0; i-- {
+			if bgStack[i] != "" {
+				return bgStack[i]
+			}
+		}
+		return ""
+	}
+	emitText := func(txt string) {
+		if txt == "" {
+			return
+		}
+		if supOpen && supFnText != "" {
+			return
+		}
+		var rPr strings.Builder
+		rPr.WriteString(fmt.Sprintf(`<w:rPr><w:sz w:val="%s"/>`, baseSz))
+		if bold > 0 {
+			rPr.WriteString(`<w:b/>`)
+		}
+		if italic > 0 {
+			rPr.WriteString(`<w:i/>`)
+		}
+		if underline > 0 || linkOpen {
+			rPr.WriteString(`<w:u w:val="single"/>`)
+		}
+		if strike > 0 {
+			rPr.WriteString(`<w:strike/>`)
+		}
+		if clr := curColor(); clr != "" {
+			rPr.WriteString(fmt.Sprintf(`<w:color w:val="%s"/>`, clr))
+		} else if linkOpen {
+			rPr.WriteString(`<w:color w:val="185ABD"/>`)
+		} else if isDel > 0 {
+			rPr.WriteString(`<w:color w:val="B91C1C"/>`)
+		} else if isIns > 0 {
+			rPr.WriteString(`<w:color w:val="15803D"/>`)
+		}
+		if bg := curBg(); bg != "" {
+			rPr.WriteString(fmt.Sprintf(`<w:shd w:val="clear" w:fill="%s"/>`, bg))
+		}
+		rPr.WriteString(`</w:rPr>`)
+		if delOpen && rctx != nil {
+			out.WriteString(fmt.Sprintf(`<w:r>%s<w:delText xml:space="preserve">%s</w:delText></w:r>`, rPr.String(), xmlEsc(txt)))
+		} else {
+			out.WriteString(fmt.Sprintf(`<w:r>%s<w:t xml:space="preserve">%s</w:t></w:r>`, rPr.String(), xmlEsc(txt)))
+		}
+	}
+	for _, tok := range htmlInlineTok.FindAllStringSubmatch(rawInner, -1) {
+		if tok[4] != "" {
+			emitText(html.UnescapeString(tok[4]))
+			continue
+		}
+		tag := strings.ToLower(tok[2])
+		if tag == "" {
+			continue
+		}
+		closing := tok[1] == "/"
+		if tag == "br" {
+			out.WriteString(`<w:r><w:br/></w:r>`)
+			continue
+		}
+		delta := 1
+		if closing {
+			delta = -1
+		}
+		switch tag {
+		case "strong", "b":
+			bold = maxInt(0, bold+delta)
+		case "em", "i":
+			italic = maxInt(0, italic+delta)
+		case "u":
+			underline = maxInt(0, underline+delta)
+		case "s":
+			strike = maxInt(0, strike+delta)
+		case "a":
+			if !closing && rctx != nil {
+				if hm := htmlHrefAttrRe.FindStringSubmatch(tok[3]); len(hm) == 2 {
+					href := strings.TrimSpace(html.UnescapeString(hm[1]))
+					if strings.HasPrefix(href, "https://") || strings.HasPrefix(href, "http://") || strings.HasPrefix(href, "mailto:") {
+						linkRID = rctx.nextRelID()
+						rctx.addLinkRel(linkRID, href)
+						out.WriteString(fmt.Sprintf(`<w:hyperlink r:id="%s">`, linkRID))
+						linkOpen = true
+					}
+				}
+			} else if closing && linkOpen {
+				out.WriteString(`</w:hyperlink>`)
+				linkOpen = false
+				linkRID = ""
+			}
+		case "sup":
+			if !closing && rctx != nil {
+				if fm := htmlFootnoteAttrRe.FindStringSubmatch(tok[3]); len(fm) == 2 && strings.TrimSpace(fm[1]) != "" {
+					supFnText = html.UnescapeString(strings.TrimSpace(fm[1]))
+					supOpen = true
+					fnID := rctx.addFn(supFnText)
+					out.WriteString(fmt.Sprintf(`<w:r><w:rPr><w:rStyle w:val="FootnoteReference"/><w:vertAlign w:val="superscript"/></w:rPr><w:footnoteReference w:id="%d"/></w:r>`, fnID))
+				}
+			} else if closing && supOpen {
+				supOpen = false
+				supFnText = ""
+			}
+		case "del":
+			if !closing {
+				isDel++
+				if rctx != nil && !delOpen {
+					rctx.revSeq++
+					out.WriteString(fmt.Sprintf(`<w:del w:id="%d" w:author="Luma Office" w:date="2026-12-29T00:00:00Z">`, rctx.revSeq))
+					delOpen = true
+				}
+			} else {
+				isDel = maxInt(0, isDel-1)
+				if delOpen && isDel == 0 {
+					out.WriteString(`</w:del>`)
+					delOpen = false
+				}
+			}
+		case "ins":
+			if !closing {
+				isIns++
+				if rctx != nil && !insOpen {
+					rctx.revSeq++
+					out.WriteString(fmt.Sprintf(`<w:ins w:id="%d" w:author="Luma Office" w:date="2026-12-29T00:00:00Z">`, rctx.revSeq))
+					insOpen = true
+				}
+			} else {
+				isIns = maxInt(0, isIns-1)
+				if insOpen && isIns == 0 {
+					out.WriteString(`</w:ins>`)
+					insOpen = false
+				}
+			}
+		case "span":
+			if !closing {
+				pushStyle(tok[3])
+			} else if len(colorStack) > 0 {
+				colorStack = colorStack[:len(colorStack)-1]
+				bgStack = bgStack[:len(bgStack)-1]
+			}
+		}
+	}
+	if linkOpen {
+		out.WriteString(`</w:hyperlink>`)
+	}
+	if delOpen {
+		out.WriteString(`</w:del>`)
+	}
+	if insOpen {
+		out.WriteString(`</w:ins>`)
+	}
+	return out.String()
+}
+
+func docxPageSpec(size, orient, margins string) (w, h, mar int) {
+	switch strings.ToUpper(strings.TrimSpace(size)) {
+	case "A3":
+		w, h = 16838, 23811
+	case "A5":
+		w, h = 8391, 11906
+	case "LETTER":
+		w, h = 12240, 15840
+	default:
+		w, h = 11906, 16838 // A4
+	}
+	if strings.EqualFold(orient, "landscape") {
+		w, h = h, w
+	}
+	switch strings.ToLower(strings.TrimSpace(margins)) {
+	case "narrow":
+		mar = 720
+	case "wide":
+		mar = 1800
+	default:
+		mar = 1134
+	}
+	return w, h, mar
+}
 
 func buildDOCXBytes(title, docHTML, docText string) ([]byte, error) {
+	return buildDOCXBytesFromReq(OfficeExportRequest{Title: title, DocHTML: docHTML, DocText: docText})
+}
+
+func buildDOCXBytesFromReq(req OfficeExportRequest) ([]byte, error) {
 	var body strings.Builder
-	matches := htmlBlockSplitRe.FindAllStringSubmatch(docHTML, -1)
+	var docRels strings.Builder
+	docRels.WriteString(`<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>`)
+	relSeq := 2
+	mediaIdx := 0
+	mediaFiles := map[string][]byte{}
+	mediaExts := map[string]string{}
+	extraCT := ""
+
+	var footnoteList []string
+	rctx := &docxRichCtx{
+		nextRelID: func() string {
+			rid := fmt.Sprintf("rId%d", relSeq)
+			relSeq++
+			return rid
+		},
+		addLinkRel: func(rid, url string) {
+			docRels.WriteString(fmt.Sprintf(`<Relationship Id="%s" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="%s" TargetMode="External"/>`, rid, xmlEsc(url)))
+		},
+		addFn: func(text string) int {
+			footnoteList = append(footnoteList, text)
+			return len(footnoteList)
+		},
+	}
+
+	firstParaCommentStart := ""
+	firstParaCommentEnd := ""
+	if len(req.DocComments) > 0 {
+		for i := range req.DocComments {
+			firstParaCommentStart += fmt.Sprintf(`<w:commentRangeStart w:id="%d"/>`, i)
+			firstParaCommentEnd += fmt.Sprintf(`<w:commentRangeEnd w:id="%d"/><w:r><w:commentReference w:id="%d"/></w:r>`, i, i)
+		}
+	}
+	injectedComments := false
+
+	matches := htmlBlockSeqRe.FindAllStringSubmatch(req.DocHTML, -1)
 	if len(matches) > 0 {
 		for _, m := range matches {
-			tag := strings.ToLower(m[1])
-			rawInner := m[2]
-			isBold := strings.Contains(strings.ToLower(rawInner), "<strong") || strings.Contains(strings.ToLower(rawInner), "<b")
-			isItalic := strings.Contains(strings.ToLower(rawInner), "<em") || strings.Contains(strings.ToLower(rawInner), "<i")
-			clean := html.UnescapeString(htmlTagStripRe.ReplaceAllString(strings.ReplaceAll(rawInner, "<br>", "\n"), ""))
-			clean = strings.TrimSpace(clean)
-			if clean == "" {
+			block := m[0]
+			low := strings.ToLower(strings.TrimSpace(block))
+			if strings.HasPrefix(low, "<hr") {
+				body.WriteString(`<w:p><w:r><w:br w:type="page"/></w:r></w:p>`)
 				continue
 			}
-			if tag == "li" {
-				clean = "• " + clean
+			if strings.HasPrefix(low, "<img") {
+				sm := htmlImgSrcRe.FindStringSubmatch(block)
+				if len(sm) == 2 && strings.HasPrefix(sm[1], "data:image/") {
+					parts := strings.SplitN(sm[1], ",", 2)
+					if len(parts) == 2 {
+						rawImg, err := base64.StdEncoding.DecodeString(parts[1])
+						if err == nil && len(rawImg) > 0 {
+							ext := "png"
+							mime := "image/png"
+							if strings.Contains(parts[0], "jpeg") || strings.Contains(parts[0], "jpg") {
+								ext = "jpg"
+								mime = "image/jpeg"
+							}
+							mediaIdx++
+							mName := fmt.Sprintf("image%d.%s", mediaIdx, ext)
+							mediaFiles["word/media/"+mName] = rawImg
+							mediaExts[ext] = mime
+							rid := rctx.nextRelID()
+							docRels.WriteString(fmt.Sprintf(`<Relationship Id="%s" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/%s"/>`, rid, mName))
+							cx, cy := int64(4572000), int64(2857500) // ~5in x 3.1in
+							body.WriteString(fmt.Sprintf(
+								`<w:p><w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing">`+
+									`<wp:extent cx="%d" cy="%d"/><wp:docPr id="%d" name="Image %d"/>`+
+									`<a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">`+
+									`<a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">`+
+									`<pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture">`+
+									`<pic:nvPicPr><pic:cNvPr id="%d" name="%s"/><pic:cNvPicPr/></pic:nvPicPr>`+
+									`<pic:blipFill><a:blip r:embed="%s"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>`+
+									`<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="%d" cy="%d"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr>`+
+									`</pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>`,
+								cx, cy, mediaIdx, mediaIdx, mediaIdx, mName, rid, cx, cy,
+							))
+						}
+					}
+				}
+				continue
 			}
-			pPr := ""
-			sz := "24"
-			if tag == "h1" {
-				pPr = `<w:pPr><w:pStyle w:val="Heading1"/></w:pPr>`
-				sz = "36"
-				isBold = true
-			} else if tag == "h2" {
-				pPr = `<w:pPr><w:pStyle w:val="Heading2"/></w:pPr>`
-				sz = "30"
-				isBold = true
-			} else if tag == "h3" {
-				pPr = `<w:pPr><w:pStyle w:val="Heading3"/></w:pPr>`
-				sz = "26"
-				isBold = true
+			if strings.HasPrefix(low, "<table") {
+				rows := htmlTableRowRe.FindAllStringSubmatch(block, -1)
+				if len(rows) > 0 {
+					body.WriteString(`<w:tbl><w:tblPr><w:tblW w:w="5000" w:type="pct"/><w:tblBorders>` +
+						`<w:top w:val="single" w:sz="4" w:color="CBD5E1"/><w:left w:val="single" w:sz="4" w:color="CBD5E1"/>` +
+						`<w:bottom w:val="single" w:sz="4" w:color="CBD5E1"/><w:right w:val="single" w:sz="4" w:color="CBD5E1"/>` +
+						`<w:insideH w:val="single" w:sz="4" w:color="CBD5E1"/><w:insideV w:val="single" w:sz="4" w:color="CBD5E1"/>` +
+						`</w:tblBorders></w:tblPr>`)
+					for _, rm := range rows {
+						cells := htmlTableCelRe.FindAllStringSubmatch(rm[1], -1)
+						if len(cells) == 0 {
+							continue
+						}
+						body.WriteString(`<w:tr>`)
+						for _, cm := range cells {
+							isTh := strings.EqualFold(cm[1], "th")
+							bgHex := ""
+							if bm := htmlStyleBgRe.FindStringSubmatch(cm[2]); len(bm) == 2 {
+								bgHex = cleanHex6(bm[1])
+							} else if isTh {
+								bgHex = "E2E8F0"
+							}
+							shd := ""
+							if bgHex != "" {
+								shd = fmt.Sprintf(`<w:shd w:val="clear" w:fill="%s"/>`, bgHex)
+							}
+							runs := docxInlineRunsRich(cm[3], "20", isTh, rctx)
+							body.WriteString(fmt.Sprintf(`<w:tc><w:tcPr>%s</w:tcPr><w:p>%s</w:p></w:tc>`, shd, runs))
+						}
+						body.WriteString(`</w:tr>`)
+					}
+					body.WriteString(`</w:tbl>`)
+				}
+				continue
 			}
-			rPr := fmt.Sprintf(`<w:rPr><w:sz w:val="%s"/>`, sz)
-			if isBold {
-				rPr += `<w:b/>`
+
+			tag := strings.ToLower(m[1])
+			closeIdx := strings.LastIndex(block, "</")
+			openEnd := strings.Index(block, ">")
+			if openEnd < 0 || closeIdx <= openEnd {
+				continue
 			}
-			if isItalic {
-				rPr += `<w:i/>`
+			rawInner := block[openEnd+1 : closeIdx]
+			if strings.TrimSpace(html.UnescapeString(htmlTagStripRe.ReplaceAllString(rawInner, ""))) == "" && !strings.Contains(strings.ToLower(rawInner), "<br") {
+				continue
 			}
-			rPr += `</w:rPr>`
-			body.WriteString(fmt.Sprintf(`<w:p>%s<w:r>%s<w:t xml:space="preserve">%s</w:t></w:r></w:p>`, pPr, rPr, xmlEsc(clean)))
+			pPr, sz, forceBold := "", "22", false
+			switch tag {
+			case "h1":
+				pPr, sz, forceBold = `<w:pPr><w:pStyle w:val="Heading1"/></w:pPr>`, "36", true
+			case "h2":
+				pPr, sz, forceBold = `<w:pPr><w:pStyle w:val="Heading2"/></w:pPr>`, "30", true
+			case "h3":
+				pPr, sz, forceBold = `<w:pPr><w:pStyle w:val="Heading3"/></w:pPr>`, "26", true
+			case "li":
+				rawInner = "• " + rawInner
+			case "blockquote":
+				pPr = `<w:pPr><w:ind w:left="480"/></w:pPr>`
+			case "pre":
+				pPr, sz = `<w:pPr><w:shd w:val="clear" w:fill="F1F5F9"/></w:pPr>`, "18"
+			}
+			runs := docxInlineRunsRich(rawInner, sz, forceBold, rctx)
+			cs, ce := "", ""
+			if !injectedComments && firstParaCommentStart != "" {
+				cs, ce = firstParaCommentStart, firstParaCommentEnd
+				injectedComments = true
+			}
+			body.WriteString(fmt.Sprintf(`<w:p>%s%s%s%s</w:p>`, pPr, cs, runs, ce))
 		}
 	} else {
-		plain := strings.TrimSpace(docText)
+		plain := strings.TrimSpace(req.DocText)
 		if plain == "" {
-			plain = html.UnescapeString(htmlTagStripRe.ReplaceAllString(docHTML, "\n"))
+			plain = html.UnescapeString(htmlTagStripRe.ReplaceAllString(req.DocHTML, "\n"))
 		}
 		for _, ln := range strings.Split(plain, "\n") {
 			t := strings.TrimSpace(ln)
 			if t == "" {
 				continue
 			}
-			body.WriteString(fmt.Sprintf(`<w:p><w:r><w:t xml:space="preserve">%s</w:t></w:r></w:p>`, xmlEsc(t)))
+			cs, ce := "", ""
+			if !injectedComments && firstParaCommentStart != "" {
+				cs, ce = firstParaCommentStart, firstParaCommentEnd
+				injectedComments = true
+			}
+			body.WriteString(fmt.Sprintf(`<w:p>%s<w:r><w:t xml:space="preserve">%s</w:t></w:r>%s</w:p>`, cs, xmlEsc(t), ce))
+		}
+	}
+	if len(footnoteList) == 0 && len(req.Footnotes) > 0 {
+		for _, fn := range req.Footnotes {
+			if strings.TrimSpace(fn) != "" {
+				fnID := rctx.addFn(strings.TrimSpace(fn))
+				body.WriteString(fmt.Sprintf(`<w:p><w:r><w:rPr><w:rStyle w:val="FootnoteReference"/><w:vertAlign w:val="superscript"/></w:rPr><w:footnoteReference w:id="%d"/></w:r></w:p>`, fnID))
+			}
 		}
 	}
 	if body.Len() == 0 {
-		body.WriteString(fmt.Sprintf(`<w:p><w:r><w:t>%s</w:t></w:r></w:p>`, xmlEsc(title)))
+		body.WriteString(fmt.Sprintf(`<w:p>%s<w:r><w:t>%s</w:t></w:r>%s</w:p>`, firstParaCommentStart, xmlEsc(req.Title), firstParaCommentEnd))
 	}
 
 	var buf bytes.Buffer
 	zw := zip.NewWriter(&buf)
-	add := func(name, content string) error {
+	addBytes := func(name string, content []byte) error {
 		w, err := zw.Create(name)
 		if err != nil {
 			return err
 		}
-		_, err = w.Write([]byte(content))
+		_, err = w.Write(content)
 		return err
 	}
+	add := func(name, content string) error { return addBytes(name, []byte(content)) }
+
+	sectExtra := ""
+	if strings.TrimSpace(req.HeaderText) != "" || strings.TrimSpace(req.Watermark) != "" {
+		rid := rctx.nextRelID()
+		docRels.WriteString(fmt.Sprintf(`<Relationship Id="%s" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/header" Target="header1.xml"/>`, rid))
+		extraCT += `<Override PartName="/word/header1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml"/>`
+		sectExtra += fmt.Sprintf(`<w:headerReference w:type="default" r:id="%s"/>`, rid)
+		hdrTxt := strings.TrimSpace(req.HeaderText)
+		if strings.TrimSpace(req.Watermark) != "" {
+			if hdrTxt != "" {
+				hdrTxt += " · "
+			}
+			hdrTxt += "[" + strings.TrimSpace(req.Watermark) + "]"
+		}
+		_ = add("word/header1.xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:hdr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:r><w:rPr><w:color w:val="64748B"/><w:sz w:val="18"/></w:rPr><w:t>`+xmlEsc(hdrTxt)+`</w:t></w:r></w:p></w:hdr>`)
+	}
+	if strings.TrimSpace(req.FooterText) != "" {
+		rid := rctx.nextRelID()
+		docRels.WriteString(fmt.Sprintf(`<Relationship Id="%s" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer1.xml"/>`, rid))
+		extraCT += `<Override PartName="/word/footer1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/>`
+		sectExtra += fmt.Sprintf(`<w:footerReference w:type="default" r:id="%s"/>`, rid)
+		_ = add("word/footer1.xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:ftr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:r><w:rPr><w:color w:val="64748B"/><w:sz w:val="18"/></w:rPr><w:t>`+xmlEsc(req.FooterText)+`</w:t></w:r></w:p></w:ftr>`)
+	}
+	if len(req.DocComments) > 0 {
+		rid := rctx.nextRelID()
+		docRels.WriteString(fmt.Sprintf(`<Relationship Id="%s" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments" Target="comments.xml"/>`, rid))
+		extraCT += `<Override PartName="/word/comments.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.comments+xml"/>`
+		var cXML strings.Builder
+		for i, c := range req.DocComments {
+			bodyTxt := c.Text
+			if c.Resolved {
+				bodyTxt += " [Решено]"
+			}
+			for _, rep := range c.Replies {
+				bodyTxt += fmt.Sprintf(" | %s: %s", nonEmpty(rep.Author, "Ответ"), rep.Text)
+			}
+			cXML.WriteString(fmt.Sprintf(`<w:comment w:id="%d" w:author="%s"><w:p><w:r><w:t xml:space="preserve">%s</w:t></w:r></w:p></w:comment>`, i, xmlEsc(nonEmpty(c.Author, "Пользователь")), xmlEsc(bodyTxt)))
+		}
+		_ = add("word/comments.xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:comments xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">`+cXML.String()+`</w:comments>`)
+	}
+	if len(footnoteList) > 0 {
+		rid := rctx.nextRelID()
+		docRels.WriteString(fmt.Sprintf(`<Relationship Id="%s" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footnotes" Target="footnotes.xml"/>`, rid))
+		extraCT += `<Override PartName="/word/footnotes.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footnotes+xml"/>`
+		var fnXML strings.Builder
+		fnXML.WriteString(`<w:footnote w:type="separator" w:id="-1"><w:p><w:r><w:separator/></w:r></w:p></w:footnote>`)
+		fnXML.WriteString(`<w:footnote w:type="continuationSeparator" w:id="0"><w:p><w:r><w:continuationSeparator/></w:r></w:p></w:footnote>`)
+		for i, txt := range footnoteList {
+			fnXML.WriteString(fmt.Sprintf(`<w:footnote w:id="%d"><w:p><w:r><w:rPr><w:rStyle w:val="FootnoteReference"/><w:vertAlign w:val="superscript"/></w:rPr><w:footnoteRef/></w:r><w:r><w:t xml:space="preserve"> %s</w:t></w:r></w:p></w:footnote>`, i+1, xmlEsc(txt)))
+		}
+		_ = add("word/footnotes.xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:footnotes xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">`+fnXML.String()+`</w:footnotes>`)
+	}
+	for mPath, mBytes := range mediaFiles {
+		_ = addBytes(mPath, mBytes)
+	}
+	var mediaCT strings.Builder
+	for ext, mime := range mediaExts {
+		mediaCT.WriteString(fmt.Sprintf(`<Default Extension="%s" ContentType="%s"/>`, ext, mime))
+	}
+
+	pw, ph, mar := docxPageSpec(req.PageSize, req.Orientation, req.Margins)
+	orientAttr := ""
+	if strings.EqualFold(req.Orientation, "landscape") {
+		orientAttr = ` w:orient="landscape"`
+	}
+	sectPr := fmt.Sprintf(`<w:sectPr>%s<w:pgSz w:w="%d" w:h="%d"%s/><w:pgMar w:top="%d" w:right="%d" w:bottom="%d" w:left="%d" w:header="708" w:footer="708" w:gutter="0"/></w:sectPr>`,
+		sectExtra, pw, ph, orientAttr, mar, mar, mar, mar)
 
 	_ = add("[Content_Types].xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>`+
 		`<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">`+
 		`<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>`+
-		`<Default Extension="xml" ContentType="application/xml"/>`+
+		`<Default Extension="xml" ContentType="application/xml"/>`+mediaCT.String()+
 		`<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>`+
-		`<Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/></Types>`)
+		`<Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>`+extraCT+`</Types>`)
 	_ = add("_rels/.rels", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">`+
 		`<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>`)
-	_ = add("word/_rels/document.xml.rels", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">`+
-		`<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`)
+	_ = add("word/_rels/document.xml.rels", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">`+docRels.String()+`</Relationships>`)
 	_ = add("word/styles.xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">`+
 		`<w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/><w:rPr><w:b/><w:sz w:val="36"/></w:rPr></w:style>`+
 		`<w:style w:type="paragraph" w:styleId="Heading2"><w:name w:val="heading 2"/><w:rPr><w:b/><w:sz w:val="30"/></w:rPr></w:style>`+
 		`<w:style w:type="paragraph" w:styleId="Heading3"><w:name w:val="heading 3"/><w:rPr><w:b/><w:sz w:val="26"/></w:rPr></w:style></w:styles>`)
-	_ = add("word/document.xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>`+body.String()+`<w:sectPr/></w:body></w:document>`)
+	_ = add("word/document.xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><w:body>`+body.String()+sectPr+`</w:body></w:document>`)
 
 	if err := zw.Close(); err != nil {
 		return nil, err
@@ -2643,9 +3684,305 @@ func buildDOCXBytes(title, docHTML, docText string) ([]byte, error) {
 
 // ==================== BUILD REAL STANDARDS-COMPLIANT MULTI-SHEET .XLSX ====================
 
+var strictExcelNumRe = regexp.MustCompile(`^-?(?:0|[1-9]\d*)(?:\.\d+)?$`)
+
+func isStrictExcelNumber(s string) bool {
+	norm := strings.ReplaceAll(strings.TrimSpace(s), ",", ".")
+	return strictExcelNumRe.MatchString(norm)
+}
+
+var ruFormulaToEN = map[string]string{
+	"СУММ": "SUM", "СУММЕСЛИ": "SUMIF", "СУММЕСЛИМН": "SUMIFS", "СУММПРОИЗВ": "SUMPRODUCT",
+	"СРЗНАЧ": "AVERAGE", "СРЗНАЧЕСЛИ": "AVERAGEIF", "СРЗНАЧЕСЛИМН": "AVERAGEIFS",
+	"СЧЁТ": "COUNT", "СЧЕТ": "COUNT", "СЧЁТЗ": "COUNTA", "СЧЕТЗ": "COUNTA",
+	"СЧЁТЕСЛИ": "COUNTIF", "СЧЕТЕСЛИ": "COUNTIF", "СЧЁТЕСЛИМН": "COUNTIFS", "СЧЕТЕСЛИМН": "COUNTIFS",
+	"МИН": "MIN", "МАКС": "MAX", "МЕДИАНА": "MEDIAN", "МОДА": "MODE",
+	"ЕСЛИ": "IF", "ЕСЛИМН": "IFS", "ЕСЛИОШИБКА": "IFERROR", "ЕСЛИНД": "IFNA",
+	"И": "AND", "ИЛИ": "OR", "НЕ": "NOT", "ИСТИНА": "TRUE", "ЛОЖЬ": "FALSE",
+	"ВПР": "VLOOKUP", "ГПР": "HLOOKUP", "ПРОСМОТРX": "XLOOKUP", "ПРОСМОТРХ": "XLOOKUP",
+	"ПОИСКПОЗX": "XMATCH", "ПОИСКПОЗ": "MATCH", "ИНДЕКС": "INDEX",
+	"ФИЛЬТР": "FILTER", "УНИК": "UNIQUE", "СОРТ": "SORT", "СОРТПО": "SORTBY", "СОРТ_ПО": "SORTBY",
+	"ПОСЛЕД": "SEQUENCE", "ПУСТЬ": "LET", "ЛЯМБДА": "LAMBDA",
+	"АГРЕГАТ": "AGGREGATE", "ПРОМЕЖУТОЧНЫЕ.ИТОГИ": "SUBTOTAL",
+	"ДВССЫЛ": "INDIRECT", "СМЕЩ": "OFFSET", "ОБЪЕДИНИТЬ": "TEXTJOIN", "СЦЕПИТЬ": "CONCAT",
+	"ОКРУГЛ": "ROUND", "ОКРУГЛВВЕРХ": "ROUNDUP", "ОКРУГЛВНИЗ": "ROUNDDOWN", "ЦЕЛОЕ": "INT",
+	"КОРЕНЬ": "SQRT", "СТЕПЕНЬ": "POWER", "ОСТАТ": "MOD", "ПЛТ": "PMT", "БС": "FV", "ПС": "PV", "ЧПС": "NPV",
+	"ЛЕВСИМВ": "LEFT", "ПРАВСИМВ": "RIGHT", "ПСТР": "MID", "ДЛСТР": "LEN", "СЖПРОБЕЛЫ": "TRIM",
+	"ПРОПИСН": "UPPER", "СТРОЧН": "LOWER", "ПРОПНАЧ": "PROPER", "СЕГОДНЯ": "TODAY", "ТДАТА": "NOW",
+}
+
+func normalizeFormulaToEN(expr string) string {
+	expr = strings.TrimPrefix(strings.TrimSpace(expr), "=")
+	var out strings.Builder
+	inQ := false
+	runes := []rune(expr)
+	for i := 0; i < len(runes); {
+		ch := runes[i]
+		if ch == '"' {
+			inQ = !inQ
+			out.WriteRune(ch)
+			i++
+			continue
+		}
+		if inQ {
+			out.WriteRune(ch)
+			i++
+			continue
+		}
+		if ch == ';' {
+			out.WriteByte(',')
+			i++
+			continue
+		}
+		if unicode.IsLetter(ch) || ch == '_' {
+			j := i
+			for j < len(runes) && (unicode.IsLetter(runes[j]) || unicode.IsDigit(runes[j]) || runes[j] == '_' || runes[j] == '.') {
+				j++
+			}
+			word := string(runes[i:j])
+			up := strings.ToUpper(word)
+			if en, ok := ruFormulaToEN[up]; ok {
+				out.WriteString(en)
+			} else {
+				out.WriteString(word)
+			}
+			i = j
+			continue
+		}
+		out.WriteRune(ch)
+		i++
+	}
+	return out.String()
+}
+
+type xlsxStylePool struct {
+	fontIdx   map[string]int
+	fonts     []string
+	fillIdx   map[string]int
+	fills     []string
+	borderIdx map[string]int
+	borders   []string
+	xfIdx     map[string]int
+	xfs       []string
+}
+
+func newXLSXStylePool() *xlsxStylePool {
+	p := &xlsxStylePool{
+		fontIdx:   map[string]int{},
+		fillIdx:   map[string]int{},
+		borderIdx: map[string]int{},
+		xfIdx:     map[string]int{},
+	}
+	p.fonts = append(p.fonts, `<font><sz val="11"/><name val="Calibri"/></font>`)
+	p.fontIdx["base"] = 0
+	p.fills = append(p.fills, `<fill><patternFill patternType="none"/></fill>`, `<fill><patternFill patternType="gray125"/></fill>`)
+	p.fillIdx["none"] = 0
+	p.borders = append(p.borders, `<border><left/><right/><top/><bottom/><diagonal/></border>`)
+	p.borderIdx["none"] = 0
+	p.xfs = append(p.xfs, `<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>`)
+	p.xfIdx["0|0|0|0||0"] = 0
+	return p
+}
+
+func (p *xlsxStylePool) styleID(m CellMeta) int {
+	// numFmtId
+	nf := 0
+	switch m.Format {
+	case "text":
+		nf = 49
+	case "number":
+		nf = 2
+	case "currency":
+		nf = 164
+	case "usd":
+		nf = 165
+	case "eur":
+		nf = 166
+	case "percent":
+		nf = 10
+	case "date":
+		nf = 14
+	}
+	// font
+	fColor := cleanHex6(m.Color)
+	fSz := m.FontSize
+	if fSz < 8 || fSz > 72 {
+		fSz = 11
+	}
+	fName := nonEmpty(m.FontFamily, "Calibri")
+	fKey := fmt.Sprintf("%t|%t|%t|%t|%s|%d|%s", m.Bold, m.Italic, m.Underline, m.Strike, fColor, fSz, fName)
+	fid, ok := p.fontIdx[fKey]
+	if !ok {
+		var fb strings.Builder
+		fb.WriteString(`<font>`)
+		if m.Bold {
+			fb.WriteString(`<b/>`)
+		}
+		if m.Italic {
+			fb.WriteString(`<i/>`)
+		}
+		if m.Underline {
+			fb.WriteString(`<u/>`)
+		}
+		if m.Strike {
+			fb.WriteString(`<strike/>`)
+		}
+		fb.WriteString(fmt.Sprintf(`<sz val="%d"/>`, fSz))
+		if fColor != "" {
+			fb.WriteString(fmt.Sprintf(`<color rgb="FF%s"/>`, fColor))
+		}
+		fb.WriteString(fmt.Sprintf(`<name val="%s"/></font>`, xmlEsc(fName)))
+		fid = len(p.fonts)
+		p.fonts = append(p.fonts, fb.String())
+		p.fontIdx[fKey] = fid
+	}
+	// fill
+	bgHex := cleanHex6(m.Bg)
+	fillID := 0
+	if bgHex != "" && bgHex != "FFFFFF" {
+		if id, exists := p.fillIdx[bgHex]; exists {
+			fillID = id
+		} else {
+			fillID = len(p.fills)
+			p.fills = append(p.fills, fmt.Sprintf(`<fill><patternFill patternType="solid"><fgColor rgb="FF%s"/><bgColor indexed="64"/></patternFill></fill>`, bgHex))
+			p.fillIdx[bgHex] = fillID
+		}
+	}
+	// border
+	bKey := m.Border
+	if bKey == "" {
+		bKey = "none"
+	}
+	bid, ok := p.borderIdx[bKey]
+	if !ok {
+		var bb string
+		switch bKey {
+		case "all", "thin", "outer":
+			bb = `<border><left style="thin"><color rgb="FF94A3B8"/></left><right style="thin"><color rgb="FF94A3B8"/></right><top style="thin"><color rgb="FF94A3B8"/></top><bottom style="thin"><color rgb="FF94A3B8"/></bottom><diagonal/></border>`
+		case "thick":
+			bb = `<border><left style="medium"><color rgb="FF1E293B"/></left><right style="medium"><color rgb="FF1E293B"/></right><top style="medium"><color rgb="FF1E293B"/></top><bottom style="medium"><color rgb="FF1E293B"/></bottom><diagonal/></border>`
+		case "bottom":
+			bb = `<border><left/><right/><top/><bottom style="thin"><color rgb="FF1E293B"/></bottom><diagonal/></border>`
+		default:
+			bb = p.borders[0]
+		}
+		bid = len(p.borders)
+		p.borders = append(p.borders, bb)
+		p.borderIdx[bKey] = bid
+	}
+	wrap := 0
+	if m.Wrap {
+		wrap = 1
+	}
+	xKey := fmt.Sprintf("%d|%d|%d|%d|%s|%d", nf, fid, fillID, bid, m.Align, wrap)
+	if id, exists := p.xfIdx[xKey]; exists {
+		return id
+	}
+	alignXML := ""
+	if m.Align != "" || wrap == 1 {
+		hAttr := ""
+		if m.Align == "left" || m.Align == "center" || m.Align == "right" {
+			hAttr = fmt.Sprintf(` horizontal="%s"`, m.Align)
+		}
+		wAttr := ""
+		if wrap == 1 {
+			wAttr = ` wrapText="1"`
+		}
+		alignXML = fmt.Sprintf(`<alignment%s%s/>`, hAttr, wAttr)
+	}
+	applyAlign := ""
+	if alignXML != "" {
+		applyAlign = ` applyAlignment="1"`
+	}
+	xf := fmt.Sprintf(`<xf numFmtId="%d" fontId="%d" fillId="%d" borderId="%d" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1"%s>%s</xf>`, nf, fid, fillID, bid, applyAlign, alignXML)
+	id := len(p.xfs)
+	p.xfs = append(p.xfs, xf)
+	p.xfIdx[xKey] = id
+	return id
+}
+
+func (p *xlsxStylePool) xml() string {
+	return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
+		`<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">` +
+		`<numFmts count="3">` +
+		`<numFmt numFmtId="164" formatCode="#,##0.00&quot; ₽&quot;"/>` +
+		`<numFmt numFmtId="165" formatCode="&quot;$&quot;#,##0.00"/>` +
+		`<numFmt numFmtId="166" formatCode="#,##0.00&quot; €&quot;"/>` +
+		`</numFmts>` +
+		fmt.Sprintf(`<fonts count="%d">%s</fonts>`, len(p.fonts), strings.Join(p.fonts, "")) +
+		fmt.Sprintf(`<fills count="%d">%s</fills>`, len(p.fills), strings.Join(p.fills, "")) +
+		fmt.Sprintf(`<borders count="%d">%s</borders>`, len(p.borders), strings.Join(p.borders, "")) +
+		`<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>` +
+		fmt.Sprintf(`<cellXfs count="%d">%s</cellXfs>`, len(p.xfs), strings.Join(p.xfs, "")) +
+		`</styleSheet>`
+}
+
+func buildXLSXChartXML(sheetName string, ch OfficeExcelChart) string {
+	quotedSheet := "'" + strings.ReplaceAll(sheetName, "'", "''") + "'"
+	sr := maxInt(1, ch.StartRow)
+	er := maxInt(sr+1, ch.EndRow)
+	lblCol := colIndexToLetters(maxInt(0, ch.LabelCol))
+	seriesCols := ch.SeriesCols
+	if len(seriesCols) == 0 {
+		seriesCols = []int{maxInt(0, ch.ValueCol)}
+	}
+	catRef := fmt.Sprintf("%s!$%s$%d:$%s$%d", quotedSheet, lblCol, sr, lblCol, er)
+	var sers strings.Builder
+	for si, sc := range seriesCols {
+		vc := colIndexToLetters(maxInt(0, sc))
+		valRef := fmt.Sprintf("%s!$%s$%d:$%s$%d", quotedSheet, vc, sr, vc, er)
+		if ch.Type == "scatter" {
+			sers.WriteString(fmt.Sprintf(
+				`<c:ser><c:idx val="%d"/><c:order val="%d"/><c:tx><c:v>Ряд %d</c:v></c:tx>`+
+					`<c:xVal><c:numRef><c:f>%s</c:f></c:numRef></c:xVal>`+
+					`<c:yVal><c:numRef><c:f>%s</c:f></c:numRef></c:yVal></c:ser>`,
+				si, si, si+1, catRef, valRef,
+			))
+		} else {
+			sers.WriteString(fmt.Sprintf(
+				`<c:ser><c:idx val="%d"/><c:order val="%d"/><c:tx><c:v>Ряд %d</c:v></c:tx>`+
+					`<c:cat><c:strRef><c:f>%s</c:f></c:strRef></c:cat>`+
+					`<c:val><c:numRef><c:f>%s</c:f></c:numRef></c:val></c:ser>`,
+				si, si, si+1, catRef, valRef,
+			))
+		}
+	}
+	axes := `<c:catAx><c:axId val="1"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:axPos val="b"/><c:crossAx val="2"/></c:catAx>` +
+		`<c:valAx><c:axId val="2"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:axPos val="l"/><c:crossAx val="1"/></c:valAx>`
+	var plot string
+	switch ch.Type {
+	case "pie":
+		plot = `<c:pieChart><c:varyColors val="1"/>` + sers.String() + `</c:pieChart>`
+	case "donut":
+		plot = `<c:doughnutChart><c:varyColors val="1"/>` + sers.String() + `<c:holeSize val="50"/></c:doughnutChart>`
+	case "line":
+		plot = `<c:lineChart><c:grouping val="standard"/>` + sers.String() + `<c:axId val="1"/><c:axId val="2"/></c:lineChart>` + axes
+	case "area":
+		plot = `<c:areaChart><c:grouping val="standard"/>` + sers.String() + `<c:axId val="1"/><c:axId val="2"/></c:areaChart>` + axes
+	case "scatter":
+		plot = `<c:scatterChart><c:scatterStyle val="lineMarker"/>` + sers.String() + `<c:axId val="1"/><c:axId val="2"/></c:scatterChart>` +
+			`<c:valAx><c:axId val="1"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:axPos val="b"/><c:crossAx val="2"/></c:valAx>` +
+			`<c:valAx><c:axId val="2"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:axPos val="l"/><c:crossAx val="1"/></c:valAx>`
+	case "radar":
+		plot = `<c:radarChart><c:radarStyle val="marker"/>` + sers.String() + `<c:axId val="1"/><c:axId val="2"/></c:radarChart>` + axes
+	case "hbar":
+		plot = `<c:barChart><c:barDir val="bar"/><c:grouping val="clustered"/>` + sers.String() + `<c:axId val="1"/><c:axId val="2"/></c:barChart>` + axes
+	default:
+		plot = `<c:barChart><c:barDir val="col"/><c:grouping val="clustered"/>` + sers.String() + `<c:axId val="1"/><c:axId val="2"/></c:barChart>` + axes
+	}
+	titleXML := ""
+	if strings.TrimSpace(ch.Title) != "" {
+		titleXML = fmt.Sprintf(`<c:title><c:tx><c:rich><a:bodyPr/><a:lstStyle/><a:p><a:r><a:rPr lang="ru-RU"/><a:t>%s</a:t></a:r></a:p></c:rich></c:tx><c:overlay val="0"/></c:title>`, xmlEsc(ch.Title))
+	}
+	return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
+		`<c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">` +
+		`<c:chart>` + titleXML + `<c:plotArea><c:layout/>` + plot + `</c:plotArea>` +
+		`<c:legend><c:legendPos val="b"/></c:legend></c:chart></c:chartSpace>`
+}
+
 func buildXLSXBytes(sheets []OfficeSheet) ([]byte, error) {
 	if len(sheets) == 0 {
-		sheets = []OfficeSheet{{Name: "Лист 1", Cells: map[string]string{"A1": "Luma Sheets 1.5.1"}, Rows: 20, Cols: 10}}
+		sheets = []OfficeSheet{{Name: "Лист 1", Cells: map[string]string{"A1": "Luma Sheets 2.4.0"}, Rows: 20, Cols: 10}}
 	}
 
 	var buf bytes.Buffer
@@ -2659,9 +3996,14 @@ func buildXLSXBytes(sheets []OfficeSheet) ([]byte, error) {
 		return err
 	}
 
+	styles := newXLSXStylePool()
 	var ctOverrides strings.Builder
 	var wbSheets strings.Builder
 	var wbRels strings.Builder
+	allDefinedNames := map[string]string{}
+	chartSeq := 0
+	drawingSeq := 0
+	commentSeq := 0
 
 	for idx, sh := range sheets {
 		sNum := idx + 1
@@ -2669,6 +4011,23 @@ func buildXLSXBytes(sheets []OfficeSheet) ([]byte, error) {
 		ctOverrides.WriteString(fmt.Sprintf(`<Override PartName="/xl/worksheets/sheet%d.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`, sNum))
 		wbSheets.WriteString(fmt.Sprintf(`<sheet name="%s" sheetId="%d" r:id="rId%d"/>`, xmlEsc(name), sNum, sNum))
 		wbRels.WriteString(fmt.Sprintf(`<Relationship Id="rId%d" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet%d.xml"/>`, sNum, sNum))
+		for k, v := range sh.DefinedNames {
+			if strings.TrimSpace(k) != "" && strings.TrimSpace(v) != "" {
+				allDefinedNames[k] = v
+			}
+		}
+
+		// Row outline levels
+		groupLevels := map[int]int{}
+		hiddenRows := map[int]bool{}
+		for _, g := range sh.RowGroups {
+			for r := g.Start; r <= g.End; r++ {
+				groupLevels[r+1]++
+				if g.Collapsed {
+					hiddenRows[r+1] = true
+				}
+			}
+		}
 
 		// Group cells by row number
 		byRow := map[int][]struct {
@@ -2676,11 +4035,29 @@ func buildXLSXBytes(sheets []OfficeSheet) ([]byte, error) {
 			ref string
 			val string
 		}{}
+		seen := map[string]bool{}
 		for ref, val := range sh.Cells {
 			if strings.TrimSpace(val) == "" {
 				continue
 			}
-			cIdx, rIdx := parseCellCoord(strings.ToUpper(ref))
+			uRef := strings.ToUpper(ref)
+			cIdx, rIdx := parseCellCoord(uRef)
+			if rIdx < 1 || cIdx < 0 {
+				continue
+			}
+			seen[uRef] = true
+			byRow[rIdx] = append(byRow[rIdx], struct {
+				col int
+				ref string
+				val string
+			}{col: cIdx, ref: uRef, val: val})
+		}
+		for ref := range sh.Styles {
+			uRef := strings.ToUpper(ref)
+			if seen[uRef] {
+				continue
+			}
+			cIdx, rIdx := parseCellCoord(uRef)
 			if rIdx < 1 || cIdx < 0 {
 				continue
 			}
@@ -2688,7 +4065,20 @@ func buildXLSXBytes(sheets []OfficeSheet) ([]byte, error) {
 				col int
 				ref string
 				val string
-			}{col: cIdx, ref: strings.ToUpper(ref), val: val})
+			}{col: cIdx, ref: uRef, val: ""})
+		}
+		for r := range groupLevels {
+			if _, ok := byRow[r]; !ok {
+				byRow[r] = nil
+			}
+		}
+		for r0, px := range sh.RowHeights {
+			if px > 0 && r0 >= 0 {
+				r1 := r0 + 1
+				if _, ok := byRow[r1]; !ok {
+					byRow[r1] = nil
+				}
+			}
 		}
 		var rowNums []int
 		for r := range byRow {
@@ -2700,22 +4090,199 @@ func buildXLSXBytes(sheets []OfficeSheet) ([]byte, error) {
 		for _, r := range rowNums {
 			cells := byRow[r]
 			sort.Slice(cells, func(i, j int) bool { return cells[i].col < cells[j].col })
-			sheetData.WriteString(fmt.Sprintf(`<row r="%d">`, r))
+			rAttrs := fmt.Sprintf(`r="%d"`, r)
+			if px := sh.RowHeights[r-1]; px > 0 {
+				rAttrs += fmt.Sprintf(` ht="%.2f" customHeight="1"`, maxFloat(12, float64(px)*0.75))
+			}
+			if lvl := groupLevels[r]; lvl > 0 {
+				rAttrs += fmt.Sprintf(` outlineLevel="%d"`, minInt(lvl, 7))
+			}
+			if hiddenRows[r] {
+				rAttrs += ` hidden="1"`
+			}
+			sheetData.WriteString(`<row ` + rAttrs + `>`)
 			for _, c := range cells {
+				meta := sh.Styles[c.ref]
+				sid := styles.styleID(meta)
 				if strings.HasPrefix(c.val, "=") {
-					sheetData.WriteString(fmt.Sprintf(`<c r="%s"><f>%s</f></c>`, c.ref, xmlEsc(strings.TrimPrefix(c.val, "="))))
-				} else if _, numErr := strconv.ParseFloat(strings.ReplaceAll(c.val, ",", "."), 64); numErr == nil && !strings.HasPrefix(c.val, "0") {
-					sheetData.WriteString(fmt.Sprintf(`<c r="%s"><v>%s</v></c>`, c.ref, strings.ReplaceAll(c.val, ",", ".")))
+					sheetData.WriteString(fmt.Sprintf(`<c r="%s" s="%d"><f>%s</f></c>`, c.ref, sid, xmlEsc(normalizeFormulaToEN(c.val))))
+				} else if c.val == "" {
+					sheetData.WriteString(fmt.Sprintf(`<c r="%s" s="%d"/>`, c.ref, sid))
+				} else if meta.Format != "text" && isStrictExcelNumber(c.val) {
+					sheetData.WriteString(fmt.Sprintf(`<c r="%s" s="%d"><v>%s</v></c>`, c.ref, sid, strings.ReplaceAll(strings.TrimSpace(c.val), ",", ".")))
 				} else {
-					sheetData.WriteString(fmt.Sprintf(`<c r="%s" t="inlineStr"><is><t>%s</t></is></c>`, c.ref, xmlEsc(c.val)))
+					sheetData.WriteString(fmt.Sprintf(`<c r="%s" s="%d" t="inlineStr"><is><t xml:space="preserve">%s</t></is></c>`, c.ref, sid, xmlEsc(c.val)))
 				}
 			}
 			sheetData.WriteString(`</row>`)
 		}
-		sheetXML := `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>` + sheetData.String() + `</sheetData></worksheet>`
+
+		// Freeze panes
+		fr := sh.FreezeRows
+		fc := sh.FreezeCols
+		if fr == 0 && sh.FreezeHeader {
+			fr = 1
+		}
+		if fc == 0 && sh.FreezeFirstCol {
+			fc = 1
+		}
+		sheetPrXML := ""
+		if tc := cleanHex6(sh.TabColor); tc != "" {
+			sheetPrXML = fmt.Sprintf(`<sheetPr><tabColor rgb="FF%s"/></sheetPr>`, tc)
+		}
+		sheetViews := ""
+		if fr > 0 || fc > 0 {
+			topLeft := fmt.Sprintf("%s%d", colIndexToLetters(fc), fr+1)
+			sheetViews = fmt.Sprintf(`<sheetViews><sheetView workbookViewId="0"><pane xSplit="%d" ySplit="%d" topLeftCell="%s" activePane="bottomRight" state="frozen"/></sheetView></sheetViews>`, fc, fr, topLeft)
+		}
+
+		// Column widths
+		colsXML := ""
+		if len(sh.ColWidths) > 0 {
+			var cKeys []int
+			for k := range sh.ColWidths {
+				cKeys = append(cKeys, k)
+			}
+			sort.Ints(cKeys)
+			var cb strings.Builder
+			cb.WriteString(`<cols>`)
+			for _, ci := range cKeys {
+				px := sh.ColWidths[ci]
+				if px > 0 {
+					wCh := maxFloat(4, float64(px)/7.0)
+					cb.WriteString(fmt.Sprintf(`<col min="%d" max="%d" width="%.2f" customWidth="1"/>`, ci+1, ci+1, wCh))
+				}
+			}
+			cb.WriteString(`</cols>`)
+			colsXML = cb.String()
+		}
+
+		// Merged cells
+		mergeXML := ""
+		if len(sh.Merges) > 0 {
+			var mb strings.Builder
+			mb.WriteString(fmt.Sprintf(`<mergeCells count="%d">`, len(sh.Merges)))
+			for _, mr := range sh.Merges {
+				mb.WriteString(fmt.Sprintf(`<mergeCell ref="%s"/>`, xmlEsc(mr)))
+			}
+			mb.WriteString(`</mergeCells>`)
+			mergeXML = mb.String()
+		}
+
+		// Sheet rels (comments & drawings)
+		var shRels strings.Builder
+		relID := 1
+		extraSheetTags := ""
+
+		// Data validations (dropdown lists)
+		type valEntry struct {
+			ref  string
+			list []string
+		}
+		var vals []valEntry
+		for ref, meta := range sh.Styles {
+			if len(meta.ValidationList) > 0 {
+				vals = append(vals, valEntry{ref: strings.ToUpper(ref), list: meta.ValidationList})
+			}
+		}
+		sort.Slice(vals, func(i, j int) bool { return vals[i].ref < vals[j].ref })
+		if len(vals) > 0 {
+			var vb strings.Builder
+			vb.WriteString(fmt.Sprintf(`<dataValidations count="%d">`, len(vals)))
+			for _, v := range vals {
+				joined := strings.Join(v.list, ",")
+				joined = strings.ReplaceAll(joined, `"`, "")
+				vb.WriteString(fmt.Sprintf(`<dataValidation type="list" allowBlank="1" showInputMessage="1" showErrorMessage="1" showDropDown="0" sqref="%s"><formula1>&quot;%s&quot;</formula1></dataValidation>`, xmlEsc(v.ref), xmlEsc(joined)))
+			}
+			vb.WriteString(`</dataValidations>`)
+			extraSheetTags += vb.String()
+		}
+
+		// Comments
+		type noteEntry struct{ ref, text string }
+		var notes []noteEntry
+		for ref, meta := range sh.Styles {
+			if strings.TrimSpace(meta.Note) != "" {
+				notes = append(notes, noteEntry{ref: strings.ToUpper(ref), text: meta.Note})
+			}
+		}
+		sort.Slice(notes, func(i, j int) bool { return notes[i].ref < notes[j].ref })
+		if len(notes) > 0 {
+			commentSeq++
+			cName := fmt.Sprintf("comments%d.xml", commentSeq)
+			var cb strings.Builder
+			for _, n := range notes {
+				cb.WriteString(fmt.Sprintf(`<comment ref="%s" authorId="0"><text><r><t xml:space="preserve">%s</t></r></text></comment>`, n.ref, xmlEsc(n.text)))
+			}
+			_ = add("xl/"+cName, `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><comments xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><authors><author>Luma Office</author></authors><commentList>`+cb.String()+`</commentList></comments>`)
+			ctOverrides.WriteString(fmt.Sprintf(`<Override PartName="/xl/%s" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.comments+xml"/>`, cName))
+			shRels.WriteString(fmt.Sprintf(`<Relationship Id="rId%d" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments" Target="../%s"/>`, relID, cName))
+			relID++
+		}
+
+		// Native editable charts via drawing
+		if len(sh.Charts) > 0 {
+			drawingSeq++
+			dName := fmt.Sprintf("drawing%d.xml", drawingSeq)
+			var drawAnchors strings.Builder
+			var drawRels strings.Builder
+			for ci, ch := range sh.Charts {
+				chartSeq++
+				chName := fmt.Sprintf("chart%d.xml", chartSeq)
+				_ = add("xl/charts/"+chName, buildXLSXChartXML(name, ch))
+				ctOverrides.WriteString(fmt.Sprintf(`<Override PartName="/xl/charts/%s" ContentType="application/vnd.openxmlformats-officedocument.drawingml.chart+xml"/>`, chName))
+				drawRels.WriteString(fmt.Sprintf(`<Relationship Id="rId%d" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/chart" Target="../charts/%s"/>`, ci+1, chName))
+				fromCol := 1 + (ci%2)*7
+				fromRow := 1 + (ci/2)*16
+				drawAnchors.WriteString(fmt.Sprintf(
+					`<xdr:twoCellAnchor><xdr:from><xdr:col>%d</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>%d</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from>`+
+						`<xdr:to><xdr:col>%d</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>%d</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:to>`+
+						`<xdr:graphicFrame macro=""><xdr:nvGraphicFramePr><xdr:cNvPr id="%d" name="Chart %d"/><xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr>`+
+						`<xdr:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/></xdr:xfrm>`+
+						`<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/chart">`+
+						`<c:chart xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:id="rId%d"/>`+
+						`</a:graphicData></a:graphic></xdr:graphicFrame><xdr:clientData/></xdr:twoCellAnchor>`,
+					fromCol, fromRow, fromCol+6, fromRow+14, ci+2, ci+1, ci+1,
+				))
+			}
+			_ = add("xl/drawings/"+dName, `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">`+drawAnchors.String()+`</xdr:wsDr>`)
+			_ = add("xl/drawings/_rels/"+dName+".rels", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">`+drawRels.String()+`</Relationships>`)
+			ctOverrides.WriteString(fmt.Sprintf(`<Override PartName="/xl/drawings/%s" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/>`, dName))
+			drRid := fmt.Sprintf("rId%d", relID)
+			relID++
+			shRels.WriteString(fmt.Sprintf(`<Relationship Id="%s" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing" Target="../drawings/%s"/>`, drRid, dName))
+			extraSheetTags += fmt.Sprintf(`<drawing r:id="%s"/>`, drRid)
+		}
+
+		if shRels.Len() > 0 {
+			_ = add(fmt.Sprintf("xl/worksheets/_rels/sheet%d.xml.rels", sNum), `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">`+shRels.String()+`</Relationships>`)
+		}
+
+		sheetXML := `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">` +
+			sheetPrXML + sheetViews + colsXML + `<sheetData>` + sheetData.String() + `</sheetData>` + mergeXML + extraSheetTags + `</worksheet>`
 		_ = add(fmt.Sprintf("xl/worksheets/sheet%d.xml", sNum), sheetXML)
 	}
 
+	wbRels.WriteString(fmt.Sprintf(`<Relationship Id="rId%d" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>`, len(sheets)+1))
+	ctOverrides.WriteString(`<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>`)
+
+	defNamesXML := ""
+	if len(allDefinedNames) > 0 {
+		var dKeys []string
+		for k := range allDefinedNames {
+			dKeys = append(dKeys, k)
+		}
+		sort.Strings(dKeys)
+		var db strings.Builder
+		db.WriteString(`<definedNames>`)
+		for _, k := range dKeys {
+			db.WriteString(fmt.Sprintf(`<definedName name="%s">%s</definedName>`, xmlEsc(k), xmlEsc(allDefinedNames[k])))
+		}
+		db.WriteString(`</definedNames>`)
+		defNamesXML = db.String()
+	}
+
+	_ = add("xl/styles.xml", styles.xml())
 	_ = add("[Content_Types].xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">`+
 		`<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>`+
 		`<Default Extension="xml" ContentType="application/xml"/>`+
@@ -2723,7 +4290,7 @@ func buildXLSXBytes(sheets []OfficeSheet) ([]byte, error) {
 		ctOverrides.String()+`</Types>`)
 	_ = add("_rels/.rels", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">`+
 		`<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`)
-	_ = add("xl/workbook.xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>`+wbSheets.String()+`</sheets></workbook>`)
+	_ = add("xl/workbook.xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>`+wbSheets.String()+`</sheets>`+defNamesXML+`</workbook>`)
 	_ = add("xl/_rels/workbook.xml.rels", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">`+wbRels.String()+`</Relationships>`)
 
 	if err := zw.Close(); err != nil {

@@ -1,6 +1,8 @@
 import { formulaPicker } from "./formula-picker";
 import { sheetRibbon, showCell, summaries } from "./sheet-ribbon";
 import { valid, displayNumber } from "./cells";
+import { openChartEditor, renderFloatingCharts } from "./office/charts-ui";
+import { renderPivotSlicerBar } from "./office/pivot-ui";
 import {
   $,
   click,
@@ -22,17 +24,51 @@ import {
   shiftFormula,
   renameReferences,
 } from "./formulas";
+function freezeDims(sh) {
+  if (!sh.freeze) return { rows: 0, cols: 0 };
+  if (typeof sh.freeze === "object")
+    return { rows: sh.freeze.rows || 0, cols: sh.freeze.cols || 0 };
+  return { rows: 1, cols: 1 };
+}
+function extractFormulaRefs(formula) {
+  if (!formula?.startsWith("=")) return [];
+  const refs = [];
+  const cleaned = formula.replace(/"(?:[^"]|"")*"/g, "");
+  for (const m of cleaned.matchAll(
+    /(?:(?:'(?:[^']|'')+'|[\p{L}_][\p{L}\d_.]*)!)?\$?([A-Z]{1,3})\$?([1-9]\d*)(?::\$?([A-Z]{1,3})\$?([1-9]\d*))?/giu,
+  )) {
+    try {
+      const [r1, c1] = rc(m[1].toUpperCase() + m[2]);
+      const [r2, c2] = m[3] ? rc(m[3].toUpperCase() + m[4]) : [r1, c1];
+      refs.push({
+        r1: Math.min(r1, r2),
+        r2: Math.max(r1, r2),
+        c1: Math.min(c1, c2),
+        c2: Math.max(c1, c2),
+      });
+    } catch {}
+  }
+  return refs;
+}
 export function workbook(d, change) {
   if (!d.sheets)
     d.sheets = [{ name: "Лист 1", cells: d.cells, rows: d.rows, cols: d.cols }];
   delete d.cells;
+  d.definedNames ??= {};
   let index = 0,
     selected = "A1",
     sheet;
   const history = historyFor(
-    () => structuredClone({ sheets: d.sheets, index, selected }),
+    () =>
+      structuredClone({
+        sheets: d.sheets,
+        definedNames: d.definedNames,
+        index,
+        selected,
+      }),
     (snapshot) => {
       d.sheets = snapshot.sheets;
+      d.definedNames = snapshot.definedNames || {};
       index = snapshot.index;
       selected = snapshot.selected;
       grid();
@@ -47,6 +83,25 @@ export function workbook(d, change) {
       n.remove();
     sheet = d.sheets[index];
     sheet.styles ??= {};
+    if (sheet.chart && !sheet.charts?.length) {
+      sheet.charts = [
+        {
+          id: "ch_legacy",
+          type: "column",
+          title: "Столбец " + sheet.chart.col,
+          catCol: "",
+          series: [{ col: sheet.chart.col, name: sheet.chart.col, color: "#217346" }],
+          start: sheet.chart.start,
+          end: sheet.chart.end,
+          legend: true,
+          dataLabels: false,
+          x: 420,
+          y: 60,
+          w: 360,
+          h: 240,
+        },
+      ];
+    }
     const { cells, rows, cols } = sheet;
     work.innerHTML =
       '<nav class="ribbon">' +
@@ -60,7 +115,7 @@ export function workbook(d, change) {
       button("bold", "bold", "Полужирный") +
       '<button id="shade">Заливка</button><button id="row">+ Строка</button><button id="col">+ Столбец</button><button id="rename">Управление листом</button></nav>' +
       '<div class="row formula"><b id="address"></b><button id="insertFn" aria-label="Вставить функцию">ƒx</button><input id="formula" aria-label="Строка формул" autocomplete="off"></div>' +
-      '<div class="sheet"><div class="gridSurface"><table><thead><tr></tr></thead><tbody></tbody></table></div></div><nav class="tabs">' +
+      '<div class="sheet"><div class="gridSurface"><table><colgroup></colgroup><thead><tr></tr></thead><tbody></tbody></table></div></div><nav class="tabs">' +
       button("addSheet", "plus", "Новый лист") +
       d.sheets
         .map(
@@ -69,7 +124,11 @@ export function workbook(d, change) {
             (index === i ? "active" : "") +
             '" id="sheet' +
             i +
-            '">' +
+            '"' +
+            (s.tabColor
+              ? ' style="border-bottom:3px solid ' + esc(s.tabColor) + '"'
+              : "") +
+            ">" +
             esc(s.name) +
             "</button>",
         )
@@ -77,7 +136,7 @@ export function workbook(d, change) {
       '</nav><small id="sheetStatus" class="statusline"></small>';
     const table = $("tbody"),
       bar = $("#formula");
-    let calc = calculator(cells, d.sheets),
+    let calc = calculator(cells, d.sheets, d.definedNames),
       range = [selected],
       rangeMode = false;
     let ui,
@@ -85,12 +144,18 @@ export function workbook(d, change) {
     function status() {
       const values = range.map(calc).filter((x) => x !== ""),
         numbers = values.filter((v) => Number.isFinite(+v)).map(Number),
-        sum = numbers.reduce((a, b) => a + b, 0);
+        sum = numbers.reduce((a, b) => a + b, 0),
+        min = numbers.length ? Math.min(...numbers) : null,
+        max = numbers.length ? Math.max(...numbers) : null;
       $("#sheetStatus").textContent =
         "Среднее " +
         (numbers.length
           ? (sum / numbers.length).toLocaleString("ru-RU")
           : "—") +
+        "　Мин " +
+        (min != null ? min.toLocaleString("ru-RU") : "—") +
+        "　Макс " +
+        (max != null ? max.toLocaleString("ru-RU") : "—") +
         "　Количество " +
         values.length +
         "　Сумма " +
@@ -106,33 +171,279 @@ export function workbook(d, change) {
     function display(k) {
       return displayNumber(calc(k), sheet.styles[k]);
     }
+    function drawRefHighlights() {
+      table
+        .querySelectorAll(".refColor0,.refColor1,.refColor2,.refColor3,.refColor4")
+        .forEach((el) =>
+          el.classList.remove(
+            "refColor0",
+            "refColor1",
+            "refColor2",
+            "refColor3",
+            "refColor4",
+          ),
+        );
+      if (document.activeElement !== bar || !bar.value.startsWith("=")) return;
+      const refs = extractFormulaRefs(bar.value);
+      refs.slice(0, 5).forEach((box, idx) => {
+        for (const inp of table.querySelectorAll("input")) {
+          const [r, c] = rc(inp.id);
+          if (r >= box.r1 && r <= box.r2 && c >= box.c1 && c <= box.c2)
+            inp.classList.add("refColor" + (idx % 5));
+        }
+      });
+    }
+    function placeFillHandle() {
+      table.querySelectorAll(".fillHandle").forEach((el) => el.remove());
+      if (sheet.protected) return;
+      const anchor = range.at(-1) || selected;
+      const inp = $("#" + anchor);
+      if (!inp) return;
+      const handle = document.createElement("div");
+      handle.className = "fillHandle";
+      handle.title = "Протяните для автозаполнения";
+      inp.parentElement.append(handle);
+      handle.onpointerdown = (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const [sr, sc] = rc(range[0] || selected);
+        const startVal = cells[cell(sr, sc)] || "";
+        const num = Number(startVal);
+        const isNum =
+          startVal !== "" &&
+          !startVal.startsWith("=") &&
+          Number.isFinite(num);
+        let targetId = anchor;
+        handle.setPointerCapture(e.pointerId);
+        handle.onpointermove = (p) => {
+          if (p.pointerId !== e.pointerId) return;
+          const under = document.elementFromPoint(p.clientX, p.clientY);
+          const cellInp = under?.closest("td")?.querySelector("input");
+          if (cellInp?.id) {
+            targetId = cellInp.id;
+            extend(targetId);
+          }
+        };
+        handle.onlostpointercapture = () => {
+          handle.onpointermove = null;
+          if (targetId === anchor) return;
+          const [tr, tc] = rc(targetId);
+          history.checkpoint();
+          for (let r = Math.min(sr, tr); r <= Math.max(sr, tr); r++) {
+            for (let c = Math.min(sc, tc); c <= Math.max(sc, tc); c++) {
+              const dr = r - sr,
+                dc = c - sc;
+              if (dr === 0 && dc === 0) continue;
+              const k = cell(r, c);
+              cells[k] = isNum
+                ? String(num + dr + dc)
+                : startVal.startsWith("=")
+                  ? shiftFormula(startVal, dr, dc)
+                  : startVal;
+              if (sheet.styles[cell(sr, sc)])
+                sheet.styles[k] = structuredClone(sheet.styles[cell(sr, sc)]);
+            }
+          }
+          sheet.rows = Math.max(sheet.rows, Math.max(sr, tr) + 1);
+          sheet.cols = Math.max(sheet.cols, Math.max(sc, tc) + 1);
+          change();
+          refresh();
+        };
+      };
+    }
+    function refreshCharts() {
+      renderFloatingCharts(stage, sheet, calc, {
+        edit(idx) {
+          openChartEditor(
+            sheet,
+            cells,
+            calc,
+            selected,
+            idx,
+            (draft, eIdx) => {
+              history.checkpoint();
+              sheet.charts ??= [];
+              if (eIdx != null) sheet.charts[eIdx] = draft;
+              else sheet.charts.push(draft);
+              sheet.chart = {
+                col: sheet.charts[0].series[0].col,
+                start: sheet.charts[0].start,
+                end: sheet.charts[0].end,
+              };
+              change();
+              refreshCharts();
+            },
+            (dIdx) => {
+              history.checkpoint();
+              sheet.charts?.splice(dIdx, 1);
+              if (sheet.charts?.length) {
+                sheet.chart = {
+                  col: sheet.charts[0].series[0].col,
+                  start: sheet.charts[0].start,
+                  end: sheet.charts[0].end,
+                };
+              } else delete sheet.chart;
+              change();
+              refreshCharts();
+            },
+          );
+        },
+        remove(idx) {
+          history.checkpoint();
+          sheet.charts?.splice(idx, 1);
+          if (sheet.charts?.length) {
+            sheet.chart = {
+              col: sheet.charts[0].series[0].col,
+              start: sheet.charts[0].start,
+              end: sheet.charts[0].end,
+            };
+          } else delete sheet.chart;
+          change();
+          refreshCharts();
+        },
+        moved() {
+          change();
+        },
+      });
+    }
     function refresh() {
-      calc = calculator(cells, d.sheets);
+      calc = calculator(cells, d.sheets, d.definedNames);
       summary = summaries(sheet, calc);
       paint(true);
       bar.value = cells[selected] || "";
       status();
+      refreshCharts();
     }
     const viewport = $(".sheet"),
       stage = $(".gridSurface"),
       pane = $(".gridSurface table");
+    const defW = () => sheet.cellWidth || 108;
+    const defH = () => sheet.rowHeight || 42;
+    const colW = (c) =>
+      Math.max(44, Math.min(480, Number(sheet.colWidths?.[c]) || defW()));
+    const rowH = (r) =>
+      Math.max(24, Math.min(320, Number(sheet.rowHeights?.[r]) || defH()));
+    const colOffset = (c) => {
+      const dw = defW();
+      let off = c * dw;
+      for (const [k, v] of Object.entries(sheet.colWidths || {})) {
+        const ci = Number(k);
+        if (Number.isInteger(ci) && ci >= 0 && ci < c && Number(v) > 0) {
+          off += Math.max(44, Math.min(480, Number(v))) - dw;
+        }
+      }
+      return off;
+    };
+    const rowOffset = (rLocal, pageStart) => {
+      const dh = defH();
+      let off = rLocal * dh;
+      const limit = pageStart + rLocal;
+      for (const [k, v] of Object.entries(sheet.rowHeights || {})) {
+        const ri = Number(k);
+        if (
+          Number.isInteger(ri) &&
+          ri >= pageStart &&
+          ri < limit &&
+          Number(v) > 0
+        ) {
+          off += Math.max(24, Math.min(320, Number(v))) - dh;
+        }
+      }
+      return off;
+    };
+    const colAtX = (px) => {
+      const custom = Object.entries(sheet.colWidths || {})
+        .map(([k, v]) => [Number(k), Math.max(44, Math.min(480, Number(v) || defW()))])
+        .filter(([k]) => Number.isInteger(k) && k >= 0)
+        .sort((a, b) => a[0] - b[0]);
+      if (!custom.length) return Math.max(0, Math.floor(px / defW()));
+      const dw = defW();
+      let curX = 0;
+      let curC = 0;
+      for (const [ci, cw] of custom) {
+        const gap = ci - curC;
+        if (gap > 0) {
+          if (px < curX + gap * dw) return curC + Math.floor((px - curX) / dw);
+          curX += gap * dw;
+        }
+        if (px < curX + cw) return ci;
+        curX += cw;
+        curC = ci + 1;
+      }
+      return curC + Math.floor((px - curX) / dw);
+    };
+    const rowAtY = (py, pageStart) => {
+      const custom = Object.entries(sheet.rowHeights || {})
+        .map(([k, v]) => [Number(k), Math.max(24, Math.min(320, Number(v) || defH()))])
+        .filter(([k]) => Number.isInteger(k) && k >= pageStart)
+        .sort((a, b) => a[0] - b[0]);
+      if (!custom.length) return Math.max(0, Math.floor(py / defH()));
+      const dh = defH();
+      let curY = 0;
+      let curR = 0;
+      for (const [riAbs, rh] of custom) {
+        const ri = riAbs - pageStart;
+        const gap = ri - curR;
+        if (gap > 0) {
+          if (py < curY + gap * dh) return curR + Math.floor((py - curY) / dh);
+          curY += gap * dh;
+        }
+        if (py < curY + rh) return ri;
+        curY += rh;
+        curR = ri + 1;
+      }
+      return curR + Math.floor((py - curY) / dh);
+    };
+    const totalColDelta = () => {
+      const dw = defW();
+      let dlt = 0;
+      for (const [k, v] of Object.entries(sheet.colWidths || {})) {
+        const ci = Number(k);
+        if (Number.isInteger(ci) && ci >= 0 && ci < maxCols && Number(v) > 0) {
+          dlt += Math.max(44, Math.min(480, Number(v))) - dw;
+        }
+      }
+      return dlt;
+    };
+    const totalRowDelta = (pageStart, max) => {
+      const dh = defH();
+      let dlt = 0;
+      for (const [k, v] of Object.entries(sheet.rowHeights || {})) {
+        const ri = Number(k);
+        if (
+          Number.isInteger(ri) &&
+          ri >= pageStart &&
+          ri < pageStart + max &&
+          Number(v) > 0
+        ) {
+          dlt += Math.max(24, Math.min(320, Number(v))) - dh;
+        }
+      }
+      return dlt;
+    };
     let last = "",
       filter = "",
       visibleRows = null;
     function paint(force = false) {
-      const freeze = sheet.freeze ? 1 : 0;
-      const width = sheet.cellWidth || 108,
-        height = sheet.rowHeight || 42;
-      const y = Math.max(0, Math.floor(viewport.scrollTop / height) - 5),
-        x = Math.max(0, Math.floor(viewport.scrollLeft / width) - 5);
-      const count = Math.ceil(viewport.clientHeight / height) + 12,
-        colsShown = Math.ceil(viewport.clientWidth / width) + 12;
-      const signature = [x, y, count, colsShown, freeze].join("/");
-      stage.style.width = maxCols * width + 64 + "px";
+      const fr = freezeDims(sheet);
+      const freeze = fr.rows > 0 || fr.cols > 0 ? 1 : 0;
+      const width = defW(),
+        height = defH();
       // Chromium limits an element's height. Page the workbook in 100k row windows.
       const pageStart = Math.floor(rc(selected)[0] / 100000) * 100000;
       const max = visibleRows?.length ?? Math.min(100000, maxRows - pageStart);
-      stage.style.height = max * height + 44 + "px";
+      const y = Math.max(0, rowAtY(viewport.scrollTop, pageStart) - 5),
+        x = Math.max(0, colAtX(viewport.scrollLeft) - 5);
+      const count = Math.ceil(viewport.clientHeight / Math.min(height, 36)) + 12,
+        colsShown = Math.ceil(viewport.clientWidth / Math.min(width, 84)) + 12;
+      const signature = [x, y, count, colsShown, fr.rows, fr.cols].join("/");
+      stage.style.width =
+        Math.max(100, maxCols * width + totalColDelta() + 64) + "px";
+      stage.style.height =
+        Math.max(
+          100,
+          max * height + (visibleRows ? 0 : totalRowDelta(pageStart, max)) + 44,
+        ) + "px";
       // Resizing for the IME must not destroy the input receiving that IME.
       if (
         !force &&
@@ -143,8 +454,8 @@ export function workbook(d, change) {
         const row = visibleRows ? visibleRows.indexOf(r) : r - pageStart;
         if (row >= y && row < y + count && c >= x && c < x + colsShown) return;
       }
-      pane.style.left = x * width + "px";
-      pane.style.top = y * height + "px";
+      pane.style.left = colOffset(x) + "px";
+      pane.style.top = (visibleRows ? y * height : rowOffset(y, pageStart)) + "px";
       if (signature === last && !force) return;
       last = signature;
       if (table.contains(document.activeElement)) document.activeElement.blur();
@@ -152,30 +463,91 @@ export function workbook(d, change) {
         { length: Math.min(colsShown, maxCols - x) },
         (_, i) => x + i,
       );
-      if (freeze && x > 0) columns.unshift(0);
+      if (fr.cols > 0) {
+        for (let fc = fr.cols - 1; fc >= 0; fc--)
+          if (!columns.includes(fc)) columns.unshift(fc);
+      }
       pane.classList.toggle("frozen", !!freeze);
+      let colgroup = pane.querySelector("colgroup");
+      if (!colgroup) {
+        colgroup = document.createElement("colgroup");
+        pane.prepend(colgroup);
+      }
+      colgroup.innerHTML =
+        '<col style="width:64px">' +
+        columns
+          .map((c) => '<col data-col="' + c + '" style="width:' + colW(c) + 'px">')
+          .join("");
       const tr = $(".sheet thead tr");
       tr.innerHTML =
         "<th>№</th>" +
-        columns.map((c) => "<th>" + column(c) + "</th>").join("");
-      pane.style.width = 64 + columns.length * width + "px";
+        columns
+          .map(
+            (c) =>
+              '<th data-col="' +
+              c +
+              '" style="width:' +
+              colW(c) +
+              'px">' +
+              column(c) +
+              '<span class="colResize" data-col="' +
+              c +
+              '" aria-label="Ширина столбца ' +
+              column(c) +
+              '"></span></th>',
+          )
+          .join("");
+      pane.style.width =
+        64 + columns.reduce((acc, c) => acc + colW(c), 0) + "px";
       const ids = [];
-      if (freeze && y > 0 && !visibleRows) ids.push(pageStart);
+      if (fr.rows > 0 && !visibleRows) {
+        for (let frw = 0; frw < Math.min(fr.rows, y); frw++)
+          ids.push(pageStart + frw);
+      }
       for (let i = y; i < Math.min(max, y + count); i++)
         ids.push(visibleRows ? visibleRows[i] : pageStart + i);
-      if (sheet.hidden?.length) {
-        const hide = new Set(sheet.hidden);
+      const collapsedHidden = new Set();
+      const groupHeads = new Map();
+      for (const [gi, grp] of (sheet.rowGroups || []).entries()) {
+        groupHeads.set(grp.start, { gi, grp });
+        if (grp.collapsed) {
+          for (let rr = grp.start + 1; rr <= grp.end; rr++)
+            collapsedHidden.add(rr);
+        }
+      }
+      if (sheet.hidden?.length || collapsedHidden.size) {
+        const hide = new Set([...(sheet.hidden || []), ...collapsedHidden]);
         for (let i = ids.length - 1; i >= 0; i--)
           if (hide.has(ids[i])) ids.splice(i, 1);
       }
       pane.style.setProperty("--row", height + "px");
       const selectedIds = new Set(range);
       table.innerHTML = ids
-        .map(
-          (r) =>
-            "<tr><th>" +
+        .map((r) => {
+          const grp = groupHeads.get(r);
+          const gBtn = grp
+            ? `<button type="button" class="rowGrpBtn" data-gi="${grp.gi}">${grp.grp.collapsed ? "+" : "−"}</button>`
+            : "";
+          const rh = rowH(r);
+          return (
+            '<tr data-row="' +
+            r +
+            '" style="--r-h:' +
+            rh +
+            "px;height:" +
+            rh +
+            'px"><th data-row="' +
+            r +
+            '" style="height:' +
+            rh +
+            'px">' +
+            gBtn +
             (r + 1) +
-            "</th>" +
+            '<span class="rowResize" data-row="' +
+            r +
+            '" aria-label="Высота строки ' +
+            (r + 1) +
+            '"></span></th>' +
             columns
               .map((c) => {
                 const key = cell(r, c);
@@ -194,12 +566,24 @@ export function workbook(d, change) {
                 );
               })
               .join("") +
-            "</tr>",
-        )
+            "</tr>"
+          );
+        })
         .join("");
+      table.querySelectorAll(".rowGrpBtn").forEach((btn) => {
+        btn.onclick = (e) => {
+          e.stopPropagation();
+          const g = sheet.rowGroups?.[+btn.dataset.gi];
+          if (!g) return;
+          g.collapsed = !g.collapsed;
+          paint(true);
+          change();
+        };
+      });
       for (const input of table.querySelectorAll("input")) {
         input.value = display(input.id);
         style(input.id);
+        input.classList.toggle("spillCell", !!(calc.isSpill?.(input.id)));
         const st = sheet.styles[input.id];
         if (st?.wrap) {
           const view = document.createElement("span");
@@ -217,8 +601,12 @@ export function workbook(d, change) {
         if (!input) continue;
         const holder = input.parentElement;
         holder.classList.add("merged");
-        input.style.width = (z - c + 1) * width - 2 + "px";
-        input.style.height = (y - r + 1) * height - 2 + "px";
+        let mw = 0;
+        for (let j = c; j <= z; j++) mw += colW(j);
+        let mh = 0;
+        for (let i = r; i <= y; i++) mh += rowH(i);
+        input.style.width = mw - 2 + "px";
+        input.style.height = mh - 2 + "px";
         input.style.backgroundColor = sheet.styles[first]?.fill || "#fff";
       }
       if (sheet.autoFilter) {
@@ -240,17 +628,113 @@ export function workbook(d, change) {
           input.after(button);
         }
       }
+      placeFillHandle();
+      drawRefHighlights();
     }
+    pane.onpointerdown = (e) => {
+      const handle = e.target.closest?.(".colResize, .rowResize");
+      if (!handle) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const isCol = handle.classList.contains("colResize");
+      const idx = Number(isCol ? handle.dataset.col : handle.dataset.row);
+      const startPos = isCol ? e.clientX : e.clientY;
+      const orig = isCol ? colW(idx) : rowH(idx);
+      const pid = e.pointerId;
+      handle.classList.add("resizing");
+      try {
+        handle.setPointerCapture(pid);
+      } catch {}
+      history.checkpoint();
+      const onMove = (ev) => {
+        if (ev.pointerId !== pid) return;
+        const delta = (isCol ? ev.clientX : ev.clientY) - startPos;
+        if (isCol) {
+          const nextW = Math.max(44, Math.min(480, Math.round(orig + delta)));
+          sheet.colWidths ??= {};
+          sheet.colWidths[idx] = nextW;
+          const colEl = pane.querySelector(`colgroup col[data-col="${idx}"]`);
+          const thEl = pane.querySelector(`thead th[data-col="${idx}"]`);
+          if (colEl) colEl.style.width = nextW + "px";
+          if (thEl) thEl.style.width = nextW + "px";
+          const allCols = [...pane.querySelectorAll("colgroup col[data-col]")];
+          pane.style.width =
+            64 +
+            allCols.reduce((a, el) => a + (parseFloat(el.style.width) || defW()), 0) +
+            "px";
+        } else {
+          const nextH = Math.max(24, Math.min(320, Math.round(orig + delta)));
+          sheet.rowHeights ??= {};
+          sheet.rowHeights[idx] = nextH;
+          const trEl = pane.querySelector(`tbody tr[data-row="${idx}"]`);
+          const thEl = pane.querySelector(`tbody th[data-row="${idx}"]`);
+          if (trEl) {
+            trEl.style.height = nextH + "px";
+            trEl.style.setProperty("--r-h", nextH + "px");
+          }
+          if (thEl) thEl.style.height = nextH + "px";
+        }
+      };
+      const onEnd = (ev) => {
+        if (ev.pointerId !== pid) return;
+        handle.classList.remove("resizing");
+        handle.removeEventListener("pointermove", onMove);
+        handle.removeEventListener("pointerup", onEnd);
+        handle.removeEventListener("pointercancel", onEnd);
+        try {
+          handle.releasePointerCapture(pid);
+        } catch {}
+        paint(true);
+        change();
+      };
+      handle.addEventListener("pointermove", onMove);
+      handle.addEventListener("pointerup", onEnd);
+      handle.addEventListener("pointercancel", onEnd);
+    };
+    pane.ondblclick = (e) => {
+      const handle = e.target.closest?.(".colResize, .rowResize");
+      if (!handle) return;
+      e.preventDefault();
+      e.stopPropagation();
+      history.checkpoint();
+      if (handle.classList.contains("colResize")) {
+        const c = Number(handle.dataset.col);
+        let w = 64;
+        for (const k of Object.keys(cells)) {
+          if (rc(k)[1] === c) {
+            w = Math.max(w, Math.min(420, String(calc(k)).length * 9 + 24));
+          }
+        }
+        sheet.colWidths ??= {};
+        sheet.colWidths[c] = w;
+      } else {
+        const r = Number(handle.dataset.row);
+        let maxLines = 1;
+        for (const k of Object.keys(cells)) {
+          if (rc(k)[0] === r) {
+            const val = String(calc(k));
+            let lines = val.split("\n").length;
+            if (sheet.styles?.[k]?.wrap && val.length > 0) {
+              const perLine = Math.max(8, Math.floor((colW(rc(k)[1]) - 14) / 7.5));
+              lines = Math.max(lines, Math.ceil(val.length / perLine));
+            }
+            maxLines = Math.max(maxLines, lines);
+          }
+        }
+        sheet.rowHeights ??= {};
+        sheet.rowHeights[r] = Math.max(28, Math.min(280, maxLines * 20 + 16));
+      }
+      paint(true);
+      change();
+    };
     function go(k) {
       const [r, c] = rc(k);
       selected = k;
       visibleRows = null;
       paint(true);
-      viewport.scrollTop = Math.max(
-        0,
-        ((r % 100000) - 2) * (sheet.rowHeight || 42),
-      );
-      viewport.scrollLeft = Math.max(0, (c - 1) * (sheet.cellWidth || 108));
+      const pageStart = Math.floor(r / 100000) * 100000;
+      viewport.scrollTop = Math.max(0, rowOffset(Math.max(0, r - pageStart - 2), pageStart));
+      viewport.scrollLeft = Math.max(0, colOffset(Math.max(0, c - 1)));
       paint(true);
       select(k);
     }
@@ -281,11 +765,28 @@ export function workbook(d, change) {
       });
     });
     click("freeze", () => {
-      history.checkpoint();
-      sheet.freeze = !sheet.freeze;
-      $("#freeze").classList.toggle("primary", sheet.freeze);
-      paint(true);
-      change();
+      const [curR, curC] = rc(selected);
+      dialog(
+        '<h3>Закрепление областей</h3><div class="matches">' +
+          '<button id="fzHere">Закрепить до ' + selected + "</button>" +
+          '<button id="fzFirst">Первая строка и столбец</button>' +
+          '<button id="fzRow">Только верхняя строка</button>' +
+          '<button id="fzCol">Только первый столбец</button>' +
+          '<button id="fzOff">Снять закрепление</button></div>',
+      );
+      const applyFreeze = (val) => {
+        history.checkpoint();
+        sheet.freeze = val;
+        $("#freeze").classList.toggle("primary", !!val);
+        modal.close();
+        paint(true);
+        change();
+      };
+      click("fzHere", () => applyFreeze({ rows: curR, cols: curC }));
+      click("fzFirst", () => applyFreeze(true));
+      click("fzRow", () => applyFreeze({ rows: 1, cols: 0 }));
+      click("fzCol", () => applyFreeze({ rows: 0, cols: 1 }));
+      click("fzOff", () => applyFreeze(false));
     });
     $("#freeze").classList.toggle("primary", !!sheet.freeze);
     function style(k) {
@@ -315,18 +816,21 @@ export function workbook(d, change) {
       $("#address").textContent = k;
       bar.value = cells[k] || "";
       status();
+      placeFillHandle();
     }
     function recalc() {
-      calc = calculator(cells, d.sheets);
+      calc = calculator(cells, d.sheets, d.definedNames);
       summary = summaries(sheet, calc);
       status();
       for (const el of table.querySelectorAll("input"))
         if (el !== document.activeElement) {
           el.value = display(el.id);
+          el.classList.toggle("spillCell", !!(calc.isSpill?.(el.id)));
           const wrap = el.parentElement.querySelector(".cellWrap");
           if (wrap) wrap.textContent = el.value;
           style(el.id);
         }
+      refreshCharts();
     }
     let editing = false;
     function edit(value, confirmed = false) {
@@ -340,11 +844,30 @@ export function workbook(d, change) {
       cells[selected] = value;
       change();
     }
+    table.addEventListener("pointerdown", (e) => {
+      if (
+        document.activeElement === bar &&
+        bar.value.startsWith("=") &&
+        e.target.matches("input") &&
+        /[=(;,+\-*/:&<>]$/.test(bar.value.slice(0, bar.selectionStart))
+      ) {
+        e.preventDefault();
+        e.stopPropagation();
+        const addr = e.target.id;
+        const pos = bar.selectionStart;
+        bar.setRangeText(addr, pos, bar.selectionEnd, "end");
+        bar.dispatchEvent(new Event("input", { bubbles: true }));
+        drawRefHighlights();
+      }
+    }, true);
     table.addEventListener("focusin", (e) => {
       if (!e.target.matches("input")) return;
       select(e.target.id);
       ui?.paintFormat();
-      e.target.value = bar.value;
+      e.target.value =
+        !bar.value && calc.isSpill?.(e.target.id)
+          ? display(e.target.id)
+          : bar.value;
       e.target.select();
     });
     table.onpaste = (e) => {
@@ -389,6 +912,7 @@ export function workbook(d, change) {
       bar.value = e.target.value;
       edit(bar.value);
     };
+    bar.onfocus = () => drawRefHighlights();
     bar.onblur = () => {
       const validation = sheet.styles[selected]?.validation;
       if (validation && bar.value !== (cells[selected] || "")) {
@@ -400,11 +924,13 @@ export function workbook(d, change) {
       }
       editing = false;
       recalc();
+      drawRefHighlights();
     };
     table.addEventListener("focusout", bar.onblur);
     bar.oninput = () => {
       edit(bar.value);
       recalc();
+      drawRefHighlights();
     };
     bar.onkeydown = table.onkeydown = (e) => {
       if (e.key === "Enter") {
@@ -451,6 +977,7 @@ export function workbook(d, change) {
       $("#address").textContent =
         range.length > 1 ? range[0] + ":" + range.at(-1) : selected;
       status();
+      placeFillHandle();
     }
     click("range", () => {
       rangeMode = !rangeMode;
@@ -723,8 +1250,18 @@ export function workbook(d, change) {
       dialog(
         '<input id="sheetName" maxlength="31" value="' +
           esc(sheet.name) +
-          '"><button id="apply">Переименовать</button><button id="copySheet">Создать копию</button><button id="removeSheet">Удалить лист</button><small id="error"></small>',
+          '"><label style="display:flex;align-items:center;gap:8px;margin:6px 0">Цвет ярлычка <input id="sheetColor" type="color" value="' +
+          esc(sheet.tabColor || "#217346") +
+          '"><button type="button" id="clearSheetColor">Сброс</button></label><button id="apply">Переименовать</button><button id="copySheet">Создать копию</button><button id="removeSheet">Удалить лист</button><small id="error"></small>',
       );
+      let clearedColor = false;
+      click("clearSheetColor", () => {
+        clearedColor = true;
+        delete sheet.tabColor;
+        grid();
+        change();
+        modal.close();
+      });
 
       $("#removeSheet").disabled = d.sheets.length < 2;
       click("copySheet", () => {
@@ -771,6 +1308,9 @@ export function workbook(d, change) {
         history.checkpoint();
         renameReferences(d.sheets, sheet.name, v);
         sheet.name = v;
+        if (!clearedColor && $("#sheetColor")?.value) {
+          sheet.tabColor = $("#sheetColor").value;
+        }
         modal.close();
         grid();
         change();
@@ -786,61 +1326,39 @@ export function workbook(d, change) {
     $("#sheet" + index).scrollIntoView({ inline: "nearest", block: "nearest" });
     const functions = formulaPicker(bar, table, () => selected);
     click("chart", () => {
-      const col = column(rc(selected)[1]),
-        values = [];
-      for (const r of Object.keys(cells)
-        .filter((k) => k.replace(/\d+$/, "") === col)
-        .map((k) => +k.slice(col.length))
-        .sort((a, b) => a - b)) {
-        const v = calc(col + r);
-        if (v !== "" && Number.isFinite(+v)) values.push([col + r, +v]);
-      }
-      if (!values.length) return toast("Выберите столбец с числами");
-      if (values.length > 1000)
-        return toast("Выберите столбец до 1000 значений для диаграммы");
-      const start = rc(values[0][0])[0] + 1,
-        end = rc(values.at(-1)[0])[0] + 1;
-      if (end - start >= 1000)
-        return toast("Разброс значений больше 1000 строк");
-      const max = Math.max(...values.map((x) => Math.abs(x[1]))) || 1;
-      dialog(
-        '<button id="saveChart">Сохранить диаграмму в XLSX</button>' +
-          (sheet.chart
-            ? '<button id="dropChart">Удалить диаграмму ' +
-              sheet.chart.col +
-              "</button>"
-            : "") +
-          "<h3>Столбец " +
-          col +
-          "</h3>" +
-          values
-            .map(
-              ([id, n]) =>
-                '<div class="row chart"><small>' +
-                id +
-                '</small><div class="grow"><div style="background:' +
-                (n < 0 ? "#fe987e" : "#6ee1b2") +
-                ";width:" +
-                (Math.abs(n) * 100) / max +
-                '%"></div></div>' +
-                n +
-                "</div>",
-            )
-            .join(""),
-      );
-      click("saveChart", () => {
-        history.checkpoint();
-        sheet.chart = { col, start, end };
-        change();
-        modal.close();
-      });
-      if (sheet.chart)
-        click("dropChart", () => {
+      openChartEditor(
+        sheet,
+        cells,
+        calc,
+        selected,
+        null,
+        (draft, eIdx) => {
           history.checkpoint();
-          delete sheet.chart;
+          sheet.charts ??= [];
+          if (eIdx != null) sheet.charts[eIdx] = draft;
+          else sheet.charts.push(draft);
+          sheet.chart = {
+            col: sheet.charts[0].series[0].col,
+            start: sheet.charts[0].start,
+            end: sheet.charts[0].end,
+          };
           change();
-          modal.close();
-        });
+          refreshCharts();
+        },
+        (dIdx) => {
+          history.checkpoint();
+          sheet.charts?.splice(dIdx, 1);
+          if (sheet.charts?.length) {
+            sheet.chart = {
+              col: sheet.charts[0].series[0].col,
+              start: sheet.charts[0].start,
+              end: sheet.charts[0].end,
+            };
+          } else delete sheet.chart;
+          change();
+          refreshCharts();
+        },
+      );
     });
     ui = sheetRibbon({
       functions,
@@ -855,6 +1373,30 @@ export function workbook(d, change) {
       refresh,
       clip,
       calc: (k) => calc(k),
+      async importCsv(encoding) {
+        const { choose } = await import("./common");
+        const { importOffice } = await import("./formats");
+        choose(".csv,text/csv,text/plain", false, async ([file]) => {
+          const imported = await importOffice(file, { encoding });
+          history.checkpoint();
+          const newSheet = {
+            name: imported.title.slice(0, 28) || "CSV",
+            rows: imported.rows || 30,
+            cols: imported.cols || 8,
+            cells: imported.cells || {},
+            styles: {},
+          };
+          let nm = newSheet.name,
+            n = 1;
+          while (d.sheets.some((s) => s.name === nm)) nm = newSheet.name.slice(0, 24) + " " + ++n;
+          newSheet.name = nm;
+          d.sheets.push(newSheet);
+          index = d.sheets.length - 1;
+          selected = "A1";
+          change();
+          grid();
+        });
+      },
       get selected() {
         return selected;
       },
@@ -871,6 +1413,16 @@ export function workbook(d, change) {
         paint(true);
       },
     });
+    renderPivotSlicerBar(viewport, d, sheet, {
+      commit(fn, rebuild) {
+        history.checkpoint();
+        fn();
+        change();
+        if (rebuild) grid();
+        else refresh();
+      },
+    });
+    refreshCharts();
     status();
     icons();
   }

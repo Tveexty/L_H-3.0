@@ -69,3 +69,82 @@ export function revisions(before, after) {
   }
   return out.concat(after.slice(n));
 }
+export function diffHunks(before = [], after = [], meta = {}) {
+  const author = meta.author || "Luma Office";
+  const date = meta.date || new Date().toISOString();
+  const hunks = [];
+  const maxLen = Math.max(before.length, after.length);
+  for (let i = 0; i < maxLen; i++) {
+    const a = before[i];
+    const b = after[i];
+    const ta = a ? text(a) : "";
+    const tb = b ? text(b) : "";
+    if (!a && b && tb) {
+      hunks.push({
+        id: "h_" + i,
+        blockIndex: i,
+        type: "insert",
+        deleted: "",
+        inserted: tb,
+        author,
+        date,
+      });
+    } else if (a && !b && ta) {
+      hunks.push({
+        id: "h_" + i,
+        blockIndex: i,
+        type: "delete",
+        deleted: ta,
+        inserted: "",
+        author,
+        date,
+      });
+    } else if (a && b && ta !== tb) {
+      let left = 0,
+        r = 0;
+      while (left < ta.length && left < tb.length && ta[left] === tb[left])
+        left++;
+      if (left && /[\uD800-\uDBFF]/.test(ta[left - 1])) left--;
+      while (
+        r < Math.min(ta.length, tb.length) - left &&
+        ta.at(-1 - r) === tb.at(-1 - r)
+      )
+        r++;
+      if (r && /[\uDC00-\uDFFF]/.test(ta.at(-r))) r--;
+      const del = ta.slice(left, ta.length - r);
+      const ins = tb.slice(left, tb.length - r);
+      hunks.push({
+        id: "h_" + i,
+        blockIndex: i,
+        type: del && ins ? "replace" : ins ? "insert" : "delete",
+        deleted: del,
+        inserted: ins,
+        author,
+        date,
+      });
+    }
+  }
+  return hunks;
+}
+export function applyHunkDecision(before = [], after = [], hunk, decision) {
+  const nextBefore = structuredClone(before);
+  const nextAfter = structuredClone(after);
+  const idx = hunk.blockIndex;
+  if (decision === "accept") {
+    if (idx < nextAfter.length) {
+      if (idx < nextBefore.length) nextBefore[idx] = structuredClone(nextAfter[idx]);
+      else nextBefore.splice(idx, 0, structuredClone(nextAfter[idx]));
+    } else if (idx < nextBefore.length) {
+      nextBefore.splice(idx, 1);
+    }
+  } else if (decision === "reject") {
+    if (idx < nextBefore.length) {
+      if (idx < nextAfter.length) nextAfter[idx] = structuredClone(nextBefore[idx]);
+      else nextAfter.splice(idx, 0, structuredClone(nextBefore[idx]));
+    } else if (idx < nextAfter.length) {
+      nextAfter.splice(idx, 1);
+    }
+  }
+  return { before: nextBefore, after: nextAfter };
+}
+

@@ -15,7 +15,7 @@ import { layouts, transitions, animations } from "./slide-layout";
 export function slideRibbon(
   d,
   s,
-  { modify, draw, start, shape, preview, playing },
+  { modify, draw, start, shape, preview, playing, openTable, openChart, openMaster, openTimeline, groupSel, ungroupSel },
 ) {
   const command = (id, title, face, fn) => big(id, title, face, fn);
   const old = (id) => $("#" + id);
@@ -179,12 +179,24 @@ export function slideRibbon(
           ),
         ]),
         group("Вставить", [old("shapes"), old("attach")]),
+        group("Объекты", [
+          stack(
+            [
+              buttonFor("groupObjs", "Группа", "layers", () => groupSel?.()),
+              buttonFor("ungroupObjs", "Разгруп.", "clear", () =>
+                ungroupSel?.(),
+              ),
+            ],
+          ),
+        ]),
         group("Показ", [old("show"), play("playHere", false)]),
       ],
       Вставка: [
         group("Объекты", [
           command("textBox", "Надпись", "doc", () => shape(null, "label")),
           command("geometry", "Фигуры", "grid", () => shape()),
+          command("slideTable", "Таблица", "table", () => openTable?.()),
+          command("slideChart", "Диаграмма", "chart", () => openChart?.()),
           command("slidePhoto", "Фотография", "photo", () =>
             old("attach").click(),
           ),
@@ -199,6 +211,7 @@ export function slideRibbon(
           command("chooseLayout", "Макеты", "grid", layout),
           command("applyLayout", "Макет для всех", "copy", all("layout")),
           command("background", "Фон", "shade", () => old("color").click()),
+          command("slideMaster", "Образец", "layers", () => openMaster?.()),
         ]),
       ],
       Переходы: [
@@ -212,6 +225,9 @@ export function slideRibbon(
       Анимация: [
         group("Объекты при показе в Luma", [
           animate("animation", animations),
+          command("animTimeline", "Таймлайн", "spacing", () =>
+            openTimeline?.(),
+          ),
           command("previewAnimation", "Просмотр", "present", preview),
           command("forAll", "Для всех", "copy", all("animation")),
         ]),
@@ -257,6 +273,9 @@ export function slideRibbon(
             "Поля текста",
             "doc",
             () => ($(".slideTools").hidden = !$(".slideTools").hidden),
+          ),
+          command("masterView", "Образец слайдов", "layers", () =>
+            openMaster?.(),
           ),
           command("allSlides", "Навигация", "list", status),
         ]),

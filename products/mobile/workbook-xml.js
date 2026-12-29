@@ -1,4 +1,4 @@
-import { rc, cell } from "./formulas";
+import { rc, cell } from "./formulas.js";
 const esc = (x) =>
   String(x)
     .replaceAll("&", "&amp;")
@@ -357,6 +357,10 @@ export function readParts(sh, source, all) {
   const filter = attr(all(source, "autoFilter")[0], "ref");
   if (filter && check(filter)) sh.autoFilter = filter;
   sh.protected = !!all(source, "sheetProtection").length;
+  const tabRgb = attr(all(source, "tabColor")[0], "rgb");
+  if (tabRgb && /^[0-9a-f]{6,8}$/i.test(tabRgb)) {
+    sh.tabColor = "#" + tabRgb.slice(-6).toUpperCase();
+  }
   let budget = 100000;
   function assign(refs, key, rule) {
     for (const ref of refs.split(/\s+/)) {
@@ -421,7 +425,7 @@ export function readParts(sh, source, all) {
       });
     }
 }
-export function printRanges(sheets) {
+export function printRanges(sheets, definedNames = {}) {
   const absolute = (id) =>
     id.replace(/^([A-Z]+)(\d+)$/, (_, col, r) => "$" + col + "$" + r);
   const names = sheets
@@ -437,7 +441,16 @@ export function printRanges(sheets) {
         : "",
     )
     .join("");
-  return names ? "<definedNames>" + names + "</definedNames>" : "";
+  const userNames = Object.entries(definedNames || {})
+    .filter(([k, v]) => k && v && !k.startsWith("_xlnm."))
+    .map(
+      ([k, v]) =>
+        '<definedName name="' + esc(k) + '">' + esc(String(v).replace(/^=/, "")) + "</definedName>",
+    )
+    .join("");
+  return names || userNames
+    ? "<definedNames>" + names + userNames + "</definedNames>"
+    : "";
 }
 export function writeNotes(files, n, sh, ns) {
   const notes = Object.entries(sh.styles || {}).filter(([, s]) => s.note);
@@ -512,4 +525,50 @@ export function noteTypes(files) {
       )
       .join("")
   );
+}
+export function writeColsXML(sh) {
+  const entries = Object.entries(sh.colWidths || {})
+    .map(([k, v]) => [Number(k), Number(v)])
+    .filter(([c, px]) => Number.isInteger(c) && c >= 0 && Number.isFinite(px) && px > 0)
+    .sort((a, b) => a[0] - b[0]);
+  if (!entries.length) return "";
+  return (
+    "<cols>" +
+    entries
+      .map(
+        ([c, px]) =>
+          '<col min="' +
+          (c + 1) +
+          '" max="' +
+          (c + 1) +
+          '" width="' +
+          Math.max(4, (px - 5) / 7).toFixed(2) +
+          '" customWidth="1"/>',
+      )
+      .join("") +
+    "</cols>"
+  );
+}
+export function readSheetDims(sh, source, all, maxRows = 1048576) {
+  const colWidths = {};
+  for (const colEl of all(source, "col")) {
+    const min = Number(colEl.getAttribute("min"));
+    const max = Number(colEl.getAttribute("max"));
+    const w = Number(colEl.getAttribute("width"));
+    if (min >= 1 && max >= min && Number.isFinite(w) && w > 0) {
+      const px = Math.max(44, Math.min(480, Math.round(w * 7 + 5)));
+      const upper = Math.min(max, 200);
+      for (let c = min - 1; c <= upper - 1; c++) colWidths[c] = px;
+    }
+  }
+  if (Object.keys(colWidths).length) sh.colWidths = colWidths;
+  const rowHeights = {};
+  for (const rowEl of all(source, "row")) {
+    const r = Number(rowEl.getAttribute("r")) - 1;
+    const ht = Number(rowEl.getAttribute("ht"));
+    if (Number.isInteger(r) && r >= 0 && r < maxRows && Number.isFinite(ht) && ht > 0) {
+      rowHeights[r] = Math.max(24, Math.min(320, Math.round(ht / 0.75)));
+    }
+  }
+  if (Object.keys(rowHeights).length) sh.rowHeights = rowHeights;
 }

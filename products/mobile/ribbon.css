@@ -133,7 +133,11 @@ header.desk button:hover,
 }
 #commands14 {
   color: #fffc;
-  min-width: 180px;
+  min-width: 0;
+  flex-shrink: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .groupStrip {
   align-items: stretch;
@@ -491,7 +495,7 @@ header.desk button:hover,
   display: none !important;
 }
 .desk .gridSurface tr {
-  height: var(--row, 42px);
+  height: var(--r-h, var(--row, 42px));
 }
 .desk .gridSurface td {
   position: relative;
@@ -772,15 +776,68 @@ dialog:has(.pagePreview) {
 }
 .powerpoint .slideObject {
   font-size: 1.98cqw;
+  overflow: visible;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
 }
-.powerpoint .slideObject[data-shape="diamond"] {
+.powerpoint .slideShapeBg {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+}
+.powerpoint .slideShapeTxt {
+  position: relative;
+  z-index: 1;
+  padding: 4px;
+  pointer-events: none;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+  max-height: 100%;
+  overflow: hidden;
+}
+.powerpoint .slideObject[data-shape="diamond"] .slideShapeBg {
   clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
 }
-.powerpoint .slideObject[data-shape="triangle"] {
+.powerpoint .slideObject[data-shape="triangle"] .slideShapeBg {
   clip-path: polygon(50% 0, 100% 100%, 0 100%);
 }
-.powerpoint .slideObject[data-shape="rightArrow"] {
+.powerpoint .slideObject[data-shape="rightArrow"] .slideShapeBg {
   clip-path: polygon(0 24%, 60% 24%, 60% 0, 100% 50%, 60% 100%, 60% 76%, 0 76%);
+}
+.powerpoint .slideObject[data-shape="star5"] .slideShapeBg {
+  clip-path: polygon(
+    50% 0%,
+    61% 35%,
+    98% 35%,
+    68% 57%,
+    79% 91%,
+    50% 70%,
+    21% 91%,
+    32% 57%,
+    2% 35%,
+    39% 35%
+  );
+}
+.powerpoint .slideObject[data-shape="callout"] .slideShapeBg {
+  clip-path: polygon(
+    0% 0%,
+    100% 0%,
+    100% 78%,
+    34% 78%,
+    16% 100%,
+    20% 78%,
+    0% 78%
+  );
+}
+.powerpoint .slideObject[data-shape="line"] .slideShapeBg {
+  height: 4px;
+  top: 50%;
+  bottom: auto;
+  transform: translateY(-50%);
+  border-radius: 2px;
 }
 .powerpoint .slideTools {
   margin: 10px auto;
@@ -970,3 +1027,659 @@ dialog:has(.pagePreview) {
     min-width: 0 !important;
   }
 }
+
+/* ===== Milestone 2: Luma Office 1.6.0 (Excel / Word / PowerPoint) ===== */
+.wordMiniBar[hidden],
+.laserDot[hidden],
+.snapGuideX[hidden],
+.snapGuideY[hidden],
+.slideBlackout[hidden],
+.paperHeader[hidden],
+.paperFooter[hidden],
+.paperWatermark[hidden],
+.paperFootnotes[hidden] {
+  display: none !important;
+}
+
+/* Excel */
+.desk .gridSurface {
+  position: relative;
+}
+.desk .gridSurface .refColor0 {
+  outline: 2px solid #2563eb !important;
+  outline-offset: -2px;
+  background-color: #dbeafe66 !important;
+}
+.desk .gridSurface .refColor1 {
+  outline: 2px solid #dc2626 !important;
+  outline-offset: -2px;
+  background-color: #fee2e266 !important;
+}
+.desk .gridSurface .refColor2 {
+  outline: 2px solid #9333ea !important;
+  outline-offset: -2px;
+  background-color: #f3e8ff66 !important;
+}
+.desk .gridSurface .refColor3 {
+  outline: 2px solid #d97706 !important;
+  outline-offset: -2px;
+  background-color: #fef3c766 !important;
+}
+.desk .gridSurface .refColor4 {
+  outline: 2px solid #0d9488 !important;
+  outline-offset: -2px;
+  background-color: #ccfbf166 !important;
+}
+.desk .gridSurface input.spillCell {
+  border-left: 2px dashed #217346 !important;
+  background-color: #ecfdf5 !important;
+}
+.desk .fillHandle {
+  position: absolute;
+  width: 9px;
+  height: 9px;
+  background: #217346;
+  border: 1.5px solid #fff;
+  cursor: crosshair;
+  z-index: 5;
+  touch-action: none;
+  box-shadow: 0 1px 2px #0004;
+}
+.desk .rowGrpBtn {
+  min-width: 18px;
+  min-height: 18px;
+  padding: 0 3px;
+  font-size: 11px;
+  line-height: 1;
+  margin-right: 3px;
+  background: #e2e8f0;
+  color: #0f172a;
+  border: 1px solid #94a3b8;
+  border-radius: 2px;
+}
+.desk .sheetChartCard {
+  position: absolute;
+  z-index: 4;
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  box-shadow: 0 4px 14px #0002;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  max-width: calc(100% - 8px);
+}
+.desk .chartCardHead {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  background: #f1f5f9;
+  color: #0f172a;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: move;
+  user-select: none;
+  border-bottom: 1px solid #e2e8f0;
+}
+.desk .chartCardHead > span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.desk .chartCardHead > div {
+  display: flex;
+  gap: 4px;
+  margin-left: auto;
+  flex-shrink: 0;
+}
+.desk .chartCardHead button {
+  min-width: 24px;
+  min-height: 24px;
+  padding: 2px 6px;
+  background: #fff;
+  color: #334155;
+  border: 1px solid #cbd5e1;
+  border-radius: 3px;
+  font-size: 11px;
+}
+.desk .chartCardBody {
+  flex: 1;
+  min-height: 0;
+  padding: 4px;
+  background: #fff;
+}
+.desk .lumaChartSvg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.desk .chartCardResize {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 14px;
+  height: 14px;
+  cursor: nwse-resize;
+  background: linear-gradient(
+    135deg,
+    transparent 50%,
+    #217346 50%,
+    #217346 65%,
+    transparent 65%,
+    transparent 80%,
+    #217346 80%
+  );
+  touch-action: none;
+}
+.desk .pivotSlicerBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  background: #ecfdf5;
+  border-bottom: 1px solid #a7f3d0;
+  color: #064e3b;
+  font-size: 12px;
+}
+.desk .pivotSlicerBar button {
+  background: #fff;
+  color: #065f46;
+  border: 1px solid #6ee7b7;
+  border-radius: 999px;
+  min-height: 26px;
+  padding: 2px 10px;
+  font-size: 12px;
+}
+.desk .pivotSlicerBar button.active {
+  background: #217346;
+  color: #fff;
+  border-color: #217346;
+}
+#formulaTips .fnHint {
+  display: inline-flex;
+  align-items: center;
+  white-space: nowrap;
+  padding: 4px 10px;
+  background: #fef9c3;
+  color: #713f12;
+  border: 1px solid #fde047;
+  border-radius: 4px;
+  font-size: 12px;
+  flex: none;
+}
+.chartFormGrid,
+.pivotGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.chartSeriesPick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 6px 0;
+}
+.inlineCheck {
+  display: inline-flex !important;
+  align-items: center;
+  gap: 6px;
+  width: auto !important;
+}
+.inlineCheck input[type="checkbox"] {
+  width: auto !important;
+  min-height: 18px;
+}
+
+/* Word */
+#measure {
+  position: sticky;
+  pointer-events: auto;
+}
+.rulerMark {
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  cursor: ew-resize;
+  touch-action: none;
+  z-index: 2;
+}
+.rulerMark.firstIndent {
+  top: 0;
+  background: #2b579a;
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
+}
+.rulerMark.leftIndent {
+  bottom: 0;
+  background: #1d4ed8;
+  clip-path: polygon(50% 0, 100% 100%, 0 100%);
+}
+.desk #paper {
+  position: relative;
+  overflow-x: hidden;
+}
+.paperHeader,
+.paperFooter {
+  max-width: 820px;
+  margin: 0 auto;
+  padding: 4px 20px;
+  font-size: 11px;
+  color: #475569;
+  background: #ffffff;
+  text-align: center;
+  border-bottom: 1px solid #e2e8f0;
+  pointer-events: none;
+}
+.paperFooter {
+  border-bottom: 0;
+  border-top: 1px solid #e2e8f0;
+}
+.paperWatermark {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: clamp(28px, 6vw, 64px);
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #64748b26;
+  transform: rotate(-30deg);
+  pointer-events: none;
+  z-index: 1;
+  user-select: none;
+}
+.paperFootnotes {
+  max-width: 820px;
+  margin: 0 auto;
+  padding: 6px 20px;
+  background: #ffffff;
+  color: #334155;
+  font-size: 11px;
+  border-top: 1px solid #94a3b8;
+}
+.wordMiniBar {
+  position: fixed;
+  z-index: 25;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  padding: 3px;
+  box-shadow: 0 4px 16px #0003;
+}
+.wordMiniBar button {
+  min-width: 28px;
+  min-height: 28px;
+  padding: 2px 6px;
+  background: transparent;
+  color: #1e293b;
+  font-size: 13px;
+  font-weight: 600;
+  border-radius: 4px;
+}
+.wordMiniBar button:hover {
+  background: #e2e8f0;
+}
+.desk #imageTools {
+  background: #f0f9ff;
+  gap: 4px;
+  padding: 4px;
+  overflow-x: auto;
+}
+.desk #imageTools button {
+  background: #fff;
+  color: #0c4a6e;
+  border: 1px solid #bae6fd;
+  border-radius: 4px;
+  height: auto;
+  min-height: 32px;
+  white-space: nowrap;
+}
+.revList,
+.commentThreadList {
+  display: grid;
+  gap: 8px;
+  max-height: 55dvh;
+  overflow: auto;
+  margin: 8px 0;
+}
+.revItem,
+.commentCard {
+  background: #f8fafc;
+  color: #0f172a;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  padding: 8px;
+  font-size: 12px;
+}
+.commentCard.resolved {
+  opacity: 0.65;
+  background: #f1f5f9;
+}
+.revMeta,
+.commentMeta {
+  font-size: 11px;
+  color: #64748b;
+  margin-bottom: 4px;
+}
+.revDiff {
+  margin-bottom: 6px;
+  line-height: 1.4;
+}
+.revDiff del {
+  background: #fee2e2;
+  color: #991b1b;
+  padding: 0 2px;
+}
+.revDiff ins {
+  background: #dcfce7;
+  color: #166534;
+  text-decoration: underline;
+  padding: 0 2px;
+}
+.revAccept {
+  background: #16a34a;
+  color: #fff;
+}
+.revReject {
+  background: #fff;
+  color: #b91c1c;
+  border: 1px solid #fca5a5;
+}
+.commentReplies {
+  margin-top: 6px;
+  padding-left: 10px;
+  border-left: 2px solid #cbd5e1;
+  display: grid;
+  gap: 4px;
+}
+
+/* PowerPoint */
+.powerpoint .slideObject.selectedObj {
+  outline: 2px dashed #b7472a;
+  outline-offset: 2px;
+  z-index: 4;
+}
+.powerpoint .slideHandle {
+  position: absolute;
+  width: 9px;
+  height: 9px;
+  background: #ffffff;
+  border: 1.5px solid #b7472a;
+  border-radius: 2px;
+  z-index: 6;
+  touch-action: none;
+}
+.powerpoint .handle-nw { left: -5px; top: -5px; cursor: nwse-resize; }
+.powerpoint .handle-n { left: calc(50% - 4.5px); top: -5px; cursor: ns-resize; }
+.powerpoint .handle-ne { right: -5px; top: -5px; cursor: nesw-resize; }
+.powerpoint .handle-e { right: -5px; top: calc(50% - 4.5px); cursor: ew-resize; }
+.powerpoint .handle-se { right: -5px; bottom: -5px; cursor: nwse-resize; }
+.powerpoint .handle-s { left: calc(50% - 4.5px); bottom: -5px; cursor: ns-resize; }
+.powerpoint .handle-sw { left: -5px; bottom: -5px; cursor: nesw-resize; }
+.powerpoint .handle-w { left: -5px; top: calc(50% - 4.5px); cursor: ew-resize; }
+.powerpoint .slideRotateHandle {
+  position: absolute;
+  top: -22px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #b7472a;
+  border: 2px solid #ffffff;
+  cursor: grab;
+  z-index: 6;
+  touch-action: none;
+}
+.powerpoint .snapGuideX {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: #ef4444;
+  pointer-events: none;
+  z-index: 8;
+}
+.powerpoint .snapGuideY {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 1px;
+  background: #ef4444;
+  pointer-events: none;
+  z-index: 8;
+}
+.powerpoint .slideTableObj {
+  width: 100%;
+  height: 100%;
+  border-collapse: collapse;
+  background: #ffffff;
+  color: #0f172a;
+  font-size: 1.45cqw;
+  table-layout: fixed;
+}
+.powerpoint .slideTableObj :is(th, td) {
+  border: 1px solid #cbd5e1;
+  padding: 2px 5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.powerpoint .slideObject[data-shape="chart"] {
+  background: #ffffff;
+  border-radius: 6px;
+  padding: 4px;
+  box-shadow: 0 4px 14px #0003;
+}
+.powerpoint .slideObject[data-shape="chart"] > svg {
+  width: 100% !important;
+  height: 100% !important;
+  display: block;
+}
+.powerpoint .slideMasterFooter {
+  position: absolute;
+  left: 4%;
+  right: 4%;
+  bottom: 2%;
+  font-size: 1.15cqw;
+  text-align: right;
+  opacity: 0.78;
+  pointer-events: none;
+}
+.powerpoint .slideBlackout {
+  position: absolute;
+  inset: 0;
+  background: #000000;
+  z-index: 9;
+}
+.powerpoint .presenterInk {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 10;
+  touch-action: none;
+}
+.powerpoint .laserDot {
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  margin: -7px 0 0 -7px;
+  border-radius: 50%;
+  background: radial-gradient(circle, #fff 0%, #ef4444 50%, transparent 72%);
+  box-shadow: 0 0 12px #ef4444;
+  pointer-events: none;
+  z-index: 11;
+}
+.powerpoint .presenterBar {
+  position: fixed;
+  bottom: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 12;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  background: #111827dd;
+  padding: 6px 10px;
+  border-radius: 999px;
+  max-width: calc(100vw - 16px);
+}
+.powerpoint .presenterBar button {
+  background: #ffffff20;
+  color: #fff;
+  border: 1px solid #ffffff30;
+  border-radius: 999px;
+  padding: 4px 10px;
+  min-height: 28px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.powerpoint .presenterBar button.active {
+  background: #b7472a;
+  border-color: #f97316;
+}
+.animTimelineList {
+  display: grid;
+  gap: 6px;
+  max-height: 50dvh;
+  overflow: auto;
+  margin: 8px 0;
+}
+.animItem {
+  padding: 6px;
+  background: #f8fafc;
+  color: #0f172a;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.animItem select,
+.animItem input {
+  background: #fff;
+  color: #0f172a;
+  border: 1px solid #cbd5e1;
+  border-radius: 4px;
+  min-height: 28px;
+}
+
+@media (max-width: 760px) {
+  .desk .sheetChartCard {
+    max-width: 96%;
+  }
+  .powerpoint .presenterBar {
+    bottom: 8px;
+    border-radius: 12px;
+  }
+}
+
+/* Flagship 1.6.1 Office Suite Polish */
+.desk #family {
+  min-width: 148px;
+}
+.powerpoint .officeBar .tabStrip button {
+  padding: 3px 8px;
+  font-size: 12.5px;
+}
+@media (min-width: 760px) {
+  #commands14 {
+    flex-shrink: 0;
+    margin-left: auto;
+  }
+}
+.powerpoint .thumbs button {
+  position: relative;
+  overflow: hidden;
+}
+.powerpoint .thumbMini {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0.92;
+}
+.powerpoint .thumbMini .miniEl {
+  position: absolute;
+  border-radius: 2px;
+  overflow: hidden;
+  pointer-events: none;
+}
+.powerpoint .thumbs button small,
+.powerpoint .thumbs button > span {
+  position: relative;
+  z-index: 2;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.55);
+}
+.powerpoint .thumbs button > span {
+  background: rgba(0, 0, 0, 0.48);
+  padding: 1px 4px;
+  border-radius: 3px;
+}
+#objInspector {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  margin-top: 6px;
+  border-radius: 8px;
+  background: #fff7ed;
+  border: 1px solid #fed7aa;
+  color: #0f172a;
+  font-size: 11px;
+}
+#objInspector label {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 10px;
+}
+#objInspector input[type="number"] {
+  width: 48px;
+  min-height: 24px;
+  padding: 2px 4px;
+}
+#objInspector input[type="range"] {
+  width: 56px;
+}
+#objInspector button {
+  min-height: 26px;
+  padding: 2px 8px;
+  font-size: 11px;
+}
+.paperPageBreakMarker {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 16px;
+  margin-top: -8px;
+  background: #e7e7e7;
+  border-block: 1px solid #cbd5e1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 9px;
+  line-height: 1;
+  color: #475569;
+  pointer-events: none;
+  user-select: none;
+  z-index: 3;
+}
+.paperPageBreakMarker span {
+  background: #f8fafc;
+  border: 1px solid #cbd5e1;
+  border-radius: 999px;
+  padding: 2px 8px;
+  font-weight: 600;
+}
+

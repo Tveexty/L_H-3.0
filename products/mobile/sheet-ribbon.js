@@ -31,6 +31,7 @@ import {
 } from "./formulas";
 import { sheetPDF } from "./print";
 import { drawInk } from "./ink";
+import { openPivotBuilder } from "./office/pivot-ui";
 
 export function showCell(el, s, sh, value, summary) {
   el.readOnly = !!sh.protected;
@@ -553,27 +554,50 @@ export function sheetRibbon(ctx) {
     grid();
     toast(sh.protected ? "Лист защищён от правок" : "Защита снята");
   };
-  const size = () =>
+  const size = () => {
+    const selRows = [...new Set(ctx.range.map((k) => rc(k)[0]))];
+    const selCols = [...new Set(ctx.range.map((k) => rc(k)[1]))];
+    const curRowH =
+      Number(sh.rowHeights?.[selRows[0]]) || sh.rowHeight || 42;
+    const curColW =
+      Number(sh.colWidths?.[selCols[0]]) || sh.cellWidth || 108;
     form(
-      "Размер сетки",
+      "Размеры ячеек",
       [
         [
           "rowHeight",
-          "Высота",
-          sh.rowHeight || 42,
+          "Высота строки, px",
+          curRowH,
           "number",
-          { min: 32, max: 200 },
+          { min: 24, max: 320 },
         ],
         [
           "cellWidth",
-          "Ширина",
-          sh.cellWidth || 108,
+          "Ширина столбца, px",
+          curColW,
           "number",
-          { min: 78, max: 300 },
+          { min: 44, max: 480 },
         ],
+        ["applyAll", "Применить ко всему листу", false, "checkbox"],
       ],
-      (v) => commit(() => Object.assign(sh, v), true),
+      (v) =>
+        commit(() => {
+          const h = Math.max(24, Math.min(320, Math.round(Number(v.rowHeight) || 42)));
+          const w = Math.max(44, Math.min(480, Math.round(Number(v.cellWidth) || 108)));
+          if (v.applyAll) {
+            sh.rowHeight = h;
+            sh.cellWidth = w;
+            sh.rowHeights = {};
+            sh.colWidths = {};
+          } else {
+            sh.rowHeights ??= {};
+            sh.colWidths ??= {};
+            for (const r of selRows) sh.rowHeights[r] = h;
+            for (const c of selCols) sh.colWidths[c] = w;
+          }
+        }, true),
     );
+  };
   const structure = g("Ячейки", [
     stack(
       ...["Вставить", "Удалить"].map((name, i) => [
@@ -596,14 +620,30 @@ export function sheetRibbon(ctx) {
               "Автоподбор ширины",
               () =>
                 commit(() => {
-                  sh.cellWidth = ctx.range.reduce(
-                    (w, k) =>
-                      Math.max(
-                        w,
-                        Math.min(300, String(calc(k)).length * 9 + 20),
-                      ),
-                    78,
-                  );
+                  const selCols = [...new Set(ctx.range.map((k) => rc(k)[1]))];
+                  sh.colWidths ??= {};
+                  for (const c of selCols) {
+                    let w = 64;
+                    for (const k of Object.keys(cells)) {
+                      if (rc(k)[1] === c) {
+                        w = Math.max(
+                          w,
+                          Math.min(420, String(calc(k)).length * 9 + 24),
+                        );
+                      }
+                    }
+                    sh.colWidths[c] = w;
+                  }
+                }, true),
+            ],
+            [
+              "Сбросить размеры",
+              () =>
+                commit(() => {
+                  sh.colWidths = {};
+                  sh.rowHeights = {};
+                  delete sh.cellWidth;
+                  delete sh.rowHeight;
                 }, true),
             ],
             [
@@ -882,62 +922,121 @@ export function sheetRibbon(ctx) {
       ),
     ]);
   function pivot() {
-    const src = sh.pivot
-      ? d.sheets.find((s) => s.name === sh.pivot.source)
-      : sh;
-    if (!src) return toast("Исходный лист переименован или удалён");
-    const cols = [
-      ...new Set(Object.keys(src.cells).map((k) => k.replace(/\d+$/, ""))),
-    ].sort();
-    if (cols.length < 2) return toast("Нужно два столбца с данными");
-    const spec = sh.pivot || {};
+    openPivotBuilder(d, sh, {
+      commit,
+      switchSheet(i) {
+        ctx.switch(i);
+      },
+    });
+  }
+  function nameManager() {
+    const names = (d.definedNames ??= {});
+    const entries = Object.entries(names);
+    dialog(
+      `<h3>Диспетчер имён</h3>` +
+        `<div id="dnList">${entries.length ? entries.map(([k, v], i) => `<div class="row"><b>${k}</b><span class="grow">${v}</span><button type="button" data-del="${i}">×</button></div>`).join("") : "<small>Нет именованных диапазонов</small>"}</div>` +
+        `<form id="dnForm" class="stack"><input id="dnName" placeholder="Имя (например, Ставка или Продажи)" required><input id="dnRef" placeholder="Диапазон или формула (например, A1:A5 или 0.2)" required><button class="primary">Добавить имя</button></form>`,
+    );
+    modal.querySelectorAll("[data-del]").forEach((btn) => {
+      btn.onclick = () => {
+        const key = entries[+btn.dataset.del][0];
+        history.checkpoint();
+        delete names[key];
+        change();
+        refresh();
+        nameManager();
+      };
+    });
+    $("#dnForm").onsubmit = (e) => {
+      e.preventDefault();
+      const k = $("#dnName").value.trim();
+      const v = $("#dnRef").value.trim();
+      if (!/^[A-ZА-ЯЁ_][A-ZА-ЯЁ_0-9.]*$/i.test(k))
+        return toast("Некорректное имя");
+      history.checkpoint();
+      names[k] = v;
+      change();
+      refresh();
+      nameManager();
+    };
+  }
+  function groupRows() {
+    const rows = [...new Set(ctx.range.map((k) => rc(k)[0]))].sort((a, b) => a - b);
+    if (rows.length < 2) return toast("Выделите не менее двух строк");
+    commit(() => {
+      (sh.rowGroups ??= []).push({
+        start: rows[0],
+        end: rows.at(-1),
+        collapsed: false,
+      });
+    }, true);
+  }
+  function ungroupRows() {
+    const rows = new Set(ctx.range.map((k) => rc(k)[0]));
+    commit(() => {
+      sh.rowGroups = (sh.rowGroups || []).filter(
+        (g) => !rows.has(g.start) && !rows.has(g.end),
+      );
+    }, true);
+  }
+  function removeDups() {
+    const [r1, c1, r2, c2] = bounds();
+    if (r2 <= r1) return toast("Выделите диапазон из нескольких строк");
+    const seen = new Set();
+    let removed = 0;
+    commit(() => {
+      for (let r = r1 + 1; r <= r2; r++) {
+        const sig = [];
+        for (let c = c1; c <= c2; c++) sig.push(String(calc(cell(r, c)) ?? ""));
+        const key = sig.join("\0").toLowerCase();
+        if (sig.every((x) => !x)) continue;
+        if (seen.has(key)) {
+          removed++;
+          for (let c = c1; c <= c2; c++) delete cells[cell(r, c)];
+        } else seen.add(key);
+      }
+    });
+    toast(removed ? "Удалено дубликатов · " + removed : "Дубликаты не найдены");
+  }
+  async function printPreview() {
+    const { showPDF } = await import("./pdf");
+    dialog('<div class="pdfReader pagePreview"></div>');
+    const host = $(".pagePreview"),
+      close = await showPDF(sheetPDF(d, [sh], displayNumber), host);
+    if (!host.isConnected || !modal.open) close();
+    else modal.addEventListener("close", close, { once: true });
+  }
+  function pageSetupSheet() {
     form(
-      "Сводная таблица",
+      "Параметры страницы",
       [
-        ["key", "Группа", spec.key || cols[0], cols],
-        ["value", "Значения", spec.value || cols[1], cols],
         [
-          "op",
-          "Показатель",
-          spec.op || "sum",
+          "paper",
+          "Формат бумаги",
+          sh.paper || "a4",
           [
-            ["sum", "Сумма"],
-            ["count", "Количество"],
-            ["average", "Среднее"],
+            ["a4", "A4"],
+            ["a3", "A3"],
+            ["letter", "Letter"],
           ],
         ],
-        ["filter", "Группа содержит", spec.filter || ""],
+        ["landscape", "Альбомная ориентация", sh.landscape ?? true, "checkbox"],
+        ["fitToWidth", "Вписать по ширине на 1 страницу", !!sh.fitToWidth, "checkbox"],
       ],
-      (v) => {
-        const read = calculator(src.cells, d.sheets);
-        const rows = Object.keys(src.cells)
-          .filter((k) => k.replace(/\d+$/, "") === v.key && rc(k)[0] > 0)
-          .map((k) => [read(k), read(v.value + k.slice(v.key.length))]);
-        const result = computePivot(rows, v);
-        if (!result.length) throw Error("Нет групп с таким фильтром");
-        const out = {
-          A1: "Группа",
-          B1: { sum: "Сумма", count: "Количество", average: "Среднее" }[v.op],
-        };
-        result.forEach(([k, n], i) => {
-          out["A" + (i + 2)] = String(k).replace(/^=/, "'=");
-          out["B" + (i + 2)] = String(n);
-        });
+      (v) =>
         commit(() => {
-          let target = sh;
-          if (!sh.pivot) {
-            let n = 1;
-            while (d.sheets.some((s) => s.name === "Итоги " + n)) n++;
-            target = { name: "Итоги " + n, cols: 8 };
-            d.sheets.push(target);
-            ctx.switch(d.sheets.length - 1);
-          }
-          target.cells = out;
-          target.rows = Math.max(30, result.length + 1);
-          target.pivot = { ...v, source: src.name };
-        }, true);
-      },
+          sh.paper = v.paper;
+          sh.landscape = v.landscape;
+          sh.fitToWidth = v.fitToWidth;
+        }),
     );
+  }
+  function importCsvEncoded() {
+    menu("Импорт CSV", [
+      ["Автоопределение (UTF-8 / Windows-1251)", () => ctx.importCsv("auto")],
+      ["UTF-8", () => ctx.importCsv("utf-8")],
+      ["Windows-1251 (Кириллица / 1С)", () => ctx.importCsv("windows-1251")],
+    ]);
   }
   const tools = (...els) => [g("Лист", els)];
   const note = () =>
@@ -974,6 +1073,8 @@ export function sheetRibbon(ctx) {
         old.col,
       ),
       "Разметка страницы": tools(
+        big("sheetSetup", "Параметры", "pageSetup", pageSetupSheet),
+        big("sheetPrintPreview", "Предпросмотр", "book", printPreview),
         big("area", "Область печати", "grid", () =>
           commit(() => (sh.printArea = [ctx.range[0], ctx.range.at(-1)])),
         ),
@@ -983,6 +1084,7 @@ export function sheetRibbon(ctx) {
       ),
       Формулы: tools(
         old.sum,
+        big("nameManager", "Имена", "book", nameManager),
         ...categories.map((name, i) =>
           big("fnCat" + i, name, "table", () => ctx.functions(name)),
         ),
@@ -991,6 +1093,56 @@ export function sheetRibbon(ctx) {
         old.dataTools,
         big("validate", "Проверка данных", "table", validation),
         big("filter", "Фильтр", "filter", filter),
+        big("removeDups", "Дубликаты", "clear", removeDups),
+        big("groupRows", "Группировать", "list", groupRows),
+        big("ungroupRows", "Разгруппировать", "multi", ungroupRows),
+        big("importCsvEnc", "CSV (кодировка)", "doc", importCsvEncoded),
+        big("textToCols", "По столбцам", "columns", () => {
+          if (sh.protected) return toast("Лист защищён");
+          form(
+            "Текст по столбцам",
+            [
+              [
+                "delim",
+                "Разделитель",
+                ",",
+                "select",
+                {
+                  options: [
+                    [",", "Запятая (,)"],
+                    [";", "Точка с запятой (;)"],
+                    ["\t", "Табуляция"],
+                    [" ", "Пробел"],
+                  ],
+                },
+              ],
+            ],
+            (v) => {
+              const delim = v.delim === "\\t" ? "\t" : v.delim;
+              const sel = ctx.range?.length ? ctx.range : [ctx.selected];
+              const [, col0] = rc(sel[0]);
+              const rows = new Set(sel.map((k) => rc(k)[0]));
+              history.checkpoint();
+              let count = 0;
+              for (const r of rows) {
+                const k = cell(r, col0);
+                const raw = cells[k];
+                if (!raw || typeof raw !== "string" || !raw.includes(delim))
+                  continue;
+                const parts = raw.split(delim).map((p) => p.trim());
+                parts.forEach((p, idx) => {
+                  const target = cell(r, Math.min(maxCols - 1, col0 + idx));
+                  cells[target] = p;
+                });
+                sh.cols = Math.max(sh.cols || 8, Math.min(maxCols, col0 + parts.length));
+                count++;
+              }
+              change();
+              grid();
+              toast("Разделено строк: " + count);
+            },
+          );
+        }),
         big("refreshPivot", "Сводная таблица", "table", pivot),
       ),
       Рецензирование: tools(

@@ -4,8 +4,8 @@ import {
   Printer, Save, Search, Send, Sparkles, Sun, Table2, X,
 } from 'lucide-react';
 import {
-  DocComment, EXCEL_TEMPLATES, OfficeAppMode, OfficeSheet, OfficeSlide,
-  PPT_TEMPLATES, WORD_TEMPLATES,
+  DocComment, EXCEL_TEMPLATES, OfficeAppMode, OfficeSheet, OfficeSlide, OfficeSlideMaster,
+  PPT_TEMPLATES, WORD_TEMPLATES, WordPageMeta,
 } from './office/officeTypes';
 import { LumaWordEditor } from './office/LumaWordEditor';
 import { LumaExcelEditor } from './office/LumaExcelEditor';
@@ -54,10 +54,25 @@ export const LumaOfficeSuiteWindow: React.FC<LumaOfficeSuiteWindowProps> = ({
   const [backstageTab, setBackstageTab] = useState<'new' | 'save' | 'info'>('new');
   const [docTitle, setDocTitle] = useState('Документ 1');
   const [docHtml, setDocHtml] = useState<string>(WORD_TEMPLATES[3].html);
+  const [wordPageMeta, setWordPageMeta] = useState<WordPageMeta>({
+    paperSize: 'A4',
+    orientation: 'portrait',
+    margins: 'normal',
+    headerText: '',
+    footerText: '',
+    watermark: '',
+    footnotes: [],
+  });
   const [comments, setComments] = useState<DocComment[]>([]);
   const [sheets, setSheets] = useState<OfficeSheet[]>(EXCEL_TEMPLATES[0].sheets);
   const [activeSheetIdx, setActiveSheetIdx] = useState(0);
   const [slides, setSlides] = useState<OfficeSlide[]>(PPT_TEMPLATES[0].slides);
+  const [slideMaster, setSlideMaster] = useState<OfficeSlideMaster>({
+    background: '#ffffff',
+    fontFamily: 'Inter, Arial, sans-serif',
+    footerText: '',
+    showSlideNumbers: false,
+  });
   const [activeSlideIdx, setActiveSlideIdx] = useState(0);
   const [busy, setBusy] = useState(false);
 
@@ -304,10 +319,27 @@ export const LumaOfficeSuiteWindow: React.FC<LumaOfficeSuiteWindowProps> = ({
         setMode('sheets');
         const mapped: OfficeSheet[] = data.sheets.map((s: OfficeSheet, idx: number) => ({
           name: s.name || `Лист${idx + 1}`,
+          tabColor: s.tabColor || (s as unknown as { tab_color?: string }).tab_color || undefined,
           rows: Math.max(35, Number(s.rows || 0) + 10),
           cols: Math.max(12, Number(s.cols || 0) + 4),
           cells: s.cells && typeof s.cells === 'object' ? s.cells : {},
           styles: s.styles && typeof s.styles === 'object' ? s.styles : {},
+          merges: Array.isArray(s.merges) ? s.merges : undefined,
+          colWidths:
+            (s.colWidths && typeof s.colWidths === 'object'
+              ? s.colWidths
+              : (s as unknown as { col_widths?: Record<number, number> }).col_widths) || undefined,
+          rowHeights:
+            (s.rowHeights && typeof s.rowHeights === 'object'
+              ? s.rowHeights
+              : (s as unknown as { row_heights?: Record<number, number> }).row_heights) || undefined,
+          freezeHeader: Boolean(s.freezeHeader),
+          freezeFirstCol: Boolean(s.freezeFirstCol),
+          freezeRows: s.freezeRows,
+          freezeCols: s.freezeCols,
+          definedNames: s.definedNames && typeof s.definedNames === 'object' ? s.definedNames : undefined,
+          rowGroups: Array.isArray(s.rowGroups) ? s.rowGroups : undefined,
+          charts: Array.isArray(s.charts) ? s.charts : undefined,
         }));
         setSheets(mapped);
         setActiveSheetIdx(0);
@@ -318,6 +350,7 @@ export const LumaOfficeSuiteWindow: React.FC<LumaOfficeSuiteWindowProps> = ({
           title: sl.title || `Слайд ${idx + 1}`,
           background: sl.background || '#ffffff',
           transition: sl.transition || 'fade',
+          transitionDuration: sl.transitionDuration,
           notes: sl.notes || '',
           elements: Array.isArray(sl.elements) ? sl.elements : [],
         }));
@@ -347,10 +380,21 @@ export const LumaOfficeSuiteWindow: React.FC<LumaOfficeSuiteWindowProps> = ({
 
       const exportSheets = sheets.map((s) => ({
         name: s.name,
+        tab_color: s.tabColor || '',
         cells: s.cells,
         styles: s.styles || {},
         rows: s.rows,
         cols: s.cols,
+        merges: s.merges || [],
+        charts: s.charts || [],
+        col_widths: s.colWidths || {},
+        row_heights: s.rowHeights || {},
+        freeze_header: Boolean(s.freezeHeader),
+        freeze_first_col: Boolean(s.freezeFirstCol),
+        freeze_rows: s.freezeRows ?? (s.freezeHeader ? 1 : 0),
+        freeze_cols: s.freezeCols ?? (s.freezeFirstCol ? 1 : 0),
+        defined_names: s.definedNames || {},
+        row_groups: s.rowGroups || [],
       }));
 
       const exportSlides = slides.map((sl) => ({
@@ -358,10 +402,12 @@ export const LumaOfficeSuiteWindow: React.FC<LumaOfficeSuiteWindowProps> = ({
         title: sl.title,
         background: sl.background,
         transition: sl.transition,
+        transitionDuration: sl.transitionDuration,
+        autoAdvanceSec: sl.autoAdvanceSec,
         notes: sl.notes,
         elements: sl.elements.map((el) => ({
           id: el.id,
-          type: el.type === 'wordart' ? 'text' : el.type === 'smartart' || el.type === 'chart' ? 'shape' : el.type,
+          type: el.type === 'wordart' ? 'text' : el.type === 'smartart' ? 'shape' : el.type,
           x: el.x,
           y: el.y,
           w: el.w,
@@ -373,9 +419,18 @@ export const LumaOfficeSuiteWindow: React.FC<LumaOfficeSuiteWindowProps> = ({
           align: el.align,
           color: el.color,
           bgColor: el.bgColor,
+          borderColor: el.borderColor,
+          borderWidth: el.borderWidth,
+          opacity: el.opacity,
+          rotate: el.rotate,
           imageSrc: el.imageSrc,
           shape: el.shape,
           rows: el.rows,
+          chartType: el.chartType,
+          chartTitle: el.chartTitle,
+          chartData: el.chartData,
+          smartArtItems: el.smartArtItems,
+          groupId: el.groupId,
         })),
       }));
 
@@ -390,8 +445,17 @@ export const LumaOfficeSuiteWindow: React.FC<LumaOfficeSuiteWindowProps> = ({
           title: docTitle,
           doc_html: docHtml,
           doc_text: plainText,
+          page_size: wordPageMeta.paperSize,
+          orientation: wordPageMeta.orientation,
+          margins: wordPageMeta.margins,
+          header_text: wordPageMeta.headerText,
+          footer_text: wordPageMeta.footerText,
+          watermark: wordPageMeta.watermark,
+          footnotes: wordPageMeta.footnotes || [],
+          doc_comments: comments,
           sheets: exportSheets,
           slides: exportSlides,
+          slide_master: slideMaster,
         }),
       });
       const data = await res.json();
@@ -843,7 +907,7 @@ export const LumaOfficeSuiteWindow: React.FC<LumaOfficeSuiteWindowProps> = ({
             {backstageTab === 'save' && (
               <div className="space-y-4 max-w-2xl">
                 <h2 className="text-xl font-bold">Сохранить как · {docTitle}</h2>
-                <p className="text-xs opacity-70">Нативный Go-конвертер LumaCore 1.4.7 создаёт настоящие файлы Microsoft Office без облака и сторонних программ.</p>
+                <p className="text-xs opacity-70">Нативный Go-конвертер LumaCore создаёт настоящие файлы Microsoft Office без облака и сторонних программ.</p>
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
                   {(mode === 'docs'
                     ? [
@@ -857,7 +921,7 @@ export const LumaOfficeSuiteWindow: React.FC<LumaOfficeSuiteWindowProps> = ({
                     : mode === 'sheets'
                     ? [
                         { ext: 'xlsx', label: 'Книга Excel (.xlsx)', desc: 'Полная совместимость с MS Excel' },
-                        { ext: 'csv', label: 'Таблица CSV (.csv)', desc: 'Разделитель запятая' },
+                        { ext: 'csv', label: 'Таблица CSV (.csv)', desc: 'Автокодировка UTF-8 / Windows-1251, разделитель , или ;' },
                         { ext: 'tsv', label: 'Таблица TSV (.tsv)', desc: 'Разделитель табуляция' },
                         { ext: 'html', label: 'HTML-таблица (.html)', desc: 'Для браузера' },
                         { ext: 'pdf', label: 'PDF / Печать (.pdf)', desc: 'Печать листа' },
@@ -891,12 +955,12 @@ export const LumaOfficeSuiteWindow: React.FC<LumaOfficeSuiteWindowProps> = ({
 
             {backstageTab === 'info' && (
               <div className="space-y-3 max-w-xl text-xs leading-relaxed">
-                <h2 className="text-xl font-bold">Luma Office Studio 1.7 (Oxygen · Luma AI 2.0)</h2>
-                <p>Классический понятный интерфейс Word, Excel и PowerPoint с группировкой инструментов на ленте Ribbon, постраничной вёрсткой A4, потоковым помощником Luma AI 2.0 и автосохранением.</p>
+                <h2 className="text-xl font-bold">Luma Office Suite</h2>
+                <p>Полноценный настольный офисный пакет Word, Excel и PowerPoint с лентой Ribbon, нативным импортом/экспортом OOXML (.docx / .xlsx / .pptx / .pdf), помощником Luma AI и автосохранением.</p>
                 <ul className="list-disc pl-5 space-y-1 opacity-85">
-                  <li><strong>Word:</strong> 7 вкладок ленты, многостраничная вёрстка A4 с разрывами страниц (`Ctrl+Enter`) и навигатором страниц, сетка таблиц 10×8, Формат по образцу, поиск/замена, оглавление, линейка и примечания.</li>
-                  <li><strong>Excel:</strong> 140+ формул на русском и английском (`СУММ`, `ВПР`, `ГПР`, `ПРОСМОТРX`, `ЕСЛИМН`, `СЧЁТЕСЛИМН`, `ПЛТ`, `ЧПС`, `МЕДИАНА`, `КОРРЕЛ`, `ПРЕОБР`), поиск формул `fx`, навигация стрелками и быстрый ввод с клавиатуры, `Ctrl+Z`, маркер автозаполнения, сводные таблицы и 6 типов графиков.</li>
-                  <li><strong>PowerPoint:</strong> 8 вкладок ленты, 15+ фигур, редактируемый SmartArt и диаграммы, рисование пером/маркером, 12 тем, 10 живых переходов слайдов, 12 настоящих CSS-анимаций объектов с порядком показа, `Ctrl+Z`, `Delete` и режим докладчика `F5`.</li>
+                  <li><strong>Word:</strong> контекстные панели таблиц и рисунков, галерея формул, WordArt, фигуры, сноски (word/footnotes.xml), перекрёстные ссылки, библиография, интерактивная линейка, реальные правки (`&lt;w:ins&gt;` / `&lt;w:del&gt;`) и ветки комментариев.</li>
+                  <li><strong>Excel:</strong> 258+ функций включая Excel 365 (`XLOOKUP`, `FILTER`, `UNIQUE`, `SORT`, `SEQUENCE`, `LET`, `LAMBDA`), динамические массивы, 10 типов нативных диаграмм, сводные таблицы со срезами, поиск и замена, текст по столбцам, проверка данных, цветные ярлычки листов и предпросмотр печати.</li>
+                  <li><strong>PowerPoint:</strong> живые миниатюры слайдов, инспектор свойств объекта, мультивыбор и группировка, направляющие привязки, таймлайн анимаций, образец слайдов с колонтитулами и нумерацией, экспорт в PNG и нативный PPTX, режим докладчика `F5`.</li>
                 </ul>
               </div>
             )}
@@ -910,6 +974,7 @@ export const LumaOfficeSuiteWindow: React.FC<LumaOfficeSuiteWindowProps> = ({
           docTitle={docTitle}
           comments={comments}
           onChangeComments={setComments}
+          onPageMetaChange={setWordPageMeta}
           onNotify={onNotify}
           tellMeCommand={tellMeCommand}
         />
@@ -930,6 +995,7 @@ export const LumaOfficeSuiteWindow: React.FC<LumaOfficeSuiteWindowProps> = ({
           activeSlideIdx={activeSlideIdx}
           onChangeActiveSlideIdx={setActiveSlideIdx}
           onChangeSlides={setSlides}
+          onMasterChange={setSlideMaster}
           onNotify={onNotify}
           tellMeCommand={tellMeCommand}
         />

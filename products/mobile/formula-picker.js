@@ -1,11 +1,29 @@
-import { categories, names } from "./function-catalog";
+import {
+  categories,
+  extraAliases,
+  extraCategory,
+  extraNames,
+  aliases,
+  names,
+  signatures,
+} from "./function-catalog";
 import { dialog, modal, $, click, toast } from "./common";
 import { column, rc } from "./formulas";
 
+const allNames = [...names, ...extraNames];
+const allAliases = { ...aliases, ...extraAliases };
 const norm = (s) => s.trim().toUpperCase().replaceAll("Ё", "Е");
-function search(q, group, prefix = false) {
+function search(q, group, prefix = false, includeExtra = true) {
   const needle = norm(q);
-  return names
+  const pool =
+    group === extraCategory
+      ? extraNames
+      : !group && !needle && !includeExtra
+        ? names
+        : group
+          ? names
+          : allNames;
+  return pool
     .filter(
       ({ ru, en, group: g }) =>
         (!group || g === group) &&
@@ -18,6 +36,29 @@ function search(q, group, prefix = false) {
         Number([b.ru, b.en].map(norm).includes(needle)) -
         Number([a.ru, a.en].map(norm).includes(needle)),
     );
+}
+function activeCallSignature(beforeCursor) {
+  let depth = 0,
+    inQ = false;
+  for (let i = beforeCursor.length - 1; i >= 0; i--) {
+    const ch = beforeCursor[i];
+    if (ch === '"') inQ = !inQ;
+    if (inQ) continue;
+    if (ch === ")") depth++;
+    else if (ch === "(") {
+      if (depth === 0) {
+        const m = beforeCursor
+          .slice(0, i)
+          .match(/([A-ZА-ЯЁ_][A-ZА-ЯЁ_.0-9]*)$/i);
+        if (!m) return null;
+        const raw = norm(m[1]);
+        const en = allAliases[raw] || raw;
+        return signatures[en] || null;
+      }
+      depth--;
+    }
+  }
+  return null;
 }
 
 export function formulaPicker(bar, table, selected) {
@@ -46,6 +87,13 @@ export function formulaPicker(bar, table, selected) {
     )
       return;
     const part = input.value.slice(0, cursor);
+    const sig = activeCallSignature(part);
+    if (sig) {
+      const hint = document.createElement("span");
+      hint.className = "fnHint";
+      hint.textContent = sig;
+      tips.append(hint);
+    }
     const token = part.match(
       /(?:^|[=(;,+*/^&<> -])([A-ZА-ЯЁ][А-ЯЁA-Z.0-9]*)$/i,
     )?.[1];
@@ -73,11 +121,13 @@ export function formulaPicker(bar, table, selected) {
   }
   for (const host of [bar, table]) {
     host.addEventListener("input", suggest);
+    host.addEventListener("click", suggest);
     host.addEventListener("focusout", () => tips.replaceChildren());
     host.addEventListener("keydown", (e) => {
-      if (e.key === "Tab" && tips.children.length) {
+      const firstBtn = tips.querySelector("button");
+      if (e.key === "Tab" && firstBtn) {
         e.preventDefault();
-        tips.firstChild.dispatchEvent(new PointerEvent("pointerdown"));
+        firstBtn.dispatchEvent(new PointerEvent("pointerdown"));
       } else if (
         ["ArrowLeft", "ArrowRight", "Escape", "Home", "End"].includes(e.key)
       )
@@ -90,8 +140,10 @@ export function formulaPicker(bar, table, selected) {
     dialog(
       "<h3>Функции · " +
         addr +
-        '</h3><input id="searchFn" type="search" aria-label="Найти функцию" placeholder="СУММ, SUM…"><select id="categoryFn" aria-label="Категория"><option value="">Все категории</option>' +
-        categories.map((x) => "<option>" + x + "</option>").join("") +
+        '</h3><input id="searchFn" type="search" aria-label="Найти функцию" placeholder="СУММ, SUM, ПРОСМОТРХ…"><select id="categoryFn" aria-label="Категория"><option value="">Все категории</option>' +
+        [...categories, extraCategory]
+          .map((x) => "<option>" + x + "</option>")
+          .join("") +
         '</select><small id="fnCount"></small><div id="catalogFn"></div><p>Пример · =СУММ(A1:A5)</p>',
     );
     const list = $("#catalogFn"),
@@ -100,20 +152,21 @@ export function formulaPicker(bar, table, selected) {
     category.value = group;
     function draw() {
       list.replaceChildren();
-      const result = search(query.value, category.value);
+      const result = search(query.value, category.value, false, false);
       $("#fnCount").textContent = result.length
         ? "Найдено · " + result.length
         : "Нет совпадений";
       for (const { ru, en, group } of result) {
         const b = document.createElement("button");
         b.id = "fn" + en;
+        const sig = signatures[en];
         b.innerHTML =
           "<strong>" +
           ru +
           "</strong><span>" +
           en +
           "</span><small>" +
-          group +
+          (sig ? group + " · " + sig : group) +
           "</small>";
         b.onclick = () => {
           modal.close();

@@ -66,9 +66,19 @@ import {
   Maximize2,
   X,
 } from "lucide";
-export const $ = (s, root = document) => root.querySelector(s);
-export const main = $("main"),
-  modal = $("dialog");
+export const $ = (s, root = typeof document !== "undefined" ? document : null) =>
+  root ? root.querySelector(s) : null;
+export const main = $("main");
+export const modal =
+  typeof document !== "undefined"
+    ? $("dialog#modal") ||
+      $("dialog") ||
+      (() => {
+        const d = document.createElement("dialog");
+        d.id = "modal";
+        return d;
+      })()
+    : null;
 export const esc = (s) =>
   String(s ?? "").replace(
     /[&<>"']/g,
@@ -158,7 +168,13 @@ export function icons() {
 }
 let timer;
 export function toast(msg) {
-  const bar = $("#status");
+  let bar = $("#status");
+  if (!bar) {
+    bar = document.createElement("div");
+    bar.id = "status";
+    bar.setAttribute("role", "status");
+    document.body.append(bar);
+  }
   bar.hidden = false;
   bar.textContent = msg;
   clearTimeout(timer);
@@ -167,9 +183,12 @@ export function toast(msg) {
 export const problem = (e) =>
   toast(e.message || "Не удалось выполнить операцию");
 export function click(id, fn) {
-  $("#" + id).onclick = () => Promise.resolve().then(fn).catch(problem);
+  const el = $("#" + id);
+  if (el) el.onclick = () => Promise.resolve().then(fn).catch(problem);
 }
 export function dialog(html) {
+  if (!modal) return;
+  if (!modal.isConnected) document.body.append(modal);
   modal.innerHTML =
     '<div class="row"><b>Действия</b>' +
     button("dismiss", "x", "Закрыть") +
@@ -269,19 +288,17 @@ export function library({
       problem(e);
     }
   }
-  document.addEventListener("visibilitychange", () => {
-    if (document.hidden) sync(current);
-  });
-  async function change(mark = true) {
-    const doc = current,
-      rev = ++stamp;
-    if (!doc) return;
-    if (mark) revision++;
-    if (doc.link && mark) {
-      dirty = true;
-      clearTimeout(pending);
-      pending = setTimeout(() => sync(doc), 1800);
+  let dbTimer,
+    dbDirty = false,
+    dbWaiters = [];
+  async function flushDb(doc = current) {
+    clearTimeout(dbTimer);
+    if (!doc) {
+      dbDirty = false;
+      return true;
     }
+    const rev = ++stamp;
+    dbDirty = false;
     doc.updated = Date.now();
     if ($("#saved")) $("#saved").textContent = "Сохраняю…";
     try {
@@ -289,12 +306,42 @@ export function library({
       if (stamp === rev && $("#saved"))
         $("#saved").textContent =
           doc.link && dirty ? "Локально · запись…" : "Сохранено";
+      const ws = dbWaiters;
+      dbWaiters = [];
+      for (const ok of ws) ok(true);
+      return true;
     } catch (e) {
       if ($("#saved")) $("#saved").textContent = "Ошибка записи";
       toast("Не удалось сохранить проект. Проверьте свободное место.");
+      const ws = dbWaiters;
+      dbWaiters = [];
+      for (const ok of ws) ok(false);
       return false;
     }
-    return true;
+  }
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) {
+      if (dbDirty) flushDb(current);
+      sync(current);
+    }
+  });
+  function change(mark = true) {
+    const doc = current;
+    if (!doc) return Promise.resolve(false);
+    if (mark) revision++;
+    if (doc.link && mark) {
+      dirty = true;
+      clearTimeout(pending);
+      pending = setTimeout(() => sync(doc), 1800);
+    }
+    doc.updated = Date.now();
+    dbDirty = true;
+    if ($("#saved")) $("#saved").textContent = "Сохраняю…";
+    clearTimeout(dbTimer);
+    return new Promise((resolve) => {
+      dbWaiters.push(resolve);
+      dbTimer = setTimeout(() => flushDb(doc), 350);
+    });
   }
   function show(doc) {
     current = doc;
@@ -363,14 +410,26 @@ export function library({
   }
   async function create(info) {
     show({ ...info, id: crypto.randomUUID() });
-    await change(!confirmExit);
+    await flushDb(current);
   }
   async function home(keep = false) {
     if (current) {
       if (back?.()) return;
       const doc = current;
       document.activeElement?.blur();
-      if (!(await change(false)) || doc !== current) return;
+      const flushed = await flushDb(doc);
+      if (doc !== current) return;
+      if (!flushed && !keep) {
+        dialog(
+          '<h3>Не удалось сохранить проект</h3><p>Проверьте свободное место на устройстве (ошибка памяти/IndexedDB). Выйти к списку проектов без сохранения последних изменений?</p><button id="stayDb" class="primary">Остаться</button><button id="leaveDb">Выйти без сохранения</button>',
+        );
+        click("stayDb", () => modal.close());
+        click("leaveDb", () => {
+          modal.close();
+          return home(true);
+        });
+        return;
+      }
       if (!keep) await sync(doc);
       if (doc.link) await disk.catch(() => {});
       if (doc !== current) return;
@@ -397,6 +456,8 @@ export function library({
         return;
       }
       clearTimeout(pending);
+      clearTimeout(dbTimer);
+      dbDirty = false;
       dirty = false;
       leave();
       current = null;

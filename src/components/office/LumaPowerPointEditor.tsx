@@ -7,7 +7,7 @@ import {
   Underline, Undo2, X,
 } from 'lucide-react';
 import {
-  OfficeSlide, OfficeSlideElement, RibbonBigBtn, RibbonGroup, RibbonSmallBtn,
+  OfficeSlide, OfficeSlideElement, OfficeSlideMaster, RibbonBigBtn, RibbonGroup, RibbonSmallBtn,
   SLIDE_THEMES, SlideAnimKind, SlideShapeKind, SlideTransitionKind,
 } from './officeTypes';
 
@@ -21,6 +21,7 @@ export interface LumaPowerPointEditorProps {
   onChangeSlides: (slides: OfficeSlide[]) => void;
   onNotify?: (title: string, body: string, level?: 'info' | 'ok' | 'warn' | 'danger') => void;
   tellMeCommand?: { cmd: string; seq: number } | null;
+  onMasterChange?: (m: OfficeSlideMaster) => void;
 }
 
 const PPT_ORANGE = '#B7472A';
@@ -221,15 +222,30 @@ export const LumaPowerPointEditor: React.FC<LumaPowerPointEditorProps> = ({
   onChangeSlides,
   onNotify,
   tellMeCommand,
+  onMasterChange,
 }) => {
   const slide = slides[activeSlideIdx] || slides[0];
   const [tab, setTab] = useState<PptRibbonTab>('home');
   const [selectedElId, setSelectedElId] = useState<string | null>(null);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [editingElId, setEditingElId] = useState<string | null>(null);
   const [aspect, setAspect] = useState<'16:9' | '4:3'>('16:9');
   const [viewMode, setViewMode] = useState<'normal' | 'sorter'>('normal');
   const [showNotes, setShowNotes] = useState(true);
   const [showGuides, setShowGuides] = useState(false);
+  const [showInspector, setShowInspector] = useState(false);
+  const [showAnimPane, setShowAnimPane] = useState(false);
+  const [snapGuides, setSnapGuides] = useState<{ x: number | null; y: number | null }>({ x: null, y: null });
+  const [masterModalOpen, setMasterModalOpen] = useState(false);
+  const [slideMaster, setSlideMaster] = useState<OfficeSlideMaster>({
+    background: '',
+    fontFamily: 'Inter, Arial, sans-serif',
+    footerText: '',
+    showSlideNumbers: false,
+  });
+  useEffect(() => {
+    onMasterChange?.(slideMaster);
+  }, [slideMaster, onMasterChange]);
   const [layoutPickerOpen, setLayoutPickerOpen] = useState(false);
   const [shapesPickerOpen, setShapesPickerOpen] = useState(false);
   const [animPreviewTick, setAnimPreviewTick] = useState(0);
@@ -439,15 +455,74 @@ export const LumaPowerPointEditor: React.FC<LumaPowerPointEditorProps> = ({
     e.target.value = '';
   };
 
-  // Drag / Resize handlers on percentage coordinates
+  // Group / Ungroup helpers
+  const groupSelected = () => {
+    const ids = selectedIds.size >= 2 ? Array.from(selectedIds) : [];
+    if (ids.length < 2) {
+      onNotify?.('PowerPoint · Группа', 'Выберите минимум 2 объекта с Shift+клик', 'info');
+      return;
+    }
+    const gid = `grp_${Date.now()}`;
+    updateSlide((s) => ({
+      ...s,
+      elements: s.elements.map((item) => (ids.includes(item.id) ? { ...item, groupId: gid } : item)),
+    }));
+    onNotify?.('PowerPoint · Группа', `Сгруппировано объектов: ${ids.length}`, 'ok');
+  };
+
+  const ungroupSelected = () => {
+    const activeGroup = selectedEl?.groupId;
+    const ids = new Set<string>(selectedIds);
+    if (selectedElId) ids.add(selectedElId);
+    if (!activeGroup && ids.size === 0) return;
+    updateSlide((s) => ({
+      ...s,
+      elements: s.elements.map((item) =>
+        (activeGroup && item.groupId === activeGroup) || ids.has(item.id)
+          ? { ...item, groupId: undefined }
+          : item
+      ),
+    }));
+    onNotify?.('PowerPoint · Группа', 'Группа расформирована', 'info');
+  };
+
+  // Drag / Resize / Rotate handlers on percentage coordinates
   const startDragEl = (e: React.MouseEvent, el: OfficeSlideElement) => {
     if (drawTool !== 'select' || editingElId === el.id) return;
     e.stopPropagation();
-    setSelectedElId(el.id);
+
+    let nextSel = new Set<string>(selectedIds);
+    if (e.shiftKey) {
+      if (nextSel.has(el.id)) nextSel.delete(el.id);
+      else nextSel.add(el.id);
+      setSelectedIds(nextSel);
+      setSelectedElId(el.id);
+    } else if (el.groupId) {
+      nextSel = new Set(slide.elements.filter((x) => x.groupId === el.groupId).map((x) => x.id));
+      setSelectedIds(nextSel);
+      setSelectedElId(el.id);
+    } else if (!nextSel.has(el.id)) {
+      nextSel = new Set([el.id]);
+      setSelectedIds(nextSel);
+      setSelectedElId(el.id);
+    } else {
+      setSelectedElId(el.id);
+    }
+
+    const dragIds = new Set<string>(nextSel);
+    dragIds.add(el.id);
+    if (el.groupId) {
+      slide.elements.filter((x) => x.groupId === el.groupId).forEach((x) => dragIds.add(x.id));
+    }
+
     const rect = canvasRef.current?.getBoundingClientRect();
     if (!rect) return;
     const startX = e.clientX;
     const startY = e.clientY;
+    const origPositions = new Map<string, { x: number; y: number }>();
+    slide.elements.forEach((item) => {
+      if (dragIds.has(item.id)) origPositions.set(item.id, { x: item.x, y: item.y });
+    });
     const origX = el.x;
     const origY = el.y;
     let moved = false;
@@ -456,16 +531,64 @@ export const LumaPowerPointEditor: React.FC<LumaPowerPointEditorProps> = ({
         moved = true;
         pushUndoSnapshot();
       }
-      const dxPct = ((ev.clientX - startX) / rect.width) * 100;
-      const dyPct = ((ev.clientY - startY) / rect.height) * 100;
-      let nx = Math.max(-10, Math.min(95, origX + dxPct));
-      let ny = Math.max(-10, Math.min(95, origY + dyPct));
-      // Smart center snap!
-      if (Math.abs(nx + el.w / 2 - 50) < 1.8) nx = 50 - el.w / 2;
-      if (Math.abs(ny + el.h / 2 - 50) < 1.8) ny = 50 - el.h / 2;
+      let dxPct = ((ev.clientX - startX) / rect.width) * 100;
+      let dyPct = ((ev.clientY - startY) / rect.height) * 100;
+      let nx = origX + dxPct;
+      let ny = origY + dyPct;
+      let snapX: number | null = null;
+      let snapY: number | null = null;
+      for (const target of [0, 50, 100]) {
+        if (Math.abs(nx - target) < 1.5) { nx = target; snapX = target; break; }
+        if (Math.abs(nx + el.w / 2 - target) < 1.5) { nx = target - el.w / 2; snapX = target; break; }
+        if (Math.abs(nx + el.w - target) < 1.5) { nx = target - el.w; snapX = target; break; }
+      }
+      for (const target of [0, 50, 100]) {
+        if (Math.abs(ny - target) < 1.5) { ny = target; snapY = target; break; }
+        if (Math.abs(ny + el.h / 2 - target) < 1.5) { ny = target - el.h / 2; snapY = target; break; }
+        if (Math.abs(ny + el.h - target) < 1.5) { ny = target - el.h; snapY = target; break; }
+      }
+      dxPct = nx - origX;
+      dyPct = ny - origY;
+      setSnapGuides({ x: snapX, y: snapY });
       updateSlide((s) => ({
         ...s,
-        elements: s.elements.map((item) => (item.id === el.id ? { ...item, x: nx, y: ny } : item)),
+        elements: s.elements.map((item) => {
+          const op = origPositions.get(item.id);
+          if (!op) return item;
+          return {
+            ...item,
+            x: Math.max(-10, Math.min(95, op.x + dxPct)),
+            y: Math.max(-10, Math.min(95, op.y + dyPct)),
+          };
+        }),
+      }), false);
+    };
+    const onUp = () => {
+      setSnapGuides({ x: null, y: null });
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  };
+
+  const startRotateEl = (e: React.MouseEvent, el: OfficeSlideElement) => {
+    e.stopPropagation();
+    const target = (e.currentTarget as HTMLElement).parentElement;
+    if (!target) return;
+    const r = target.getBoundingClientRect();
+    const cx = r.left + r.width / 2;
+    const cy = r.top + r.height / 2;
+    let rotated = false;
+    const onMove = (ev: MouseEvent) => {
+      if (!rotated) {
+        rotated = true;
+        pushUndoSnapshot();
+      }
+      const deg = Math.round(((Math.atan2(ev.clientY - cy, ev.clientX - cx) * 180) / Math.PI + 90 + 360) % 360);
+      updateSlide((s) => ({
+        ...s,
+        elements: s.elements.map((item) => (item.id === el.id ? { ...item, rotate: deg } : item)),
       }), false);
     };
     const onUp = () => {
@@ -513,6 +636,7 @@ export const LumaPowerPointEditor: React.FC<LumaPowerPointEditorProps> = ({
   const handleCanvasMouseDown = (e: React.MouseEvent) => {
     if (drawTool === 'select') {
       setSelectedElId(null);
+      setSelectedIds(new Set());
       setEditingElId(null);
       return;
     }
@@ -663,7 +787,7 @@ export const LumaPowerPointEditor: React.FC<LumaPowerPointEditorProps> = ({
           backgroundColor: isShape ? (el.bgColor || '#B7472A') : el.bgColor || 'transparent',
           border: el.borderColor ? `${el.borderWidth || 2}px solid ${el.borderColor}` : undefined,
           color: el.color || '#1e293b',
-          fontSize: `${el.fontSize || 20}px`,
+          fontSize: `clamp(9px, ${((el.fontSize || 20) / 8.8).toFixed(3)}cqw, ${Math.round((el.fontSize || 20) * 1.5)}px)`,
           fontFamily: el.fontFamily || 'Calibri, Segoe UI, sans-serif',
           fontWeight: el.bold || isWordArt ? 800 : 400,
           fontStyle: el.italic ? 'italic' : undefined,
@@ -729,8 +853,9 @@ export const LumaPowerPointEditor: React.FC<LumaPowerPointEditorProps> = ({
           cursor: interactive && drawTool !== 'select' ? 'crosshair' : 'default',
           ...transitionStyle,
         }}
-        className="relative w-full max-w-[920px] shadow-[0_12px_40px_rgba(0,0,0,0.28)] rounded-[3px] overflow-hidden select-none"
+        className="relative h-full max-h-[518px] max-w-full shadow-[0_12px_40px_rgba(0,0,0,0.28)] rounded-[3px] overflow-hidden select-none"
       >
+        <div style={{ containerType: 'inline-size' }} className="absolute inset-0">
         {/* Alignment Guides */}
         {interactive && showGuides && (
           <div className="pointer-events-none absolute inset-0 z-10">
@@ -738,10 +863,24 @@ export const LumaPowerPointEditor: React.FC<LumaPowerPointEditorProps> = ({
             <div className="absolute inset-x-0 top-1/2 h-px border-t border-dashed border-[#B7472A]/50" />
           </div>
         )}
+        {/* Live Magnetic Snap Guides */}
+        {interactive && snapGuides.x !== null && (
+          <div
+            style={{ left: `${snapGuides.x}%` }}
+            className="pointer-events-none absolute inset-y-0 w-px bg-rose-500 z-40 shadow-[0_0_4px_rgba(244,63,94,0.8)]"
+          />
+        )}
+        {interactive && snapGuides.y !== null && (
+          <div
+            style={{ top: `${snapGuides.y}%` }}
+            className="pointer-events-none absolute inset-x-0 h-px bg-rose-500 z-40 shadow-[0_0_4px_rgba(244,63,94,0.8)]"
+          />
+        )}
 
         {/* Slide Elements */}
         {targetSlide.elements.map((el) => {
           const isSel = interactive && el.id === selectedElId;
+          const isMultiSel = interactive && selectedIds.has(el.id);
           const hasAnim = Boolean(el.anim && el.anim !== 'none');
           const shouldAnimate =
             hasAnim &&
@@ -773,10 +912,11 @@ export const LumaPowerPointEditor: React.FC<LumaPowerPointEditorProps> = ({
                 width: `${el.w}%`,
                 height: `${el.h}%`,
                 opacity: el.opacity ?? 1,
+                fontFamily: slideMaster.fontFamily || undefined,
                 transform: el.rotate ? `rotate(${el.rotate}deg)` : undefined,
               }}
               className={`absolute ${interactive ? 'cursor-move' : ''} ${
-                isSel ? 'ring-2 ring-[#B7472A] z-20' : 'z-10'
+                isSel ? 'ring-2 ring-[#B7472A] z-20' : isMultiSel ? 'ring-2 ring-sky-500 ring-dashed z-20' : 'z-10'
               }`}
             >
               {/* Separate inner wrapper keeps @keyframes transform independent of outer rotate() */}
@@ -791,9 +931,17 @@ export const LumaPowerPointEditor: React.FC<LumaPowerPointEditorProps> = ({
                 </span>
               )}
 
-              {/* 6 Resize Handles like real MS PowerPoint */}
+              {/* Rotate Handle + 6 Resize Handles like real MS PowerPoint */}
               {isSel && (
                 <>
+                  <span
+                    title="Повернуть объект"
+                    onMouseDown={(ev) => startRotateEl(ev, el)}
+                    className="absolute -top-6 left-1/2 -translate-x-1/2 w-4 h-4 rounded-full bg-[#B7472A] border-2 border-white shadow flex items-center justify-center text-white cursor-grab z-30"
+                  >
+                    <RotateCw className="w-2.5 h-2.5" />
+                  </span>
+                  <span className="pointer-events-none absolute -top-2 left-1/2 -translate-x-1/2 w-px h-2 bg-[#B7472A] z-20" />
                   {(['nw', 'ne', 'sw', 'se', 'e', 's'] as const).map((h) => {
                     const posCls =
                       h === 'nw' ? '-top-1.5 -left-1.5 cursor-nwse-resize' :
@@ -816,6 +964,16 @@ export const LumaPowerPointEditor: React.FC<LumaPowerPointEditorProps> = ({
           );
         })}
 
+        {/* Slide Master Footer / Slide Number Overlay */}
+        {(slideMaster.footerText || slideMaster.showSlideNumbers) && (
+          <div className="pointer-events-none absolute bottom-1.5 inset-x-4 flex items-center justify-between text-[10px] opacity-70 z-10" style={{ fontFamily: slideMaster.fontFamily || undefined }}>
+            <span>{slideMaster.footerText || ''}</span>
+            {slideMaster.showSlideNumbers && (
+              <span className="font-mono">{Math.max(1, slides.findIndex((s) => s.id === targetSlide.id) + 1)} / {slides.length}</span>
+            )}
+          </div>
+        )}
+
         {/* Freehand Vector Drawings Layer */}
         {(targetSlide.drawings || []).length > 0 && (
           <svg viewBox="0 0 1000 562" className="pointer-events-none absolute inset-0 w-full h-full z-[25]">
@@ -833,8 +991,185 @@ export const LumaPowerPointEditor: React.FC<LumaPowerPointEditorProps> = ({
             ))}
           </svg>
         )}
+        </div>
       </div>
     );
+  };
+
+  const renderMiniSlide = (sl: OfficeSlide) => (
+    <div
+      className="relative w-full h-full overflow-hidden pointer-events-none select-none"
+      style={{ background: sl.background, fontFamily: slideMaster.fontFamily || undefined }}
+    >
+      {sl.elements.map((el) => (
+        <div
+          key={el.id}
+          style={{
+            position: 'absolute',
+            left: `${el.x}%`,
+            top: `${el.y}%`,
+            width: `${el.w}%`,
+            height: `${el.h}%`,
+            opacity: el.opacity ?? 1,
+            transform: el.rotate ? `rotate(${el.rotate}deg)` : undefined,
+            overflow: 'hidden',
+          }}
+        >
+          {el.type === 'image' && el.imageSrc ? (
+            <img src={el.imageSrc} alt="" className="w-full h-full object-cover" />
+          ) : el.type === 'table' ? (
+            <div className="w-full h-full grid gap-[1px] bg-slate-300" style={{ gridTemplateRows: `repeat(${(el.rows || [['']]).length}, 1fr)` }}>
+              {(el.rows || [['']]).slice(0, 5).map((r, ri) => (
+                <div key={ri} className="w-full h-full" style={{ background: ri === 0 ? PPT_ORANGE : ri % 2 === 0 ? '#FFF7ED' : '#fff' }} />
+              ))}
+            </div>
+          ) : el.type === 'chart' ? (
+            <div className="w-full h-full bg-white/95 rounded-[2px] flex items-end gap-[2px] p-[2px]">
+              {(el.chartData || [{ label: '1', value: 40 }, { label: '2', value: 75 }, { label: '3', value: 55 }]).slice(0, 6).map((d, di) => (
+                <div key={di} className="flex-1 rounded-t-[1px]" style={{ height: `${Math.max(15, d.value)}%`, background: ['#B7472A', '#185ABD', '#107C41', '#F59E0B'][di % 4] }} />
+              ))}
+            </div>
+          ) : el.type === 'smartart' ? (
+            <div className="w-full h-full flex items-center gap-[2px]">
+              {(el.smartArtItems || ['1', '2', '3']).slice(0, 4).map((_, si) => (
+                <div key={si} className="flex-1 h-2/3 rounded-[2px]" style={{ background: el.bgColor || PPT_ORANGE }} />
+              ))}
+            </div>
+          ) : (
+            <div
+              style={{
+                ...(el.type === 'shape' ? renderShapeClipPath(el.shape) : undefined),
+                background: el.type === 'shape' ? (el.bgColor || PPT_ORANGE) : el.bgColor || 'transparent',
+                color: el.color || '#1e293b',
+                fontSize: `${Math.max(3, (el.fontSize || 18) * 0.22)}px`,
+                fontWeight: el.bold || el.type === 'wordart' ? 800 : 400,
+                textAlign: el.align || (el.type === 'shape' || el.type === 'wordart' ? 'center' : 'left'),
+                lineHeight: 1.15,
+              }}
+              className="w-full h-full flex items-center justify-center px-[2px] truncate"
+            >
+              {(el.text || '').slice(0, 60)}
+            </div>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+
+  const exportSlidePNG = () => {
+    const W = 1920, H = aspect === '16:9' ? 1080 : 1440;
+    const cv = document.createElement('canvas');
+    cv.width = W;
+    cv.height = H;
+    const ctx = cv.getContext('2d');
+    if (!ctx) return;
+    if (slide.background.startsWith('linear-gradient')) {
+      const cols = slide.background.match(/#[0-9a-f]{3,8}|rgba?\([^)]+\)/gi) || ['#1e293b', '#0f172a'];
+      const g = ctx.createLinearGradient(0, 0, W, H);
+      cols.forEach((c, i) => g.addColorStop(cols.length > 1 ? i / (cols.length - 1) : 0, c));
+      ctx.fillStyle = g;
+    } else {
+      ctx.fillStyle = slide.background || '#ffffff';
+    }
+    ctx.fillRect(0, 0, W, H);
+
+    for (const el of slide.elements) {
+      const x = (el.x / 100) * W;
+      const y = (el.y / 100) * H;
+      const w = (el.w / 100) * W;
+      const h = (el.h / 100) * H;
+      ctx.save();
+      ctx.globalAlpha = el.opacity ?? 1;
+      if (el.rotate) {
+        ctx.translate(x + w / 2, y + h / 2);
+        ctx.rotate((el.rotate * Math.PI) / 180);
+        ctx.translate(-(x + w / 2), -(y + h / 2));
+      }
+      if (el.type === 'shape') {
+        ctx.fillStyle = el.bgColor || PPT_ORANGE;
+        ctx.beginPath();
+        if (el.shape === 'circle') ctx.ellipse(x + w / 2, y + h / 2, w / 2, h / 2, 0, 0, Math.PI * 2);
+        else if (el.shape === 'diamond') {
+          ctx.moveTo(x + w / 2, y); ctx.lineTo(x + w, y + h / 2); ctx.lineTo(x + w / 2, y + h); ctx.lineTo(x, y + h / 2); ctx.closePath();
+        } else if (el.shape === 'triangle') {
+          ctx.moveTo(x + w / 2, y); ctx.lineTo(x + w, y + h); ctx.lineTo(x, y + h); ctx.closePath();
+        } else ctx.rect(x, y, w, h);
+        ctx.fill();
+        if (el.borderColor) {
+          ctx.strokeStyle = el.borderColor;
+          ctx.lineWidth = (el.borderWidth || 2) * 2;
+          ctx.stroke();
+        }
+      } else if (el.type === 'table' && el.rows?.length) {
+        const rh = h / el.rows.length;
+        el.rows.forEach((row, ri) => {
+          const cw = w / Math.max(1, row.length);
+          row.forEach((cell, ci) => {
+            ctx.fillStyle = ri === 0 ? PPT_ORANGE : ri % 2 === 0 ? '#FFF7ED' : '#ffffff';
+            ctx.fillRect(x + ci * cw, y + ri * rh, cw, rh);
+            ctx.strokeStyle = '#cbd5e1';
+            ctx.lineWidth = 2;
+            ctx.strokeRect(x + ci * cw, y + ri * rh, cw, rh);
+            ctx.fillStyle = ri === 0 ? '#ffffff' : '#0f172a';
+            ctx.font = `${ri === 0 ? 'bold ' : ''}28px Arial, sans-serif`;
+            ctx.textAlign = 'left';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(String(cell), x + ci * cw + 14, y + ri * rh + rh / 2, cw - 20);
+          });
+        });
+      } else if (el.type === 'chart' && el.chartData?.length) {
+        ctx.fillStyle = el.bgColor || '#f8fafc';
+        ctx.fillRect(x, y, w, h);
+        const maxV = Math.max(1, ...el.chartData.map((d) => d.value));
+        const bw = (w - 80) / el.chartData.length;
+        const pal = ['#B7472A', '#185ABD', '#107C41', '#F59E0B', '#7C3AED'];
+        el.chartData.forEach((d, di) => {
+          const bh = (d.value / maxV) * (h - 140);
+          ctx.fillStyle = pal[di % pal.length];
+          ctx.fillRect(x + 40 + di * bw + bw * 0.15, y + h - 60 - bh, bw * 0.7, bh);
+          ctx.fillStyle = '#0f172a';
+          ctx.font = 'bold 26px Arial, sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText(d.label, x + 40 + di * bw + bw / 2, y + h - 26);
+        });
+      } else if (el.bgColor && el.bgColor !== 'transparent') {
+        ctx.fillStyle = el.bgColor;
+        ctx.fillRect(x, y, w, h);
+      }
+      if (el.text && el.type !== 'table' && el.type !== 'chart') {
+        const fs = Math.round((el.fontSize || 20) * 2.1);
+        ctx.fillStyle = el.color || '#1e293b';
+        ctx.font = `${el.italic ? 'italic ' : ''}${el.bold || el.type === 'wordart' ? 'bold ' : ''}${fs}px ${el.fontFamily || 'Arial, sans-serif'}`;
+        ctx.textAlign = el.align || (el.type === 'shape' || el.type === 'wordart' ? 'center' : 'left');
+        ctx.textBaseline = 'middle';
+        const tx = ctx.textAlign === 'center' ? x + w / 2 : ctx.textAlign === 'right' ? x + w - 20 : x + 20;
+        const lines = el.text.split('\n');
+        lines.forEach((ln, li) => {
+          ctx.fillText(ln, tx, y + h / 2 + (li - (lines.length - 1) / 2) * fs * 1.2, w - 32);
+        });
+      }
+      ctx.restore();
+    }
+
+    if (slideMaster.footerText || slideMaster.showSlideNumbers) {
+      ctx.fillStyle = '#64748b';
+      ctx.font = '24px Arial, sans-serif';
+      if (slideMaster.footerText) {
+        ctx.textAlign = 'left';
+        ctx.fillText(slideMaster.footerText, 48, H - 30);
+      }
+      if (slideMaster.showSlideNumbers) {
+        ctx.textAlign = 'right';
+        ctx.fillText(`${activeSlideIdx + 1} / ${slides.length}`, W - 48, H - 30);
+      }
+    }
+
+    const url = cv.toDataURL('image/png');
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${(slide.title || `slide_${activeSlideIdx + 1}`).replace(/[^\wа-яА-ЯёЁ-]+/g, '_')}.png`;
+    a.click();
+    onNotify?.('PowerPoint · Экспорт', 'Слайд сохранён в PNG (1920×1080)', 'ok');
   };
 
   return (
@@ -952,6 +1287,20 @@ export const LumaPowerPointEditor: React.FC<LumaPowerPointEditorProps> = ({
                     disabled={!selectedEl}
                     isDark={officeDark}
                     onClick={() => selectedEl && addElement({ ...selectedEl, id: `el_${Date.now()}`, x: Math.min(82, selectedEl.x + 4), y: Math.min(82, selectedEl.y + 4) })}
+                  />
+                  <RibbonSmallBtn
+                    icon={<Layers className="w-3 h-3 text-[#B7472A]" />}
+                    label="Сгруппировать"
+                    disabled={selectedIds.size < 2}
+                    isDark={officeDark}
+                    onClick={groupSelected}
+                  />
+                  <RibbonSmallBtn
+                    icon={<Layers className="w-3 h-3 opacity-70" />}
+                    label="Разгруппировать"
+                    disabled={!selectedEl?.groupId}
+                    isDark={officeDark}
+                    onClick={ungroupSelected}
                   />
                   <RibbonSmallBtn
                     icon={<Trash2 className="w-3 h-3 text-rose-500" />}
@@ -1076,6 +1425,9 @@ export const LumaPowerPointEditor: React.FC<LumaPowerPointEditorProps> = ({
             <RibbonGroup label="Размер слайда" isDark={officeDark}>
               <RibbonBigBtn icon={<span className="font-mono font-bold text-xs">16:9</span>} label="Широкий" active={aspect === '16:9'} accent={PPT_ORANGE} isDark={officeDark} onClick={() => setAspect('16:9')} />
               <RibbonBigBtn icon={<span className="font-mono font-bold text-xs">4:3</span>} label="Стандарт" active={aspect === '4:3'} accent={PPT_ORANGE} isDark={officeDark} onClick={() => setAspect('4:3')} />
+            </RibbonGroup>
+            <RibbonGroup label="Образец" isDark={officeDark}>
+              <RibbonBigBtn icon={<Layout className="w-5 h-5 text-[#B7472A]" />} label="Образец слайдов" active={masterModalOpen} accent={PPT_ORANGE} isDark={officeDark} onClick={() => setMasterModalOpen(true)} />
             </RibbonGroup>
           </>
         )}
@@ -1203,15 +1555,24 @@ export const LumaPowerPointEditor: React.FC<LumaPowerPointEditorProps> = ({
                   </select>
                 </div>
               </div>
+              <RibbonBigBtn
+                icon={<Layers className="w-5 h-5 text-[#B7472A]" />}
+                label="Область анимации"
+                active={showAnimPane}
+                accent={PPT_ORANGE}
+                isDark={officeDark}
+                onClick={() => setShowAnimPane((v) => !v)}
+              />
             </RibbonGroup>
           </>
         )}
 
         {tab === 'slideshow' && (
-          <RibbonGroup label="Начать показ слайдов" isDark={officeDark}>
+          <RibbonGroup label="Начать показ слайдов и экспорт" isDark={officeDark}>
             <RibbonBigBtn icon={<Play className="w-5 h-5 text-[#B7472A]" />} label="С начала (F5)" isDark={officeDark} onClick={() => startSlideshow(0, false)} />
             <RibbonBigBtn icon={<Maximize2 className="w-5 h-5 text-sky-600" />} label="С текущего" isDark={officeDark} onClick={() => startSlideshow(activeSlideIdx, false)} />
             <RibbonBigBtn icon={<MessageSquare className="w-5 h-5 text-indigo-500" />} label="Режим докладчика" isDark={officeDark} onClick={() => startSlideshow(activeSlideIdx, true)} />
+            <RibbonBigBtn icon={<ImageIcon className="w-5 h-5 text-emerald-600" />} label="Сохранить слайд (PNG)" isDark={officeDark} onClick={exportSlidePNG} />
           </RibbonGroup>
         )}
 
@@ -1221,6 +1582,8 @@ export const LumaPowerPointEditor: React.FC<LumaPowerPointEditorProps> = ({
             <RibbonBigBtn icon={<Grid className="w-5 h-5 text-sky-600" />} label="Сортировщик" active={viewMode === 'sorter'} accent={PPT_ORANGE} isDark={officeDark} onClick={() => setViewMode('sorter')} />
             <RibbonBigBtn icon={<MessageSquare className="w-5 h-5" />} label="Заметки" active={showNotes} accent={PPT_ORANGE} isDark={officeDark} onClick={() => setShowNotes((v) => !v)} />
             <RibbonBigBtn icon={<Circle className="w-5 h-5" />} label="Направляющие" active={showGuides} accent={PPT_ORANGE} isDark={officeDark} onClick={() => setShowGuides((v) => !v)} />
+            <RibbonBigBtn icon={<Sparkles className="w-5 h-5 text-amber-500" />} label="Инспектор" active={showInspector} accent={PPT_ORANGE} isDark={officeDark} onClick={() => setShowInspector((v) => !v)} />
+            <RibbonBigBtn icon={<Layout className="w-5 h-5 text-[#B7472A]" />} label="Образец слайдов" active={masterModalOpen} accent={PPT_ORANGE} isDark={officeDark} onClick={() => setMasterModalOpen(true)} />
           </RibbonGroup>
         )}
       </div>
@@ -1324,7 +1687,7 @@ export const LumaPowerPointEditor: React.FC<LumaPowerPointEditorProps> = ({
         </div>
       )}
 
-      {/* MAIN POWERPOINT WORKSPACE: Left Slide Thumbnails + Center 16:9 Stage + Notes OR Slide Sorter Grid */}
+      {/* MAIN POWERPOINT WORKSPACE: Left Slide Thumbnails + Center 16:9 Stage + Notes + Right Inspector OR Slide Sorter Grid */}
       {viewMode === 'sorter' ? (
         <div className={`flex-1 overflow-auto p-6 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4 ${officeDark ? 'bg-[#161618]' : 'bg-[#E6E6E6]'}`}>
           {slides.map((sl, idx) => (
@@ -1335,13 +1698,11 @@ export const LumaPowerPointEditor: React.FC<LumaPowerPointEditorProps> = ({
                 idx === activeSlideIdx ? 'border-[#B7472A] bg-[#B7472A]/10' : officeDark ? 'border-white/10 bg-[#252526]' : 'border-zinc-300 bg-white'
               }`}
             >
-              <div className="aspect-video w-full rounded overflow-hidden pointer-events-none" style={{ background: sl.background }}>
-                <div className="w-full h-full flex items-center justify-center p-2 text-[10px] font-bold text-center text-white drop-shadow">
-                  {sl.elements.find((e) => e.text)?.text?.slice(0, 40) || sl.title}
-                </div>
+              <div className="aspect-video w-full rounded overflow-hidden pointer-events-none border border-black/10">
+                {renderMiniSlide(sl)}
               </div>
               <div className="flex items-center justify-between text-[11px] font-semibold">
-                <span>{idx + 1}. {sl.title}</span>
+                <span className="truncate">{idx + 1}. {sl.title}</span>
                 <span className="text-[9px] opacity-60 uppercase">{sl.transition}</span>
               </div>
             </div>
@@ -1359,14 +1720,11 @@ export const LumaPowerPointEditor: React.FC<LumaPowerPointEditorProps> = ({
                   <div className="flex-1 min-w-0 space-y-1">
                     <div
                       onClick={() => { onChangeActiveSlideIdx(idx); setSelectedElId(null); }}
-                      style={{ background: sl.background }}
-                      className={`aspect-video w-full rounded border-2 overflow-hidden cursor-pointer flex items-center justify-center p-1.5 transition ${
+                      className={`aspect-video w-full rounded border-2 overflow-hidden cursor-pointer transition ${
                         active ? 'border-[#B7472A] ring-2 ring-[#B7472A]/30 shadow' : 'border-black/15 hover:border-[#B7472A]/60'
                       }`}
                     >
-                      <span className="text-[9px] font-bold text-center line-clamp-2 px-1 rounded bg-black/20 text-white">
-                        {sl.elements.find((e) => e.text)?.text || sl.title}
-                      </span>
+                      {renderMiniSlide(sl)}
                     </div>
                     <div className="opacity-0 group-hover:opacity-100 flex items-center justify-end gap-1 transition">
                       <button type="button" onClick={() => moveSlide(idx, -1)} className="p-0.5 rounded hover:bg-black/10 cursor-pointer" title="Выше"><ArrowUp className="w-3 h-3" /></button>
@@ -1387,13 +1745,120 @@ export const LumaPowerPointEditor: React.FC<LumaPowerPointEditorProps> = ({
             </button>
           </div>
 
-          {/* Center Slide Canvas + Collapsible Speaker Notes */}
+          {/* Center Slide Canvas + Animation Timeline Drawer + Collapsible Speaker Notes */}
           <div className="flex-1 min-w-0 flex flex-col overflow-hidden">
-            <div className="flex-1 min-h-0 overflow-auto flex items-center justify-center p-6">
+            <div className="flex-1 min-h-0 overflow-auto flex items-center justify-center p-4">
               {renderSlideCanvas(slide, true)}
             </div>
+
+            {showAnimPane && (() => {
+              const animEls = slide.elements
+                .filter((el) => el.anim && el.anim !== 'none')
+                .sort((a, b) => (a.animOrder || 1) - (b.animOrder || 1));
+              const maxEnd = Math.max(2, ...animEls.map((e) => (e.animDelay ?? 0) + 0.8));
+              return (
+                <div
+                  data-testid="ppt-animation-timeline"
+                  className={`h-32 shrink-0 border-t px-3 py-1.5 flex flex-col gap-1 text-[11px] ${
+                    officeDark ? 'bg-[#1E1E1E] border-white/10 text-zinc-200' : 'bg-[#FFF7ED] border-[#FED7AA] text-slate-800'
+                  }`}
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="font-bold text-[#B7472A]">Область анимации ({animEls.length})</span>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => { setSinglePreviewElId(null); setAnimPreviewTick((v) => v + 1); }}
+                        className="px-2 py-0.5 rounded bg-[#B7472A] text-white font-semibold cursor-pointer inline-flex items-center gap-1"
+                      >
+                        <Play className="w-3 h-3" /> Воспроизвести все
+                      </button>
+                      <button type="button" onClick={() => setShowAnimPane(false)} className="cursor-pointer"><X className="w-3.5 h-3.5" /></button>
+                    </div>
+                  </div>
+                  <div className="flex-1 overflow-y-auto space-y-1">
+                    {animEls.length === 0 ? (
+                      <div className="opacity-65 py-2">Выберите объект на слайде и задайте анимацию на вкладке «Анимации».</div>
+                    ) : animEls.map((el, ai) => {
+                      const d = el.animDelay ?? 0;
+                      const leftPct = Math.min(82, (d / maxEnd) * 100);
+                      const widthPct = Math.max(12, (0.7 / maxEnd) * 100);
+                      return (
+                        <div key={el.id} className="flex items-center gap-2">
+                          <span className="w-5 h-5 rounded-full bg-[#B7472A] text-white text-[10px] font-bold flex items-center justify-center shrink-0">{ai + 1}</span>
+                          <button
+                            type="button"
+                            onClick={() => setSelectedElId(el.id)}
+                            className="w-28 truncate text-left font-medium hover:underline cursor-pointer shrink-0"
+                          >
+                            {el.text?.slice(0, 18) || el.type}
+                          </button>
+                          <div className="flex-1 h-4 rounded bg-black/10 relative overflow-hidden">
+                            <div
+                              style={{ left: `${leftPct}%`, width: `${widthPct}%` }}
+                              className="absolute inset-y-0.5 rounded bg-gradient-to-r from-[#B7472A] to-amber-500 text-white text-[9px] font-mono flex items-center justify-center truncate px-1"
+                            >
+                              {el.anim}
+                            </div>
+                          </div>
+                          <select
+                            value={d}
+                            onChange={(e) => {
+                              const nextD = Number(e.target.value);
+                              updateSlide((s) => ({ ...s, elements: s.elements.map((x) => (x.id === el.id ? { ...x, animDelay: nextD } : x)) }));
+                            }}
+                            className="h-5 px-1 rounded border border-zinc-300 bg-white text-slate-900 text-[10px]"
+                          >
+                            {[0, 0.25, 0.5, 0.8, 1.2, 1.8].map((v) => <option key={v} value={v}>{v}с</option>)}
+                          </select>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (ai === 0) return;
+                              const prev = animEls[ai - 1];
+                              const prevOrd = prev.animOrder || ai;
+                              const curOrd = el.animOrder || ai + 1;
+                              updateSlide((s) => ({
+                                ...s,
+                                elements: s.elements.map((x) =>
+                                  x.id === el.id ? { ...x, animOrder: Math.max(1, prevOrd) } : x.id === prev.id ? { ...x, animOrder: Math.max(2, curOrd) } : x,
+                                ),
+                              }));
+                            }}
+                            className="p-0.5 rounded hover:bg-black/10 cursor-pointer"
+                            title="Раньше"
+                          >
+                            <ArrowUp className="w-3 h-3" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (ai >= animEls.length - 1) return;
+                              const nxt = animEls[ai + 1];
+                              const nxtOrd = nxt.animOrder || ai + 2;
+                              const curOrd = el.animOrder || ai + 1;
+                              updateSlide((s) => ({
+                                ...s,
+                                elements: s.elements.map((x) =>
+                                  x.id === el.id ? { ...x, animOrder: nxtOrd } : x.id === nxt.id ? { ...x, animOrder: curOrd } : x,
+                                ),
+                              }));
+                            }}
+                            className="p-0.5 rounded hover:bg-black/10 cursor-pointer"
+                            title="Позже"
+                          >
+                            <ArrowDown className="w-3 h-3" />
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })()}
+
             {showNotes && (
-              <div className={`h-20 shrink-0 border-t px-4 py-2 flex flex-col ${officeDark ? 'bg-[#1E1E1E] border-white/10 text-zinc-200' : 'bg-white border-[#D1D1D1] text-slate-800'}`}>
+              <div className={`h-16 shrink-0 border-t px-4 py-1.5 flex flex-col ${officeDark ? 'bg-[#1E1E1E] border-white/10 text-zinc-200' : 'bg-white border-[#D1D1D1] text-slate-800'}`}>
                 <span className="text-[10px] font-bold uppercase opacity-60 mb-1">Заметки к слайду {activeSlideIdx + 1}</span>
                 <textarea
                   value={slide.notes}
@@ -1404,6 +1869,168 @@ export const LumaPowerPointEditor: React.FC<LumaPowerPointEditorProps> = ({
               </div>
             )}
           </div>
+
+          {/* Collapsible Right Properties Inspector (Формат объекта) */}
+          {showInspector && (
+            <div
+              data-testid="ppt-inspector"
+              className={`w-60 shrink-0 border-l p-3 overflow-y-auto space-y-3 text-xs ${
+                officeDark ? 'bg-[#1E1E1E] border-white/10 text-zinc-100' : 'bg-[#F3F2F1] border-[#D1D1D1] text-slate-900'
+              }`}
+            >
+              <div className="flex items-center justify-between font-bold text-[#B7472A]">
+                <span>Формат объекта</span>
+                <button type="button" onClick={() => setShowInspector(false)} className="cursor-pointer"><X className="w-3.5 h-3.5" /></button>
+              </div>
+              {!selectedEl ? (
+                <div className="text-[11px] opacity-65">Кликните по элементу на слайде, чтобы настроить позицию, размер, цвет и порядок слоёв.</div>
+              ) : (
+                <div className="space-y-2.5">
+                  <div className="text-[10px] font-mono uppercase opacity-60">Тип: {selectedEl.type}</div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {([
+                      ['X %', 'x'], ['Y %', 'y'], ['W %', 'w'], ['H %', 'h'],
+                    ] as const).map(([lbl, key]) => (
+                      <label key={key} className="flex flex-col gap-0.5 text-[10px]">
+                        <span className="opacity-70">{lbl}</span>
+                        <input
+                          type="number"
+                          value={Math.round(selectedEl[key])}
+                          onChange={(e) => updateSelectedEl({ [key]: Number(e.target.value) })}
+                          className={`px-1.5 py-1 rounded border font-mono text-[11px] outline-none ${officeDark ? 'bg-black/30 border-white/15' : 'bg-white border-zinc-300'}`}
+                        />
+                      </label>
+                    ))}
+                  </div>
+                  <label className="flex flex-col gap-0.5 text-[10px]">
+                    <span className="flex justify-between"><span className="opacity-70">Поворот</span><span className="font-mono">{Math.round(selectedEl.rotate || 0)}°</span></span>
+                    <input type="range" min={-180} max={180} value={selectedEl.rotate || 0} onChange={(e) => updateSelectedEl({ rotate: Number(e.target.value) }, false)} className="accent-[#B7472A]" />
+                  </label>
+                  <label className="flex flex-col gap-0.5 text-[10px]">
+                    <span className="flex justify-between"><span className="opacity-70">Прозрачность</span><span className="font-mono">{Math.round((selectedEl.opacity ?? 1) * 100)}%</span></span>
+                    <input type="range" min={0.1} max={1} step={0.05} value={selectedEl.opacity ?? 1} onChange={(e) => updateSelectedEl({ opacity: Number(e.target.value) }, false)} className="accent-[#B7472A]" />
+                  </label>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <label className="flex flex-col gap-0.5 text-[10px]">
+                      <span className="opacity-70">Заливка</span>
+                      <input type="color" value={selectedEl.bgColor?.startsWith('#') ? selectedEl.bgColor : '#B7472A'} onChange={(e) => updateSelectedEl({ bgColor: e.target.value })} className="w-full h-7 rounded border cursor-pointer" />
+                    </label>
+                    <label className="flex flex-col gap-0.5 text-[10px]">
+                      <span className="opacity-70">Рамка</span>
+                      <input type="color" value={selectedEl.borderColor?.startsWith('#') ? selectedEl.borderColor : '#334155'} onChange={(e) => updateSelectedEl({ borderColor: e.target.value, borderWidth: selectedEl.borderWidth || 2 })} className="w-full h-7 rounded border cursor-pointer" />
+                    </label>
+                  </div>
+                  <label className="flex flex-col gap-0.5 text-[10px]">
+                    <span className="opacity-70">Толщина рамки: {selectedEl.borderWidth || 0} px</span>
+                    <input type="range" min={0} max={10} value={selectedEl.borderWidth || 0} onChange={(e) => updateSelectedEl({ borderWidth: Number(e.target.value) }, false)} className="accent-[#B7472A]" />
+                  </label>
+                  <div className="grid grid-cols-2 gap-1.5 pt-1 border-t border-current/10">
+                    <button
+                      type="button"
+                      onClick={() => updateSlide((s) => {
+                        const rest = s.elements.filter((x) => x.id !== selectedEl.id);
+                        return { ...s, elements: [...rest, selectedEl] };
+                      })}
+                      className="py-1 rounded border border-zinc-400/50 hover:bg-black/5 cursor-pointer text-[11px]"
+                    >
+                      Вперёд
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => updateSlide((s) => {
+                        const rest = s.elements.filter((x) => x.id !== selectedEl.id);
+                        return { ...s, elements: [selectedEl, ...rest] };
+                      })}
+                      className="py-1 rounded border border-zinc-400/50 hover:bg-black/5 cursor-pointer text-[11px]"
+                    >
+                      Назад
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => addElement({ ...selectedEl, id: `el_${Date.now()}`, x: Math.min(82, selectedEl.x + 4), y: Math.min(82, selectedEl.y + 4) })}
+                      className="py-1 rounded border border-zinc-400/50 hover:bg-black/5 cursor-pointer text-[11px]"
+                    >
+                      Копия
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        updateSlide((s) => ({ ...s, elements: s.elements.filter((x) => x.id !== selectedEl.id) }));
+                        setSelectedElId(null);
+                      }}
+                      className="py-1 rounded bg-rose-600 text-white font-semibold cursor-pointer text-[11px]"
+                    >
+                      Удалить
+                    </button>
+                  </div>
+
+                  {selectedEl.type === 'table' && (
+                    <div className="pt-2 border-t border-current/10 space-y-1.5">
+                      <div className="font-bold text-[10px] text-[#B7472A]">Таблица</div>
+                      <div className="grid grid-cols-2 gap-1">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const rows = selectedEl.rows || [['A', 'B']];
+                            const cols = rows[0]?.length || 2;
+                            updateSelectedEl({ rows: [...rows, Array(cols).fill('—')] });
+                          }}
+                          className="py-1 rounded border border-zinc-400/50 cursor-pointer text-[10px]"
+                        >
+                          + Строка
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const rows = selectedEl.rows || [['A', 'B']];
+                            updateSelectedEl({ rows: rows.map((r, ri) => [...r, ri === 0 ? `Стлб ${r.length + 1}` : '—']) });
+                          }}
+                          className="py-1 rounded border border-zinc-400/50 cursor-pointer text-[10px]"
+                        >
+                          + Столбец
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const rows = selectedEl.rows || [];
+                            if (rows.length > 1) updateSelectedEl({ rows: rows.slice(0, -1) });
+                          }}
+                          className="py-1 rounded border border-zinc-400/50 cursor-pointer text-[10px]"
+                        >
+                          − Строка
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const rows = selectedEl.rows || [];
+                            if ((rows[0]?.length || 0) > 1) updateSelectedEl({ rows: rows.map((r) => r.slice(0, -1)) });
+                          }}
+                          className="py-1 rounded border border-zinc-400/50 cursor-pointer text-[10px]"
+                        >
+                          − Столбец
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {selectedEl.type === 'chart' && (
+                    <div className="pt-2 border-t border-current/10 space-y-1">
+                      <div className="font-bold text-[10px] text-[#B7472A]">Тип диаграммы</div>
+                      <select
+                        value={selectedEl.chartType || 'bar'}
+                        onChange={(e) => updateSelectedEl({ chartType: e.target.value as OfficeSlideElement['chartType'] })}
+                        className={`w-full px-1.5 py-1 rounded border text-[11px] ${officeDark ? 'bg-black/30 border-white/15' : 'bg-white border-zinc-300'}`}
+                      >
+                        <option value="bar">Столбчатая</option>
+                        <option value="line">Линейная</option>
+                        <option value="pie">Круговая</option>
+                      </select>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
         </div>
       )}
 
@@ -1415,6 +2042,7 @@ export const LumaPowerPointEditor: React.FC<LumaPowerPointEditorProps> = ({
           <span className="hidden md:inline">Формат: {aspect}</span>
         </div>
         <div className="flex items-center gap-3">
+          <button type="button" onClick={() => setShowInspector((v) => !v)} className={`hover:underline cursor-pointer ${showInspector ? 'font-bold underline' : ''}`}>Инспектор</button>
           <button type="button" onClick={() => setShowNotes((v) => !v)} className="hover:underline cursor-pointer">Заметки</button>
           <button type="button" onClick={() => setViewMode(viewMode === 'normal' ? 'sorter' : 'normal')} className="hover:underline cursor-pointer">
             {viewMode === 'normal' ? 'Сортировщик' : 'Обычный'}
@@ -1424,6 +2052,107 @@ export const LumaPowerPointEditor: React.FC<LumaPowerPointEditorProps> = ({
           </button>
         </div>
       </div>
+
+      {/* SLIDE MASTER MODAL */}
+      {masterModalOpen && (
+        <div
+          className="fixed inset-0 z-[9700] bg-black/45 flex items-center justify-center p-4"
+          onClick={() => setMasterModalOpen(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className={`w-full max-w-md rounded-xl border shadow-2xl p-4 space-y-3 text-xs ${
+              officeDark ? 'bg-[#252526] border-white/15 text-zinc-100' : 'bg-white border-zinc-300 text-slate-900'
+            }`}
+          >
+            <div className="flex items-center justify-between font-bold text-[#B7472A] text-sm">
+              <span>Образец слайдов (Slide Master)</span>
+              <button type="button" onClick={() => setMasterModalOpen(false)} className="cursor-pointer"><X className="w-4 h-4" /></button>
+            </div>
+            <label className="block space-y-1">
+              <span className="font-semibold">Фон всех слайдов:</span>
+              <div className="flex items-center gap-2">
+                <input
+                  type="color"
+                  value={slideMaster.background?.startsWith('#') ? slideMaster.background : '#ffffff'}
+                  onChange={(e) => setSlideMaster((m) => ({ ...m, background: e.target.value }))}
+                  className="w-8 h-7 rounded border cursor-pointer"
+                />
+                <input
+                  value={slideMaster.background || ''}
+                  onChange={(e) => setSlideMaster((m) => ({ ...m, background: e.target.value }))}
+                  placeholder="Оставьте пустым, чтобы сохранить фон каждого слайда"
+                  className={`flex-1 px-2 py-1 rounded border outline-none ${officeDark ? 'bg-black/30 border-white/15' : 'bg-slate-50 border-zinc-300'}`}
+                />
+                {slideMaster.background && (
+                  <button
+                    type="button"
+                    onClick={() => setSlideMaster((m) => ({ ...m, background: '' }))}
+                    className={`px-2 py-1 rounded border cursor-pointer text-[11px] ${officeDark ? 'border-white/15 hover:bg-white/10' : 'border-zinc-300 hover:bg-slate-100'}`}
+                  >
+                    Сброс
+                  </button>
+                )}
+              </div>
+            </label>
+            <label className="block space-y-1">
+              <span className="font-semibold">Основной шрифт презентации:</span>
+              <select
+                value={slideMaster.fontFamily || 'Inter, Arial, sans-serif'}
+                onChange={(e) => setSlideMaster((m) => ({ ...m, fontFamily: e.target.value }))}
+                className={`w-full px-2 py-1.5 rounded border outline-none ${officeDark ? 'bg-[#1e1e1e] border-white/15' : 'bg-white border-zinc-300'}`}
+              >
+                <option value="Inter, Arial, sans-serif">Inter / Arial</option>
+                <option value="Calibri, Arial, sans-serif">Calibri</option>
+                <option value="Georgia, serif">Georgia</option>
+                <option value="Times New Roman, serif">Times New Roman</option>
+                <option value="JetBrains Mono, monospace">JetBrains Mono</option>
+              </select>
+            </label>
+            <label className="block space-y-1">
+              <span className="font-semibold">Общий нижний колонтитул:</span>
+              <input
+                value={slideMaster.footerText || ''}
+                onChange={(e) => setSlideMaster((m) => ({ ...m, footerText: e.target.value }))}
+                placeholder="Например: Компания Luma · 2026"
+                className={`w-full px-2 py-1.5 rounded border outline-none ${officeDark ? 'bg-black/30 border-white/15' : 'bg-slate-50 border-zinc-300'}`}
+              />
+            </label>
+            <label className="flex items-center gap-2 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={Boolean(slideMaster.showSlideNumbers)}
+                onChange={(e) => setSlideMaster((m) => ({ ...m, showSlideNumbers: e.target.checked }))}
+              />
+              <span>Показывать номера слайдов (1 / N)</span>
+            </label>
+            <div className="flex justify-end gap-2 pt-2 border-t border-black/10">
+              <button
+                type="button"
+                onClick={() => setMasterModalOpen(false)}
+                className={`px-3 py-1.5 rounded border cursor-pointer ${officeDark ? 'border-white/15 hover:bg-white/10' : 'border-zinc-300 hover:bg-slate-100'}`}
+              >
+                Закрыть
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  pushUndoSnapshot();
+                  onChangeSlides(slides.map((sl) => ({
+                    ...sl,
+                    background: slideMaster.background?.trim() ? slideMaster.background.trim() : sl.background,
+                  })));
+                  setMasterModalOpen(false);
+                  onNotify?.('PowerPoint · Образец', `Образец применён ко всем слайдам (${slides.length})`, 'ok');
+                }}
+                className="px-3 py-1.5 rounded bg-[#B7472A] hover:bg-[#9c3b22] text-white font-semibold cursor-pointer"
+              >
+                Применить ко всем слайдам
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* FULLSCREEN F5 SLIDESHOW & PRESENTER VIEW OVERLAY (Laser Pointer + Blackout + Notes!) */}
       {presenting && (

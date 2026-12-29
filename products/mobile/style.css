@@ -1406,7 +1406,7 @@ dialog > input {
   will-change: transform;
 }
 .gridSurface tr {
-  height: 42px;
+  height: var(--r-h, var(--row, 42px));
 }
 .gridSurface th:first-child {
   width: 64px;
@@ -1415,12 +1415,43 @@ dialog > input {
 .gridSurface th {
   border: 1px solid #dce1ec;
 }
+.gridSurface thead th,
+.gridSurface tbody th {
+  position: relative;
+}
 .gridSurface td input {
+  box-sizing: border-box;
   min-width: 0;
-  height: 40px;
+  height: calc(var(--r-h, var(--row, 42px)) - 2px);
 }
 .gridSurface th {
   padding: 2px;
+}
+.gridSurface .colResize {
+  position: absolute;
+  top: 0;
+  right: -4px;
+  width: 10px;
+  height: 100%;
+  cursor: col-resize;
+  touch-action: none;
+  z-index: 4;
+}
+.gridSurface .rowResize {
+  position: absolute;
+  left: 0;
+  bottom: -4px;
+  width: 100%;
+  height: 10px;
+  cursor: row-resize;
+  touch-action: none;
+  z-index: 4;
+}
+.gridSurface .colResize:hover,
+.gridSurface .colResize.resizing,
+.gridSurface .rowResize:hover,
+.gridSurface .rowResize.resizing {
+  background: rgba(33, 115, 70, 0.45);
 }
 #address {
   cursor: pointer;

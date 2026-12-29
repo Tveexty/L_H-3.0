@@ -1,0 +1,313 @@
+name: Release Luma Cut & Office (Signed)
+
+on:
+  workflow_dispatch:
+    inputs:
+      targets:
+        description: "Targets to build & sign"
+        required: true
+        default: "office_all"
+        type: choice
+        options:
+          - office_all
+          - office_android
+          - office_windows
+          - cut_all
+          - cut_android
+          - cut_windows
+          - all
+      mobile_version:
+        description: "Android versionName (e.g. 1.6.0)"
+        required: true
+        default: "1.6.0"
+        type: string
+      mobile_code:
+        description: "Android versionCode (e.g. 10600)"
+        required: true
+        default: "10600"
+        type: string
+      desktop_version:
+        description: "Windows standalone desktopVersion (e.g. 2.4.0)"
+        required: true
+        default: "2.4.0"
+        type: string
+      publish:
+        description: "Commit and push signed binaries + Store catalogs to main (no GitHub Release)"
+        required: true
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-sign:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      ANDROID_HOME: /opt/android-sdk
+      LUMA_MOBILE_VERSION: ${{ inputs.mobile_version }}
+      LUMA_MOBILE_VERSION_CODE: ${{ inputs.mobile_code }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Verify required signing secrets and fingerprints
+        env:
+          LUMA_ANDROID_KEYSTORE_B64: ${{ secrets.LUMA_ANDROID_KEYSTORE_B64 }}
+          LUMA_KEY_ALIAS: ${{ secrets.LUMA_KEY_ALIAS }}
+          LUMA_KEY_PASSWORD: ${{ secrets.LUMA_KEY_PASSWORD }}
+          LUMA_CATALOG_KEY_PEM: ${{ secrets.LUMA_CATALOG_KEY_PEM }}
+        run: |
+          set -euo pipefail
+          for var in LUMA_ANDROID_KEYSTORE_B64 LUMA_KEY_ALIAS LUMA_KEY_PASSWORD LUMA_CATALOG_KEY_PEM; do
+            if [[ -z "${!var:-}" ]]; then
+              echo "::error::Missing required GitHub Secret: $var (see docs/RELEASE_SECRETS.md)"
+              exit 1
+            fi
+          done
+          mkdir -p "$RUNNER_TEMP/keys"
+          printf '%s' "$LUMA_ANDROID_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/keys/release.jks"
+          printf '%s' "$LUMA_KEY_PASSWORD" > "$RUNNER_TEMP/keys/store.pass"
+          printf '%s' "$LUMA_CATALOG_KEY_PEM" > "$RUNNER_TEMP/keys/catalog.pem"
+          chmod 600 "$RUNNER_TEMP/keys/"*
+          python3 - <<'PY'
+          import base64, hashlib, os, subprocess
+          from pathlib import Path
+          from cryptography.hazmat.primitives import serialization
+
+          # 1. Verify catalog ECDSA publisher key matches products/web/trust.txt
+          key = serialization.load_pem_private_key(
+              Path(os.environ['RUNNER_TEMP'], 'keys/catalog.pem').read_bytes(), password=None
+          )
+          pub = key.public_key().public_bytes(
+              serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo
+          )
+          trust = Path('products/web/trust.txt').read_text().strip()
+          if base64.b64encode(pub).decode() != trust:
+              raise SystemExit('ERROR: LUMA_CATALOG_KEY_PEM does not match products/web/trust.txt')
+
+          # 2. Verify Android keystore cert matches apkmeta.py PREVIEW fingerprint
+          import sys
+          sys.path.insert(0, 'products/android')
+          from apkmeta import PREVIEW
+          out = subprocess.check_output([
+              'keytool', '-list', '-v',
+              '-keystore', os.environ['RUNNER_TEMP'] + '/keys/release.jks',
+              '-alias', os.environ['LUMA_KEY_ALIAS'],
+              '-storepass:file', os.environ['RUNNER_TEMP'] + '/keys/store.pass',
+          ], text=True)
+          import re
+          m = re.search(r'SHA256:\s*([0-9A-Fa-f:]+)', out)
+          if not m:
+              raise SystemExit('ERROR: Could not read SHA-256 fingerprint from Android keystore')
+          fp = m.group(1).replace(':', '').lower()
+          if fp != PREVIEW:
+              raise SystemExit(f'ERROR: Android keystore fingerprint mismatch ({fp} != {PREVIEW})')
+          print('Verified both signing keys match existing Store trust anchors.')
+          PY
+
+      - name: Setup Node.js, Python, Go, Java, Android SDK, and system tools
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.24"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Install build & test dependencies
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg poppler-utils gcc-mingw-w64-x86-64-posix zip unzip
+          python3 -m pip install -q cryptography python-docx openpyxl playwright
+          python3 -m playwright install --with-deps chromium
+          npm ci
+          npm ci --prefix products/mobile
+          mkdir -p /opt/android-sdk/cmdline-tools
+          if [[ ! -d /opt/android-sdk/platforms/android-34 || ! -d /opt/android-sdk/build-tools/35.0.0 ]]; then
+            curl -fsSL https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip -o "$RUNNER_TEMP/cli.zip"
+            unzip -q "$RUNNER_TEMP/cli.zip" -d /opt/android-sdk/cmdline-tools
+            mv /opt/android-sdk/cmdline-tools/cmdline-tools /opt/android-sdk/cmdline-tools/latest
+            yes | /opt/android-sdk/cmdline-tools/latest/bin/sdkmanager --licenses >/dev/null
+            /opt/android-sdk/cmdline-tools/latest/bin/sdkmanager "platforms;android-34" "build-tools;35.0.0"
+          fi
+
+      - name: Extract prebuilt 4-ABI FFmpeg 8.0.1 libraries from published 1.5.0 APK
+        if: inputs.targets == 'cut_all' || inputs.targets == 'cut_android' || inputs.targets == 'all'
+        run: |
+          python3 - <<'PY'
+          import os, zipfile, pathlib
+          apk = pathlib.Path("builds/mobile-1.5.0/LumaCutStudio_Android.apk")
+          home = pathlib.Path.home()
+          with zipfile.ZipFile(apk) as z:
+              names = z.namelist()
+              for abi in ["arm64-v8a", "armeabi-v7a", "x86", "x86_64"]:
+                  dst = home / ".cache/luma-android/media" / abi
+                  dst.mkdir(parents=True, exist_ok=True)
+                  prefix = f"lib/{abi}/"
+                  for n in names:
+                      if n.startswith(prefix) and n.endswith(".so"):
+                          out = dst / pathlib.Path(n).name
+                          out.write_bytes(z.read(n))
+                          os.chmod(out, 0o755)
+              ldst = home / ".cache/luma-android/FFmpeg-n8.0.1/COPYING.LGPLv2.1"
+              ldst.parent.mkdir(parents=True, exist_ok=True)
+              ldst.write_bytes(z.read("assets/FFmpeg-LGPL.txt"))
+          PY
+
+      - name: Run unit tests (Node + Go)
+        run: |
+          set -euo pipefail
+          tests=(products/mobile/editor.test.js products/mobile/office.test.js)
+          if [[ -f products/mobile/hypermotion.test.js ]]; then
+            tests+=(products/mobile/hypermotion.test.js)
+          fi
+          node --test "${tests[@]}"
+          go test -race ./internal/...
+
+      - name: Build, sign, and test Android APKs
+        if: inputs.targets != 'cut_windows' && inputs.targets != 'office_windows'
+        env:
+          LUMA_KEY_ALIAS: ${{ secrets.LUMA_KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          export LUMA_KEYSTORE_PATH="$RUNNER_TEMP/keys/release.jks"
+          export LUMA_KEY_PASSWORD_FILE="$RUNNER_TEMP/keys/store.pass"
+          export LUMA_OUT_DIR="$PWD/build/mobile-${{ inputs.mobile_version }}-signed"
+          case "${{ inputs.targets }}" in
+            cut_all|cut_android) TARGET="cut" ;;
+            office_all|office_android) TARGET="office" ;;
+            all) TARGET="" ;;
+          esac
+          bash products/mobile/build.sh $TARGET
+          if [[ "$TARGET" == "office" || -z "$TARGET" ]]; then
+            python3 scripts/test-office-16.py
+          fi
+          if [[ ( "$TARGET" == "cut" || -z "$TARGET" ) && -f scripts/test-cut-16.py ]]; then
+            python3 scripts/test-cut-16.py
+          fi
+          if [[ -z "$TARGET" ]]; then
+            python3 scripts/test-mobile-14.py
+          fi
+          mkdir -p "builds/mobile-${{ inputs.mobile_version }}"
+          cp -f "$LUMA_OUT_DIR/"*.apk "$LUMA_OUT_DIR/SHA256SUMS" "builds/mobile-${{ inputs.mobile_version }}/"
+
+      - name: Update and sign Android Luma Store catalogs
+        if: inputs.targets != 'cut_windows' && inputs.targets != 'office_windows'
+        run: |
+          set -euo pipefail
+          export LUMA_CATALOG_KEY="$RUNNER_TEMP/keys/catalog.pem"
+          VER="${{ inputs.mobile_version }}"
+          if [[ "${{ inputs.targets }}" == "cut_all" || "${{ inputs.targets }}" == "cut_android" || "${{ inputs.targets }}" == "all" ]]; then
+            python3 scripts/add-store-app.py \
+              --id cut_studio --name "Luma Cut Studio" --version "$VER" \
+              --platform android --file "builds/mobile-${VER}/LumaCutStudio_Android.apk" \
+              --package-name os.luma.cut --category "Творчество" \
+              --description "Многодорожечный видеоредактор с HyperMotion и гибридным AI." \
+              --icon film --accent "#8653ef"
+          fi
+          if [[ "${{ inputs.targets }}" == "office_all" || "${{ inputs.targets }}" == "office_android" || "${{ inputs.targets }}" == "all" ]]; then
+            python3 scripts/add-store-app.py \
+              --id office_suite --name "Luma Office Suite" --version "$VER" \
+              --platform android --file "builds/mobile-${VER}/LumaOfficeSuite_Android.apk" \
+              --package-name os.luma.office --category "Работа" \
+              --description "Документы, таблицы и презентации на Android." \
+              --icon document --accent "#475de9"
+          fi
+          python3 scripts/sign-catalog.py --editors
+          LUMA_OUT_DIR="builds/android-preview-1.5.3" python3 scripts/sign-catalog.py --android-updates
+          python3 scripts/test-android-updates.py
+          python3 scripts/test-store-android-live.py
+
+      - name: Build, sign, and test Windows standalone EXE(s)
+        if: inputs.targets == 'office_all' || inputs.targets == 'office_windows' || inputs.targets == 'cut_all' || inputs.targets == 'cut_windows' || inputs.targets == 'all'
+        run: |
+          set -euo pipefail
+          export LUMA_CATALOG_KEY="$RUNNER_TEMP/keys/catalog.pem"
+          DVER="${{ inputs.desktop_version }}"
+          TARGETS_TO_BUILD=()
+          case "${{ inputs.targets }}" in
+            office_all|office_windows) TARGETS_TO_BUILD=(office_suite) ;;
+            cut_all|cut_windows) TARGETS_TO_BUILD=(cut_studio) ;;
+            all) TARGETS_TO_BUILD=(office_suite cut_studio) ;;
+          esac
+          TARGET_IDS="${TARGETS_TO_BUILD[*]}"
+          python3 - <<PY
+          import json, pathlib
+          ids = set("${TARGET_IDS}".split())
+          p = pathlib.Path("products/addons.json")
+          apps = json.loads(p.read_text())
+          for a in apps:
+              if a["id"] in ids:
+                  a["desktopVersion"] = "${DVER}"
+          p.write_text(json.dumps(apps, ensure_ascii=False, indent=2) + "\n")
+          PY
+          mkdir -p build/desktop-release/Apps
+          python3 - <<PY
+          import json, shutil, pathlib
+          ids = set("${TARGET_IDS}".split())
+          apps = json.loads(pathlib.Path("products/addons.json").read_text())
+          for a in apps:
+              if a["id"] in ids:
+                  continue
+              src = pathlib.Path("builds/desktop") / a["desktopVersion"] / a["exe"]
+              if src.is_file():
+                  shutil.copy2(src, pathlib.Path("build/desktop-release/Apps") / a["exe"])
+          PY
+          npm run build
+          python3 scripts/build-standalone.py --sign --out build/desktop-release "${TARGETS_TO_BUILD[@]}"
+          python3 scripts/test-standalone.py "${TARGETS_TO_BUILD[@]}"
+          if [[ " ${TARGET_IDS} " == *" office_suite "* ]]; then
+            LUMA_OUT_DIR=build/desktop-release python3 scripts/test-desktop-office.py
+          fi
+          mkdir -p "builds/desktop/${DVER}"
+          for tid in "${TARGETS_TO_BUILD[@]}"; do
+            case "$tid" in
+              office_suite) exe="LumaOffice.exe" ;;
+              cut_studio) exe="LumaCutStudio.exe" ;;
+            esac
+            cp -f "build/desktop-release/Apps/${exe}" "builds/desktop/${DVER}/${exe}"
+          done
+          cp -f build/desktop-release/desktop.json products/desktop.json
+
+      - name: Upload signed release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: luma-signed-${{ inputs.targets }}-${{ inputs.mobile_version }}-${{ inputs.desktop_version }}
+          path: |
+            builds/mobile-${{ inputs.mobile_version }}/
+            builds/desktop/${{ inputs.desktop_version }}/
+            products/store_catalog.json
+            products/editors.json
+            products/android-updates.json
+            products/desktop.json
+            products/addons.json
+          if-no-files-found: ignore
+
+      - name: Commit and push signed release to main (no GitHub Release)
+        if: inputs.publish == true
+        run: |
+          set -euo pipefail
+          git config user.name "Luma Release Bot"
+          git config user.email "release-bot@luma.local"
+          git add builds/ products/addons.json products/desktop.json products/store_catalog.json products/editors.json products/android-updates.json
+          if git diff --cached --quiet; then
+            echo "No changes to publish."
+            exit 0
+          fi
+          git commit -m "Publish Luma Cut & Office (Android ${{ inputs.mobile_version }}, Windows ${{ inputs.desktop_version }})"
+          git push origin HEAD:main
+
+      - name: Wipe temporary signing keys
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/keys"

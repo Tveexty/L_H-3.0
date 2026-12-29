@@ -1,5 +1,5 @@
 import { boxes, layouts, animations, transitions } from "./slide-layout";
-import { chartTypes, writeChart, readChart } from "./charts";
+import { chartTypes, writeCharts, readCharts } from "./charts";
 import {
   writeNotes,
   noteTypes,
@@ -8,11 +8,15 @@ import {
   parseStyles,
   sheetParts,
   readParts,
+  writeColsXML,
+  readSheetDims,
 } from "./workbook-xml";
 import { legacyOffice } from "./office-extra";
 import { photo } from "./common";
 import { readWord, wordBlob } from "./word";
 import { calculator, cell, normalize, rc, maxCols, maxRows } from "./formulas";
+import { decodeCSVText, csvRows } from "./cells";
+export { decodeCSVText, csvRows };
 import { zipSync, unzipSync, strToU8, strFromU8 } from "fflate";
 import PptxGenJS from "pptxgenjs";
 const xml = (s) =>
@@ -103,6 +107,7 @@ export async function officeBlob(d) {
     const ns = prefix + "spreadsheetml/2006/main",
       files = {};
     const styles = workbookStyles(ns);
+    const chartCounter = { n: 0 };
     files["xl/workbook.xml"] =
       '<workbook xmlns="' +
       ns +
@@ -122,13 +127,29 @@ export async function officeBlob(d) {
         )
         .join("") +
       "</sheets>" +
-      printRanges(d.sheets) +
+      printRanges(d.sheets, d.definedNames) +
       "</workbook>";
     d.sheets.forEach((sh, i) => {
-      const calc = calculator(sh.cells, d.sheets);
+      const calc = calculator(sh.cells, d.sheets, d.definedNames);
       let rows = "";
-      const hidden = new Set(sh.hidden || []),
-        used = new Map([...hidden].map((r) => [r, []]));
+      const hidden = new Set(sh.hidden || []);
+      const groupLevels = new Map();
+      for (const grp of sh.rowGroups || []) {
+        for (let r = grp.start; r <= grp.end; r++) {
+          groupLevels.set(r, (groupLevels.get(r) || 0) + 1);
+          if (grp.collapsed) hidden.add(r);
+        }
+      }
+      const customRowHeights = new Map();
+      for (const [rk, rv] of Object.entries(sh.rowHeights || {})) {
+        const ri = Number(rk),
+          px = Number(rv);
+        if (Number.isInteger(ri) && ri >= 0 && Number.isFinite(px) && px > 0)
+          customRowHeights.set(ri, px);
+      }
+      const used = new Map(
+        [...new Set([...hidden, ...groupLevels.keys(), ...customRowHeights.keys()])].map((r) => [r, []]),
+      );
       for (const id of new Set([
         ...Object.keys(sh.cells),
         ...Object.keys(sh.styles || {}),
@@ -168,7 +189,7 @@ export async function officeBlob(d) {
                   ? +n
                   : typeof n === "number"
                     ? n
-                    : xml(n.startsWith("#") ? "#VALUE!" : n)) +
+                    : xml(String(n).startsWith("#") ? "#VALUE!" : n)) +
                 "</v>"
               : st?.format !== 49 && /^-?(0|[1-9]\d*)(\.\d+)?$/.test(v)
                 ? 't="n"><v>' + v + "</v>"
@@ -177,12 +198,18 @@ export async function officeBlob(d) {
                   "</t></is>") +
             "</c>";
         }
-        if (row || hidden.has(r))
+        const lvl = groupLevels.get(r) || 0;
+        const rh = customRowHeights.get(r);
+        if (row || hidden.has(r) || lvl || rh)
           rows +=
             '<row r="' +
             (r + 1) +
             '"' +
+            (rh
+              ? ' ht="' + Math.max(12, rh * 0.75).toFixed(2) + '" customHeight="1"'
+              : "") +
             (hidden.has(r) ? ' hidden="1"' : "") +
+            (lvl ? ' outlineLevel="' + Math.min(7, lvl) + '"' : "") +
             ">" +
             row +
             "</row>";
@@ -210,13 +237,41 @@ export async function officeBlob(d) {
           '"/><color rgb="FFFFAFAF"/><color rgb="FFAEF4D1"/></colorScale></cfRule></conditionalFormatting>';
       }
       const parts = sheetParts(sh);
+      const fr =
+        sh.freeze && typeof sh.freeze === "object"
+          ? { rows: sh.freeze.rows || 0, cols: sh.freeze.cols || 0 }
+          : sh.freeze
+            ? { rows: 1, cols: 1 }
+            : null;
+      const paneXML =
+        fr && (fr.rows > 0 || fr.cols > 0)
+          ? '<sheetViews><sheetView workbookViewId="0"><pane xSplit="' +
+            fr.cols +
+            '" ySplit="' +
+            fr.rows +
+            '" topLeftCell="' +
+            cell(fr.rows, fr.cols) +
+            '" activePane="bottomRight" state="frozen"/></sheetView></sheetViews>'
+          : "";
+      const chartsList = sh.charts?.length
+        ? sh.charts
+        : sh.chart
+          ? [sh.chart]
+          : [];
+      const tabHex =
+        typeof sh.tabColor === "string" &&
+        /^#[0-9a-f]{6}$/i.test(sh.tabColor.trim())
+          ? sh.tabColor.trim().slice(1).toUpperCase()
+          : "";
+      const sheetPrXML = tabHex
+        ? '<sheetPr><tabColor rgb="FF' + tabHex + '"/></sheetPr>'
+        : "";
       files["xl/worksheets/sheet" + (i + 1) + ".xml"] =
         '<worksheet xmlns="' +
         ns +
         '">' +
-        (sh.freeze
-          ? '<sheetViews><sheetView workbookViewId="0"><pane xSplit="1" ySplit="1" topLeftCell="B2" activePane="bottomRight" state="frozen"/></sheetView></sheetViews>'
-          : "") +
+        sheetPrXML +
+        paneXML +
         (sh.cellWidth
           ? '<sheetFormatPr defaultRowHeight="' +
             (sh.rowHeight || 42) * 0.75 +
@@ -224,13 +279,14 @@ export async function officeBlob(d) {
             ((sh.cellWidth - 5) / 7).toFixed(2) +
             '"/>'
           : "") +
+        writeColsXML(sh) +
         "<sheetData>" +
         rows +
         "</sheetData>" +
         parts.before +
         conditional +
         parts.after +
-        writeChart(files, i + 1, sh.chart, sh, calc) +
+        writeCharts(files, i + 1, chartsList, sh, calc, chartCounter) +
         writeNotes(files, i + 1, sh, ns) +
         "</worksheet>";
     });
@@ -286,28 +342,104 @@ export async function officeBlob(d) {
       });
     }
     for (const o of s.objects || []) {
+      const ox = (o.x * 40) / 3,
+        oy = o.y * 7.5,
+        ow = (o.w * 40) / 3,
+        oh = o.h * 7.5;
+      if (o.type === "table" && o.rows?.length) {
+        const hdrBg = (o.color || "#b7472a").replace(/^#/, "");
+        page.addTable(
+          o.rows.map((row, ri) =>
+            row.map((cellTxt) => ({
+              text: String(cellTxt),
+              options:
+                ri === 0
+                  ? { bold: true, fill: { color: hdrBg }, color: "FFFFFF" }
+                  : { fill: { color: ri % 2 ? "FFFFFF" : "F4F4F5" }, color: "1E293B" },
+            })),
+          ),
+          { x: ox, y: oy, w: ow, h: oh, fontSize: 13, border: { pt: 1, color: "CBD5E1" } },
+        );
+        continue;
+      }
+      if (o.type === "chart" && o.data?.length) {
+        const cType =
+          o.chartType === "pie"
+            ? deck.ChartType.pie
+            : o.chartType === "line"
+              ? deck.ChartType.line
+              : deck.ChartType.bar;
+        page.addChart(
+          cType,
+          [
+            {
+              name: o.title || "Ряд 1",
+              labels: o.data.map((pt) => String(pt.label)),
+              values: o.data.map((pt) => Number(pt.value) || 0),
+            },
+          ],
+          {
+            x: ox,
+            y: oy,
+            w: ow,
+            h: oh,
+            showTitle: !!o.title,
+            title: o.title || "",
+          },
+        );
+        continue;
+      }
+      const shapeMap = {
+        label: "rect",
+        callout: "wedgeRoundRectCallout",
+        star5: "star5",
+        line: "line",
+      };
       const options = {
-        x: (o.x * 40) / 3,
-        y: o.y * 7.5,
-        w: (o.w * 40) / 3,
-        h: o.h * 7.5,
+        x: ox,
+        y: oy,
+        w: ow,
+        h: oh,
         rotate: o.rotation || 0,
         transparency: 100 - (o.alpha ?? 1) * 100,
         objectName: "Luma-" + o.type,
       };
-      page.addText(o.text, {
+      page.addText(o.text || "", {
         ...options,
-        shape: o.type === "label" ? "rect" : o.type,
+        shape: shapeMap[o.type] || o.type,
         fill:
-          o.type === "label"
+          o.type === "label" || o.type === "line"
             ? { transparency: 100 }
-            : { color: o.color.slice(1) },
-        color: o.type === "label" ? o.color.slice(1) : "FFFFFF",
+            : { color: (o.color || "#38bd9a").replace(/^#/, "") },
+        line:
+          o.type === "line"
+            ? { color: (o.color || "#38bd9a").replace(/^#/, ""), width: 3 }
+            : undefined,
+        color:
+          o.type === "label"
+            ? (o.color || "#ffffff").replace(/^#/, "")
+            : "FFFFFF",
         align: "center",
         valign: "middle",
         fontSize: 19,
         fit: "shrink",
         margin: 0,
+      });
+    }
+    if (d.master?.footer || d.master?.showNumbers) {
+      const idx = d.slides.indexOf(s) + 1;
+      const ft = [d.master.footer, d.master.showNumbers ? `${idx} / ${d.slides.length}` : ""]
+        .filter(Boolean)
+        .join("   ·   ");
+      page.addText(ft, {
+        x: 0.5,
+        y: 7.05,
+        w: 12.33,
+        h: 0.35,
+        fontSize: 10,
+        color: (s.ink || "#ffffff").replace(/^#/, ""),
+        align: "right",
+        objectName: "Luma-footer",
       });
     }
     if (s.drawing)
@@ -382,33 +514,7 @@ export const blank = {
     slides: [{ title: "", body: "", color: "#4656ba" }],
   }),
 };
-function csvRows(text) {
-  const sep = text.split(/\r?\n/)[0].includes(";") ? ";" : ",";
-  const rows = [];
-  let quoted = false,
-    v = "",
-    row = [];
-  for (let i = 0; i < text.length; i++) {
-    const ch = text[i];
-    if (ch === '"') {
-      if (quoted && text[i + 1] === '"') {
-        v += '"';
-        i++;
-      } else quoted = !quoted;
-    } else if (!quoted && (ch === sep || ch === "\n")) {
-      row.push(v);
-      v = "";
-      if (ch === "\n") {
-        rows.push(row);
-        row = [];
-      }
-    } else if (ch !== "\r") v += ch;
-  }
-  if (quoted) throw Error("Проверьте кавычки в CSV");
-  if (row.length || v) rows.push([...row, v]);
-  return rows;
-}
-export async function importOffice(file) {
+export async function importOffice(file, options = {}) {
   const ext = file.name.split(".").pop().toLowerCase();
   if (file.size > 64 * 1024 * 1024) throw Error("Лимит импорта — 64 МиБ");
   const d = ["ppt", "pptx"].includes(ext)
@@ -440,9 +546,9 @@ export async function importOffice(file) {
     if (v) sheet.cells[cell(r, c)] = v;
   }
   if (ext === "csv") {
-    csvRows(await file.text()).forEach((row, r) =>
-      row.forEach((v, c) => set(r, c, v)),
-    );
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const text = decodeCSVText(bytes, options.encoding || "auto");
+    csvRows(text).forEach((row, r) => row.forEach((v, c) => set(r, c, v)));
     return d;
   }
   if (["txt", "md"].includes(ext)) {
@@ -596,6 +702,13 @@ export async function importOffice(file) {
     const formats = parseStyles(fonts, all);
     const rels = all(read("xl/_rels/workbook.xml.rels"), "Relationship");
     const workbook = read("xl/workbook.xml");
+    const userNames = {};
+    for (const dn of all(workbook, "definedName")) {
+      const nm = dn.getAttribute("name") || "";
+      if (nm && !nm.startsWith("_xlnm.") && dn.textContent?.trim())
+        userNames[nm] = dn.textContent.trim();
+    }
+    if (Object.keys(userNames).length) d.definedNames = userNames;
     for (const node of all(workbook, "sheet")) {
       const rel = node.getAttributeNS(
         prefix + "officeDocument/2006/relationships",
@@ -634,9 +747,16 @@ export async function importOffice(file) {
           for (const key of rule.getAttribute("sqref").split(/\s+/))
             scales.set(key, { min: points[0], max: points[1] });
       }
-      sheet.freeze = all(source, "pane").some(
+      const frozenPane = all(source, "pane").find(
         (x) => x.getAttribute("state") === "frozen",
       );
+      if (frozenPane) {
+        const fr = Math.max(0, +frozenPane.getAttribute("ySplit") || 0);
+        const fc = Math.max(0, +frozenPane.getAttribute("xSplit") || 0);
+        sheet.freeze = fr === 1 && fc === 1 ? true : { rows: fr, cols: fc };
+      } else {
+        sheet.freeze = false;
+      }
       for (const c of all(source, "c")) {
         const style = formats?.[c.getAttribute("s")];
         if (style)
@@ -694,12 +814,40 @@ export async function importOffice(file) {
       );
       if (ht > 0)
         sheet.rowHeight = Math.max(32, Math.min(200, Math.round(ht / 0.75)));
+      readSheetDims(sheet, source, all, maxRows);
       sheet.hidden = all(source, "row")
         .filter((el) => el.getAttribute("hidden") === "1")
         .map((el) => Number(el.getAttribute("r")) - 1)
         .filter((r) => Number.isInteger(r) && r >= 0 && r < maxRows);
+      const outlineRows = all(source, "row")
+        .filter((el) => +el.getAttribute("outlineLevel") > 0)
+        .map((el) => Number(el.getAttribute("r")) - 1)
+        .filter((r) => Number.isInteger(r) && r >= 0 && r < maxRows)
+        .sort((a, b) => a - b);
+      if (outlineRows.length) {
+        const groups = [];
+        let s = outlineRows[0],
+          e = outlineRows[0];
+        for (let idx = 1; idx < outlineRows.length; idx++) {
+          if (outlineRows[idx] === e + 1) e = outlineRows[idx];
+          else {
+            groups.push({ start: s, end: e, collapsed: false });
+            s = e = outlineRows[idx];
+          }
+        }
+        groups.push({ start: s, end: e, collapsed: false });
+        sheet.rowGroups = groups;
+      }
       readParts(sheet, source, all);
-      sheet.chart = readChart(path, files, read, all, relationships);
+      const importedCharts = readCharts(path, files, read, all, relationships);
+      if (importedCharts.length) {
+        sheet.charts = importedCharts;
+        sheet.chart = {
+          col: importedCharts[0].series[0].col,
+          start: importedCharts[0].start,
+          end: importedCharts[0].end,
+        };
+      }
     }
     if (!d.sheets.length) throw Error("Нет листов");
   }
@@ -714,13 +862,51 @@ export async function importOffice(file) {
       const slide = read(path),
         rels = relationships(path);
       const objects = [];
+      for (const frame of all(slide, "graphicFrame")) {
+        const tbl = all(frame, "tbl")[0];
+        if (!tbl) continue;
+        const off = all(frame, "off")[0],
+          extNode = all(frame, "ext")[0];
+        const x = off ? Math.max(0, Math.min(0.95, +off.getAttribute("x") / 12192000)) : 0.12;
+        const y = off ? Math.max(0, Math.min(0.95, +off.getAttribute("y") / 6858000)) : 0.34;
+        const w = extNode ? Math.max(0.1, Math.min(1 - x, +extNode.getAttribute("cx") / 12192000)) : 0.76;
+        const h = extNode ? Math.max(0.1, Math.min(1 - y, +extNode.getAttribute("cy") / 6858000)) : 0.42;
+        const rows = all(tbl, "tr").map((tr) =>
+          all(tr, "tc").map((tc) => text(tc)),
+        );
+        if (rows.length) {
+          const firstFill = all(all(tbl, "tc")[0] || tbl, "srgbClr")[0]?.getAttribute("val");
+          objects.push({
+            type: "table",
+            x,
+            y,
+            w,
+            h,
+            rows,
+            color: /^[a-f0-9]{6}$/i.test(firstFill || "") ? "#" + firstFill : "#b7472a",
+            text: "",
+          });
+        }
+      }
       const shapes = all(slide, "sp")
         .filter((shape) => {
-          const kind = all(shape, "cNvPr")[0]
-            ?.getAttribute("name")
-            ?.match(
-              /^Luma-(ellipse|rect|label|diamond|triangle|roundRect|rightArrow)$/,
-            )?.[1];
+          const name = all(shape, "cNvPr")[0]?.getAttribute("name") || "";
+          if (name === "Luma-footer") {
+            const ft = text(shape).trim();
+            if (ft && !d.master?.footer) {
+              const cleaned = ft.replace(/\s*·\s*\d+\s*\/\s*\d+$/, "").trim();
+              const hasNum = /\d+\s*\/\s*\d+$/.test(ft);
+              d.master = {
+                ...(d.master || {}),
+                footer: cleaned === ft && hasNum ? "" : cleaned,
+                showNumbers: hasNum || !!d.master?.showNumbers,
+              };
+            }
+            return false;
+          }
+          const kind = name.match(
+            /^Luma-(ellipse|rect|label|diamond|triangle|roundRect|rightArrow|star5|callout|line)$/,
+          )?.[1];
           const off = all(shape, "off")[0],
             ext = all(shape, "ext")[0];
           if (!kind || !off || !ext) return true;

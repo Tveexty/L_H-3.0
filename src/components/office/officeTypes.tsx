@@ -1,4 +1,5 @@
 import React from 'react';
+import { evalSafeArithmetic } from './excelFormulas';
 
 export type OfficeAppMode = 'docs' | 'sheets' | 'slides';
 
@@ -91,6 +92,14 @@ export interface OfficeSlideElement {
   chartType?: 'bar' | 'line' | 'pie';
   chartTitle?: string;
   chartData?: { label: string; value: number }[];
+  groupId?: string;
+}
+
+export interface OfficeSlideMaster {
+  background?: string;
+  fontFamily?: string;
+  footerText?: string;
+  showSlideNumbers?: boolean;
 }
 
 export interface OfficeSlide {
@@ -128,12 +137,27 @@ export interface CellMeta {
 
 export interface ExcelChartDef {
   id: string;
-  type: 'bar' | 'hbar' | 'line' | 'area' | 'pie' | 'donut';
+  type: 'bar' | 'hbar' | 'line' | 'area' | 'pie' | 'donut' | 'scatter' | 'combo' | 'histogram' | 'radar';
   title: string;
   labelCol: number;
   valueCol: number;
+  seriesCols?: number[];
   startRow: number;
   endRow: number;
+  showLegend?: boolean;
+  showLabels?: boolean;
+}
+
+export interface OfficePivotConfig {
+  sourceSheet: string;
+  rowCol: number;
+  rowCol2?: number;
+  colCol?: number;
+  valCol: number;
+  op: 'sum' | 'count' | 'avg' | 'min' | 'max';
+  filterCol?: number;
+  selectedFilters?: string[];
+  pctOfTotal?: boolean;
 }
 
 export interface OfficeSheet {
@@ -147,8 +171,21 @@ export interface OfficeSheet {
   cols: number;
   freezeHeader?: boolean;
   freezeFirstCol?: boolean;
+  freezeRows?: number;
+  freezeCols?: number;
+  definedNames?: Record<string, string>;
+  rowGroups?: { start: number; end: number; collapsed: boolean }[];
+  pivotConfig?: OfficePivotConfig;
   protected?: boolean;
   charts?: ExcelChartDef[];
+  merges?: string[];
+}
+
+export interface DocCommentReply {
+  id: string;
+  author: string;
+  text: string;
+  time: string;
 }
 
 export interface DocComment {
@@ -158,6 +195,17 @@ export interface DocComment {
   text: string;
   time: string;
   resolved?: boolean;
+  replies?: DocCommentReply[];
+}
+
+export interface WordPageMeta {
+  paperSize: 'A4' | 'A3' | 'A5' | 'Letter';
+  orientation: 'portrait' | 'landscape';
+  margins: 'normal' | 'narrow' | 'wide';
+  headerText: string;
+  footerText: string;
+  watermark: string;
+  footnotes?: string[];
 }
 
 // ==================== AUTHENTIC MS OFFICE RIBBON UI PRIMITIVES ====================
@@ -757,15 +805,10 @@ export function evaluateExcelFormula(
     });
     replaced = replaced.replace(/\^/g, '**');
     if (/^[0-9+\-*/().\s%]+$/.test(replaced)) {
-      try {
-        const val = Function(`"use strict"; return (${replaced});`)();
-        if (typeof val === 'number') {
-          if (!Number.isFinite(val)) return '#ДЕЛ/0!';
-          return String(Math.round(val * 1e9) / 1e9);
-        }
-      } catch {
-        return '#ЗНАЧ!';
-      }
+      const val = evalSafeArithmetic(replaced);
+      if (val === null) return '#ЗНАЧ!';
+      if (!Number.isFinite(val)) return '#ДЕЛ/0!';
+      return String(Math.round(val * 1e9) / 1e9);
     }
     return '#ИМЯ?';
   };
@@ -1046,7 +1089,7 @@ export const PPT_TEMPLATES: { id: string; name: string; desc: string; slides: Of
         elements: [
           {
             id: 'e1', type: 'text', x: 7, y: 20, w: 86, h: 24,
-            text: 'Luma Office Studio 1.5.4', fontSize: 44, bold: true, align: 'center', color: '#ffffff', anim: 'fade_in', animOrder: 1,
+            text: 'Luma Office Suite', fontSize: 44, bold: true, align: 'center', color: '#ffffff', anim: 'fade_in', animOrder: 1,
           },
           {
             id: 'e2', type: 'text', x: 14, y: 48, w: 72, h: 16,

@@ -1,5 +1,10 @@
 import { $, toast, dialog } from "./common";
 import { form, menu, big } from "./ribbon";
+import {
+  attachInteractiveRuler,
+  attachMiniToolbar,
+  attachPaperOverlays,
+} from "./office/word-pro";
 
 export function safeLink(text) {
   try {
@@ -12,7 +17,7 @@ export function safeLink(text) {
   }
 }
 
-export function wordTools(editor, selected) {
+export function wordTools(editor, selected, d, openComment) {
   const chain = () => editor.chain().focus();
   const page = $(".paper"),
     area = $("#paper");
@@ -25,6 +30,8 @@ export function wordTools(editor, selected) {
   ruler.id = "measure";
   ruler.hidden = true;
   area.prepend(ruler);
+  attachInteractiveRuler(ruler, editor);
+  const syncOverlays = d ? attachPaperOverlays(page, d) : () => {};
   const zoom = document.createElement("button");
   zoom.id = "zoomWord";
   let scale = 100;
@@ -121,6 +128,7 @@ export function wordTools(editor, selected) {
       },
     );
   }
+  attachMiniToolbar(editor, link, openComment || (() => {}));
   function table() {
     form(
       "Вставить таблицу",
@@ -194,6 +202,7 @@ export function wordTools(editor, selected) {
     Письмо: ["Тема письма", "Обращение", "Основная часть", "Подпись"],
   };
   return {
+    syncOverlays,
     insert: [
       big("customTable", "Размер таблицы", "table", table),
       big("pictureSize", "Размер рисунка", "photo", image),
