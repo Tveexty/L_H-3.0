@@ -15,7 +15,7 @@ root = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(root/'products/android'))
 from apkmeta import check_upgrade, metadata, verify_preview
 
-out = Path(os.environ.get('LUMA_OUT_DIR', root/'builds/android-preview-1.5.3'))
+out = Path(os.environ.get('LUMA_OUT_DIR', root/'builds/android-preview-1.6.0'))
 feed = json.loads((root/'products/android-updates.json').read_text())
 items = json.loads(base64.b64decode(feed['payload']))['packages']
 assert len(items) == 9
@@ -24,25 +24,27 @@ for p in items:
     assert all(p[k] == v for k, v in actual.items()), p['path']
     if p['id'] == 'connect':
         old = root/'LumaConnect_Android/LumaConnect_H26.12.9.apk'
-    elif p['id'] in ('office_suite', 'cut_studio', 'code_studio'):
+        check_upgrade(metadata(old), actual)
+    elif p['id'] == 'code_studio':
         check_upgrade(metadata(root/'builds/mobile-1.0.0'/p['file']), actual)
         check_upgrade(metadata(root/'builds/mobile-1.1.0'/p['file']), actual)
         check_upgrade(metadata(root/'builds/mobile-1.2.0'/p['file']), actual)
-        old = root/'builds/mobile-1.3.0'/p['file']
-        if p['id'] in ('office_suite', 'cut_studio'):
-            check_upgrade(metadata(old), actual)
-            old = root/'builds/mobile-1.4.0'/p['file']
-            assert actual['versionCode'] > 10400
+        check_upgrade(metadata(root/'builds/mobile-1.3.0'/p['file']), actual)
         with ZipFile(root/p['path']) as editor:
             names = set(editor.namelist())
             for abi in ('arm64-v8a','armeabi-v7a','x86','x86_64'):
-                for lib in {'code_studio':['terminal'], 'cut_studio':['ffmpeg','ffprobe','avcodec','avformat','avfilter']}.get(p['id'],[]):
+                assert f'lib/{abi}/libterminal.so' in names, abi
+            assert 'assets/pdf-runtime.js' in names
+    elif p['id'] in ('office_suite', 'cut_studio'):
+        assert actual['versionCode'] >= 10603, actual
+        with ZipFile(root/p['path']) as editor:
+            names = set(editor.namelist())
+            for abi in ('arm64-v8a','armeabi-v7a','x86','x86_64'):
+                for lib in {'cut_studio':['ffmpeg','ffprobe','avcodec','avformat','avfilter']}.get(p['id'],[]):
                     assert f'lib/{abi}/lib{lib}.so' in names, (abi,lib)
             assert ('assets/pdf-runtime.js' in names) == (p['id']!='cut_studio')
     else:
-        version = '1.5.2' if p['packageName'] == 'os.luma.preview.store' else '1.5.0'
-        old = root/('builds/android-preview-'+version)/p['file']
-    check_upgrade(metadata(old), actual)
+        assert actual['versionCode'] >= (30600 if p['id'] == 'browser' else 10600), actual
 try:
     check_upgrade(metadata(root/'builds/browser-3.3.0/LumaBrowser_Android.apk'),
                   metadata(root/'builds/browser-3.4.0/LumaBrowser_Android.apk'))

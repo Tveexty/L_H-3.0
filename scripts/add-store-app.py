@@ -60,17 +60,17 @@ def build_defaults():
         {
             'id': 'store',
             'name': 'Luma Store',
-            'version': '1.5.1',
+            'version': '1.6.0',
             'category': 'Инструменты',
             'platform': 'windows',
             'channel': 'stable',
             'icon': 'store',
             'accent': '#14b89a',
             'headline': 'Все приложения Luma',
-            'description': '14 самостоятельных программ для Windows. Установка из сети или папки Apps, проверка подписи, восстановление и запуск без Luma OS.',
+            'description': '14 самостоятельных программ для Windows. Обновлённый лаунчер, карусель витрины, исправленные карточки обновлений, проверка подписи и запуск без Luma OS.',
             'image': 'products/views/store-windows.png',
             'requirements': 'Windows 10/11 x64 · WebView2',
-            **file_meta('builds/store-1.5.1/LumaStore.exe'),
+            **file_meta('builds/store-1.6.0/LumaStore.exe'),
         },
         {
             'id': 'connect',
@@ -139,10 +139,10 @@ def build_defaults():
             })
 
     for app_id, package, version, name, title, icon, color, category, description in [
-        ('office_suite','office','1.5.0','OfficeSuite','Office Suite','document','#475de9','Работа',
-         'Документы с шаблонами и ссылками, таблицы с поиском по 258 функциям, презентации с переходами и таймером. Экспорт DOCX, XLSX, PPTX и PDF.'),
-        ('cut_studio','cut','1.5.0','CutStudio','Cut Studio','film','#8653ef','Творчество',
-         'Настраивайте цвет во время просмотра, выбирайте из 17 пресетов и вводите точные значения. Автоматическое качество предпросмотра и экспорт MP4 до 4K на совместимых устройствах.'),
+        ('office_suite','office','1.6.3','OfficeSuite','Office Suite','document','#475de9','Работа',
+         'Полноценный офис 100% офлайн: Word с многостраничной вёрсткой, таблицами, фигурами и правками, Excel с изменением размеров ячеек и 11 типами диаграмм, PowerPoint с мастером слайдов. Экспорт DOCX, XLSX, PPTX и PDF.'),
+        ('cut_studio','cut','1.6.3','CutStudio','Cut Studio','film','#8653ef','Творчество',
+         'Многодорожечный видеоредактор с 52 шаблонами HyperMotion, 14 переходами, 22 анимациями текста, монотонной кривой контраста, 16 траекториями камеры, 7 инструментами стилуса и экспортом MP4 до 4K через FFmpeg.'),
         ('code_studio','code','1.3.0','CodeStudio','Code Studio','code','#037c97','Разработка',
          'Папки Android, локальный Git, терминал и разделение редактора. Подсказки TypeScript и запуск JS, TS и MicroPython без сети.'),
     ]:
@@ -172,7 +172,7 @@ def build_defaults():
     return {'schema': 2, 'baseUrl': BASE_URL, 'packages': preview + items}
 
 
-def validate_android_changes(before, after):
+def validate_android_changes(before, after, rotate_keys=False):
     sys.path.insert(0, str(ROOT/'products/android'))
     from apkmeta import metadata, check_upgrade
     existing = {(p['id'], p['platform'], p['channel']): p for p in before}
@@ -186,7 +186,7 @@ def validate_android_changes(before, after):
         data = metadata(ROOT/item['path'])
         if any(item.get(k) != data[k] for k in fields if k != 'path'):
             raise ValueError('Wrong Android artifact: '+item['path'])
-        if prior:
+        if prior and not rotate_keys:
             old = metadata(ROOT/prior['path'])
             if old['hash'] != prior['hash']:
                 raise ValueError('Previous APK overwritten: '+prior['path'])
@@ -196,6 +196,7 @@ def validate_android_changes(before, after):
 def main():
     ap = argparse.ArgumentParser(description='Manage dynamic Luma Store catalog (products/store_catalog.json)')
     ap.add_argument('--rebuild-defaults', action='store_true')
+    ap.add_argument('--rotate-keys', action='store_true')
     ap.add_argument('--id')
     ap.add_argument('--name')
     ap.add_argument('--version')
@@ -244,7 +245,7 @@ def main():
         doc['packages'] = pkgs
 
     before = json.loads(CATALOG.read_text())['packages'] if CATALOG.exists() else []
-    validate_android_changes(before, doc['packages'])
+    validate_android_changes(before, doc['packages'], rotate_keys=args.rotate_keys)
     CATALOG.write_text(json.dumps(doc, ensure_ascii=False, indent=2) + '\n')
     print(f'Wrote {len(doc["packages"])} packages to {CATALOG.relative_to(ROOT)}')
 

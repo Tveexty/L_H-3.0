@@ -20,8 +20,8 @@
 
 ### Ожидаемые отпечатки существующих ключей
 
-- **Android APK (`os.luma.office`, `os.luma.cut`, `os.luma.code`):**
-  `c633f965c615b9c05425d1b85146eca49208d6707d1a1c821ed9ad91ad3a6000` (проверяется в `products/android/apkmeta.py`).
+- **Android APK (`os.luma.office`, `os.luma.cut`, `os.luma.preview.*`):**
+  `a415514220e35d94f699e4ce1eba9dee91c7fff39a0f506d59520423f86d0d82` (проверяется в `products/android/apkmeta.py`; `os.luma.code` `1.3.0` временно сохраняет `LEGACY_CODE`: `c633f965c615b9c05425d1b85146eca49208d6707d1a1c821ed9ad91ad3a6000`).
 - **Ключ каталога и Windows EXE (`LUMAEXE2`):**
   SPKI Base64 в файле `products/web/trust.txt`.
 

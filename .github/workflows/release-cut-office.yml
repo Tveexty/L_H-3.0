@@ -225,7 +225,7 @@ jobs:
               --icon document --accent "#475de9"
           fi
           python3 scripts/sign-catalog.py --editors
-          LUMA_OUT_DIR="builds/android-preview-1.5.3" python3 scripts/sign-catalog.py --android-updates
+          LUMA_OUT_DIR="builds/android-preview-1.6.0" python3 scripts/sign-catalog.py --android-updates
           python3 scripts/test-android-updates.py
           python3 scripts/test-store-android-live.py
 

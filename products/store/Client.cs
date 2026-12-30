@@ -217,7 +217,7 @@ internal sealed class Client : Form
     static string CurrentStoreVersion()
     {
         var ver = Assembly.GetExecutingAssembly().GetName().Version;
-        if (ver == null || (ver.Major == 0 && ver.Minor == 0 && ver.Build == 0)) return "1.5.1";
+        if (ver == null || (ver.Major == 0 && ver.Minor == 0 && ver.Build == 0)) return "1.6.0";
         return $"{ver.Major}.{ver.Minor}.{Math.Max(0, ver.Build)}";
     }
 

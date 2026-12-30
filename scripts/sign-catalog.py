@@ -40,7 +40,7 @@ if '--android-updates' in sys.argv:
         raise ValueError('Use a versioned directory under builds/')
     updates = [item for device in ('Android', 'TV') for _, item in entries(out, device, include_store=True)]
     feed = root/'products/android-updates.json'
-    if feed.exists():
+    if feed.exists() and os.environ.get('LUMA_ROTATE_KEYS') != '1':
         old = json.loads(base64.b64decode(json.loads(feed.read_text())['payload']))['packages']
         by_id = {(p['platform'], p['id']): p for p in updates}
         for prior in old:

@@ -5,7 +5,8 @@ from pathlib import Path
 import re
 import subprocess
 
-PREVIEW = 'c633f965c615b9c05425d1b85146eca49208d6707d1a1c821ed9ad91ad3a6000'
+PREVIEW = 'a415514220e35d94f699e4ce1eba9dee91c7fff39a0f506d59520423f86d0d82'
+LEGACY_CODE = 'c633f965c615b9c05425d1b85146eca49208d6707d1a1c821ed9ad91ad3a6000'
 CONNECT = '488d9e6fe65729941f5221d86aef4f107798eefb0c28184964e83e773ed76113'
 IDENTITIES = {
     'browser': 'os.luma.preview.browser', 'store': 'os.luma.preview.store',
@@ -32,7 +33,8 @@ def verify_preview(path, app, platform):
         raise ValueError(f'Unsupported device for {app}: {platform}')
     expected = IDENTITIES[app] + ('.tv' if platform == 'tv' else '')
     data = metadata(path)
-    if data['packageName'] != expected or data['signerSha256'] != (CONNECT if app == 'connect' else PREVIEW):
+    expected_signer = CONNECT if app == 'connect' else (LEGACY_CODE if app == 'code_studio' else PREVIEW)
+    if data['packageName'] != expected or data['signerSha256'] != expected_signer:
         raise ValueError(f'Wrong package or signing certificate: {path} (expected {expected})')
     return data
 

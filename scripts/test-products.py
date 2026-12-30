@@ -176,9 +176,9 @@ with sync_playwright() as pw:
         errors = []
         page.on('pageerror', lambda e: errors.append(str(e)))
         page.goto(client)
-        store_ver, browser_ver = ('1.5.1', '3.5.0') if platform == 'windows' else ('1.4.0', '3.4.0')
+        store_ver, browser_ver = ('1.6.0', '3.5.0') if platform == 'windows' else ('1.4.0', '3.4.0')
         installed = (dict(store=store_ver, browser=browser_ver, office_suite='2.2.2') if platform=='windows'
-                     else dict(store=store_ver, browser_preview='3.5.1'))
+                     else dict(store=store_ver, browser_preview='3.6.0'))
         page.evaluate(
             '([p,version])=>window.boot({platform:p,kind:"store",installed:{store:version}})',
             [platform, store_ver],
@@ -224,13 +224,54 @@ with sync_playwright() as pw:
         # Verify catalog signature rejection
         assert page.evaluate('async env=>{try{await checked({...env,signature:"AAAA"});return false}catch{return true}}', envelope)
 
-        # Verify outdated app banner + Update/Open/Uninstall states
+        # Verify outdated app banner + Update/Open/Uninstall states + nav badge
         page.evaluate("""([store,platform])=>installedChanged(platform==='windows' ?
             {store,browser:'3.1.0'} : {store,browser_preview:'3.5.0'})""", [store_ver,platform])
         expect(page.locator('.updateBanner')).to_contain_text('Доступно обновлений: 1')
         expect(page.locator('.updateBanner')).to_contain_text('Обновить все')
+        expect(page.locator('nav [data-cmd=library] .navBadge')).to_have_text('1')
 
         if platform == 'windows':
+            # Animated hero carousel checks (in-place switching without wiping #results)
+            expect(page.locator('#spotlight .spotSlide')).to_have_count(4)
+            page.evaluate('window.__resultsRef = document.querySelector("#results");')
+            page.locator('#spotlight .spotNav.spotNext').click()
+            expect(page.locator('#spotlight .spotSlide[data-slide="1"]')).to_have_class(re.compile(r'\bis-active\b'))
+            assert page.evaluate('window.__resultsRef === document.querySelector("#results")'), 'carousel wiped #results'
+            page.locator('#spotlight .pager button').nth(0).click()
+            expect(page.locator('#spotlight .spotSlide[data-slide="0"]')).to_have_class(re.compile(r'\bis-active\b'))
+
+            # Zero overlap check on outdated cards with Update + Open + Trash + Check
+            page.evaluate("""store=>installedChanged({store, calculator:'2.2.0', gamepad_studio:'2.2.0', office_suite:'2.2.0', cut_studio:'2.2.0', browser:'3.1.0'})""", store_ver)
+            expect(page.locator('nav [data-cmd=library] .navBadge')).to_have_text('5')
+            for vw, vh in [(1440, 860), (1180, 780), (390, 844)]:
+                page.set_viewport_size({'width': vw, 'height': vh})
+                page.wait_for_timeout(120)
+                overlaps = page.evaluate("""() => {
+                    const bad = [];
+                    for (const card of document.querySelectorAll('.listing')) {
+                        const id = card.querySelector('.identity')?.getBoundingClientRect();
+                        const act = card.querySelector('.actions')?.getBoundingClientRect();
+                        if (!id || !act) continue;
+                        const ix = Math.min(id.right, act.right) - Math.max(id.left, act.left);
+                        const iy = Math.min(id.bottom, act.bottom) - Math.max(id.top, act.top);
+                        if (ix > 2 && iy > 2) bad.push(card.querySelector('b')?.textContent + ' ' + ix.toFixed(0) + 'x' + iy.toFixed(0));
+                    }
+                    return bad;
+                }""")
+                assert not overlaps, f'Overlap at {vw}x{vh}: {overlaps}'
+                assert page.evaluate('document.documentElement.scrollWidth<=innerWidth'), f'overflow at {vw}x{vh}'
+            page.set_viewport_size({'width': 1440, 'height': 860})
+            page.wait_for_timeout(160)
+            if '--views' in sys.argv:
+                page.evaluate('av=>ssoChanged({server:"https://account.luma-os.download",token:"tok_sso",updatedAt:Date.now(),profile:{id:"luma42",name:"Максим",email:"max@example.org",avatar:"❄",avatar_image:av}})', TINY_AVATAR)
+                page.locator('[data-cmd=library]').click()
+                page.wait_for_timeout(180)
+                qa_dir = Path('/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/f85096e9-2ab1-4eaf-9403-3ecda2e7fc8d/scratch')
+                qa_dir.mkdir(parents=True, exist_ok=True)
+                page.screenshot(path=str(qa_dir / 'store-updates-qa.png'))
+                page.locator('[data-cmd=store]').click()
+
             page.evaluate("pkg=>installedChanged(pkg)", installed)
             browser_card = page.locator('#view article').filter(has=page.get_by_text('Luma Browser' if platform == 'windows' else 'Luma Browser Preview', exact=True))
             office_card = page.locator('#view article').filter(has_text='Luma Office Suite')
@@ -247,11 +288,11 @@ with sync_playwright() as pw:
                 jobs.push({ p: bp, count: Math.round(bp.size * 0.42), paused: false, done: false, state: 'Загрузка…', parts: [] });
                 catalog();
             }''')
-            expect(page.locator('.appIconWrap.busy .iconRing')).to_be_visible()
+            expect(page.locator('.listing .appIconWrap.busy .iconRing')).to_be_visible()
             page.evaluate('jobs.length = 0; catalog();')
 
         page.locator('[data-cmd=library]').click()
-        expected_lib = 3 if platform == 'windows' else 2
+        expected_lib = 6 if platform == 'windows' else 2
         expect(page.locator('#view article')).to_have_count(expected_lib)
         page.locator('[data-cmd=store]').click()
         if platform == 'windows':
@@ -273,7 +314,7 @@ with sync_playwright() as pw:
             assert page.evaluate('window.launched')==['browser_preview','os.luma.preview.browser'+('.tv' if platform=='tv' else '')]
             page.evaluate("installedChanged({store:'1.4.0'})")
             expect(browser_card.get_by_role('button',name='Установить',exact=True)).to_be_visible()
-            page.evaluate("delete window.Luma;installedChanged({store:'1.4.0',browser_preview:'3.5.1'})")
+            page.evaluate("delete window.Luma;installedChanged({store:'1.4.0',browser_preview:'3.6.0'})")
         # Verify SSO live auto-login + photo avatar inside nav button
         page.evaluate('av=>ssoChanged({server:"https://account.luma-os.download",token:"tok_sso",updatedAt:Date.now(),profile:{id:"luma42",name:"Максим",email:"max@example.org",avatar:"❄",avatar_image:av}})', TINY_AVATAR)
         expect(page.locator('nav .navAvatar')).to_have_attribute('src', TINY_AVATAR)
@@ -316,7 +357,7 @@ with sync_playwright() as pw:
     auth_page.route('**/*', route)
     auth_page.set_default_timeout(7500)
     auth_page.goto(client)
-    auth_page.evaluate('window.boot({platform:"windows",kind:"store",installed:{store:"1.5.0"}})')
+    auth_page.evaluate('window.boot({platform:"windows",kind:"store",installed:{store:"1.6.0"}})')
     auth_page.locator('[data-cmd=account]').click()
     expect(auth_page.locator('.authCard')).to_be_visible()
     expect(auth_page.locator('.authQrCard')).to_be_visible()

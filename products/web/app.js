@@ -306,6 +306,7 @@ function stopTotpTimer() {
 }
 function menu() {
   const prof = cachedProfile();
+  const updCount = host.kind === 'store' ? availableUpdates().length : 0;
   const links =
     host.kind === 'store'
       ? [
@@ -319,15 +320,18 @@ function menu() {
             ['devices', 'Устройства'],
           ]
         : [];
-  if (host.kind !== 'id') links.push(['account', 'Luma ID']);
   if (host.kind !== 'web' && host.kind !== 'id')
     links.push(['share', host.kind === 'browser' ? 'Мои страницы' : 'Запросы']);
   if (prof) links.push(['cloud', 'Облако']);
+  if (host.kind !== 'id') links.push(['account', 'Luma ID']);
   $('nav').innerHTML = links
     .map(([id, n]) => {
+      const isProfile = id === 'account' && host.kind !== 'id';
       const glyph =
         id === 'account' && prof
-          ? renderAvatar(prof, 'navAvatar')
+          ? '<span class="navAvatarWrap">' +
+            renderAvatar(prof, 'navAvatar') +
+            '<i class="navOnlineDot" aria-hidden="true"></i></span>'
           : icon(
               id === 'store'
                 ? 'home'
@@ -337,16 +341,37 @@ function menu() {
                     ? 'desktop'
                     : id,
             );
+      const badge =
+        id === 'library' && updCount > 0
+          ? '<i class="navBadge" aria-label="Доступно обновлений: ' +
+            updCount +
+            '">' +
+            updCount +
+            '</i>'
+          : '';
+      const label =
+        isProfile && prof?.name
+          ? '<span class="navProfileText"><span>' +
+            esc(n) +
+            '</span><small class="navSub">' +
+            esc(prof.name) +
+            '</small></span>'
+          : '<span>' + esc(n) + '</span>';
+      const cls = isProfile
+        ? ' class="navProfile' + (prof ? ' is-signed' : '') + '"'
+        : '';
       return (
-        '<button type="button" data-cmd="' +
+        '<button type="button"' +
+        cls +
+        ' data-cmd="' +
         id +
         '" ' +
         (id === current ? 'aria-current="page"' : '') +
         '>' +
         glyph +
-        '<span>' +
-        esc(n) +
-        '</span></button>'
+        label +
+        badge +
+        '</button>'
       );
     })
     .join('');
@@ -1728,7 +1753,7 @@ async function checked(envelope) {
   const key = await crypto.subtle.importKey(
     'spki',
     bytes(
-      'MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE9wXvyosS9k/OYzGLFQhE1zuwSDi2d0P4821NVDKz8+J/hmQAkft818mnNaXmy1YYeRGmt7RaMor4aeLtlUhVzA==',
+      'MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE0Syb+oNlv0HgaVBN9oYul57XnRT4Fenkw0uE3x8NTSrV9iRKG2+VrlW1fDByNgYHNVhQOdM8x/PABX+pZdaeTA==',
     ),
     { name: 'ECDSA', namedCurve: 'P-256' },
     false,
@@ -1931,6 +1956,7 @@ async function inventory() {
 function redraw() {
   if (['store', 'library'].includes(current)) {
     const typing = document.activeElement?.id === 'query';
+    if (host.kind === 'store') menu();
     catalog();
     if (typing) $('#query')?.focus();
   }
@@ -2281,7 +2307,90 @@ let search = '',
   category = 'all',
   detailsHash = '',
   featured = 0,
+  spotlightTimer = 0,
+  spotlightPaused = false,
+  spotlightCount = 0,
   catalogStatus = 'Проверка каталога…';
+function stopSpotlightTimer() {
+  if (spotlightTimer) {
+    clearInterval(spotlightTimer);
+    spotlightTimer = 0;
+  }
+}
+function startSpotlightTimer() {
+  stopSpotlightTimer();
+  if (spotlightCount < 2) return;
+  spotlightTimer = setInterval(() => {
+    if (spotlightPaused || document.hidden) return;
+    if (current !== 'store' || detailsHash || !$('#spotlight')) {
+      stopSpotlightTimer();
+      return;
+    }
+    setSpotlightSlide((featured + 1) % spotlightCount);
+  }, 5500);
+}
+function setSpotlightSlide(nextIdx) {
+  const el = $('#spotlight');
+  if (!el || spotlightCount < 1) return;
+  const total = spotlightCount;
+  const target = ((nextIdx % total) + total) % total;
+  const prev = featured;
+  featured = target;
+  el.querySelectorAll('.spotSlide').forEach((slide, i) => {
+    slide.classList.toggle('is-active', i === target);
+    slide.classList.toggle('is-prev', i !== target && i === prev && target !== prev);
+    slide.setAttribute('aria-hidden', String(i !== target));
+  });
+  el.querySelectorAll('.pager button').forEach((btn, i) => {
+    const active = i === target;
+    if (active) {
+      btn.setAttribute('aria-pressed', 'false');
+      void btn.offsetWidth;
+    }
+    btn.setAttribute('aria-pressed', String(active));
+  });
+  if (spotlightTimer) startSpotlightTimer();
+}
+function bindSpotlightEvents(el) {
+  if (!el) return;
+  const setPaused = (flag) => {
+    spotlightPaused = flag;
+    el.classList.toggle('paused', flag);
+  };
+  setPaused(false);
+  el.addEventListener('mouseenter', () => setPaused(true));
+  el.addEventListener('mouseleave', () => setPaused(false));
+  el.addEventListener('focusin', () => setPaused(true));
+  el.addEventListener('focusout', () => setPaused(false));
+  let startX = null;
+  el.addEventListener(
+    'touchstart',
+    (e) => {
+      startX = e.touches?.[0]?.clientX ?? null;
+      setPaused(true);
+    },
+    { passive: true },
+  );
+  el.addEventListener(
+    'touchend',
+    (e) => {
+      const endX = e.changedTouches?.[0]?.clientX ?? null;
+      if (startX !== null && endX !== null) {
+        const dx = endX - startX;
+        if (Math.abs(dx) > 48) {
+          setSpotlightSlide(featured + (dx < 0 ? 1 : -1));
+        }
+      }
+      startX = null;
+      setPaused(false);
+    },
+    { passive: true },
+  );
+  el.addEventListener('touchcancel', () => {
+    startX = null;
+    setPaused(false);
+  });
+}
 const device = () =>
   ({ windows: 'Windows', android: 'Android', tv: 'Android TV' })[host.platform];
 const genre = (p) =>
@@ -2529,6 +2638,7 @@ function packageActions(p, detail = false) {
   return (
     '<div class="actions">' +
     act +
+    '<span class="actionsRight">' +
     (detail ? '' : delBtn) +
     tool(
       'favorite:' + index,
@@ -2536,7 +2646,7 @@ function packageActions(p, detail = false) {
       saved ? 'Убрать из библиотеки' : 'В библиотеку',
       saved,
     ) +
-    '</div>'
+    '</span></div>'
   );
 }
 function listing(p) {
@@ -2747,10 +2857,31 @@ function catalog() {
     );
     const browsing =
       current === 'store' && category === 'all' && !search.trim();
-    const highlights = found.slice(0, 4);
-    const hero = highlights[featured % Math.max(1, highlights.length)];
+    const preferredOrder = [
+      'cut_studio',
+      'office_suite',
+      'browser',
+      'store',
+      'ospro',
+      'osbase',
+      'luma_id',
+    ];
+    const picked = [];
+    for (const pid of preferredOrder) {
+      const match = found.find((x) => x.id === pid);
+      if (match && !picked.includes(match)) picked.push(match);
+      if (picked.length === 4) break;
+    }
+    for (const item of found) {
+      if (picked.length === 4) break;
+      if (!picked.includes(item)) picked.push(item);
+    }
+    const highlights = picked.length ? picked : found.slice(0, 4);
+    spotlightCount = highlights.length;
+    const activeIdx = featured % Math.max(1, highlights.length);
+    featured = activeIdx;
     let content = '';
-    if (browsing && hero) {
+    if (browsing && highlights.length) {
       const titles = {
         browser:
           host.platform === 'tv'
@@ -2764,22 +2895,56 @@ function catalog() {
         photo_editor: 'Дайте снимкам новый цвет',
         cut_studio: 'От первого кадра до монтажа',
       };
-      content =
-        '<div class="spotlight ' +
-        esc(hero.id) +
-        '"><div><strong>' +
-        icon('sparkle') +
-        ' Выбор Luma</strong><h1>' +
-        esc(hero.headline || titles[hero.id] || hero.name) +
-        '</h1>' +
-        '<button type="button" data-cmd="details:' +
-        packages.indexOf(hero) +
-        '">' +
-        esc(hero.name) +
-        ' ' +
-        icon('forward') +
-        '</button></div>' +
-        (found.length > 1
+      const slidesHtml = highlights
+        .map((slide, i) => {
+          const isAct = i === activeIdx;
+          const desc = slide.description || '';
+          return (
+            '<div class="spotSlide spot-' +
+            esc(slide.id) +
+            (isAct ? ' is-active' : '') +
+            '" data-slide="' +
+            i +
+            '" aria-hidden="' +
+            (!isAct) +
+            '">' +
+            '<div class="spotBg" aria-hidden="true"></div>' +
+            '<div class="spotOrb spotOrbA" aria-hidden="true"></div>' +
+            '<div class="spotOrb spotOrbB" aria-hidden="true"></div>' +
+            '<div class="spotCopy">' +
+            '<span class="spotBadge">' +
+            icon('sparkle') +
+            ' Выбор Luma · v' +
+            esc(slide.version) +
+            '</span>' +
+            '<h1>' +
+            esc(slide.headline || titles[slide.id] || slide.name) +
+            '</h1>' +
+            (desc ? '<p class="spotSub">' + esc(desc) + '</p>' : '') +
+            '<button type="button" class="spotCta" data-cmd="details:' +
+            packages.indexOf(slide) +
+            '">' +
+            esc(slide.name) +
+            ' ' +
+            icon('forward') +
+            '</button></div>' +
+            '<div class="spotArt" aria-hidden="true">' +
+            logo(slide, true) +
+            '</div></div>'
+          );
+        })
+        .join('');
+      const navBtns =
+        highlights.length > 1
+          ? '<button type="button" class="spotNav spotPrev" data-cmd="featureStep:-1" aria-label="Предыдущий слайд">' +
+            icon('back') +
+            '</button>' +
+            '<button type="button" class="spotNav spotNext" data-cmd="featureStep:1" aria-label="Следующий слайд">' +
+            icon('forward') +
+            '</button>'
+          : '';
+      const pagerHtml =
+        highlights.length > 1
           ? '<div class="pager">' +
             highlights
               .map(
@@ -2789,12 +2954,17 @@ function catalog() {
                   '" aria-label="' +
                   esc(p.name) +
                   '" aria-pressed="' +
-                  (p === hero) +
+                  (i === activeIdx) +
                   '"></button>',
               )
               .join('') +
             '</div>'
-          : '') +
+          : '';
+      content =
+        '<div class="spotlight" id="spotlight" role="region" aria-roledescription="carousel" aria-label="Рекомендации Luma">' +
+        slidesHtml +
+        navBtns +
+        pagerHtml +
         '</div>';
     }
     if (current==='library')content+=row(button('batch:restore','Восстановить приложения',true),button('batch:requests','Очередь устройств'))+'<div id="targets"></div>';
@@ -2842,6 +3012,12 @@ function catalog() {
         ? ' · Установка приложений доступна без запуска Luma OS'
         : '') +
       '</div>';
+    if (browsing && highlights.length > 1) {
+      bindSpotlightEvents($('#spotlight'));
+      startSpotlightTimer();
+    } else {
+      stopSpotlightTimer();
+    }
   }
   $('#query').oninput = (e) => {
     search = e.target.value;
@@ -2978,8 +3154,19 @@ async function storeAction(op, id) {
       category = id;
       return catalog();
     case 'feature':
-      featured = +id;
-      return catalog();
+      if ($('#spotlight')) setSpotlightSlide(+id);
+      else {
+        featured = +id;
+        catalog();
+      }
+      return;
+    case 'featureStep':
+      if ($('#spotlight')) setSpotlightSlide(featured + +id);
+      else {
+        featured = Math.max(0, featured + +id);
+        catalog();
+      }
+      return;
     case 'reset':
       local.channel = 'stable';
       return action('store');
