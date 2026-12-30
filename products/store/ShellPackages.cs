@@ -347,7 +347,7 @@ internal sealed partial class ShellPackages : IDisposable
             if(op=="install-local" && !Programs.ContainsKey(id))throw new InvalidDataException("Неизвестное приложение");
             if(Programs.ContainsKey(id) && (op=="install-local" ||
                 (op=="install" && message.TryGetProperty("program",out var kind) && kind.ValueKind==JsonValueKind.True) ||
-                ((op=="launch"||op=="uninstall") && File.Exists(ProgramPath(id)))))
+                ((op=="launch"||op=="uninstall") && ResolveExistingProgramPath(id) != null)))
                 return new {ticket,result=ProgramAction(op,id,message)};
 
             bool browser = id == "browser";

@@ -24,8 +24,15 @@ internal sealed partial class ShellPackages
 
     static string ProgramPath(string id, bool bundle = false) =>
         bundle ? Path.Combine(AppContext.BaseDirectory, "Apps", Programs[id].File)
-               : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                              "Luma", "Programs", id, Programs[id].File);
+               : StorePaths.ProgramPath(id, Programs[id].File);
+
+    static string? ResolveExistingProgramPath(string id)
+    {
+        var primary = ProgramPath(id, false);
+        if (File.Exists(primary)) return primary;
+        var legacy = StorePaths.LegacyProgramPath(id, Programs[id].File);
+        return File.Exists(legacy) ? legacy : null;
+    }
 
     static byte[] ReadProgram(string path)
     {
@@ -55,7 +62,8 @@ internal sealed partial class ShellPackages
 
     string? ProgramVersion(string id, bool bundle)
     {
-        var path=ProgramPath(id,bundle);
+        var path = bundle ? ProgramPath(id, true) : ResolveExistingProgramPath(id);
+        if (path == null) return null;
         var info=new FileInfo(path);
         if(!info.Exists)return null;
         if(checkedFiles.TryGetValue(path,out var old) && old.Updated==info.LastWriteTimeUtc && old.Size==info.Length)
@@ -74,10 +82,11 @@ internal sealed partial class ShellPackages
             string link=Path.Combine(folder,Programs[id].Name+".lnk");
             if(!install) {File.Delete(link);return;}
             Directory.CreateDirectory(folder);
+            var target = ResolveExistingProgramPath(id) ?? ProgramPath(id);
             dynamic shell=Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell")!)!;
             dynamic shortcut=shell.CreateShortcut(link);
-            shortcut.TargetPath=ProgramPath(id);
-            shortcut.WorkingDirectory=Path.GetDirectoryName(ProgramPath(id));
+            shortcut.TargetPath=target;
+            shortcut.WorkingDirectory=Path.GetDirectoryName(target);
             shortcut.Save();
         }
         catch(Exception e){Debug.WriteLine(e.Message);}
@@ -86,16 +95,27 @@ internal sealed partial class ShellPackages
     object ProgramAction(string op,string id,JsonElement message)
     {
         var path=ProgramPath(id);
+        var legacyPath=StorePaths.LegacyProgramPath(id, Programs[id].File);
         if(op=="launch")
         {
-            VerifyProgram(id,ReadProgram(path));
-            Process.Start(new ProcessStartInfo(path){UseShellExecute=false,WorkingDirectory=Path.GetDirectoryName(path)!});
+            var existing = ResolveExistingProgramPath(id) ?? throw new FileNotFoundException("Файл приложения не найден");
+            VerifyProgram(id,ReadProgram(existing));
+            Process.Start(new ProcessStartInfo(existing){UseShellExecute=false,WorkingDirectory=Path.GetDirectoryName(existing)!});
             return new {ok=true};
         }
         if(op=="uninstall")
         {
-            File.Delete(path);
+            if (File.Exists(path)) File.Delete(path);
+            if (File.Exists(legacyPath)) File.Delete(legacyPath);
             checkedFiles.Remove(path);
+            checkedFiles.Remove(legacyPath);
+            try
+            {
+                var dir = Path.GetDirectoryName(path);
+                if (!string.IsNullOrEmpty(dir) && Directory.Exists(dir) && !Directory.EnumerateFileSystemEntries(dir).Any())
+                    Directory.Delete(dir);
+            }
+            catch { }
             Shortcut(id,false);
             return LocalUninstall(id);
         }
@@ -104,6 +124,7 @@ internal sealed partial class ShellPackages
         string? installed=null;
         try {installed=ProgramVersion(id,false);}catch(InvalidDataException){}
         if(installed!=null && OlderVersion(version,installed))throw new InvalidOperationException("Уже установлена более новая версия");
+        StorePaths.EnsureFolders();
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         string tmp=path+"."+Guid.NewGuid().ToString("N")+".part";
         try
@@ -112,8 +133,19 @@ internal sealed partial class ShellPackages
             File.Move(tmp,path,true);
         }
         finally { File.Delete(tmp); }
+        // Mirror to legacy %LOCALAPPDATA%\Luma\Programs so Luma OS shell stays compatible.
+        try
+        {
+            if (!string.Equals(Path.GetFullPath(path), Path.GetFullPath(legacyPath), StringComparison.OrdinalIgnoreCase))
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(legacyPath)!);
+                File.Copy(path, legacyPath, true);
+            }
+        }
+        catch { }
         checkedFiles.Remove(path);
+        checkedFiles.Remove(legacyPath);
         Shortcut(id,true);
-        return new {ok=true,version};
+        return new {ok=true,version,path};
     }
 }

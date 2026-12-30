@@ -136,8 +136,8 @@ export function controls(c) {
   ).join("");
   return (
     '<div class="options">' +
-    '<label>Скорость<select id="speed"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1">1×</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option><option value="2">2×</option><option value="3">3×</option></select></label>' +
-    '<label>Эффект<select id="filter"><option value="none">Оригинал</option><option value="warm">Теплее</option><option value="cool">Холоднее</option><option value="mono">Чёрно-белый</option><option value="contrast">Контраст</option><option value="mirror">Отразить</option></select></label></div>' +
+    '<label><span>Скорость</span><select id="speed"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1">1×</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option><option value="2">2×</option><option value="3">3×</option></select></label>' +
+    '<label><span>Эффект</span><select id="filter"><option value="none">Оригинал</option><option value="warm">Теплее</option><option value="cool">Холоднее</option><option value="mono">Чёрно-белый</option><option value="contrast">Контраст</option><option value="mirror">Отразить</option></select></label></div>' +
     `<div id="grading"></div>
      <details ${c.inset ? "open" : ""}><summary>Видео поверх видео</summary>
        <button id="videoLayer">${c.inset ? "Заменить" : "Добавить видео"}</button>
@@ -148,10 +148,10 @@ export function controls(c) {
         <p class="layerInfo"><span id="layerName"></span> · без звука · начало ${((c.inset.origin - c.start) / (c.speed || 1)).toFixed(2)} с</p>
         <button id="layerStart">Начать с текущего кадра</button>
         <div class="options">
-        <label>По горизонтали<input id="insetX" type="range" min="0" max="1" step=".01"></label>
-        <label>По вертикали<input id="insetY" type="range" min="0" max="1" step=".01"></label>
-        <label>Размер<input id="insetSize" type="range" min=".1" max="1" step=".01"></label>
-        <label>Непрозрачность<input id="insetAlpha" type="range" min="0" max="1" step=".01"></label>
+        <label class="cut-range-row"><span>По горизонтали</span><input id="insetX" type="range" min="0" max="1" step=".01"></label>
+        <label class="cut-range-row"><span>По вертикали</span><input id="insetY" type="range" min="0" max="1" step=".01"></label>
+        <label class="cut-range-row"><span>Размер</span><input id="insetSize" type="range" min=".1" max="1" step=".01"></label>
+        <label class="cut-range-row"><span>Непрозрачность</span><input id="insetAlpha" type="range" min="0" max="1" step=".01"></label>
         </div>`
            : ""
        }
@@ -164,29 +164,29 @@ export function controls(c) {
            `<button type="button" class="tr-chip" data-tr="${t.id}" aria-pressed="${(c.transition || "none") === t.id}">${t.label}</button>`,
        )
        .join("")}</div>
-     <label>Длительность, с<input type="number" min=".1" max="3" step=".05" id="transitionLength"></label></details>
+     <label><span>Длительность, с</span><input type="number" min=".1" max="3" step=".05" id="transitionLength"></label></details>
      <details><summary>Звук клипа</summary><div class="options">
-       <label>Нарастание, с<input type="number" id="audioIn" min="0" max="10" step=".1"></label>
-       <label>Затухание, с<input type="number" id="audioOut" min="0" max="10" step=".1"></label>
+       <label><span>Нарастание, с</span><input type="number" id="audioIn" min="0" max="10" step=".1"></label>
+       <label><span>Затухание, с</span><input type="number" id="audioOut" min="0" max="10" step=".1"></label>
      </div></details>
-     ${c.drawing ? '<details open><summary>Рисунок</summary><label>Начало<input type="range" id="inkStart" min="0" max=".99" step=".01"></label><label>Конец<input type="range" id="inkEnd" min=".01" max="1" step=".01"></label></details>' : ""}` +
+     ${c.drawing ? '<details open><summary>Рисунок</summary><label class="cut-range-row"><span>Начало</span><input type="range" id="inkStart" min="0" max=".99" step=".01"></label><label class="cut-range-row"><span>Конец</span><input type="range" id="inkEnd" min=".01" max="1" step=".01"></label></details>' : ""}` +
     '<details><summary>Кадр и движение</summary><div class="row"><button id="rotate">Поворот 90°</button><button id="fill">' +
     (c.fill ? "Вписать" : "Заполнить") +
     "</button></div>" +
-    '<label><input id="fade" type="checkbox"> Плавный вход и выход</label><label><input id="push" type="checkbox"> Приближение в движении</label></details>' +
+    '<label class="cut-check-row"><input id="fade" type="checkbox"> <span>Плавный вход и выход</span></label><label class="cut-check-row"><input id="push" type="checkbox"> <span>Приближение в движении</span></label></details>' +
     '<details id="cameraMount"><summary>Траектория камеры · 16 пресетов</summary><div id="cameraPanelHost"></div></details>' +
-    '<details><summary>Оформление титров</summary><label>Стиль<select id="captionStyle"><option value="">Стандартный</option><option value="cinema">Кино титр</option><option value="neon">Неон Кибер</option><option value="youtube">YouTube Болд</option><option value="glass">Стекло Минимал</option><option value="magazine">Журнал</option><option value="news">Новость / Плашка</option><option value="meme">Мем / Контур</option><option value="cinemaSub">Субтитры Кино</option><option value="comic">Комикс</option><option value="gold">Золотой градиент</option></select></label>' +
-    '<label>Анимация<select id="captionAnim"><option value="">По стилю</option><option value="none">Без анимации</option><option value="fade">Появление</option><option value="rise">Подъём</option><option value="slide">Сдвиг</option><option value="pop">Упругий поп</option><option value="glow">Свечение</option><option value="neonPulse">Пульс неона</option><option value="wave">Волна</option><option value="blurReveal">Из размытия</option><option value="glitchText">Глитч</option><option value="splitWord">Раздвижка слов</option><option value="karaoke">Караоке</option><option value="typewriter">Печать</option></select></label>' +
-    '<label>Цвет <input type="color" id="textColor"></label>' +
-    '<label>Высота<input type="range" id="textY" min=".1" max=".9" step=".01"></label><label>Размер<input type="range" id="textSize" min=".035" max=".12" step=".005"></label>' +
-    '<label>Появление<input type="range" id="inText" min="0" max=".99" step=".01"></label><label>Исчезновение<input type="range" id="outText" min=".01" max="1" step=".01"></label></details>' +
+    '<details><summary>Оформление титров</summary><div class="options"><label><span>Стиль</span><select id="captionStyle"><option value="">Стандартный</option><option value="cinema">Кино титр</option><option value="neon">Неон Кибер</option><option value="youtube">YouTube Болд</option><option value="glass">Стекло Минимал</option><option value="magazine">Журнал</option><option value="news">Новость / Плашка</option><option value="meme">Мем / Контур</option><option value="cinemaSub">Субтитры Кино</option><option value="comic">Комикс</option><option value="gold">Золотой градиент</option></select></label>' +
+    '<label><span>Анимация</span><select id="captionAnim"><option value="">По стилю</option><option value="none">Без анимации</option><option value="fade">Появление</option><option value="rise">Подъём</option><option value="slide">Сдвиг</option><option value="pop">Упругий поп</option><option value="glow">Свечение</option><option value="neonPulse">Пульс неона</option><option value="wave">Волна</option><option value="blurReveal">Из размытия</option><option value="glitchText">Глитч</option><option value="splitWord">Раздвижка слов</option><option value="karaoke">Караоке</option><option value="typewriter">Печать</option></select></label></div>' +
+    '<label class="cut-color-row"><span>Цвет</span><input type="color" id="textColor"></label>' +
+    '<label class="cut-range-row"><span>Высота</span><input type="range" id="textY" min=".1" max=".9" step=".01"></label><label class="cut-range-row"><span>Размер</span><input type="range" id="textSize" min=".035" max=".12" step=".005"></label>' +
+    '<label class="cut-range-row"><span>Появление</span><input type="range" id="inText" min="0" max=".99" step=".01"></label><label class="cut-range-row"><span>Исчезновение</span><input type="range" id="outText" min=".01" max="1" step=".01"></label></details>' +
     "<details " +
     (c.overlay ? "open" : "") +
     '><summary>Фото поверх видео</summary><div class="row"><button id="overlay">Выбрать фото</button>' +
     (c.overlay ? '<button id="dropOverlay">Убрать</button>' : "") +
     "</div>" +
     (c.overlay
-      ? '<label>По горизонтали<input type="range" id="overlayX" min="0" max="1" step=".01"></label><label>По вертикали<input type="range" id="overlayY" min="0" max="1" step=".01"></label><label>Размер<input type="range" id="overlaySize" min=".1" max="1" step=".01"></label>'
+      ? '<label class="cut-range-row"><span>По горизонтали</span><input type="range" id="overlayX" min="0" max="1" step=".01"></label><label class="cut-range-row"><span>По вертикали</span><input type="range" id="overlayY" min="0" max="1" step=".01"></label><label class="cut-range-row"><span>Размер</span><input type="range" id="overlaySize" min=".1" max="1" step=".01"></label>'
       : "") +
     "</details>"
   );

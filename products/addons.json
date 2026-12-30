@@ -1,16 +1,346 @@
 [
-  {"id":"office_suite","alias":"office","entry":"LumaOfficeSuiteWindow","version":"2.2.2","name":"Luma Office Suite","category":"Работа","icon":"document","description":"Создавайте документы, таблицы и презентации в одном окне. Используйте шаблоны и экспортируйте результат.","exe":"LumaOffice.exe","desktopVersion":"2.4.0"},
-  {"id":"photo_editor","entry":"LumaPhotoEditorWindow","version":"2.2.2","name":"Luma Photo Studio","category":"Творчество","icon":"photo","description":"Редактируйте фотографии с помощью слоёв, кистей, фильтров и цветокоррекции.","exe":"LumaPhotoStudio.exe","desktopVersion":"2.4.0"},
-  {"id":"cut_studio","entry":"LumaCutStudioWindow","version":"2.2.2","name":"Luma Cut Studio","category":"Творчество","icon":"film","description":"Монтируйте видео на временной шкале, добавляйте звук и субтитры. Для экспорта нужен FFmpeg.","exe":"LumaCutStudio.exe","desktopVersion":"2.4.0"},
-  {"id":"broadcast_studio","entry":"LumaBroadcastStudioWindow","version":"2.2.2","name":"Luma Broadcast Studio","category":"Творчество","icon":"radio","description":"Собирайте сцены, записывайте экран и управляйте трансляциями. Для эфира нужен FFmpeg.","exe":"LumaBroadcastStudio.exe","desktopVersion":"2.4.0"},
-  {"id":"connect20","alias":"superdevice","entry":"LumaConnect20Window","version":"2.2.2","name":"Luma Connect","category":"Устройства","icon":"phone","description":"Подключите смартфон к компьютеру, обменивайтесь файлами и просматривайте экран Android. Включает Суперустройство.","exe":"LumaConnect.exe","desktopVersion":"2.4.0"},
-  {"id":"notes_canvas","alias":"notes","entry":"LumaNotesCanvasWindow","version":"2.2.2","name":"Заметки и Холст","category":"Работа","icon":"edit","description":"Сохраняйте идеи, составляйте списки и рисуйте на холсте.","exe":"LumaNotes.exe","desktopVersion":"2.4.0"},
-  {"id":"calendar","entry":"LumaCalendarWindow","version":"2.2.2","name":"Календарь","category":"Работа","icon":"calendar","description":"Планируйте неделю, создавайте события и настраивайте напоминания.","exe":"LumaCalendar.exe","desktopVersion":"2.4.0"},
-  {"id":"calculator","entry":"LumaCalculatorWindow","version":"2.2.2","name":"Калькулятор Pro","category":"Утилиты","icon":"calc","description":"Считайте в инженерном и программистском режимах, переводите единицы измерения.","exe":"LumaCalculator.exe","desktopVersion":"2.4.0"},
-  {"id":"gamepad_studio","alias":"gamepad","entry":"LumaGamepadStudioWindow","version":"2.2.2","name":"Gamepad Studio","category":"Устройства","icon":"game","description":"Проверяйте кнопки и стики, настраивайте мёртвые зоны и вибрацию совместимых контроллеров.","exe":"LumaGamepadStudio.exe","desktopVersion":"2.4.0"},
-  {"id":"scenarios","entry":"LumaScenariosWindow","version":"2.2.2","name":"Сценарии автоматизации","category":"Утилиты","icon":"bolt","description":"Автоматизируйте действия по расписанию, при смене питания и запуске приложений.","exe":"LumaScenarios.exe","desktopVersion":"2.4.0"},
-  {"id":"tracker","entry":"LumaTrackerWindow","version":"2.2.2","name":"Трекер привычек и времени","category":"Работа","icon":"history","description":"Отслеживайте привычки и экранное время, запускайте таймер для работы с перерывами.","exe":"LumaTracker.exe","desktopVersion":"2.4.0"},
-  {"id":"code_studio","entry":"LumaCodeStudioWindow","version":"2.2.2","name":"Luma Code Studio","category":"Разработка","icon":"code","description":"Редактируйте код, работайте с проектами и создавайте собственные приложения для Luma OS.","exe":"LumaCodeStudio.exe","desktopVersion":"2.4.0"},
-  {"id":"sdk_studio","entry":"LumaDeveloperSdkStudio","version":"2.2.2","name":"Developer SDK Studio","category":"Разработка","icon":"box","description":"Проверяйте API оболочки и создавайте темы и расширения Luma OS.","exe":"LumaSDKStudio.exe","desktopVersion":"2.4.0"},
-  {"id":"luma_vpn","alias":"vpn","entry":"LumaVPNPanel","version":"2.2.2","name":"Luma VPN Pro","category":"Сеть","icon":"shield","description":"Импортируйте и управляйте профилями VPN. Для подключения требуется совместимый внешний клиент.","exe":"LumaVPN.exe","desktopVersion":"2.4.0"}
+  {
+    "id": "office_suite",
+    "alias": "office",
+    "entry": "LumaOfficeSuiteWindow",
+    "version": "2.2.2",
+    "name": "Luma Office Suite",
+    "category": "Работа",
+    "icon": "document",
+    "headline": "Документы, таблицы и презентации",
+    "description": "Полноценный настольный офисный пакет для Windows с тремя редакторами в одном окне: Word для документов с постраничной вёрсткой, Excel для таблиц, формул и диаграмм, PowerPoint для презентаций с анимациями и мастером слайдов. Поддерживает экспорт DOCX, XLSX, PPTX и PDF.",
+    "features": [
+      "Word: постраничная вёрстка A4/A3/A5/Letter, сноски, оглавление, формулы и правки <w:ins>/<w:del>",
+      "Excel: формулы Excel 365, динамические массивы, изменение ширины столбцов и высоты строк",
+      "Excel: 10–11 типов диаграмм OOXML, сводные таблицы, проверка данных и цвет ярлычков",
+      "PowerPoint: живые миниатюры слайдов, инспектор объекта, таймлайн анимаций и Slide Master"
+    ],
+    "whatsNew": "Постраничная вёрстка Word без выхода текста за листы, изменение ширины столбцов и высоты строк в Excel с сохранением в XLSX, инспектор и таймлайн анимаций в PowerPoint.",
+    "updatedAt": "2026-12-30",
+    "image": "products/views/office-word-2.4.png",
+    "screenshots": [
+      "products/views/office-word-2.4.png",
+      "products/views/office-excel-2.4.png",
+      "products/views/office-ppt-2.4.png"
+    ],
+    "exe": "LumaOffice.exe",
+    "desktopVersion": "2.4.0"
+  },
+  {
+    "id": "photo_editor",
+    "entry": "LumaPhotoEditorWindow",
+    "version": "2.2.2",
+    "name": "Luma Photo Studio",
+    "category": "Творчество",
+    "icon": "photo",
+    "headline": "Цветокоррекция и ретушь снимков",
+    "description": "Настольный фоторедактор с быстрой настройкой света, цвета, фильтров, обрезки и инструментов рисования поверх снимка. Подходит для подготовки публикаций, аннотаций и сохранения результата в PNG, JPEG и WEBP прямо на ПК.",
+    "features": [
+      "Тонкая коррекция яркости, контраста, насыщенности, температуры, оттенка, виньетки и размытия",
+      "Инструменты кисть, маркер, стрелка, рамка, текст и обрезка на тёмном холсте",
+      "Быстрый запуск на демо-холсте или открытие любых изображений с диска",
+      "Экспорт готового файла в форматы PNG, JPEG и WEBP"
+    ],
+    "whatsNew": "Перевыпуск с новыми ключами подписи Luma и галереей скриншотов интерфейса в Luma Store.",
+    "updatedAt": "2026-12-30",
+    "image": "products/views/apps/photo_editor.png",
+    "screenshots": [
+      "products/views/apps/photo_editor.png"
+    ],
+    "exe": "LumaPhotoStudio.exe",
+    "desktopVersion": "2.4.0"
+  },
+  {
+    "id": "cut_studio",
+    "entry": "LumaCutStudioWindow",
+    "version": "2.2.2",
+    "name": "Luma Cut Studio",
+    "category": "Творчество",
+    "icon": "film",
+    "headline": "Монтаж видео и HyperMotion",
+    "description": "Многодорожечный видеоредактор с 3-панельным настольным интерфейсом, движком анимированной графики HyperMotion, переходами, цветокоррекцией и покадровым экспортом MP4. Включает встроенное демо «Закат» для мгновенного старта. Для экспорта видео на ПК требуется FFmpeg в PATH.",
+    "features": [
+      "3-панельное рабочее пространство и многодорожечный таймлайн (V1 / V2 / M1 / ADJ / A1)",
+      "52 параметризуемых шаблона HyperMotion и 14 реальных переходов с паритетом FFmpeg",
+      "22 анимации текста, монотонная тональная кривая с гистограммой и кнопка «Авто»",
+      "16 пресетов траектории камеры, режим «Свой путь», 7 инструментов стилуса и демо «Закат»"
+    ],
+    "whatsNew": "Исправлена компоновка инспектора клипа (без наезжающих кнопок и ползунков) и зафиксирован размер окна предпросмотра при нажатии Play. Сохранены 52 шаблона HyperMotion и 14 переходов.",
+    "updatedAt": "2026-12-30",
+    "image": "products/views/cut-2.4-windows.png",
+    "screenshots": [
+      "products/views/cut-2.4-windows.png",
+      "products/views/cut-tablet.png"
+    ],
+    "exe": "LumaCutStudio.exe",
+    "desktopVersion": "2.4.1"
+  },
+  {
+    "id": "broadcast_studio",
+    "entry": "LumaBroadcastStudioWindow",
+    "version": "2.2.2",
+    "name": "Luma Broadcast Studio",
+    "category": "Творчество",
+    "icon": "radio",
+    "headline": "Сцены, запись экрана и эфир",
+    "description": "Студия прямых трансляций и записи экрана для Windows. Позволяет собирать сцены с источниками, управлять микшером звука, записывать локальные видеофайлы и выходить в эфир по RTMP/RTMPS/SRT. Для записи и трансляции требуется установленный FFmpeg в PATH.",
+    "features": [
+      "Редактор сцен и источников с мгновенным переключением в эфире",
+      "Аудиомикшер и контроль уровней громкости дорожек",
+      "Запись видео с экрана и трансляция по протоколам RTMP, RTMPS и SRT через FFmpeg",
+      "Интеграция с библиотекой записей и тёмная студийная тема"
+    ],
+    "whatsNew": "Перевыпуск с новыми ключами подписи Luma и описанием возможностей в Luma Store.",
+    "updatedAt": "2026-12-30",
+    "image": "products/views/apps/broadcast_studio.png",
+    "screenshots": [
+      "products/views/apps/broadcast_studio.png"
+    ],
+    "exe": "LumaBroadcastStudio.exe",
+    "desktopVersion": "2.4.0"
+  },
+  {
+    "id": "connect20",
+    "alias": "superdevice",
+    "entry": "LumaConnect20Window",
+    "version": "2.2.2",
+    "name": "Luma Connect",
+    "category": "Устройства",
+    "icon": "phone",
+    "headline": "Связь компьютера и Android",
+    "description": "Центр непрерывной работы между Windows и смартфоном Android по защищённому каналу TLS. Включает Суперустройство, передачу файлов очередью, синхронизацию уведомлений, быстрый ответ и просмотр экрана телефона.",
+    "features": [
+      "Защищённое сопряжение ПК и Android с проверкой отпечатков TLS",
+      "Двусторонняя передача файлов (очередь до 12 файлов одновременно)",
+      "Уведомления смартфона, звонки и ответы на сообщения с компьютера",
+      "Встроенный пакет Android-клиента и режим Суперустройства"
+    ],
+    "whatsNew": "Перевыпуск с новыми ключами подписи Luma и обновлённой карточкой в Luma Store.",
+    "updatedAt": "2026-12-30",
+    "image": "products/views/apps/connect20.png",
+    "screenshots": [
+      "products/views/apps/connect20.png"
+    ],
+    "exe": "LumaConnect.exe",
+    "desktopVersion": "2.4.0"
+  },
+  {
+    "id": "notes_canvas",
+    "alias": "notes",
+    "entry": "LumaNotesCanvasWindow",
+    "version": "2.2.2",
+    "name": "Заметки и Холст",
+    "category": "Работа",
+    "icon": "edit",
+    "headline": "Записи, списки и скетчи",
+    "description": "Лёгкий блокнот с автосохранением и бесконечным холстом для набросков, схем и списков задач. Подходит для учёбы, конспектов и быстрых идей на Windows без необходимости запускать всю оболочку Luma OS.",
+    "features": [
+      "Текстовые заметки, папки, теги и моментальное автосохранение",
+      "Встроенный графический холст для схем, стикеров и зарисовок мышью или стилусом",
+      "Списки задач с быстрой отметкой выполнения",
+      "Удобная светлая и тёмная темы оформления"
+    ],
+    "whatsNew": "Перевыпуск с новыми ключами подписи Luma и актуальным скриншотом интерфейса.",
+    "updatedAt": "2026-12-30",
+    "image": "products/views/apps/notes_canvas.png",
+    "screenshots": [
+      "products/views/apps/notes_canvas.png"
+    ],
+    "exe": "LumaNotes.exe",
+    "desktopVersion": "2.4.0"
+  },
+  {
+    "id": "calendar",
+    "entry": "LumaCalendarWindow",
+    "version": "2.2.2",
+    "name": "Календарь",
+    "category": "Работа",
+    "icon": "calendar",
+    "headline": "Расписание, события и задачи",
+    "description": "Планировщик расписания с обзором месяца, недели и дня. Помогает организовывать встречи, учебные пары, дедлайны и напоминания с локальным хранением данных прямо на компьютере.",
+    "features": [
+      "Виды календаря по месяцам, неделям и отдельным дням",
+      "Быстрое создание событий, цветовых категорий и напоминаний",
+      "Локальное хранение всех записей без обязательного облака",
+      "Чистый адаптивный интерфейс в светлой и тёмной темах"
+    ],
+    "whatsNew": "Перевыпуск с новыми ключами подписи Luma и описанием возможностей в Luma Store.",
+    "updatedAt": "2026-12-30",
+    "image": "products/views/apps/calendar.png",
+    "screenshots": [
+      "products/views/apps/calendar.png"
+    ],
+    "exe": "LumaCalendar.exe",
+    "desktopVersion": "2.4.0"
+  },
+  {
+    "id": "calculator",
+    "entry": "LumaCalculatorWindow",
+    "version": "2.2.2",
+    "name": "Калькулятор Pro",
+    "category": "Утилиты",
+    "icon": "calc",
+    "headline": "Инженерные расчёты и конвертер",
+    "description": "Быстрый многофункциональный калькулятор с четырьмя режимами: стандартный, инженерный, программист (HEX/BIN/OCT/DEC) и конвертер величин. Поддерживает журнал вычислений, память и копирование результата в один клик.",
+    "features": [
+      "4 режима: Стандартный, Инженерный, Программист и Конвертер единиц",
+      "Память вычислений (MC/MR/M+/M−/MS) и история прошлых расчётов",
+      "Мгновенное копирование ответа и полный ввод с клавиатуры",
+      "Чёткие крупные кнопки и контрастная тёмная тема"
+    ],
+    "whatsNew": "Перевыпуск с новыми ключами подписи Luma и скриншотом интерфейса в Luma Store.",
+    "updatedAt": "2026-12-30",
+    "image": "products/views/apps/calculator.png",
+    "screenshots": [
+      "products/views/apps/calculator.png"
+    ],
+    "exe": "LumaCalculator.exe",
+    "desktopVersion": "2.4.0"
+  },
+  {
+    "id": "gamepad_studio",
+    "alias": "gamepad",
+    "entry": "LumaGamepadStudioWindow",
+    "version": "2.2.2",
+    "name": "Gamepad Studio",
+    "category": "Устройства",
+    "icon": "game",
+    "headline": "Диагностика и настройка геймпадов",
+    "description": "Интерактивная утилита для проверки и тонкой настройки контроллеров DualSense, DualShock 4, Xbox и совместимых HID-геймпадов. Визуализирует нажатия на частоте 60 FPS, настраивает кривые стиков, триггеры, RGB-подсветку и вибрацию.",
+    "features": [
+      "Визуализатор DualSense, DS4 и Xbox в реальном времени (60 FPS, 125–1000 Гц)",
+      "Настройка мёртвых зон, кривых отклика стиков и триггеров",
+      "Управление профилями (Баланс, FPS Киберспорт, Гонки, Мышь+Клавиатура)",
+      "Встроенный режим «Демо-сигнал» для проверки без подключённого контроллера"
+    ],
+    "whatsNew": "Перевыпуск с новыми ключами подписи Luma и скриншотом интерфейса в Luma Store.",
+    "updatedAt": "2026-12-30",
+    "image": "products/views/apps/gamepad_studio.png",
+    "screenshots": [
+      "products/views/apps/gamepad_studio.png"
+    ],
+    "exe": "LumaGamepadStudio.exe",
+    "desktopVersion": "2.4.0"
+  },
+  {
+    "id": "scenarios",
+    "entry": "LumaScenariosWindow",
+    "version": "2.2.2",
+    "name": "Сценарии автоматизации",
+    "category": "Утилиты",
+    "icon": "bolt",
+    "headline": "Автоматизация задач на ПК",
+    "description": "Конструктор правил «Если → То» для автоматизации повседневных действий в Luma OS и на Windows: запуск нужных программ по расписанию, реакция на смену питания или батареи, переключение режимов рабочего стола.",
+    "features": [
+      "Наглядный конструктор триггеров по времени, питанию и запуску приложений",
+      "Цепочки действий для работы, учёбы и игрового режима",
+      "Быстрое включение и отключение отдельных сценариев",
+      "Безопасное локальное выполнение правил на вашем компьютере"
+    ],
+    "whatsNew": "Перевыпуск с новыми ключами подписи Luma и обновлённым описанием в Luma Store.",
+    "updatedAt": "2026-12-30",
+    "image": "products/views/apps/scenarios.png",
+    "screenshots": [
+      "products/views/apps/scenarios.png"
+    ],
+    "exe": "LumaScenarios.exe",
+    "desktopVersion": "2.4.0"
+  },
+  {
+    "id": "tracker",
+    "entry": "LumaTrackerWindow",
+    "version": "2.2.2",
+    "name": "Трекер привычек и времени",
+    "category": "Работа",
+    "icon": "history",
+    "headline": "Привычки, фокус и экранное время",
+    "description": "Приложение для формирования полезных привычек, ведения серий выполнения и работы по таймеру фокуса с перерывами. Помогает контролировать личные цели и распределение времени за компьютером.",
+    "features": [
+      "Ежедневный трекер привычек со счётчиком серий и прогрессом",
+      "Таймер фокуса с интервалами работы и отдыха",
+      "Наглядная статистика экранного времени и продуктивности",
+      "Хранение всех данных локально на ПК"
+    ],
+    "whatsNew": "Перевыпуск с новыми ключами подписи Luma и скриншотом интерфейса в Luma Store.",
+    "updatedAt": "2026-12-30",
+    "image": "products/views/apps/tracker.png",
+    "screenshots": [
+      "products/views/apps/tracker.png"
+    ],
+    "exe": "LumaTracker.exe",
+    "desktopVersion": "2.4.0"
+  },
+  {
+    "id": "code_studio",
+    "entry": "LumaCodeStudioWindow",
+    "version": "2.2.2",
+    "name": "Luma Code Studio",
+    "category": "Разработка",
+    "icon": "code",
+    "headline": "Редактор кода и сборка приложений",
+    "description": "Настольная среда разработки с проводником проектов, подсветкой синтаксиса, встроенным терминалом, шаблонами и конструктором приложений для Luma OS. Поддерживает горячие клавиши для отступов (`Tab`/`Shift+Tab`) и комментариев (`Ctrl+/`).",
+    "features": [
+      "Проводник файлов и папок с вкладками открытых исходников",
+      "Встроенный терминал с быстрыми командами (`git status`, `node -v`, `python`)",
+      "Шаблоны, форматирование, панель проблем, вывода и превью",
+      "Режим App Builder для создания собственных приложений Luma OS"
+    ],
+    "whatsNew": "Перевыпуск с новыми ключами подписи Luma и актуальным скриншотом интерфейса.",
+    "updatedAt": "2026-12-30",
+    "image": "products/views/apps/code_studio.png",
+    "screenshots": [
+      "products/views/apps/code_studio.png"
+    ],
+    "exe": "LumaCodeStudio.exe",
+    "desktopVersion": "2.4.0"
+  },
+  {
+    "id": "sdk_studio",
+    "entry": "LumaDeveloperSdkStudio",
+    "version": "2.2.2",
+    "name": "Developer SDK Studio",
+    "category": "Разработка",
+    "icon": "box",
+    "headline": "Инструменты для разработчиков Luma",
+    "description": "Набор инструментов для изучения API оболочки Luma OS, тестирования расширений, создания пользовательских тем и отладки интерфейсных модулей перед публикацией в экосистеме Luma.",
+    "features": [
+      "Песочница проверки вызовов API и контрактов оболочки Luma OS",
+      "Создание и тестирование пользовательских тем и мини-модулей",
+      "Справочные шаблоны структуры `.luma`-дополнений",
+      "Тёмный инженерный интерфейс с мгновенным откликом"
+    ],
+    "whatsNew": "Перевыпуск с новыми ключами подписи Luma и скриншотом интерфейса в Luma Store.",
+    "updatedAt": "2026-12-30",
+    "image": "products/views/apps/sdk_studio.png",
+    "screenshots": [
+      "products/views/apps/sdk_studio.png"
+    ],
+    "exe": "LumaSDKStudio.exe",
+    "desktopVersion": "2.4.0"
+  },
+  {
+    "id": "luma_vpn",
+    "alias": "vpn",
+    "entry": "LumaVPNPanel",
+    "version": "2.2.2",
+    "name": "Luma VPN Pro",
+    "category": "Сеть",
+    "icon": "shield",
+    "headline": "Менеджер профилей и подписок VPN",
+    "description": "Удобная панель управления профилями и подписками VPN (WireGuard, AmneziaWG, VLESS Reality, VMess, Trojan, Shadowsocks, Hysteria2, OpenVPN), настройками DNS-защиты и раздельного туннелирования. Для реального туннелирования трафика требуется совместимый внешний VPN-клиент.",
+    "features": [
+      "Импорт ключей и подписок с поддержкой 8 популярных форматов",
+      "Настройка раздельного туннелирования по приложениям и доменам",
+      "Параметры DNS-щита (DoH), Double VPN и обфускации DPI",
+      "Проверка утечек IP/DNS (для активного соединения нужен внешний клиент)"
+    ],
+    "whatsNew": "Перевыпуск с новыми ключами подписи Luma и обновлённым честным описанием в Luma Store.",
+    "updatedAt": "2026-12-30",
+    "image": "products/views/apps/luma_vpn.png",
+    "screenshots": [
+      "products/views/apps/luma_vpn.png"
+    ],
+    "exe": "LumaVPN.exe",
+    "desktopVersion": "2.4.0"
+  }
 ]

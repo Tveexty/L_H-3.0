@@ -267,6 +267,53 @@ with tempfile.TemporaryDirectory() as td, sync_playwright() as pw:
         timeout=20000,
     )
     print("PASS Android «Демо · Закат» static asset load")
+    p.set_viewport_size({"width": 1180, "height": 820})
+    p.wait_for_timeout(200)
+    before_box = p.evaluate("""() => {
+      const r = document.querySelector('#cutPlayer canvas').getBoundingClientRect();
+      return {top: r.top, height: r.height};
+    }""")
+    p.locator("#play").click()
+    p.wait_for_timeout(180)
+    after_box = p.evaluate("""() => {
+      const r = document.querySelector('#cutPlayer canvas').getBoundingClientRect();
+      return {top: r.top, height: r.height};
+    }""")
+    assert abs(after_box["top"] - before_box["top"]) <= 2, f"Android canvas shifted on Play: {before_box} -> {after_box}"
+    assert abs(after_box["height"] - before_box["height"]) <= 2, f"Android canvas resized on Play: {before_box} -> {after_box}"
+    p.locator("#play").click()
+    p.wait_for_timeout(100)
+    ctrl_overlaps = p.evaluate("""() => {
+      const host = document.querySelector('#controls');
+      const hr = host.getBoundingClientRect();
+      const sels = '.clipTools button, .cut-action-pair button, .cut-clip-btns button, .cut-range-row, .options label';
+      const items = [...host.querySelectorAll(sels)].filter(el => {
+        const r = el.getBoundingClientRect();
+        return r.width > 0 && r.height > 0 && !el.closest('details:not([open])');
+      });
+      const bad = [];
+      for (const el of items) {
+        const r = el.getBoundingClientRect();
+        if (r.left < hr.left - 2 || r.right > hr.right + 2) {
+          bad.push({type: 'bounds', text: el.textContent.trim().slice(0, 30)});
+        }
+      }
+      for (let i = 0; i < items.length; i++) {
+        const a = items[i].getBoundingClientRect();
+        for (let j = i + 1; j < items.length; j++) {
+          if (items[i].contains(items[j]) || items[j].contains(items[i])) continue;
+          const b = items[j].getBoundingClientRect();
+          const dx = Math.max(a.left - b.right, b.left - a.right);
+          const dy = Math.max(a.top - b.bottom, b.top - a.bottom);
+          if (dx < -1 && dy < -1) {
+            bad.push({type: 'overlap', a: items[i].textContent.trim().slice(0, 25), b: items[j].textContent.trim().slice(0, 25)});
+          }
+        }
+      }
+      return bad;
+    }""")
+    assert not ctrl_overlaps, f"Android inspector overlap/bounds issues: {ctrl_overlaps}"
+    print("PASS Android Play canvas stability & inspector zero-overlap")
     assert not errors, errors
     browser.close()
-    print("ALL CUT 1.6.3 CHECKS PASSED")
+    print("ALL CUT 1.6.4 CHECKS PASSED")

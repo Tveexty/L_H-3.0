@@ -15,7 +15,7 @@ root = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(root/'products/android'))
 from apkmeta import check_upgrade, metadata, verify_preview
 
-out = Path(os.environ.get('LUMA_OUT_DIR', root/'builds/android-preview-1.6.0'))
+out = Path(os.environ.get('LUMA_OUT_DIR', root/'builds/android-preview-1.6.1'))
 feed = json.loads((root/'products/android-updates.json').read_text())
 items = json.loads(base64.b64decode(feed['payload']))['packages']
 assert len(items) == 9

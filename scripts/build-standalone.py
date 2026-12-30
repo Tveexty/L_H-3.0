@@ -134,6 +134,8 @@ for app in apps:
     if json.loads(image[-76-length:-76])!=dict(format=2,id=app_id,version=version):
         raise ValueError('Rebuild '+app_id+' first')
     meta={k:app[k] for k in ('id','name','category','icon','description')}
+    for opt in ('headline','features','whatsNew','updatedAt','image','screenshots'):
+        if opt in app:meta[opt]=app[opt]
     packages.append(dict(**meta,version=version,platform='windows',channel='stable',kind='addon',
         standalone=True,file=dest.name,requirements='Windows 10/11 x64 · WebView2',
         path=f'builds/desktop/{version}/{dest.name}',size=len(image),hash=sha256(image).hexdigest(),

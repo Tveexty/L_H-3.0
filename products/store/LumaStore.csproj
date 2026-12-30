@@ -4,10 +4,10 @@
     <TargetFramework>net10.0-windows</TargetFramework>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <DefineConstants>$(DefineConstants);LUMA_STORE</DefineConstants>
-    <Version>1.6.0</Version>
+    <Version>1.6.1</Version>
     <Product>Luma Store</Product>
     <Company>Luma OS</Company>
-    <Description>Luma Store 1.6.0 — обновлённый лаунчер, карусель витрины, исправленные карточки обновлений и новые ключи подписи</Description>
+    <Description>Luma Store 1.6.1 — папка загрузок Luma Store, обновлённый профиль Luma ID, динамическая витрина обновлений и галереи скриншотов</Description>
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
     <UseWindowsForms>true</UseWindowsForms>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>

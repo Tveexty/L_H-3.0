@@ -17,12 +17,12 @@ export const tools = () => `
   <details id="animation"><summary>Ключевые кадры</summary>
     <small>Выберите позицию и нажмите ромб. Для следующей точки передвиньте кадр или измените масштаб в другой позиции.</small>
     <div id="keyframes" class="scrollx"></div>
-    <label>Масштаб<input id="zoom" type="range" min=".5" max="4" step=".01"></label>
+    <label class="cut-range-row"><span>Масштаб</span><input id="zoom" type="range" min=".5" max="4" step=".01"></label>
     <div class="options">
-    <label>По горизонтали<input id="panX" type="range" min="-.8" max=".8" step=".01"></label>
-    <label>По вертикали<input id="panY" type="range" min="-.8" max=".8" step=".01"></label>
+    <label class="cut-range-row"><span>По горизонтали</span><input id="panX" type="range" min="-.8" max=".8" step=".01"></label>
+    <label class="cut-range-row"><span>По вертикали</span><input id="panY" type="range" min="-.8" max=".8" step=".01"></label>
     </div>
-    <label><input id="smooth" type="checkbox"> Плавная интерполяция</label>
+    <label class="cut-check-row"><input id="smooth" type="checkbox"> <span>Плавная интерполяция</span></label>
     <div class="row"><button id="deleteKey">Убрать точку</button><button id="resetMotion">Сбросить</button></div>
   </details>`;
 

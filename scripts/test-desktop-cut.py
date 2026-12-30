@@ -125,10 +125,22 @@ func main(){if e:=core.RunStandalone(os.Args[1],os.DirFS(os.Args[2]));e!=nil{pan
         page.keyboard.press("ArrowLeft")
         expect(page.locator("#workspace")).to_contain_text("0.000s")
 
-        # Space toggles playback safely without errors
+        # Space toggles playback safely without shifting/shrinking canvas
+        before_box = page.evaluate("""() => {
+          const r = document.querySelector('#cutPlayer canvas').getBoundingClientRect();
+          return {top: r.top, height: r.height, left: r.left, width: r.width};
+        }""")
         page.keyboard.press("Space")
-        page.wait_for_timeout(150)
+        page.wait_for_timeout(180)
+        after_box = page.evaluate("""() => {
+          const r = document.querySelector('#cutPlayer canvas').getBoundingClientRect();
+          return {top: r.top, height: r.height, left: r.left, width: r.width};
+        }""")
+        assert abs(after_box["top"] - before_box["top"]) <= 2, f"Canvas shifted vertically on Play: {before_box} -> {after_box}"
+        assert abs(after_box["height"] - before_box["height"]) <= 2, f"Canvas resized vertically on Play: {before_box} -> {after_box}"
         page.keyboard.press("Space")
+        page.wait_for_timeout(100)
+        print("PASS desktop Play canvas stability", before_box, after_box)
 
         # F toggles fullscreen player
         page.keyboard.press("KeyF")
@@ -142,6 +154,39 @@ func main(){if e:=core.RunStandalone(os.Args[1],os.DirFS(os.Args[2]));e!=nil{pan
         )
         page.wait_for_timeout(200)
         print("PASS desktop hotkeys (Space, ArrowLeft/Right, F, Клавиши)")
+
+        # Inspector zero-overlap & horizontal bounds check
+        ctrl_overlaps = page.evaluate("""() => {
+          const host = document.querySelector('#controls');
+          const hr = host.getBoundingClientRect();
+          const sels = '.clipTools button, .cut-action-pair button, .cut-clip-btns button, .cut-range-row, .options label';
+          const items = [...host.querySelectorAll(sels)].filter(el => {
+            const r = el.getBoundingClientRect();
+            return r.width > 0 && r.height > 0 && !el.closest('details:not([open])');
+          });
+          const bad = [];
+          for (const el of items) {
+            const r = el.getBoundingClientRect();
+            if (r.left < hr.left - 2 || r.right > hr.right + 2) {
+              bad.push({type: 'bounds', text: el.textContent.trim().slice(0, 30), el: [r.left, r.right], host: [hr.left, hr.right]});
+            }
+          }
+          for (let i = 0; i < items.length; i++) {
+            const a = items[i].getBoundingClientRect();
+            for (let j = i + 1; j < items.length; j++) {
+              if (items[i].contains(items[j]) || items[j].contains(items[i])) continue;
+              const b = items[j].getBoundingClientRect();
+              const dx = Math.max(a.left - b.right, b.left - a.right);
+              const dy = Math.max(a.top - b.bottom, b.top - a.bottom);
+              if (dx < -1 && dy < -1) {
+                bad.push({type: 'overlap', a: items[i].textContent.trim().slice(0, 25), b: items[j].textContent.trim().slice(0, 25), dx, dy});
+              }
+            }
+          }
+          return bad;
+        }""")
+        assert not ctrl_overlaps, f"Inspector overlap/bounds issues: {ctrl_overlaps}"
+        print("PASS desktop inspector #controls zero-overlap & bounds")
 
         # 5. Computed CSS 3-pane layout + horizontal overflow check + screenshot
         styles = page.evaluate("""() => {
@@ -167,7 +212,7 @@ func main(){if e:=core.RunStandalone(os.Args[1],os.DirFS(os.Args[2]));e!=nil{pan
         print(f"SAVED desktop screenshot: {shot_path}")
 
         assert not problems, f"Errors detected: {problems}"
-        print("ALL DESKTOP CUT STUDIO 1.6.3 CHECKS PASSED")
+        print("ALL DESKTOP CUT STUDIO 2.4.1 CHECKS PASSED")
     finally:
         if browser:
             browser.close()

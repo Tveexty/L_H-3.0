@@ -2175,3 +2175,799 @@ body.shop header nav button.navProfile.is-signed[aria-current='page'] {
   }
 }
 
+/* =========================================================================
+   Luma Store 1.6.1 — Account Center, Update Hero Preview & App Galleries
+   ========================================================================= */
+
+/* --- 1. Glassmorphic Luma ID Account Center --- */
+.acctShell {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  width: 100%;
+  max-width: 1440px;
+  margin: 0 auto 24px;
+}
+.acctHero {
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 20px;
+  padding: 26px 28px;
+  border-radius: 28px;
+  background: linear-gradient(135deg, rgba(25, 32, 54, 0.96), rgba(16, 22, 36, 0.96) 55%, rgba(16, 44, 48, 0.92));
+  border: 1px solid rgba(126, 247, 214, 0.2);
+  box-shadow:
+    0 20px 48px rgba(0, 0, 0, 0.36),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+.acctHeroAura {
+  position: absolute;
+  inset: -50% -10% auto 40%;
+  height: 280px;
+  background:
+    radial-gradient(ellipse at 25% 40%, rgba(110, 247, 208, 0.22), transparent 60%),
+    radial-gradient(ellipse at 72% 35%, rgba(124, 110, 255, 0.26), transparent 62%);
+  pointer-events: none;
+  filter: blur(18px);
+}
+.acctHeroLeft {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  min-width: 0;
+  flex: 1 1 320px;
+}
+.acctAvatarFrame {
+  position: relative;
+  flex: none;
+  padding: 4px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #34f5c5, #38bdf8 52%, #7c6eff);
+  box-shadow: 0 12px 30px rgba(20, 224, 172, 0.28);
+}
+.acctAvatarFrame .avatarHero {
+  width: 84px;
+  height: 84px;
+  margin: 0;
+  border: 3px solid #111624;
+  font-size: 38px;
+}
+.acctOnlineDot {
+  position: absolute;
+  right: 5px;
+  bottom: 5px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #34f5a8;
+  border: 3px solid #111624;
+  box-shadow: 0 0 10px rgba(52, 245, 168, 0.75);
+}
+.acctHeroInfo {
+  min-width: 0;
+}
+.acctNameRow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.acctNameRow h2 {
+  margin: 0;
+  font-size: clamp(1.45rem, 2.5vw, 1.9rem);
+  letter-spacing: -0.03em;
+  line-height: 1.15;
+}
+.acctPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 11px;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 650;
+  white-space: nowrap;
+}
+.acctPill svg {
+  width: 14px;
+  height: 14px;
+}
+.acctPill.is-ok {
+  background: rgba(52, 245, 168, 0.14);
+  border: 1px solid rgba(52, 245, 168, 0.4);
+  color: #9ff7d4;
+}
+.acctPill.is-warn {
+  background: rgba(251, 191, 36, 0.12);
+  border: 1px solid rgba(251, 191, 36, 0.35);
+  color: #fde68a;
+}
+.acctEmail {
+  margin: 5px 0 10px;
+  color: #b4c2d8;
+  font-size: 0.94rem;
+  overflow-wrap: anywhere;
+}
+.acctMetaPills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.acctIdPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: #d6e0f0;
+  font-size: 0.8rem;
+}
+.acctIdPill svg {
+  width: 14px;
+  height: 14px;
+  color: #7ee4df;
+}
+.acctIdPill code {
+  background: transparent;
+  padding: 0;
+  color: #f3f7ff;
+}
+.acctHeroActions {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.acctActionBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 9px 15px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: #edf3ff;
+  font-size: 0.88rem;
+  font-weight: 600;
+  transition: background 0.16s ease, border-color 0.16s ease, transform 0.14s ease;
+}
+.acctActionBtn:hover {
+  background: rgba(255, 255, 255, 0.14);
+  border-color: rgba(126, 247, 214, 0.35);
+}
+.acctActionBtn.is-danger {
+  background: rgba(244, 63, 94, 0.12);
+  border-color: rgba(244, 63, 94, 0.28);
+  color: #fecdd3;
+}
+.acctActionBtn.is-danger:hover {
+  background: rgba(244, 63, 94, 0.24);
+  border-color: rgba(251, 113, 133, 0.45);
+}
+.acctActionBtn svg {
+  width: 16px;
+  height: 16px;
+}
+
+.acctGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr);
+  gap: 18px;
+  align-items: start;
+}
+.acctCol {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  min-width: 0;
+}
+.acctCard {
+  position: relative;
+  overflow: hidden;
+  padding: 22px 24px;
+  border-radius: 26px;
+  background: linear-gradient(160deg, rgba(25, 30, 44, 0.94), rgba(17, 21, 31, 0.96));
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow:
+    0 14px 36px rgba(0, 0, 0, 0.28),
+    inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+.acctCard.acctQr {
+  background:
+    radial-gradient(ellipse 80% 70% at 96% 0%, rgba(124, 110, 255, 0.18), transparent 62%),
+    linear-gradient(160deg, rgba(24, 28, 46, 0.95), rgba(16, 19, 31, 0.97));
+  border-color: rgba(139, 124, 255, 0.22);
+}
+.acctCard.acctSync {
+  background:
+    radial-gradient(ellipse 70% 60% at 96% 0%, rgba(20, 224, 172, 0.12), transparent 60%),
+    linear-gradient(160deg, rgba(22, 30, 42, 0.95), rgba(16, 21, 30, 0.97));
+}
+.acctCardHead {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  margin-bottom: 16px;
+}
+.acctCardHead > div:not(.acctCardIcon) {
+  flex: 1;
+  min-width: 0;
+}
+.acctCardHead h3 {
+  margin: 0;
+  font-size: 1.12rem;
+  letter-spacing: -0.02em;
+}
+.acctCardHead small {
+  display: block;
+  margin-top: 2px;
+  color: #9baac2;
+  font-size: 0.84rem;
+}
+.acctCardIcon {
+  width: 40px;
+  height: 40px;
+  border-radius: 13px;
+  display: grid;
+  place-items: center;
+  flex: none;
+  background: rgba(255, 255, 255, 0.08);
+  color: #9df2d5;
+}
+.acctCardIcon.violet {
+  background: linear-gradient(135deg, rgba(124, 110, 255, 0.3), rgba(56, 189, 248, 0.22));
+  border: 1px solid rgba(154, 142, 255, 0.35);
+  color: #d8d3ff;
+}
+.acctCardIcon.teal {
+  background: linear-gradient(135deg, rgba(20, 224, 172, 0.26), rgba(14, 165, 233, 0.2));
+  border: 1px solid rgba(110, 247, 208, 0.32);
+  color: #9efbe0;
+}
+.acctCount {
+  display: inline-grid;
+  place-items: center;
+  min-width: 30px;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 999px;
+  background: rgba(110, 247, 208, 0.14);
+  border: 1px solid rgba(110, 247, 208, 0.32);
+  color: #9cf8d8;
+  font-weight: 700;
+  font-size: 0.88rem;
+}
+.acctFields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.acctFields label {
+  font-size: 0.86rem;
+  color: #c2cee2;
+}
+.acctFields input {
+  margin: 6px 0 0;
+  padding: 11px 14px;
+  border-radius: 13px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(8, 12, 24, 0.85);
+}
+.acctFormFoot {
+  margin-top: 14px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.acctFormFoot button.primary {
+  padding: 10px 20px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, #6ef7d0, #38d6f5);
+  color: #062820;
+  font-weight: 700;
+  box-shadow: 0 8px 22px rgba(20, 224, 172, 0.25);
+}
+.secPanel {
+  margin-top: 18px;
+  padding: 14px 16px;
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.secIcon {
+  width: 38px;
+  height: 38px;
+  border-radius: 12px;
+  display: grid;
+  place-items: center;
+  background: rgba(96, 165, 250, 0.16);
+  color: #93c5fd;
+  flex: none;
+}
+.secMeta {
+  flex: 1 1 180px;
+  min-width: 0;
+}
+.secMeta b {
+  display: block;
+  font-size: 0.94rem;
+}
+.secMeta small {
+  display: block;
+  margin-top: 2px;
+  color: #9aa9c1;
+  font-size: 0.8rem;
+}
+.secBadge.is-on {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: rgba(52, 245, 168, 0.14);
+  color: #9ff7d4;
+  font-weight: 650;
+  font-size: 0.82rem;
+}
+.acctQrBody {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.acctQrBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  width: 100%;
+  padding: 12px 18px;
+  border-radius: 15px;
+  background: linear-gradient(135deg, #6ef7d0, #48c6ef);
+  color: #072821;
+  font-weight: 700;
+  box-shadow: 0 10px 26px rgba(56, 189, 248, 0.22);
+}
+.acctCodeRow {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.acctCodeField {
+  flex: 1 1 190px;
+  min-width: 0;
+  font-size: 0.83rem;
+  color: #b7c4d9;
+}
+.acctCodeField input {
+  margin: 6px 0 0;
+  padding: 10px 14px;
+  border-radius: 13px;
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  background: rgba(8, 12, 24, 0.85);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  letter-spacing: 0.08em;
+}
+.deviceList {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 410px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+.acctCard .deviceRow {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 11px 13px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+.acctCard .deviceRow:hover {
+  background: rgba(255, 255, 255, 0.065);
+  border-color: rgba(255, 255, 255, 0.12);
+}
+.acctCard .deviceRow.is-current {
+  background: rgba(20, 224, 172, 0.08);
+  border-color: rgba(110, 247, 208, 0.28);
+}
+.devIcon {
+  width: 36px;
+  height: 36px;
+  border-radius: 11px;
+  display: grid;
+  place-items: center;
+  flex: none;
+  background: rgba(110, 247, 208, 0.12);
+  color: #8df5d2;
+}
+.devIcon svg {
+  width: 18px;
+  height: 18px;
+}
+.revokeBtn {
+  padding: 6px 13px;
+  border-radius: 999px;
+  font-size: 0.82rem;
+  font-weight: 600;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: #e4ebf7;
+}
+.revokeBtn:hover {
+  background: rgba(244, 63, 94, 0.22);
+  border-color: rgba(251, 113, 133, 0.42);
+  color: #ffe4e6;
+}
+.syncList {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.syncRow {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 13px 14px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+}
+.syncRow.folderTile {
+  background: rgba(20, 224, 172, 0.065);
+  border-color: rgba(110, 247, 208, 0.22);
+}
+.syncIcon {
+  width: 36px;
+  height: 36px;
+  border-radius: 11px;
+  display: grid;
+  place-items: center;
+  flex: none;
+  background: rgba(255, 255, 255, 0.07);
+  color: #96ebd2;
+}
+.syncIcon svg {
+  width: 18px;
+  height: 18px;
+}
+.syncMeta {
+  flex: 1 1 170px;
+  min-width: 0;
+}
+.syncMeta b {
+  display: block;
+  font-size: 0.93rem;
+}
+.syncMeta small {
+  display: block;
+  margin-top: 2px;
+  color: #99a9c2;
+  font-size: 0.8rem;
+  overflow-wrap: anywhere;
+}
+.folderPath {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.76rem;
+  color: #b7f5e1;
+}
+.syncActions {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex: none;
+}
+.syncActions button {
+  padding: 7px 13px;
+  font-size: 0.84rem;
+}
+.folderBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  background: rgba(20, 224, 172, 0.14);
+  border: 1px solid rgba(110, 247, 208, 0.34);
+  color: #b5fbe3;
+}
+.folderBtn:hover {
+  background: rgba(20, 224, 172, 0.24);
+}
+.folderBtn svg {
+  width: 16px;
+  height: 16px;
+}
+
+/* --- 2. Dynamic Hero Update Badge, Dual CTAs & Interface Preview Card --- */
+.spotBadge.is-update {
+  background: rgba(20, 224, 172, 0.22);
+  border-color: rgba(110, 247, 208, 0.5);
+  color: #d6fff1;
+}
+.spotBadge.is-update svg {
+  color: #6ef7d0;
+}
+.spotCtas {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.spotlight button.spotCta.is-update {
+  background: linear-gradient(135deg, #6ef7d0, #38d6f5);
+  color: #062820;
+}
+.spotlight button.spotCtaGhost {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: rgba(255, 255, 255, 0.14);
+  color: #f4f8ff;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  backdrop-filter: blur(8px);
+  padding: 10px 18px;
+  border-radius: 999px;
+}
+.spotlight button.spotCtaGhost:hover {
+  background: rgba(255, 255, 255, 0.24);
+}
+.spotArt.hasShot {
+  width: clamp(220px, 26vw, 310px);
+  height: clamp(138px, 16vw, 188px);
+  padding: 6px;
+  border-radius: 20px;
+  background: rgba(10, 14, 26, 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  overflow: visible;
+}
+.spotShot {
+  display: block;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  object-fit: cover;
+  object-position: top center;
+  border-radius: 14px;
+}
+.spotMiniLogo {
+  position: absolute;
+  left: -14px;
+  bottom: -14px;
+  padding: 4px;
+  border-radius: 18px;
+  background: rgba(12, 16, 28, 0.85);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.48);
+}
+.spotMiniLogo .appIconWrap {
+  width: 44px;
+  height: 44px;
+}
+
+/* --- 3. App Detail Page: Features, What's New, Screenshot Gallery & Lightbox --- */
+.productTitle {
+  min-width: 0;
+  flex: 1 1 200px;
+}
+.detailInfo {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+.detailSection h2 {
+  margin: 0 0 8px;
+}
+.detailSection p {
+  margin: 0;
+  line-height: 1.58;
+  color: #d6e0f0;
+}
+.whatsNewBox {
+  padding: 14px 16px;
+  border-radius: 18px;
+  background: linear-gradient(135deg, rgba(20, 224, 172, 0.11), rgba(56, 189, 248, 0.08));
+  border: 1px solid rgba(110, 247, 208, 0.26);
+}
+.whatsNewBox strong {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: #b7fce3;
+  font-size: 0.94rem;
+  margin-bottom: 6px;
+}
+.whatsNewBox svg {
+  width: 15px;
+  height: 15px;
+}
+.wnDate {
+  margin-left: auto;
+  color: #93b7b0;
+  font-weight: 500;
+  font-size: 0.78rem;
+}
+.whatsNewBox p {
+  margin: 0;
+  color: #e4f4f1;
+  font-size: 0.9rem;
+  line-height: 1.5;
+}
+.featureList {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.featureList li {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 9px 12px;
+  border-radius: 13px;
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  color: #dce5f4;
+  font-size: 0.9rem;
+  line-height: 1.42;
+}
+.featureList li svg {
+  width: 16px;
+  height: 16px;
+  margin-top: 2px;
+  flex: none;
+  color: #6ef7d0;
+}
+.shotGallery {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+.shotGalleryHead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+.shotGalleryHead h2 {
+  margin: 0;
+}
+.shotGalleryHead small {
+  color: #9fb0c8;
+  font-variant-numeric: tabular-nums;
+}
+.shotStage {
+  position: relative;
+  display: block;
+  width: 100%;
+  padding: 6px;
+  border-radius: 20px;
+  background: #0d1220;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+  cursor: zoom-in;
+}
+.shotStage img.art {
+  width: 100%;
+  max-height: 440px;
+  object-fit: contain;
+  margin: 0;
+  border-radius: 14px;
+}
+.shotZoomHint {
+  position: absolute;
+  right: 14px;
+  bottom: 14px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: rgba(10, 14, 26, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  color: #eef4ff;
+  font-size: 0.78rem;
+  backdrop-filter: blur(8px);
+}
+.shotZoomHint svg {
+  width: 13px;
+  height: 13px;
+}
+.shotThumbs {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+}
+.shotThumb {
+  flex: 0 0 92px;
+  height: 58px;
+  padding: 3px;
+  border-radius: 11px;
+  background: #0f1422;
+  border: 2px solid transparent;
+  overflow: hidden;
+}
+.shotThumb.is-active {
+  border-color: #6ef7d0;
+  box-shadow: 0 0 0 2px rgba(110, 247, 208, 0.22);
+}
+.shotThumb img {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  object-fit: cover;
+  border-radius: 7px;
+}
+.shotNote {
+  margin: 0;
+  font-size: 0.8rem;
+  color: #96a7c0;
+}
+.shotLightbox {
+  color: inherit;
+  background: #0e1320;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 22px;
+  padding: 16px;
+  width: min(94vw, 1180px);
+  max-height: 92vh;
+}
+.shotLightbox::backdrop {
+  background: rgba(4, 7, 16, 0.84);
+  backdrop-filter: blur(6px);
+}
+.shotLightboxHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.shotLightbox img {
+  display: block;
+  width: 100%;
+  max-height: 78vh;
+  margin: 0;
+  object-fit: contain;
+  border-radius: 14px;
+}
+
+@media (max-width: 900px) {
+  .acctGrid,
+  .acctFields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .acctHero {
+    padding: 20px;
+    border-radius: 24px;
+  }
+  .acctCard {
+    padding: 18px;
+    border-radius: 22px;
+  }
+  .spotArt.hasShot {
+    display: none;
+  }
+}
+

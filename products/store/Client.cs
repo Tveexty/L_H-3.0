@@ -143,6 +143,93 @@ internal static class LumaSso
     }
 }
 
+internal static class StorePaths
+{
+    public static string LegacyStoreRoot => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "Luma", "store");
+
+    public static string LegacyProgramsRoot => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "Luma", "Programs");
+
+    public static string Root { get; } = ResolveRoot();
+    public static string AppsDir => Path.Combine(Root, "Apps");
+    public static string InstalledFile => Path.Combine(Root, "installed.json");
+
+    public static string ProgramPath(string id, string file) => Path.Combine(AppsDir, id, file);
+    public static string LegacyProgramPath(string id, string file) => Path.Combine(LegacyProgramsRoot, id, file);
+
+    static bool TryEnsureWritable(string dir)
+    {
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(dir, "Apps"));
+            var probe = Path.Combine(dir, ".write-probe-" + Environment.ProcessId);
+            File.WriteAllBytes(probe, Array.Empty<byte>());
+            File.Delete(probe);
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    static bool IsInsideDir(string candidate, string root)
+    {
+        try
+        {
+            var baseDir = Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+                + Path.DirectorySeparatorChar;
+            var full = Path.GetFullPath(candidate);
+            return full.StartsWith(baseDir, StringComparison.OrdinalIgnoreCase);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    static string ResolveRoot()
+    {
+        try
+        {
+            var baseDir = Path.GetFullPath(AppContext.BaseDirectory)
+                .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            var dirName = Path.GetFileName(baseDir);
+            if (string.Equals(dirName, "Luma Store", StringComparison.OrdinalIgnoreCase) && TryEnsureWritable(baseDir))
+                return baseDir;
+            if (!IsInsideDir(baseDir, LegacyStoreRoot))
+            {
+                var beside = Path.Combine(baseDir, "Luma Store");
+                if (TryEnsureWritable(beside)) return beside;
+            }
+        }
+        catch { }
+
+        try
+        {
+            var docs = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+            if (!string.IsNullOrWhiteSpace(docs))
+            {
+                var inDocs = Path.Combine(docs, "Luma Store");
+                if (TryEnsureWritable(inDocs)) return inDocs;
+            }
+        }
+        catch { }
+
+        var fallback = LegacyStoreRoot;
+        try { Directory.CreateDirectory(Path.Combine(fallback, "Apps")); } catch { }
+        return fallback;
+    }
+
+    public static void EnsureFolders()
+    {
+        try { Directory.CreateDirectory(AppsDir); } catch { }
+    }
+}
+
 internal sealed class Client : Form
 {
     const string ClientOrigin = "https://client.luma.invalid/";
@@ -176,17 +263,16 @@ internal sealed class Client : Form
     FileStream? activeStream;
     IncrementalHash? activeHasher;
 
-    string StoreRoot => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "Luma", "store");
-    string AppsDir => Path.Combine(StoreRoot, "Apps");
-    string InstalledFile => Path.Combine(StoreRoot, "installed.json");
+    string StoreRoot => StorePaths.Root;
+    string AppsDir => StorePaths.AppsDir;
+    string InstalledFile => StorePaths.InstalledFile;
 
     public Client(string kind, object? page = null, Action<JsonElement>? callback = null)
     {
         app = kind;
         receive = callback;
         config = page ?? new { };
+        if (kind == "store") StorePaths.EnsureFolders();
         Text = kind == "store" ? "Luma Store" : "Luma Account";
         Size = new Size(kind == "store" ? 1340 : 1080, kind == "store" ? 840 : 800);
         MinimumSize = new Size(430, 460);
@@ -217,7 +303,7 @@ internal sealed class Client : Form
     static string CurrentStoreVersion()
     {
         var ver = Assembly.GetExecutingAssembly().GetName().Version;
-        if (ver == null || (ver.Major == 0 && ver.Minor == 0 && ver.Build == 0)) return "1.6.0";
+        if (ver == null || (ver.Major == 0 && ver.Minor == 0 && ver.Build == 0)) return "1.6.1";
         return $"{ver.Major}.{ver.Minor}.{Math.Max(0, ver.Build)}";
     }
 
@@ -235,11 +321,11 @@ internal sealed class Client : Form
         return 0;
     }
 
-    bool IsInsideAppsDir(string candidate)
+    bool IsInsideAllowedDir(string candidate, string root)
     {
         try
         {
-            var baseDir = Path.GetFullPath(AppsDir).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+            var baseDir = Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
                 + Path.DirectorySeparatorChar;
             var full = Path.GetFullPath(candidate);
             return full.StartsWith(baseDir, StringComparison.OrdinalIgnoreCase);
@@ -250,12 +336,21 @@ internal sealed class Client : Form
         }
     }
 
+    bool IsInsideAppsDir(string candidate) => IsInsideAllowedDir(candidate, AppsDir);
+
+    bool IsInsideAnyAppsDir(string candidate)
+        => IsInsideAllowedDir(candidate, AppsDir)
+           || IsInsideAllowedDir(candidate, Path.Combine(StorePaths.LegacyStoreRoot, "Apps"));
+
     Dictionary<string, InstalledEntry> LoadManifest()
     {
         try
         {
-            if (!File.Exists(InstalledFile)) return new(StringComparer.Ordinal);
-            var raw = File.ReadAllText(InstalledFile);
+            var target = File.Exists(InstalledFile)
+                ? InstalledFile
+                : Path.Combine(StorePaths.LegacyStoreRoot, "installed.json");
+            if (!File.Exists(target)) return new(StringComparer.Ordinal);
+            var raw = File.ReadAllText(target);
             return JsonSerializer.Deserialize<Dictionary<string, InstalledEntry>>(raw, JsonOpts)
                 ?? new(StringComparer.Ordinal);
         }
@@ -284,7 +379,7 @@ internal sealed class Client : Form
                 || entry == null
                 || string.IsNullOrWhiteSpace(entry.Path)
                 || !entry.Path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)
-                || !IsInsideAppsDir(entry.Path)
+                || !IsInsideAnyAppsDir(entry.Path)
                 || !File.Exists(entry.Path))
             {
                 dirty = true;
@@ -554,7 +649,7 @@ internal sealed class Client : Form
                     || entry == null
                     || string.IsNullOrWhiteSpace(entry.Path)
                     || !entry.Path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)
-                    || !IsInsideAppsDir(entry.Path)
+                    || !IsInsideAnyAppsDir(entry.Path)
                     || !File.Exists(entry.Path))
                 {
                     if (manifest.Remove(id))
@@ -581,6 +676,20 @@ internal sealed class Client : Form
                 }
                 return;
             }
+            case "openFolder":
+            {
+                try
+                {
+                    StorePaths.EnsureFolders();
+                    Process.Start(new ProcessStartInfo("explorer.exe", StorePaths.AppsDir) { UseShellExecute = true });
+                    Reply(core, reqId, new { ok = true, path = StorePaths.AppsDir });
+                }
+                catch (Exception ex)
+                {
+                    Reply(core, reqId, new { ok = false, error = ex.Message });
+                }
+                return;
+            }
             case "uninstallLocal":
             {
                 var id = GetString(msg, "id") ?? "";
@@ -590,13 +699,13 @@ internal sealed class Client : Form
                     return;
                 }
                 var manifest = LoadManifest();
-                if (manifest.TryGetValue(id, out var entry) && entry != null && !string.IsNullOrWhiteSpace(entry.Path) && IsInsideAppsDir(entry.Path))
+                if (manifest.TryGetValue(id, out var entry) && entry != null && !string.IsNullOrWhiteSpace(entry.Path) && IsInsideAnyAppsDir(entry.Path))
                 {
                     try
                     {
                         if (File.Exists(entry.Path)) File.Delete(entry.Path);
                         var dir = Path.GetDirectoryName(entry.Path);
-                        if (!string.IsNullOrEmpty(dir) && IsInsideAppsDir(dir + Path.DirectorySeparatorChar) && Directory.Exists(dir) && !Directory.EnumerateFileSystemEntries(dir).Any())
+                        if (!string.IsNullOrEmpty(dir) && IsInsideAnyAppsDir(dir + Path.DirectorySeparatorChar) && Directory.Exists(dir) && !Directory.EnumerateFileSystemEntries(dir).Any())
                             Directory.Delete(dir);
                     }
                     catch (IOException)
@@ -704,8 +813,9 @@ internal sealed class Client : Form
                 object bootConfig;
                 if (app == "store")
                 {
+                    StorePaths.EnsureFolders();
                     var (installed, launchable) = ScanInstalled();
-                    bootConfig = new { kind = app, platform = "windows", nativeStore = true, installed, launchable, sso };
+                    bootConfig = new { kind = app, platform = "windows", nativeStore = true, storeFolder = StorePaths.AppsDir, installed, launchable, sso };
                 }
                 else
                 {

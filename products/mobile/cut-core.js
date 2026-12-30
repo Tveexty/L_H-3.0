@@ -366,8 +366,10 @@ export function mountCutStudio(work, d, change, back, platform = {}) {
           <div id="leftAI" hidden></div>
         </aside>
         <section class="player" id="cutPlayer">
-          <video playsinline preload="auto"></video>
-          <canvas width="1280" height="720"></canvas>
+          <div class="cut-stage" id="cutStage">
+            <video playsinline preload="auto"></video>
+            <canvas width="1280" height="720"></canvas>
+          </div>
           <div class="transport">
             ${button("play", "play", "Воспроизвести")}
             <input type="range" aria-label="Позиция" id="seek" min="0" step="0.01" value="0" class="grow">
@@ -411,10 +413,32 @@ export function mountCutStudio(work, d, change, back, platform = {}) {
   const cutRoot = work.querySelector(".cut-pro");
   applyCutPrefs(cutRoot);
 
-  const v = work.querySelector("video"),
+  const stage = work.querySelector("#cutStage"),
+    v = work.querySelector("video"),
     canvas = work.querySelector("canvas"),
     g = canvas.getContext("2d", { alpha: false }),
     seek = work.querySelector("#seek");
+
+  const fitCanvasToStage = () => {
+    if (!stage || !canvas) return;
+    const sw = stage.clientWidth;
+    const sh = stage.clientHeight;
+    if (sw <= 0 || sh <= 0) return;
+    const ar = (canvas.width || 1280) / Math.max(1, canvas.height || 720);
+    let dw = sw;
+    let dh = dw / ar;
+    if (dh > sh) {
+      dh = sh;
+      dw = dh * ar;
+    }
+    canvas.style.width = Math.max(1, Math.round(dw)) + "px";
+    canvas.style.height = Math.max(1, Math.round(dh)) + "px";
+  };
+  const stageObserver =
+    typeof ResizeObserver === "function" && stage
+      ? new ResizeObserver(() => fitCanvasToStage())
+      : null;
+  stageObserver?.observe(stage);
 
   work.querySelector("#prefsBtn").onclick = () => openCutPrefsDialog(cutRoot);
   const toggleFs = () => {
@@ -424,13 +448,16 @@ export function mountCutStudio(work, d, change, back, platform = {}) {
       fsExit();
       fsExit = null;
       if (fsBar) fsBar.hidden = true;
+      requestAnimationFrame(fitCanvasToStage);
       return;
     }
     if (fsBar) fsBar.hidden = false;
     fsExit = enterCutFullscreen(playerEl, () => {
       fsExit = null;
       if (fsBar) fsBar.hidden = true;
+      requestAnimationFrame(fitCanvasToStage);
     });
+    requestAnimationFrame(fitCanvasToStage);
   };
   work.querySelector("#fsBtn").onclick = toggleFs;
   work.querySelector("#fsClose").onclick = () => fsExit?.();
@@ -781,6 +808,7 @@ export function mountCutStudio(work, d, change, back, platform = {}) {
       canvas.height = h;
     }
     canvas.style.aspectRatio = canvas.width + "/" + canvas.height;
+    fitCanvasToStage();
     paint();
   }
 
@@ -1192,26 +1220,31 @@ export function mountCutStudio(work, d, change, back, platform = {}) {
     resize();
     work.querySelector("#controls").innerHTML =
       tools() +
+      '<div class="cut-action-pair">' +
       '<button id="nested">Вложенные клипы</button>' +
       '<button id="replaceSource">Заменить исходник</button>' +
-      '<div class="row"><small class="grow" id="limits"></small>' +
+      '</div>' +
+      '<div class="cut-clip-bar">' +
+      '<div class="cut-clip-meta"><small id="limits"></small></div>' +
+      '<div class="row cut-clip-btns">' +
       button("split", "scissors", "Разрезать") +
       button("up", "arrow-up", "Раньше") +
       button("down", "arrow-down", "Позже") +
       button("mute", c.muted ? "volume-x" : "volume-2", "Звук") +
       button("copy", "copy", "Дублировать") +
       button("del", "trash-2", "Удалить клип") +
-      '</div><label>Начало<input type="range" id="begin" step="0.01" min="0" max="' +
+      '</div></div>' +
+      '<label class="cut-range-row"><span>Начало</span><input type="range" id="begin" step="0.01" min="0" max="' +
       c.duration +
       '" value="' +
       c.start +
-      '"></label><label>Конец<input type="range" id="end" min="0" max="' +
+      '"></label><label class="cut-range-row"><span>Конец</span><input type="range" id="end" min="0" max="' +
       c.duration +
       '" step="0.01" value="' +
       c.end +
-      '"></label><input aria-label="Титр" id="caption" maxlength="100" placeholder="Титр на клипе" value="' +
+      '"></label><input aria-label="Титр" id="caption" class="cut-text-input" maxlength="100" placeholder="Титр на клипе" value="' +
       esc(c.caption) +
-      '"><label>Громкость клипа<input type="range" id="volume" min="0" max="2" step=".01"></label>' +
+      '"><label class="cut-range-row"><span>Громкость клипа</span><input type="range" id="volume" min="0" max="2" step=".01"></label>' +
       controls(c);
 
     click("replaceSource", () =>
@@ -1708,8 +1741,10 @@ export function mountCutStudio(work, d, change, back, platform = {}) {
     mode = record ? "export" : "preview";
     const source = Math.min(v.videoHeight, v.videoWidth);
     const screen =
-      Math.min(canvas.clientHeight, canvas.clientWidth) *
-      window.devicePixelRatio;
+      Math.min(
+        stage?.clientHeight || canvas.clientHeight,
+        stage?.clientWidth || canvas.clientWidth,
+      ) * window.devicePixelRatio;
     const shortSide = Math.min(source || 720, screen || 720);
     autoSize = shortSide <= 360 ? 360 : shortSide <= 480 ? 480 : 720;
     lock();
@@ -1988,6 +2023,7 @@ export function mountCutStudio(work, d, change, back, platform = {}) {
     hmDispose();
     camDispose();
     gestureDispose();
+    stageObserver?.disconnect();
     cancelAnimationFrame(frame);
     cancelAnimationFrame(queued);
     release(v);

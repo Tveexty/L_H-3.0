@@ -110,6 +110,8 @@ def route(r):
         marker = '/release/2.2/' if '/release/2.2/' in u.path else '/main/'
         path = root / u.path.split(marker, 1)[1]
         if path.name.endswith('.png'):
+            if path.exists():
+                return r.fulfill(path=path, content_type='image/png', headers={'Access-Control-Allow-Origin': '*'})
             return r.abort()
         if corrupt and path.name.endswith('.apk'):
             body = b'X' + path.read_bytes()[1:]
@@ -175,10 +177,11 @@ with sync_playwright() as pw:
         page.set_default_timeout(7500)
         errors = []
         page.on('pageerror', lambda e: errors.append(str(e)))
+        page.on('console', lambda m: errors.append(f'console.{m.type}: {m.text}') if (m.type == 'error' and "Applying inline style violates" not in m.text) else None)
         page.goto(client)
-        store_ver, browser_ver = ('1.6.0', '3.5.0') if platform == 'windows' else ('1.4.0', '3.4.0')
+        store_ver, browser_ver = ('1.6.1', '3.5.0') if platform == 'windows' else ('1.4.0', '3.4.0')
         installed = (dict(store=store_ver, browser=browser_ver, office_suite='2.2.2') if platform=='windows'
-                     else dict(store=store_ver, browser_preview='3.6.0'))
+                     else dict(store=store_ver, browser_preview='3.6.1'))
         page.evaluate(
             '([p,version])=>window.boot({platform:p,kind:"store",installed:{store:version}})',
             [platform, store_ver],
@@ -234,6 +237,7 @@ with sync_playwright() as pw:
         if platform == 'windows':
             # Animated hero carousel checks (in-place switching without wiping #results)
             expect(page.locator('#spotlight .spotSlide')).to_have_count(4)
+            expect(page.locator('#spotlight .spotSlide.has-update').first).to_contain_text('Доступно обновление')
             page.evaluate('window.__resultsRef = document.querySelector("#results");')
             page.locator('#spotlight .spotNav.spotNext').click()
             expect(page.locator('#spotlight .spotSlide[data-slide="1"]')).to_have_class(re.compile(r'\bis-active\b'))
@@ -277,10 +281,15 @@ with sync_playwright() as pw:
             office_card = page.locator('#view article').filter(has_text='Luma Office Suite')
             expect(browser_card.get_by_role('button', name='Открыть')).to_be_visible()
             expect(office_card.locator('.dangerIconBtn')).to_be_visible()
-            # Verify addon detail view shows Удалить
+            # Verify addon detail view shows Удалить, featureList, whatsNewBox & shotGallery switching
             page.locator('.identity').filter(has_text='Office').click()
             expect(page.locator('.product')).to_contain_text('Удалить')
             expect(page.locator('.product')).not_to_contain_text('Скачать')
+            expect(page.locator('.featureList li').first).to_be_visible()
+            expect(page.locator('.whatsNewBox')).to_be_visible()
+            if page.locator('[data-cmd^="shot:"]').count() > 1:
+                page.locator('[data-cmd="shot:1"]').click()
+                expect(page.locator('[data-cmd="shot:1"]')).to_have_attribute('aria-pressed', 'true')
             page.evaluate('window.goBack()')
             # Verify animated icon progress ring renders on busy job
             page.evaluate('''() => {
@@ -314,7 +323,7 @@ with sync_playwright() as pw:
             assert page.evaluate('window.launched')==['browser_preview','os.luma.preview.browser'+('.tv' if platform=='tv' else '')]
             page.evaluate("installedChanged({store:'1.4.0'})")
             expect(browser_card.get_by_role('button',name='Установить',exact=True)).to_be_visible()
-            page.evaluate("delete window.Luma;installedChanged({store:'1.4.0',browser_preview:'3.6.0'})")
+            page.evaluate("delete window.Luma;installedChanged({store:'1.4.0',browser_preview:'3.6.1'})")
         # Verify SSO live auto-login + photo avatar inside nav button
         page.evaluate('av=>ssoChanged({server:"https://account.luma-os.download",token:"tok_sso",updatedAt:Date.now(),profile:{id:"luma42",name:"Максим",email:"max@example.org",avatar:"❄",avatar_image:av}})', TINY_AVATAR)
         expect(page.locator('nav .navAvatar')).to_have_attribute('src', TINY_AVATAR)
@@ -323,6 +332,25 @@ with sync_playwright() as pw:
             page.evaluate("document.querySelector('output').textContent=''; lastCheckBanner=''; catalog();")
             page.wait_for_timeout(150)
             preview(page, 'store-' + platform)
+
+        if platform == 'windows':
+            # Verify redesigned Luma ID Account Center hero & bento grid
+            page.locator('[data-cmd=account]').click()
+            expect(page.locator('.acctHero')).to_be_visible()
+            expect(page.locator('.acctGrid')).to_be_visible()
+            expect(page.locator('.acctCard').first).to_be_visible()
+            expect(page.locator('.deviceList')).to_be_visible()
+            for vw, vh in [(1440, 860), (390, 844)]:
+                page.set_viewport_size({'width': vw, 'height': vh})
+                page.wait_for_timeout(120)
+                assert page.evaluate('document.documentElement.scrollWidth<=innerWidth'), f'overflow on account center {vw}x{vh}'
+            page.set_viewport_size({'width': 1440, 'height': 860})
+            page.wait_for_timeout(150)
+            if '--views' in sys.argv:
+                qa_dir = Path('/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/f85096e9-2ab1-4eaf-9403-3ecda2e7fc8d/scratch')
+                qa_dir.mkdir(parents=True, exist_ok=True)
+                page.evaluate("document.querySelector('output').textContent=''")
+                page.screenshot(path=str(qa_dir / 'luma-account-qa.png'), full_page=True)
 
         # Verify dynamic zero-update app addition on Android
         if platform == 'android':
@@ -357,7 +385,7 @@ with sync_playwright() as pw:
     auth_page.route('**/*', route)
     auth_page.set_default_timeout(7500)
     auth_page.goto(client)
-    auth_page.evaluate('window.boot({platform:"windows",kind:"store",installed:{store:"1.6.0"}})')
+    auth_page.evaluate('window.boot({platform:"windows",kind:"store",installed:{store:"1.6.1"}})')
     auth_page.locator('[data-cmd=account]').click()
     expect(auth_page.locator('.authCard')).to_be_visible()
     expect(auth_page.locator('.authQrCard')).to_be_visible()

@@ -851,92 +851,174 @@ function account() {
     '';
   const curAvatarImg =
     pendingAvatarImage !== undefined ? pendingAvatarImage : me.avatar_image || '';
-  view.innerHTML =
-    '<div class="grid"><div>' +
-    '<article><div class="profileHead">' +
-    '<div id="avatarPreview">' +
-    renderAvatar(
-      { avatar: me.avatar, avatar_image: curAvatarImg },
-      'avatarHero',
-    ) +
-    '</div>' +
-    '<div class="profileMeta"><h2>' +
-    esc(me.name) +
-    '</h2><p>Luma ID · ' +
-    esc(me.id) +
-    '<br>' +
-    esc(me.email) +
-    '</p></div></div>' +
-    '<input type="file" id="avatarFile" accept="image/*" hidden>' +
-    row(
-      '<button type="button" data-cmd="pickAvatar">' +
-        icon('camera') +
-        ' Выбрать фото</button>',
-      curAvatarImg ? button('clearAvatar', 'Убрать фото') : '',
-    ) +
+  const activeDevices = me.devices.filter(active).length;
+  const folderTile =
+    host.kind === 'store' && host.nativeStore && host.storeFolder
+      ? '<div class="syncRow folderTile"><div class="syncIcon">' +
+        icon('folder') +
+        '</div><div class="syncMeta"><b>Папка загрузок Luma Store</b><small class="folderPath">' +
+        esc(host.storeFolder) +
+        '</small></div><div class="syncActions">' +
+        button('openFolder', 'Открыть папку', true) +
+        '</div></div>'
+      : '';
+  const profileCard =
+    '<section class="acctCard">' +
+    '<div class="acctCardHead"><div><h3>Профиль</h3><small>Имя, резервный эмодзи и безопасность входа</small></div></div>' +
+    '<div class="acctFields">' +
     input('name', 'Имя', 'text', me.name) +
     input('avatar', 'Эмодзи-аватар (резервный)', 'text', me.avatar) +
-    row(button('profile', 'Сохранить', true), button('logout', 'Выйти')) +
-    '<hr>' +
+    '</div>' +
+    '<div class="acctFormFoot">' +
+    button('profile', 'Сохранить изменения', true) +
+    '</div>' +
+    '<div class="secPanel">' +
+    '<div class="secIcon">' +
+    icon('shield') +
+    '</div><div class="secMeta"><b>Двухфакторная защита (2FA)</b><small>' +
+    (me.otp
+      ? 'Дополнительный код подтверждения активен на этом аккаунте'
+      : 'Включите TOTP-код для защиты входа и синхронизации') +
+    '</small></div>' +
     (host.kind === 'id'
-      ? row(
-          '<span class="installed">' +
-            icon('shield') +
-            (me.otp ? '2FA включена' : '2FA выключена') +
-            '</span>',
-          button('totp', 'Открыть 2FA Ключ'),
-        )
-      : (me.otp
-          ? '<span class="installed">' +
-            icon('check') +
-            ' Второй фактор 2FA включён</span>'
-          : button('setup', 'Включить 2FA')) + '<div id="otpbox"></div>') +
-    '</article>' +
-    pairApproveCard(code) +
-    '</div><div>' +
-    (host.kind !== 'id'
-      ? card(
-          'Подключённые устройства',
-          ...me.devices.slice(0, 12).map(
+      ? button('totp', 'Открыть 2FA Ключ', !me.otp)
+      : me.otp
+        ? '<span class="secBadge is-on">' + icon('check') + ' Активна</span>'
+        : button('setup', 'Включить 2FA')) +
+    '</div><div id="otpbox"></div></section>';
+
+  const qrCard =
+    '<section class="acctCard acctQr">' +
+    '<div class="acctCardHead"><div class="acctCardIcon violet">' +
+    icon('qr') +
+    '</div><div><h3>Вход по QR-коду</h3><small>Подтвердите вход на ПК, телевизоре или другом устройстве</small></div></div>' +
+    '<div class="acctQrBody">' +
+    '<button type="button" class="primary acctQrBtn" data-cmd="scanQr:pair">' +
+    icon('camera') +
+    ' Сканировать QR-код</button>' +
+    '<div class="acctCodeRow">' +
+    '<label class="acctCodeField"><span>Код подтверждения (10 символов)</span><input type="text" id="approval" maxlength="16" placeholder="например, a1b2c3d4e5" value="' +
+    esc(code) +
+    '"></label>' +
+    button('approve', 'Подтвердить вход') +
+    '</div></div></section>';
+
+  const devicesCard =
+    host.kind !== 'id'
+      ? '<section class="acctCard acctDevices">' +
+        '<div class="acctCardHead"><div><h3>Подключённые устройства</h3><small>Управляйте активными сеансами вашего Luma ID</small></div>' +
+        '<span class="acctCount">' +
+        activeDevices +
+        '</span></div>' +
+        '<div class="deviceList">' +
+        me.devices
+          .slice(0, 12)
+          .map(
             (d) =>
-              '<div class="deviceRow">' +
+              '<div class="deviceRow' +
+              (d.id === me.device ? ' is-current' : '') +
+              '">' +
+              '<span class="devIcon">' +
               deviceGlyph(d.name) +
+              '</span>' +
               '<div class="deviceInfo"><b>' +
               esc(d.name) +
               '</b><small>' +
               new Date(d.created * 1000).toLocaleString() +
               '</small></div>' +
               (d.id === me.device
-                ? '<span class="deviceBadge current">здесь</span>'
+                ? '<span class="deviceBadge current">Текущее</span>'
                 : active(d)
-                  ? button('revoke:' + d.id, 'Завершить')
+                  ? '<button type="button" class="revokeBtn" data-cmd="revoke:' +
+                    esc(d.id) +
+                    '">Завершить</button>'
                   : '<span class="deviceBadge">завершён</span>') +
               '</div>',
-          ),
-        )
-      : card(
-          'Быстрый доступ',
-          '<p>Все приложения Luma на этом устройстве автоматически используют ваш Luma ID и аватар.</p>',
-          row(
-            button('totp', '2FA Аутентификатор', true),
-            button('devices', 'Все устройства (' + me.devices.filter(active).length + ')'),
-          ),
-        )) +
-    (host.kind==='browser'?LumaCloud.browserPanel():'') +
-    (host.kind === 'store'
-      ? card(
-          'Синхронизация по запросу',
-          '<p>Сохраните выбранные данные и загрузите их на другом устройстве.</p>',
-          ...['library', 'settings'].map((k, i) =>
-            row(
-              i ? 'Канал обновлений' : 'Библиотека',
-              button('put:' + k, 'Сохранить'),
-              button('get:' + k, 'Получить'),
-            ),
-          ),
-        )
+          )
+          .join('') +
+        '</div></section>'
+      : '<section class="acctCard">' +
+        '<div class="acctCardHead"><div><h3>Быстрый доступ</h3><small>Все приложения Luma на этом устройстве автоматически используют ваш Luma ID и аватар.</small></div></div>' +
+        row(
+          button('totp', '2FA Аутентификатор', true),
+          button('devices', 'Все устройства (' + activeDevices + ')'),
+        ) +
+        '</section>';
+
+  const syncCard =
+    host.kind === 'store'
+      ? '<section class="acctCard acctSync">' +
+        '<div class="acctCardHead"><div class="acctCardIcon teal">' +
+        icon('refresh') +
+        '</div><div><h3>Синхронизация и хранилище</h3><small>Сохраните выбранные данные и загрузите их на другом устройстве</small></div></div>' +
+        '<div class="syncList">' +
+        '<div class="syncRow"><div class="syncIcon">' +
+        icon('library') +
+        '</div><div class="syncMeta"><b>Библиотека приложений</b><small>Список сохранённых и установленных программ</small></div><div class="syncActions">' +
+        button('put:library', 'Сохранить') +
+        button('get:library', 'Получить') +
+        '</div></div>' +
+        '<div class="syncRow"><div class="syncIcon">' +
+        icon('settings') +
+        '</div><div class="syncMeta"><b>Канал обновлений</b><small>Выбранный канал стабильных или тестовых сборок</small></div><div class="syncActions">' +
+        button('put:settings', 'Сохранить') +
+        button('get:settings', 'Получить') +
+        '</div></div>' +
+        folderTile +
+        '</div></section>'
+      : '';
+
+  view.innerHTML =
+    '<div class="acctShell">' +
+    '<section class="acctHero">' +
+    '<div class="acctHeroAura" aria-hidden="true"></div>' +
+    '<div class="acctHeroLeft">' +
+    '<div class="acctAvatarFrame"><div id="avatarPreview">' +
+    renderAvatar(
+      { avatar: me.avatar, avatar_image: curAvatarImg },
+      'avatarHero',
+    ) +
+    '</div><i class="acctOnlineDot" aria-hidden="true"></i></div>' +
+    '<div class="acctHeroInfo">' +
+    '<div class="acctNameRow"><h2>' +
+    esc(me.name) +
+    '</h2><span class="acctPill ' +
+    (me.otp ? 'is-ok' : 'is-warn') +
+    '">' +
+    icon('shield') +
+    ' ' +
+    (me.otp ? '2FA активна' : '2FA выключена') +
+    '</span></div>' +
+    '<p class="acctEmail">' +
+    esc(me.email) +
+    '</p>' +
+    '<div class="acctMetaPills"><span class="acctIdPill">Luma ID · <code>' +
+    esc(me.id) +
+    '</code></span><span class="acctIdPill">' +
+    icon('desktop') +
+    ' Устройств: ' +
+    activeDevices +
+    '</span></div>' +
+    '</div></div>' +
+    '<input type="file" id="avatarFile" accept="image/*" hidden>' +
+    '<div class="acctHeroActions">' +
+    '<button type="button" class="acctActionBtn" data-cmd="pickAvatar">' +
+    icon('camera') +
+    ' Выбрать фото</button>' +
+    (curAvatarImg
+      ? '<button type="button" class="acctActionBtn" data-cmd="clearAvatar">Убрать фото</button>'
       : '') +
-    '</div></div>';
+    '<button type="button" class="acctActionBtn is-danger" data-cmd="logout">Выйти</button>' +
+    '</div></section>' +
+    '<div class="acctGrid">' +
+    '<div class="acctCol">' +
+    profileCard +
+    qrCard +
+    '</div><div class="acctCol">' +
+    devicesCard +
+    (host.kind === 'browser' ? LumaCloud.browserPanel() : '') +
+    syncCard +
+    '</div></div></div>';
   wireAvatarPicker();
 }
 function devicesView() {
@@ -944,17 +1026,22 @@ function devicesView() {
   if (!me) return login();
   const activeCount = me.devices.filter(active).length;
   view.innerHTML =
-    '<div class="grid"><div>' +
+    '<div class="acctShell"><div class="acctGrid"><div class="acctCol">' +
     pairApproveCard(pendingPairingCode) +
-    '</div><div>' +
-    card(
-      'Подключённые устройства · ' + activeCount,
-      '<p>Завершите сеанс на любом потерянном или лишнем устройстве.</p>',
-      ...me.devices.map(
+    '</div><div class="acctCol">' +
+    '<section class="acctCard acctDevices">' +
+    '<div class="acctCardHead"><div><h3>Подключённые устройства</h3><small>Завершите сеанс на любом потерянном или лишнем устройстве.</small></div><span class="acctCount">' +
+    activeCount +
+    '</span></div>' +
+    '<div class="deviceList">' +
+    me.devices
+      .map(
         (d) =>
-          '<div class="deviceRow">' +
+          '<div class="deviceRow' +
+          (d.id === me.device ? ' is-current' : '') +
+          '"><span class="devIcon">' +
           deviceGlyph(d.name) +
-          '<div class="deviceInfo"><b>' +
+          '</span><div class="deviceInfo"><b>' +
           esc(d.name) +
           '</b><small>' +
           new Date(d.created * 1000).toLocaleString() +
@@ -962,12 +1049,14 @@ function devicesView() {
           (d.id === me.device
             ? '<span class="deviceBadge current">Это устройство</span>'
             : active(d)
-              ? button('revoke:' + d.id, 'Завершить')
+              ? '<button type="button" class="revokeBtn" data-cmd="revoke:' +
+                esc(d.id) +
+                '">Завершить</button>'
               : '<span class="deviceBadge">завершён</span>') +
           '</div>',
-      ),
-    ) +
-    '</div></div>';
+      )
+      .join('') +
+    '</div></section></div></div></div>';
 }
 async function updateTotpDigits() {
   const sec = Math.floor(Date.now() / 1000);
@@ -1828,6 +1917,21 @@ function validateLivePackage(raw, baseUrl) {
   const image = String(raw.image || '');
   const safeImage =
     image && !image.includes('..') && !image.startsWith('/') ? image : '';
+  const screenshots = Array.isArray(raw.screenshots)
+    ? raw.screenshots
+        .slice(0, 6)
+        .map((s) => String(s || '').trim())
+        .filter((s) =>
+          s &&
+          ((/^https:\/\//.test(s) && Boolean(safeImageUrl(s))) ||
+            (!s.includes('..') && !s.startsWith('/') && !/^[a-z]+:/i.test(s))),
+        )
+    : [];
+  const features = Array.isArray(raw.features)
+    ? raw.features.slice(0, 8).map((f) => String(f || '').trim()).filter(Boolean)
+    : [];
+  const whatsNew = raw.whatsNew ? String(raw.whatsNew).trim() : '';
+  const updatedAt = raw.updatedAt ? String(raw.updatedAt).trim() : '';
   const iconUrl =
     raw.iconUrl && /^https:\/\//.test(String(raw.iconUrl))
       ? String(raw.iconUrl)
@@ -1850,12 +1954,16 @@ function validateLivePackage(raw, baseUrl) {
       : '',
     headline: String(raw.headline || ''),
     description: String(raw.description || ''),
+    features,
+    whatsNew,
+    updatedAt,
     requirements: String(raw.requirements || ''),
     file,
     path,
     size: sz,
     hash,
     image: safeImage,
+    screenshots: screenshots.length ? screenshots : safeImage ? [safeImage] : [],
     downloadUrl: dlUrl,
     blocks:Array.isArray(raw.blocks)&&raw.blocks.length===Math.ceil(sz/65536)&&raw.blocks.every(x=>/^[0-9a-f]{64}$/.test(x))?raw.blocks:null,
     baseUrl: baseUrl || mainRoot,
@@ -2200,7 +2308,14 @@ async function update() {
         livePkgs = doc.packages
           .map((p) => validateLivePackage(p, base))
           .filter(Boolean);
-        local.liveCatalog = JSON.stringify({ baseUrl: base, packages: livePkgs });
+        catalogSpotlight = Array.isArray(doc.spotlight)
+          ? doc.spotlight.map((x) => String(x || '')).filter(Boolean)
+          : [];
+        local.liveCatalog = JSON.stringify({
+          baseUrl: base,
+          spotlight: catalogSpotlight,
+          packages: livePkgs,
+        });
         liveOk = true;
       }
     }
@@ -2210,6 +2325,8 @@ async function update() {
       const doc = local.liveCatalog
         ? JSON.parse(local.liveCatalog)
         : await (await fetch('store_catalog.json')).json();
+      if (Array.isArray(doc?.spotlight))
+        catalogSpotlight = doc.spotlight.map((x) => String(x || '')).filter(Boolean);
       if (Array.isArray(doc?.packages))
         livePkgs = doc.packages
           .map((p) => validateLivePackage(p, doc.baseUrl || mainRoot))
@@ -2307,6 +2424,8 @@ let search = '',
   category = 'all',
   detailsHash = '',
   featured = 0,
+  activeShotIdx = 0,
+  catalogSpotlight = [],
   spotlightTimer = 0,
   spotlightPaused = false,
   spotlightCount = 0,
@@ -2353,6 +2472,12 @@ function setSpotlightSlide(nextIdx) {
 }
 function bindSpotlightEvents(el) {
   if (!el) return;
+  el.querySelectorAll('img.spotShot').forEach((img) => {
+    img.addEventListener('error', () => {
+      img.closest('.spotArt')?.classList.remove('hasShot');
+      img.remove();
+    }, { once: true });
+  });
   const setPaused = (flag) => {
     spotlightPaused = flag;
     el.classList.toggle('paused', flag);
@@ -2677,11 +2802,85 @@ function listing(p) {
     '</article>'
   );
 }
+function packageScreenshots(p) {
+  const rawList = Array.isArray(p.screenshots) && p.screenshots.length
+    ? p.screenshots
+    : p.image
+      ? [p.image]
+      : [];
+  const base = p.baseUrl || root;
+  const resolved = rawList
+    .map((s) => {
+      const str = String(s || '').trim();
+      if (!str) return '';
+      if (/^https:\/\//.test(str)) return safeImageUrl(str);
+      return base + str.replace(/^\/+/, '');
+    })
+    .filter(Boolean);
+  return resolved;
+}
 function packagePage(p) {
   const previous = packages.find(
     (a) => a.rollback && a.id === p.id && a.platform === p.platform,
   );
-  const artSrc = imageUrlOf(p);
+  const shots = packageScreenshots(p);
+  const curIdx = shots.length ? Math.min(Math.max(0, activeShotIdx), shots.length - 1) : 0;
+  activeShotIdx = curIdx;
+  const artSrc = shots[curIdx] || imageUrlOf(p);
+  const featuresHtml =
+    Array.isArray(p.features) && p.features.length
+      ? '<div class="detailSection"><h2>Основные возможности</h2><ul class="featureList">' +
+        p.features
+          .map((f) => '<li>' + icon('check') + '<span>' + esc(f) + '</span></li>')
+          .join('') +
+        '</ul></div>'
+      : '';
+  const whatsNewHtml = p.whatsNew
+    ? '<div class="whatsNewBox"><strong>' +
+      icon('sparkle') +
+      ' Что нового в v' +
+      esc(p.version) +
+      (p.updatedAt ? '<small class="wnDate">' + esc(p.updatedAt) + '</small>' : '') +
+      '</strong><p>' +
+      esc(p.whatsNew) +
+      '</p></div>'
+    : '';
+  const galleryHtml = artSrc
+    ? '<div class="shotGallery"><div class="shotGalleryHead"><h2>Скриншоты интерфейса</h2>' +
+      (shots.length > 1 ? '<small>' + (curIdx + 1) + ' / ' + shots.length + '</small>' : '') +
+      '</div><button type="button" class="shotStage" data-cmd="zoomShot" aria-label="Открыть скриншот крупно"><img class="art" id="detailShotImg" alt="Интерфейс ' +
+      esc(p.name) +
+      '" src="' +
+      esc(artSrc) +
+      '"><span class="shotZoomHint">' +
+      icon('search') +
+      ' Увеличить</span></button>' +
+      (shots.length > 1
+        ? '<div class="shotThumbs">' +
+          shots
+            .map(
+              (src, i) =>
+                '<button type="button" class="shotThumb' +
+                (i === curIdx ? ' is-active' : '') +
+                '" data-cmd="shot:' +
+                i +
+                '" aria-label="Скриншот ' +
+                (i + 1) +
+                '" aria-pressed="' +
+                (i === curIdx) +
+                '"><img src="' +
+                esc(src) +
+                '" alt="Миниатюра ' +
+                (i + 1) +
+                '"></button>',
+            )
+            .join('') +
+          '</div>'
+        : '') +
+      '<p class="shotNote">Реальный интерфейс ' +
+      esc(p.name) +
+      ' · нажмите на снимок, чтобы рассмотреть крупнее.</p></div>'
+    : '';
   return (
     '<button type="button" class="goBack" data-cmd="return">' +
     icon('back') +
@@ -2689,10 +2888,11 @@ function packagePage(p) {
     '</button>' +
     '<div class="product"><div class="productHead">' +
     logo(p, true) +
-    '<div><h1>' +
+    '<div class="productTitle"><h1>' +
     esc(p.name) +
     '</h1><small>Luma OS　·　' +
     esc(genre(p)) +
+    (p.updatedAt ? '　·　' + esc(p.updatedAt) : '') +
     '</small></div>' +
     packageActions(p, true) +
     '</div>' +
@@ -2721,9 +2921,11 @@ function packagePage(p) {
           : '') +
         '</div>'
       : '') +
-    '<div class="productBody"><div><h2>О приложении</h2><p>' +
+    '<div class="productBody"><div class="detailInfo"><div class="detailSection"><h2>О приложении</h2><p>' +
     esc(p.description) +
-    '</p>' +
+    '</p></div>' +
+    whatsNewHtml +
+    featuresHtml +
     '<details><summary>' +
     icon('shield') +
     ' Ожидаемая контрольная сумма</summary><p>' +
@@ -2739,13 +2941,7 @@ function packagePage(p) {
         )
       : '') +
     '</div>' +
-    (artSrc
-      ? '<img class="art" alt="Интерфейс ' +
-        esc(p.name) +
-        '" src="' +
-        esc(artSrc) +
-        '">'
-      : '') +
+    galleryHtml +
     '</div></div>'
   );
 }
@@ -2857,14 +3053,25 @@ function catalog() {
     );
     const browsing =
       current === 'store' && category === 'all' && !search.trim();
-    const preferredOrder = [
+    const availUpd = availableUpdates();
+    const updMap = new Map(availUpd.map((u) => [u.id, u]));
+    const flagship = [
       'cut_studio',
       'office_suite',
-      'browser',
       'store',
+      'browser',
       'ospro',
       'osbase',
       'luma_id',
+    ];
+    const preferredOrder = [
+      ...availUpd.map((u) => u.id),
+      ...catalogSpotlight,
+      ...found
+        .filter((x) => x.updatedAt)
+        .sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)))
+        .map((x) => x.id),
+      ...flagship,
     ];
     const picked = [];
     for (const pid of preferredOrder) {
@@ -2898,11 +3105,61 @@ function catalog() {
       const slidesHtml = highlights
         .map((slide, i) => {
           const isAct = i === activeIdx;
-          const desc = slide.description || '';
+          const isUpd = updMap.has(slide.id);
+          const oldVer = isUpd ? host.installed?.[slide.id] : '';
+          const desc = slide.whatsNew || slide.description || '';
+          const badgeHtml = isUpd
+            ? '<span class="spotBadge is-update">' +
+              icon('sparkle') +
+              ' Доступно обновление · v' +
+              esc(oldVer) +
+              ' → v' +
+              esc(slide.version) +
+              '</span>'
+            : slide.whatsNew
+              ? '<span class="spotBadge">' +
+                icon('sparkle') +
+                ' Новое в v' +
+                esc(slide.version) +
+                '</span>'
+              : '<span class="spotBadge">' +
+                icon('sparkle') +
+                ' Выбор Luma · v' +
+                esc(slide.version) +
+                '</span>';
+          const pkgIdx = packages.indexOf(slide);
+          const ctaHtml = isUpd
+            ? '<div class="spotCtas"><button type="button" class="spotCta is-update" data-cmd="' +
+              (slide.kind === 'addon' || (desktop() && slide.id === 'browser' && embedded)
+                ? 'install:' + pkgIdx
+                : 'download:' + pkgIdx) +
+              '">Обновить до v' +
+              esc(slide.version) +
+              ' ' +
+              icon('forward') +
+              '</button><button type="button" class="spotCtaGhost" data-cmd="details:' +
+              pkgIdx +
+              '">Подробнее</button></div>'
+            : '<button type="button" class="spotCta" data-cmd="details:' +
+              pkgIdx +
+              '">' +
+              esc(slide.name) +
+              ' ' +
+              icon('forward') +
+              '</button>';
+          const shotUrl = imageUrlOf(slide);
+          const artHtml = shotUrl
+            ? '<div class="spotArt hasShot" aria-hidden="true"><img class="spotShot" src="' +
+              esc(shotUrl) +
+              '" alt=""><span class="spotMiniLogo">' +
+              logo(slide, false) +
+              '</span></div>'
+            : '<div class="spotArt" aria-hidden="true">' + logo(slide, true) + '</div>';
           return (
             '<div class="spotSlide spot-' +
             esc(slide.id) +
             (isAct ? ' is-active' : '') +
+            (isUpd ? ' has-update' : '') +
             '" data-slide="' +
             i +
             '" aria-hidden="' +
@@ -2912,25 +3169,15 @@ function catalog() {
             '<div class="spotOrb spotOrbA" aria-hidden="true"></div>' +
             '<div class="spotOrb spotOrbB" aria-hidden="true"></div>' +
             '<div class="spotCopy">' +
-            '<span class="spotBadge">' +
-            icon('sparkle') +
-            ' Выбор Luma · v' +
-            esc(slide.version) +
-            '</span>' +
+            badgeHtml +
             '<h1>' +
             esc(slide.headline || titles[slide.id] || slide.name) +
             '</h1>' +
             (desc ? '<p class="spotSub">' + esc(desc) + '</p>' : '') +
-            '<button type="button" class="spotCta" data-cmd="details:' +
-            packages.indexOf(slide) +
-            '">' +
-            esc(slide.name) +
-            ' ' +
-            icon('forward') +
-            '</button></div>' +
-            '<div class="spotArt" aria-hidden="true">' +
-            logo(slide, true) +
-            '</div></div>'
+            ctaHtml +
+            '</div>' +
+            artHtml +
+            '</div>'
           );
         })
         .join('');
@@ -2967,7 +3214,17 @@ function catalog() {
         pagerHtml +
         '</div>';
     }
-    if (current==='library')content+=row(button('batch:restore','Восстановить приложения',true),button('batch:requests','Очередь устройств'))+'<div id="targets"></div>';
+    if (current === 'library')
+      content +=
+        row(
+          button('batch:restore', 'Восстановить приложения', true),
+          button('batch:requests', 'Очередь устройств'),
+          host.nativeStore && host.storeFolder
+            ? '<button type="button" class="folderBtn" data-cmd="openFolder">' +
+              icon('folder') +
+              ' Открыть папку</button>'
+            : '',
+        ) + '<div id="targets"></div>';
     content +=
       '<div class="sectionTitle"><h2>' +
       (search
@@ -3091,9 +3348,56 @@ async function storeAction(op, id) {
   switch (op) {
     case 'details':
       detailsHash = p.hash;
+      activeShotIdx = 0;
       catalog();
       window.scrollTo(0, 0);
       return;
+    case 'shot':
+      activeShotIdx = Number(id) || 0;
+      catalog();
+      return;
+    case 'zoomShot': {
+      const sel = packages.find((x) => x.hash === detailsHash && !x.rollback);
+      if (!sel) return;
+      const shots = packageScreenshots(sel);
+      const src = shots[activeShotIdx] || imageUrlOf(sel);
+      if (!src) return;
+      $('#shotLightbox')?.remove();
+      const dlg = document.createElement('dialog');
+      dlg.id = 'shotLightbox';
+      dlg.className = 'shotLightbox';
+      dlg.innerHTML =
+        '<div class="shotLightboxHead"><b>' +
+        esc(sel.name) +
+        (shots.length > 1 ? ' · ' + (activeShotIdx + 1) + ' / ' + shots.length : '') +
+        '</b><button type="button" data-cmd="closeShot">Закрыть</button></div>' +
+        '<img src="' +
+        esc(src) +
+        '" alt="Интерфейс ' +
+        esc(sel.name) +
+        '">';
+      dlg.addEventListener('click', (e) => {
+        if (e.target === dlg) dlg.close();
+      });
+      dlg.addEventListener('close', () => dlg.remove());
+      document.body.append(dlg);
+      dlg.showModal();
+      return;
+    }
+    case 'closeShot':
+      $('#shotLightbox')?.close();
+      $('#shotLightbox')?.remove();
+      return;
+    case 'openFolder': {
+      if (host.nativeStore && window.chrome?.webview) {
+        const res = await callNativeStore({ op: 'openFolder' });
+        if (!res?.ok) throw Error(res?.error || 'Не удалось открыть папку');
+        toast('Открыта папка: ' + (res.path || host.storeFolder || 'Luma Store\\Apps'));
+      } else {
+        toast('Папка загрузок: ' + (host.storeFolder || 'Luma Store\\Apps'));
+      }
+      return;
+    }
     case 'return': {
       const i = packages.findIndex((x) => x.hash === detailsHash);
       detailsHash = '';

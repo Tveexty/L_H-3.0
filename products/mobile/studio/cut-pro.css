@@ -935,3 +935,292 @@ dialog#modal .row {
   gap: 8px;
   font-size: 14px;
 }
+
+/* === Cut Studio 1.6.4 / 2.4.1: Stable preview stage & spacious inspector === */
+.cut-pro .player {
+  min-width: 0;
+  min-height: 0;
+}
+
+.cut-pro .cut-stage {
+  position: relative;
+  flex: none;
+  width: 100%;
+  height: min(30dvh, 250px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #000000;
+  border-radius: 10px;
+  overflow: hidden;
+  min-width: 0;
+}
+
+.cut-pro .player .cut-stage canvas {
+  display: block;
+  flex: none;
+  max-width: 100%;
+  max-height: 100%;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+  border-radius: 8px;
+}
+
+@media (min-width: 900px) {
+  .cut-pro .player {
+    justify-content: flex-start;
+    gap: 6px;
+  }
+  .cut-pro .cut-stage {
+    flex: 1 1 auto;
+    height: auto;
+    min-height: 180px;
+  }
+}
+
+.player.cut-fs-active .cut-stage {
+  flex: 1 1 auto;
+  height: auto;
+  min-height: 0;
+  width: 100%;
+}
+
+.player.cut-fs-active .cut-stage canvas {
+  max-height: 100% !important;
+  max-width: 100% !important;
+}
+
+/* Spacious, zero-overlap inspector controls */
+.cut-pro #controls {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.cut-pro #controls .clipTools {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 6px;
+  padding: 0;
+  margin: 0;
+}
+
+.cut-pro #controls .clipTools button {
+  min-width: 0;
+  min-height: 36px;
+  width: 100%;
+  padding: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.cut-pro #controls .cut-action-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.cut-pro #controls .cut-action-pair button {
+  min-width: 0;
+  min-height: 36px;
+  padding: 6px 8px;
+  font-size: 12px;
+  line-height: 1.25;
+  white-space: normal;
+  text-align: center;
+}
+
+.cut-pro #controls .cut-clip-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  background: #161b2e;
+  border: 1px solid #262d44;
+  border-radius: 10px;
+}
+
+.cut-pro #controls .cut-clip-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-width: 0;
+}
+
+.cut-pro #controls .cut-clip-meta small {
+  font-size: 12px;
+  color: #cbd5e1;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.cut-pro #controls .cut-clip-btns {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 6px;
+  margin: 0;
+}
+
+.cut-pro #controls .cut-clip-btns button {
+  min-width: 0;
+  min-height: 34px;
+  width: 100%;
+  padding: 5px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.cut-pro #controls label.cut-range-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 72px;
+  grid-template-rows: auto auto;
+  align-items: center;
+  gap: 4px 8px;
+  margin: 2px 0;
+  font-size: 12px;
+  color: #cbd5e1;
+  min-width: 0;
+}
+
+.cut-pro #controls label.cut-range-row > span {
+  grid-column: 1;
+  grid-row: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cut-pro #controls label.cut-range-row > input[type="range"] {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  width: 100%;
+  min-width: 0;
+  min-height: 22px;
+  margin: 0;
+  accent-color: #a78bfa;
+}
+
+.cut-pro #controls label.cut-range-row > .exactValue {
+  grid-column: 2;
+  grid-row: 1;
+  width: 72px;
+  min-height: 28px;
+  padding: 3px 6px;
+  font-size: 12px;
+  box-sizing: border-box;
+}
+
+.cut-pro #controls #caption.cut-text-input {
+  width: 100%;
+  min-height: 38px;
+  padding: 8px 10px;
+  box-sizing: border-box;
+  border-radius: 8px;
+}
+
+.cut-pro #controls .options {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 6px;
+  min-width: 0;
+}
+
+.cut-pro #controls .options > label:not(.cut-range-row):not(.cut-check-row):not(.cut-color-row),
+.cut-pro #controls details > label:not(.cut-range-row):not(.cut-check-row):not(.cut-color-row) {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  color: #cbd5e1;
+  margin: 0;
+  min-width: 0;
+}
+
+.cut-pro #controls .options select,
+.cut-pro #controls .options input[type="number"],
+.cut-pro #controls details > label > select,
+.cut-pro #controls details > label > input[type="number"] {
+  width: 100%;
+  min-height: 34px;
+  box-sizing: border-box;
+}
+
+.cut-pro #controls label.cut-check-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 4px 0;
+  font-size: 12px;
+  color: #cbd5e1;
+  min-height: 28px;
+  cursor: pointer;
+}
+
+.cut-pro #controls label.cut-check-row input[type="checkbox"] {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  min-height: 16px;
+  margin: 0;
+  accent-color: #8b5cf6;
+}
+
+.cut-pro #controls label.cut-color-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 4px 0;
+  font-size: 12px;
+  color: #cbd5e1;
+}
+
+.cut-pro #controls label.cut-color-row input[type="color"] {
+  width: 52px;
+  height: 30px;
+  min-height: 30px;
+  padding: 2px;
+  border-radius: 6px;
+}
+
+.cut-pro #controls details[open] {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+}
+
+.cut-pro #controls details[open] > summary {
+  margin-bottom: 2px;
+}
+
+.cut-pro #controls details .row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 2px 0;
+}
+
+.cut-pro #controls details button {
+  margin: 0;
+  min-height: 32px;
+  padding: 5px 10px;
+  font-size: 12px;
+}
+
+.cut-pro #controls .scrollx {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.cut-pro #controls .scrollx:empty {
+  display: none;
+}
+

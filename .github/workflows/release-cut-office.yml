@@ -17,19 +17,19 @@ on:
           - cut_windows
           - all
       mobile_version:
-        description: "Android versionName (e.g. 1.6.3)"
+        description: "Android versionName (e.g. 1.6.4)"
         required: true
-        default: "1.6.3"
+        default: "1.6.4"
         type: string
       mobile_code:
-        description: "Android versionCode (e.g. 10603)"
+        description: "Android versionCode (e.g. 10604)"
         required: true
-        default: "10603"
+        default: "10604"
         type: string
       desktop_version:
-        description: "Windows standalone desktopVersion (e.g. 2.4.0)"
+        description: "Windows standalone desktopVersion (e.g. 2.4.1)"
         required: true
-        default: "2.4.0"
+        default: "2.4.1"
         type: string
       publish:
         description: "Commit and push signed binaries + Store catalogs to main (no GitHub Release)"
@@ -225,7 +225,7 @@ jobs:
               --icon document --accent "#475de9"
           fi
           python3 scripts/sign-catalog.py --editors
-          LUMA_OUT_DIR="builds/android-preview-1.6.0" python3 scripts/sign-catalog.py --android-updates
+          LUMA_OUT_DIR="builds/android-preview-1.6.1" python3 scripts/sign-catalog.py --android-updates
           python3 scripts/test-android-updates.py
           python3 scripts/test-store-android-live.py
 

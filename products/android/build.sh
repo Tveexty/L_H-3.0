@@ -31,12 +31,12 @@ for product in $products; do
   devices="Android TV"
   if [[ $product == store ]]; then version=1.5.0; code=10500; color='#0f9c92'; fi
   if [[ $prefix == os.luma.preview && $product == store && $products == store ]]; then devices=Android; fi
-  if [[ $prefix == os.luma.preview && $product == store ]]; then version=1.6.0; code=10600; fi
+  if [[ $prefix == os.luma.preview && $product == store ]]; then version=1.6.1; code=10601; fi
   if [[ $product == id ]]; then name="Luma ID"; version=1.5.0; code=10500; color='#5b4ef0'; devices="Android"; fi
   if [[ $prefix == os.luma.preview ]]; then
     name+=" Preview"
-    if [[ $product == browser ]]; then version=3.6.0; code=30600; fi
-    if [[ $product == id ]]; then version=1.6.0; code=10600; fi
+    if [[ $product == browser ]]; then version=3.6.1; code=30601; fi
+    if [[ $product == id ]]; then version=1.6.1; code=10601; fi
   fi
   if [[ $product == browser ]]; then
     sed -i "s/__BROWSER_VERSION__/$version/" "$tmp/assets/ui/browser.js"
